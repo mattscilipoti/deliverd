@@ -1,9 +1,12 @@
 import { StatusBar } from 'expo-status-bar';
 import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import * as api from './src/api';
+import NetInfo from '@react-native-community/netinfo';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { emptyState, load, save, sync, startSession, endSession, addEntry } from './src/store';
+import type { State } from './src/store';
+import { summarize } from './src/summary';
 import type { Action, Entry, Session, Summary, Vendor } from './src/api';
 
 const ACTIONS: Action[] = ['pickup', 'deliver', 'break', 'gas', 'home'];
@@ -14,80 +17,117 @@ const num = (s: string) => (s.trim() === '' || isNaN(Number(s)) ? null : Number(
 const cents = (s: string) => Math.round((num(s) ?? 0) * 100);
 
 export default function App() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [summary, setSummary] = useState<Summary | null>(null);
+  const [state, setState] = useState<State>(emptyState);
+  const [loaded, setLoaded] = useState(false);
+  const [now, setNow] = useState(new Date());
   const [odometer, setOdometer] = useState('');
   const [vendor, setVendor] = useState<Vendor>('roadie');
   const [pay, setPay] = useState('');
   const [expense, setExpense] = useState('');
   const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
+  const syncing = useRef(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const { session, entries } = state;
 
-  const refresh = useCallback(async () => {
-    const s = await api.currentSession();
-    setSession(s);
-    if (s) {
-      setEntries((await api.listEntries(s.id)) ?? []);
-      setSummary(await api.sessionSummary(s.id));
-    } else {
-      setEntries([]);
-      setSummary(null);
-    }
+  // Apply a local change and persist it before anything touches the network.
+  const update = useCallback((fn: (s: State) => State) => {
+    const next = fn(stateRef.current);
+    stateRef.current = next;
+    setState(next);
+    save(next).catch(() => {});
+    return next;
   }, []);
 
-  const run = useCallback(async (fn: () => Promise<void>) => {
-    setBusy(true);
+  const flush = useCallback(async () => {
+    if (syncing.current || stateRef.current.queue.length === 0) return;
+    syncing.current = true;
     try {
-      await fn();
-      await refresh();
-    } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : String(e));
+      const { done, error } = await sync(stateRef.current.queue);
+      if (done > 0) update(s => ({ ...s, queue: s.queue.slice(done), lastError: error ?? s.lastError }));
     } finally {
-      setBusy(false);
+      syncing.current = false;
     }
-  }, [refresh]);
+  }, [update]);
 
-  useEffect(() => { run(async () => {}); }, [run]);
+  useEffect(() => {
+    load().then(s => {
+      stateRef.current = s;
+      setState(s);
+      setLoaded(true);
+      flush();
+    });
+  }, [flush]);
 
-  const start = () => run(async () => {
-    await api.startSession(Crypto.randomUUID(), num(odometer));
+  // Retry when the app returns to the foreground, connectivity comes back, and periodically.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', st => st === 'active' && flush());
+    const net = NetInfo.addEventListener(st => st.isConnected && flush());
+    const timer = setInterval(() => { setNow(new Date()); flush(); }, 30_000);
+    return () => { sub.remove(); net(); clearInterval(timer); };
+  }, [flush]);
+
+  const summary = session ? summarize(session, entries, now) : null;
+
+  const start = () => {
+    update(s => startSession(s, Crypto.randomUUID(), num(odometer), new Date()));
     setOdometer('');
-  });
+    flush();
+  };
 
-  const end = () => run(async () => {
-    if (session) await api.endSession(session.id, num(odometer));
+  const end = () => {
+    update(s => endSession(s, num(odometer), new Date()));
     setOdometer('');
-  });
+    flush();
+  };
 
-  const log = (action: Action) => run(async () => {
+  const log = async (action: Action) => {
     if (!session) return;
-    let coords: { latitude: number; longitude: number } | null = null;
-    try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.granted) coords = (await Location.getCurrentPositionAsync({})).coords;
-    } catch {
-      // Location is optional; log the entry without it.
-    }
-    await api.createEntry({
+    const entry: Entry = {
       id: Crypto.randomUUID(),
       session_id: session.id,
       occurred_at: new Date().toISOString(),
       action,
       odometer: num(odometer),
       vendor: action === 'pickup' || action === 'deliver' ? vendor : null,
-      latitude: coords?.latitude ?? null,
-      longitude: coords?.longitude ?? null,
+      latitude: null,
+      longitude: null,
+      address: null,
       pay_cents: cents(pay),
       expense_cents: cents(expense),
       note: note.trim() || null,
-    });
+    };
+    // Save first, then add the location if it arrives quickly; never block logging on GPS.
+    update(s => addEntry(s, entry));
     setOdometer(''); setPay(''); setExpense(''); setNote('');
-  });
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.granted) {
+        const pos = await Promise.race([
+          Location.getLastKnownPositionAsync().then(p => p ?? Location.getCurrentPositionAsync({})),
+          new Promise<null>(r => setTimeout(() => r(null), 3000)),
+        ]);
+        if (pos) entry.latitude = pos.coords.latitude, entry.longitude = pos.coords.longitude;
+      }
+    } catch {
+      // Location is optional.
+    }
+    // The entry is still queued (flush hasn't run), so patch both copies before syncing.
+    update(s => ({
+      ...s,
+      entries: s.entries.map(e => (e.id === entry.id ? entry : e)),
+      queue: s.queue.map(op => (op.kind === 'createEntry' && op.body.id === entry.id ? { ...op, body: entry } : op)),
+    }));
+    flush();
+  };
+
+  const busy = !loaded;
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>triplog</Text>
+      {state.queue.length > 0 && <Text style={styles.muted}>{state.queue.length} change(s) waiting to sync</Text>}
+      {state.lastError && <Text style={styles.error} onPress={() => update(s => ({ ...s, lastError: null }))}>Sync rejected {state.lastError} (tap to dismiss)</Text>}
       <Text style={styles.muted}>{session ? `Session started ${new Date(session.started_at).toLocaleTimeString()}` : 'No open session'}</Text>
 
       <TextInput style={styles.input} placeholder="Odometer" keyboardType="decimal-pad" value={odometer} onChangeText={setOdometer} />
@@ -150,6 +190,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#fff' },
   content: { padding: 16, paddingTop: 56, gap: 12 },
   title: { fontSize: 28, fontWeight: '700' },
+  error: { color: '#b91c1c' },
   muted: { color: '#666' },
   bold: { fontWeight: '600' },
   input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 10 },

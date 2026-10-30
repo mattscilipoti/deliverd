@@ -42,28 +42,37 @@ export interface Summary {
   net_per_mile: number | null;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T | null> {
+export class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(baseUrl + path, {
     method,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (res.status === 404) return null;
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error ?? res.statusText);
+    throw new HttpError(res.status, err.error ?? res.statusText);
   }
-  return res.status === 204 ? null : ((await res.json()) as T);
+  return (await res.json()) as T;
 }
 
-export const currentSession = () => request<Session>('GET', '/sessions/current');
-export const startSession = (id: string, startOdometer: number | null) =>
-  request<Session>('POST', '/sessions', { id, start_odometer: startOdometer });
-export const endSession = (id: string, endOdometer: number | null) =>
-  request<Session>('POST', `/sessions/${id}/end`, { end_odometer: endOdometer });
-export const listEntries = (sessionId: string) =>
-  request<Entry[]>('GET', `/sessions/${sessionId}/entries`);
-export const sessionSummary = (sessionId: string) =>
-  request<Summary>('GET', `/sessions/${sessionId}/summary`);
-export const createEntry = (entry: Partial<Entry> & Pick<Entry, 'id' | 'session_id' | 'occurred_at' | 'action'>) =>
-  request<Entry>('POST', '/entries', entry);
+// All writes are idempotent on their ids, so a queued op can be retried safely.
+export interface StartSessionBody {
+  id: string;
+  started_at: string;
+  start_odometer: number | null;
+}
+export interface EndSessionBody {
+  ended_at: string;
+  end_odometer: number | null;
+}
+
+export const startSession = (b: StartSessionBody) => request<Session>('POST', '/sessions', b);
+export const endSession = (id: string, b: EndSessionBody) =>
+  request<Session>('POST', `/sessions/${id}/end`, b);
+export const createEntry = (e: Entry) => request<Entry>('POST', '/entries', e);
