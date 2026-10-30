@@ -8,8 +8,14 @@
       "username": "vscode",
       "installZsh": false,
       "upgradePackages": false
+    },
+    // Node LTS for the triplog Expo app.
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "lts"
     }
   },
+  // 8080: triplog API, 8081: Expo Metro bundler.
+  "forwardPorts": [8080, 8081],
   "remoteUser": "vscode",
   "containerEnv": {
     "GOFLAGS": "-buildvcs=false",
@@ -20,12 +26,14 @@
     // Persist module and build caches across container rebuilds.
     "source=deliverd-go-mod,target=/go/pkg,type=volume",
     "source=deliverd-go-cache,target=/home/vscode/.cache/go-build,type=volume",
+    // Persist the npm cache across container rebuilds.
+    "source=deliverd-npm-cache,target=/home/vscode/.npm,type=volume",
     // Persist Claude Code login and settings across container rebuilds.
     "source=deliverd-claude-config,target=/home/vscode/.claude,type=volume",
     // Persist deliverd's saved loads (~/.config/deliverd/loads) across container rebuilds.
     "source=deliverd-saved-loads,target=/home/vscode/.config/deliverd,type=volume"
   ],
-  "postCreateCommand": "sudo chown -R vscode:vscode /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest",
+  "postCreateCommand": "sudo chown -R vscode:vscode /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config /home/vscode/.npm && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest",
   "customizations": {
     "vscode": {
       "extensions": [
