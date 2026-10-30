@@ -3,8 +3,6 @@
   // Official Docker Hub "golang" image; the "latest" tag tracks the newest Go release.
   "image": "golang:latest",
   "features": {
-    // GitHub CLI (gh), for pushing, PRs and checking the Actions run.
-    "ghcr.io/devcontainers/features/github-cli:1": {},
     // Creates a non-root "vscode" user (the golang image only has root).
     "ghcr.io/devcontainers/features/common-utils:2": {
       "username": "vscode",
@@ -25,9 +23,7 @@
     // Persist Claude Code login and settings across container rebuilds.
     "source=deliverd-claude-config,target=/home/vscode/.claude,type=volume",
     // Persist deliverd's saved loads (~/.config/deliverd/loads) across container rebuilds.
-    "source=deliverd-saved-loads,target=/home/vscode/.config/deliverd,type=volume",
-    // Persist the gh login across container rebuilds.
-    "source=deliverd-gh-config,target=/home/vscode/.config/gh,type=volume"
+    "source=deliverd-saved-loads,target=/home/vscode/.config/deliverd,type=volume"
   ],
   "postCreateCommand": "sudo chown -R vscode:vscode /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest",
   "customizations": {
