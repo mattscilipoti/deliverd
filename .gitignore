@@ -3,3 +3,4 @@ triplog/api/.env
 triplog/api/triplog-api
 triplog/app/node_modules/
 triplog/app/.expo/
+triplog/app/.env
