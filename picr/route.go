@@ -215,8 +215,13 @@ func (f Filter) String() string {
 	return "time under " + FormatDuration(f.MaxDuration)
 }
 
-// Ranked returns indexes into routes that pass f, best first by k. Routes that
-// don't fit the vehicle come last. Ties keep entry order.
+// TieTolerance is how close two routes' sort values, in dollars, must be for
+// the shorter one to win.
+var TieTolerance = 0.25
+
+// Ranked returns indexes into routes that pass f, best first by k. Routes
+// whose values are within TieTolerance are ordered shortest time first, and
+// routes that don't fit the vehicle come last. Ties keep entry order.
 func Ranked(routes []Route, k SortKey, f Filter) []int {
 	var idx []int
 	for i, r := range routes {
@@ -228,7 +233,10 @@ func Ranked(routes []Route, k SortKey, f Filter) []int {
 		if (a.Fit == FitNo) != (b.Fit == FitNo) {
 			return b.Fit == FitNo
 		}
-		return k.value(a) > k.value(b)
+		if va, vb := k.value(a), k.value(b); math.Abs(va-vb) > TieTolerance {
+			return va > vb
+		}
+		return a.Duration < b.Duration
 	}
 	// Insertion sort keeps equal routes in the order they were entered.
 	for i := 1; i < len(idx); i++ {
@@ -237,4 +245,26 @@ func Ranked(routes []Route, k SortKey, f Filter) []int {
 		}
 	}
 	return idx
+}
+
+// TiebreakAffected reports which routes in order (indexes into routes) were
+// ranked differently because of the TieTolerance rule: those in a pair that
+// sits in the opposite order to what plain value ranking would give.
+func TiebreakAffected(routes []Route, order []int, k SortKey) map[int]bool {
+	out := map[int]bool{}
+	for p, i := range order {
+		for _, j := range order[p+1:] {
+			a, b := routes[i], routes[j]
+			if (a.Fit == FitNo) != (b.Fit == FitNo) {
+				continue
+			}
+			va, vb := k.value(a), k.value(b)
+			// i is ahead of j; plain ranking would put j first if it is worth
+			// more, or, when equal, if it was entered earlier.
+			if vb > va || (vb == va && j < i) {
+				out[i], out[j] = true, true
+			}
+		}
+	}
+	return out
 }

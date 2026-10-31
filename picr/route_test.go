@@ -319,3 +319,53 @@ func TestFilterFlow(t *testing.T) {
 		t.Error("blank should clear the filter")
 	}
 }
+
+func TestTieToleranceShorterWins(t *testing.T) {
+	// $40.00/hr over 2h vs $39.90/hr over 1h: within $0.25, so the 1h route wins.
+	slowRich := Route{Pay: 80, Miles: 10, Duration: 2 * time.Hour, Deliveries: 1}
+	quick := Route{Pay: 39.9, Miles: 10, Duration: time.Hour, Deliveries: 1}
+	routes := []Route{slowRich, quick}
+	order := Ranked(routes, SortPerHour, Filter{})
+	if order[0] != 1 {
+		t.Fatalf("order = %v, want the shorter route first", order)
+	}
+	if aff := TiebreakAffected(routes, order, SortPerHour); !aff[0] || !aff[1] {
+		t.Errorf("affected = %v, want both marked", aff)
+	}
+}
+
+func TestTieToleranceBoundary(t *testing.T) {
+	long := Route{Pay: 40.25, Miles: 10, Duration: time.Hour, Deliveries: 1}      // $40.25/hr
+	short := Route{Pay: 20, Miles: 10, Duration: 30 * time.Minute, Deliveries: 1} // $40/hr
+	// Exactly $0.25 apart counts as a tie.
+	routes := []Route{long, short}
+	if order := Ranked(routes, SortPerHour, Filter{}); order[0] != 1 {
+		t.Errorf("exactly at the tolerance: order = %v, want shorter first", order)
+	}
+	// Beyond it, value wins again and nothing is marked.
+	long.Pay = 41
+	routes = []Route{long, short}
+	order := Ranked(routes, SortPerHour, Filter{})
+	if order[0] != 0 || len(TiebreakAffected(routes, order, SortPerHour)) != 0 {
+		t.Errorf("beyond the tolerance: order = %v", order)
+	}
+}
+
+func TestTiebreakNotMarkedWhenOrderUnchanged(t *testing.T) {
+	// The shorter route also pays more per hour, so the rule changed nothing.
+	a := Route{Pay: 40, Miles: 10, Duration: 30 * time.Minute, Deliveries: 1} // $80/hr
+	b := Route{Pay: 79.9, Miles: 10, Duration: time.Hour, Deliveries: 1}      // $79.90/hr
+	routes := []Route{a, b}
+	order := Ranked(routes, SortPerHour, Filter{})
+	if aff := TiebreakAffected(routes, order, SortPerHour); len(aff) != 0 {
+		t.Errorf("affected = %v, want none", aff)
+	}
+}
+
+func TestTiebreakAppliesToEverySortKey(t *testing.T) {
+	slow := Route{Pay: 30, Miles: 10, Duration: 3 * time.Hour, Deliveries: 1}
+	fast := Route{Pay: 29.9, Miles: 10, Duration: time.Hour, Deliveries: 1}
+	if order := Ranked([]Route{slow, fast}, SortPay, Filter{}); order[0] != 1 {
+		t.Errorf("total pay within $0.25: order = %v, want shorter first", order)
+	}
+}

@@ -45,5 +45,6 @@ Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is ins
 ## Notes
 
 - A route marked `no` (does not fit) is shown in red and always ranks last, whatever it pays.
+- If two routes are within $0.25 of each other on the value you rank by ($/hr, $/mile, $/delivery or total pay), the shorter one ranks first and both get a `*` in the `#` column. The threshold is `TieTolerance` in `route.go`.
 - Apart from that, the ranking uses only the numbers. Fit, pickups and weight are shown beside each route, not scored, so a high-paying tight route still ranks first; read the notes column.
 - Weight is in pounds, as in deliverd.

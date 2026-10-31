@@ -500,6 +500,7 @@ func (m model) table() string {
 		return warnStyle.Render(fmt.Sprintf("All %d routes are hidden by the filter (%s). Press f to change it.",
 			len(m.routes), m.filter)) + "\n"
 	}
+	affected := TiebreakAffected(m.routes, order, m.sort)
 	var b strings.Builder
 	title := fmt.Sprintf("Ranked by %s", m.sort)
 	if hidden := len(m.routes) - len(order); hidden > 0 {
@@ -514,8 +515,12 @@ func (m model) table() string {
 		if rs := []rune(label); len(rs) > 26 {
 			label = string(rs[:25]) + "…"
 		}
-		line := fmt.Sprintf("%-3d %-26s %9s %6.1f %8s %4d %8s %7s %7s  %s",
-			rank+1, label, money(r.Pay), r.Miles, FormatDuration(r.Duration), r.Deliveries,
+		num := strconv.Itoa(rank + 1)
+		if affected[i] {
+			num += "*"
+		}
+		line := fmt.Sprintf("%-3s %-26s %9s %6.1f %8s %4d %8s %7s %7s  %s",
+			num, label, money(r.Pay), r.Miles, FormatDuration(r.Duration), r.Deliveries,
 			money(r.PerHour()), money(r.PerMile()), money(r.PerDelivery()), flags(r))
 		switch {
 		case m.mode == modeCommand && rank == m.sel:
@@ -526,6 +531,9 @@ func (m model) table() string {
 			line = okStyle.Render(line)
 		}
 		b.WriteString(line + "\n")
+	}
+	if len(affected) > 0 {
+		b.WriteString(dimStyle.Render(fmt.Sprintf("* within $%.2f of another route, so the shorter time ranks first", TieTolerance)) + "\n")
 	}
 	return b.String()
 }
@@ -539,7 +547,9 @@ The rest is optional and shows up as notes when you compare.
   Multi-pickup   y or n
   Heaviest lb    flagged heavy from 50 lb
 
-Routes are ranked best first. The top route is green. Routes that do not
+Routes are ranked best first. The top route is green. When two routes are
+within $` + fmt.Sprintf("%.2f", TieTolerance) + ` of each other on the ranking value, the shorter one
+ranks first and both get a *. Routes that do not
 fit the vehicle are red and always rank last.
 
 Esc switches to command mode (a or Enter goes back to the form):
