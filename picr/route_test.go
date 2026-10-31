@@ -369,3 +369,78 @@ func TestTiebreakAppliesToEverySortKey(t *testing.T) {
 		t.Errorf("total pay within $0.25: order = %v, want shorter first", order)
 	}
 }
+
+func TestVeryHeavyIsRed(t *testing.T) {
+	for lb, red := range map[float64]bool{49: false, 50: false, 100: false, 100.5: true, 150: true} {
+		r := Route{HeaviestLb: lb}
+		if r.VeryHeavy() != red {
+			t.Errorf("%v lb: VeryHeavy = %v, want %v", lb, r.VeryHeavy(), red)
+		}
+	}
+	old := RedHeavyLb
+	defer func() { RedHeavyLb = old }()
+	RedHeavyLb = 60
+	if !(Route{HeaviestLb: 70}).VeryHeavy() {
+		t.Error("the threshold variable should be honored")
+	}
+}
+
+func TestNotesAndIndicators(t *testing.T) {
+	r := Route{MultiPickup: true, HeaviestLb: 120}
+	var redNotes int
+	for _, n := range notes(r) {
+		if n.red {
+			redNotes++
+			if n.text != "heavy 120lb" {
+				t.Errorf("red note = %q", n.text)
+			}
+		}
+	}
+	if redNotes != 1 {
+		t.Errorf("red notes = %d, want 1", redNotes)
+	}
+	mi, hi := indicators(r)
+	if mi.text != "M" || mi.red || hi.text != "H" || !hi.red {
+		t.Errorf("indicators = %+v %+v", mi, hi)
+	}
+	mi, hi = indicators(Route{HeaviestLb: 60})
+	if mi.text != " " || hi.text != "H" || hi.red {
+		t.Errorf("60 lb, no pickups: %+v %+v", mi, hi)
+	}
+	mi, hi = indicators(Route{HeaviestLb: 20})
+	if mi.text != " " || hi.text != " " {
+		t.Errorf("light route: %+v %+v", mi, hi)
+	}
+}
+
+func TestNewSortKeys(t *testing.T) {
+	a := Route{Pay: 10, Miles: 30, Duration: 3 * time.Hour, Deliveries: 5}
+	b := Route{Pay: 10, Miles: 10, Duration: 2 * time.Hour, Deliveries: 9}
+	c := Route{Pay: 10, Miles: 20, Duration: time.Hour, Deliveries: 1}
+	routes := []Route{a, b, c}
+	for k, want := range map[SortKey][]int{
+		SortMiles:      {1, 2, 0},
+		SortDuration:   {2, 1, 0},
+		SortDeliveries: {2, 0, 1},
+	} {
+		got := Ranked(routes, k, Filter{})
+		if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+			t.Errorf("%v: Ranked = %v, want %v", k, got, want)
+		}
+		if len(TiebreakAffected(routes, got, k)) != 0 {
+			t.Errorf("%v: the $ tiebreak should not apply", k)
+		}
+	}
+	if numSortKeys != 7 || SortDeliveries.String() == "" {
+		t.Error("expected seven sort keys, miles/duration/deliveries last")
+	}
+}
+
+func TestNonMoneySortIgnoresTolerance(t *testing.T) {
+	// 10.0 and 10.1 miles are within 0.25 numerically, but that is dollars only.
+	a := Route{Pay: 10, Miles: 10.1, Duration: time.Hour, Deliveries: 1}
+	b := Route{Pay: 10, Miles: 10, Duration: 2 * time.Hour, Deliveries: 1}
+	if got := Ranked([]Route{a, b}, SortMiles, Filter{}); got[0] != 1 {
+		t.Errorf("Ranked = %v, want fewest miles first", got)
+	}
+}

@@ -404,24 +404,50 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func money(f float64) string { return fmt.Sprintf("$%.2f", f) }
 
-// flags summarizes the things that make a route harder than its pay suggests.
-func flags(r Route) string {
-	var f []string
+// note is one piece of a route's notes; red pieces stand out in any row.
+type note struct {
+	text string
+	red  bool
+}
+
+// notes lists the things that make a route harder than its pay suggests.
+func notes(r Route) []note {
+	var n []note
 	if r.Fit == FitNo {
-		f = append(f, "doesn't fit")
+		n = append(n, note{text: "doesn't fit"})
 	}
 	if r.Fit == FitTight {
-		f = append(f, "tight")
+		n = append(n, note{text: "tight"})
 	}
 	if r.MultiPickup {
-		f = append(f, "multi-pickup")
+		n = append(n, note{text: "multi-pickup"})
 	}
 	if r.Heavy() {
-		f = append(f, fmt.Sprintf("heavy %glb", r.HeaviestLb))
+		n = append(n, note{fmt.Sprintf("heavy %glb", r.HeaviestLb), r.VeryHeavy()})
 	} else if r.HeaviestLb > 0 {
-		f = append(f, fmt.Sprintf("%glb max", r.HeaviestLb))
+		n = append(n, note{text: fmt.Sprintf("%glb max", r.HeaviestLb)})
 	}
-	return strings.Join(f, ", ")
+	return n
+}
+
+func flags(r Route) string {
+	var parts []string
+	for _, n := range notes(r) {
+		parts = append(parts, n.text)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// indicators are the M (multi-pickup) and H (heavy) letters; H is red when very heavy.
+func indicators(r Route) (m, h note) {
+	m, h = note{text: " "}, note{text: " "}
+	if r.MultiPickup {
+		m.text = "M"
+	}
+	if r.Heavy() {
+		h = note{"H", r.VeryHeavy()}
+	}
+	return m, h
 }
 
 func (m model) View() string {
@@ -507,8 +533,8 @@ func (m model) table() string {
 		title += fmt.Sprintf(" (%d hidden by filter)", hidden)
 	}
 	b.WriteString(titleStyle.Render(title) + "\n")
-	b.WriteString(dimStyle.Render(fmt.Sprintf("%-3s %-26s %9s %6s %8s %4s %8s %7s %7s  %s",
-		"#", "Route", "Pay", "Miles", "Time", "Del", "$/hr", "$/mi", "$/del", "Notes")) + "\n")
+	b.WriteString(dimStyle.Render(fmt.Sprintf("%-3s %-26s %-2s %9s %6s %8s %4s %8s %7s %7s  %s",
+		"#", "Route", "MH", "Pay", "Miles", "Time", "Del", "$/hr", "$/mi", "$/del", "Notes")) + "\n")
 	for rank, i := range order {
 		r := m.routes[i]
 		label := r.Label(i + 1)
@@ -519,16 +545,35 @@ func (m model) table() string {
 		if affected[i] {
 			num += "*"
 		}
-		line := fmt.Sprintf("%-3s %-26s %9s %6.1f %8s %4d %8s %7s %7s  %s",
-			num, label, money(r.Pay), r.Miles, FormatDuration(r.Duration), r.Deliveries,
-			money(r.PerHour()), money(r.PerMile()), money(r.PerDelivery()), flags(r))
+		base := lipgloss.NewStyle()
 		switch {
-		case m.mode == modeCommand && rank == m.sel:
-			line = selStyle.Render(line)
 		case r.Fit == FitNo:
-			line = badStyle.Render(line)
+			base = badStyle
 		case rank == 0:
-			line = okStyle.Render(line)
+			base = okStyle
+		}
+		selected := m.mode == modeCommand && rank == m.sel
+		render := func(text string, red bool) string {
+			st := base
+			if red {
+				st = badStyle
+			}
+			if selected {
+				st = st.Reverse(true)
+			}
+			return st.Render(text)
+		}
+		mi, hi := indicators(r)
+		line := render(fmt.Sprintf("%-3s %-26s ", num, label), false) +
+			render(mi.text, mi.red) + render(hi.text, hi.red) +
+			render(fmt.Sprintf(" %9s %6.1f %8s %4d %8s %7s %7s  ",
+				money(r.Pay), r.Miles, FormatDuration(r.Duration), r.Deliveries,
+				money(r.PerHour()), money(r.PerMile()), money(r.PerDelivery())), false)
+		for i, n := range notes(r) {
+			if i > 0 {
+				line += render(", ", false)
+			}
+			line += render(n.text, n.red)
 		}
 		b.WriteString(line + "\n")
 	}
@@ -547,6 +592,9 @@ The rest is optional and shows up as notes when you compare.
   Multi-pickup   y or n
   Heaviest lb    flagged heavy from 50 lb
 
+In the table, M marks a multi-pickup route and H a heavy one (heaviest item
+` + fmt.Sprintf("%d", HeavyLb) + ` lb or more). H and its note turn red over ` + fmt.Sprintf("%g", RedHeavyLb) + ` lb.
+
 Routes are ranked best first. The top route is green. When two routes are
 within $` + fmt.Sprintf("%.2f", TieTolerance) + ` of each other on the ranking value, the shorter one
 ranks first and both get a *. Routes that do not
@@ -555,7 +603,8 @@ fit the vehicle are red and always rank last.
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
-  s      rank by $/hr, $/mile, $/delivery or total pay
+  s      rank by $/hr, $/mile, $/delivery, total pay, miles, duration
+         or deliveries (the last three put the fewest or shortest first)
   f      filter: show only routes shorter than a time (blank clears)
   w      save (asks for a name the first time)
   W      save as a new name    o   open a saved set

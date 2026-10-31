@@ -28,9 +28,13 @@ Pay, miles, time and deliveries are required. Tab moves between fields; Enter mo
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` change what routes are ranked by, `f` filter, `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` cycle what routes are ranked by ($/hr, $/mile, $/delivery, total pay, then miles, duration and deliveries), `f` filter, `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
+
+## Table markers
+
+The `MH` column holds a letter per trait: `M` for a multi-pickup route and `H` for a heavy one (heaviest item 50 lb or more). `H` and the "heavy" note turn red when the heaviest item is over 100 lb; that limit is `RedHeavyLb` in `route.go`.
 
 ## Filters
 
@@ -45,6 +49,7 @@ Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is ins
 ## Notes
 
 - A route marked `no` (does not fit) is shown in red and always ranks last, whatever it pays.
-- If two routes are within $0.25 of each other on the value you rank by ($/hr, $/mile, $/delivery or total pay), the shorter one ranks first and both get a `*` in the `#` column. The threshold is `TieTolerance` in `route.go`.
+- Ranking by miles, duration or deliveries puts the fewest or shortest first, and has no tie rule.
+- If two routes are within $0.25 of each other on the value you rank by ($/hr, $/mile, $/delivery or total pay; not the last three sorts), the shorter one ranks first and both get a `*` in the `#` column. The threshold is `TieTolerance` in `route.go`.
 - Apart from that, the ranking uses only the numbers. Fit, pickups and weight are shown beside each route, not scored, so a high-paying tight route still ranks first; read the notes column.
 - Weight is in pounds, as in deliverd.

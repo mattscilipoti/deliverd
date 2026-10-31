@@ -35,6 +35,10 @@ func (f Fit) String() string {
 // HeavyLb is the heaviest-item weight from which a route is flagged as heavy.
 const HeavyLb = 50
 
+// RedHeavyLb is the heaviest-item weight above which the heavy note and
+// indicator are shown in red.
+var RedHeavyLb = 100.0
+
 // Route is one candidate route to compare.
 type Route struct {
 	Pay         float64       `json:"pay"` // USD
@@ -53,6 +57,9 @@ func (r Route) PerMile() float64     { return r.Pay / r.Miles }
 func (r Route) PerDelivery() float64 { return r.Pay / float64(r.Deliveries) }
 
 func (r Route) Heavy() bool { return r.HeaviestLb >= HeavyLb }
+
+// VeryHeavy reports a heaviest item over RedHeavyLb.
+func (r Route) VeryHeavy() bool { return r.HeaviestLb > RedHeavyLb }
 
 // Label names the route by its endpoints, falling back to its position.
 func (r Route) Label(n int) string {
@@ -180,13 +187,22 @@ const (
 	SortPerMile
 	SortPerDelivery
 	SortPay
+	SortMiles
+	SortDuration
+	SortDeliveries
 	numSortKeys
 )
 
 func (k SortKey) String() string {
-	return [...]string{"$/hr", "$/mile", "$/delivery", "total pay"}[k]
+	return [...]string{"$/hr", "$/mile", "$/delivery", "total pay",
+		"miles (fewest first)", "duration (shortest first)", "deliveries (fewest first)"}[k]
 }
 
+// money reports whether k ranks by dollars, so TieTolerance applies.
+func (k SortKey) money() bool { return k <= SortPay }
+
+// value is what the routes are ranked on; higher is better. Miles, duration
+// and deliveries are negated so the fewest or shortest comes first.
 func (k SortKey) value(r Route) float64 {
 	switch k {
 	case SortPerMile:
@@ -195,6 +211,12 @@ func (k SortKey) value(r Route) float64 {
 		return r.PerDelivery()
 	case SortPay:
 		return r.Pay
+	case SortMiles:
+		return -r.Miles
+	case SortDuration:
+		return -r.Duration.Hours()
+	case SortDeliveries:
+		return -float64(r.Deliveries)
 	}
 	return r.PerHour()
 }
@@ -233,7 +255,11 @@ func Ranked(routes []Route, k SortKey, f Filter) []int {
 		if (a.Fit == FitNo) != (b.Fit == FitNo) {
 			return b.Fit == FitNo
 		}
-		if va, vb := k.value(a), k.value(b); math.Abs(va-vb) > TieTolerance {
+		va, vb := k.value(a), k.value(b)
+		if !k.money() {
+			return va > vb
+		}
+		if math.Abs(va-vb) > TieTolerance {
 			return va > vb
 		}
 		return a.Duration < b.Duration
@@ -252,6 +278,9 @@ func Ranked(routes []Route, k SortKey, f Filter) []int {
 // sits in the opposite order to what plain value ranking would give.
 func TiebreakAffected(routes []Route, order []int, k SortKey) map[int]bool {
 	out := map[int]bool{}
+	if !k.money() {
+		return out
+	}
 	for p, i := range order {
 		for _, j := range order[p+1:] {
 			a, b := routes[i], routes[j]
