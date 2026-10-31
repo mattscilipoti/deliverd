@@ -523,7 +523,7 @@ func TestCostsScreen(t *testing.T) {
 	}
 	m = press(m, tea.KeyEsc)
 	m = typeInto(m, "g")
-	if m.mode != modeCosts || m.costInputs[0].Value() != "42" {
+	if m.mode != modeCosts || m.costInputs[0].Value() != "41" {
 		t.Fatalf("mode=%v mpg=%q", m.mode, m.costInputs[0].Value())
 	}
 	m.costInputs[0].SetValue("50")
@@ -696,9 +696,24 @@ func TestCostsScreenShowsSources(t *testing.T) {
 		}
 	}
 	// The defaults quoted there must match the constants.
-	for _, want := range []string{"4.0896", "$0.76", "$0.18", " 42 ", "midpoint"} {
+	for _, want := range []string{"4.0896", "$0.76", "$0.18", " 41 ", "midpoint"} {
 		if !strings.Contains(costSources, want) {
 			t.Errorf("costSources does not mention %q; update it with the defaults", want)
 		}
+	}
+}
+
+func TestDescribeAgainstIRS(t *testing.T) {
+	s := DefaultSettings()
+	for _, b := range []CostBasis{BasisEstimate, BasisGas} {
+		s.Basis = b
+		if d := s.Describe(); !strings.Contains(d, "(against IRS $0.760/mi)") {
+			t.Errorf("%v: %q should end with the IRS comparison", b, d)
+		}
+	}
+	// On the IRS basis the rate is already the cost, so it isn't repeated.
+	s.Basis = BasisIRS
+	if d := s.Describe(); strings.Contains(d, "against") {
+		t.Errorf("IRS basis: %q should not compare the rate with itself", d)
 	}
 }

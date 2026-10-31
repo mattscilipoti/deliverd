@@ -45,10 +45,10 @@ The list starts ranked by net $/hr (`DefaultSort` in `route.go`); `s` cycles on 
 If the costs were last saved more than 3 months ago (`CostsStaleMonths` in `settings.go`), a warning shows under the set name until you open `g` and save. The built-in defaults count as saved on 2026-10-31, when they were looked up.
 
 Defaults, as of 2026-10-31:
-- **42 mpg**: EPA combined for a 2013 Prius v.
+- **41 mpg**: your own average (EPA combined for a 2013 Prius v is 42).
 - **$4.0896/gal**: AAA average regular for the Washington DC metro area.
 - **$0.76/mile**: IRS business rate for July-December 2026 (Announcement 2026-11; it was 72.5¢ from January to June).
-- **$0.18/mile wear**: not measured. It is the midpoint of two estimates that disagree for a Prius v past 150,000 miles: about 12.6¢ from AAA, RepairPal and YourMechanic figures, and about 23.8¢ from a 2021 Prius ownership-cost tool. Both include a 2.5¢ battery reserve ($2,500 OEM replacement over ~100,000 miles). Use your own service records if you have them.
+- **$0.18/mile wear**: not measured. It is the midpoint of two estimates that disagree for a Prius v past 150,000 miles: about 12.6¢ from AAA, RepairPal and YourMechanic figures, and about 23.8¢ from AAA's driving-cost calculator for a 2021 Prius (Vincentric data, 20,000 mi/yr). Both include a 2.5¢ battery reserve ($2,500 OEM replacement over ~100,000 miles). Use your own service records if you have them.
 
 The sources, the arithmetic, what is still unverified and how to refresh each number are in [COSTS.md](COSTS.md). The costs screen (`g`) shows the same sources.
 

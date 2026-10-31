@@ -49,7 +49,7 @@ func (b CostBasis) Next() CostBasis {
 // Defaults for Settings. The gas price and IRS rate go stale; edit them on the
 // costs screen (g) rather than here.
 const (
-	DefaultMPG        = 42.0   // EPA combined, 2013 Toyota Prius v (44 city / 40 highway)
+	DefaultMPG        = 41.0   // the user's own average, reported 2026-10-31 (EPA combined for a 2013 Prius v is 42)
 	DefaultGasPerGal  = 4.0896 // AAA average regular, Washington DC metro area, 2026-10-31
 	DefaultIRSPerMile = 0.76   // IRS business rate, Jul 1 - Dec 31 2026 (Announcement 2026-11)
 
@@ -151,9 +151,11 @@ func (s Settings) StaleWarning(now time.Time) string {
 func (s Settings) Describe() string {
 	switch s.Basis {
 	case BasisGas:
-		return fmt.Sprintf("Net = pay - gas ($%.2f/gal at %g mpg = $%.3f/mi)", s.GasPerGal, s.MPG, s.GasCost(1))
+		return fmt.Sprintf("Net = pay - gas ($%.2f/gal at %g mpg = $%.3f/mi) (against IRS $%.3f/mi)",
+			s.GasPerGal, s.MPG, s.GasCost(1), s.IRSPerMile)
 	case BasisEstimate:
-		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi", s.GasCost(1), s.WearPerMile, s.Cost(1))
+		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi (against IRS $%.3f/mi)",
+			s.GasCost(1), s.WearPerMile, s.Cost(1), s.IRSPerMile)
 	}
 	return fmt.Sprintf("Net = pay - IRS rate ($%.3f/mi)", s.IRSPerMile)
 }
