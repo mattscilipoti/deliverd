@@ -568,11 +568,14 @@ func flags(r Route) string {
 	return strings.Join(parts, ", ")
 }
 
-// indicators are the M (multi-pickup) and H (heavy) letters; H is red when very heavy.
+// MultiPickupMark is the symbol for a route with several pickups: three right arrows.
+const MultiPickupMark = "⇶"
+
+// indicators are the multi-pickup mark and the H (heavy) letter; H is red when very heavy.
 func indicators(r Route) (m, h note) {
 	m, h = note{text: " "}, note{text: " "}
 	if r.MultiPickup {
-		m.text = "M"
+		m.text = MultiPickupMark
 	}
 	if r.Heavy() {
 		h = note{"H", r.VeryHeavy()}
@@ -714,7 +717,7 @@ func (m model) table() string {
 		}
 		return name
 	}
-	head := fmt.Sprintf("%-3s %-26s %s %-2s", "#", "Route", "F", "MH")
+	head := fmt.Sprintf("%-3s %-26s %s %-2s", "#", "Route", "F", MultiPickupMark+"H")
 	for _, c := range cols {
 		head += fmt.Sprintf(" %*s", c.w+1, h(c.name, c.key))
 	}
@@ -803,7 +806,7 @@ The rest is optional and shows up as notes when you compare.
 Net is pay minus the driving cost for the route's miles. The IRS rate
 already includes fuel, so net uses one basis, never gas on top of the IRS rate.
 
-In the table, M marks a multi-pickup route and H a heavy one (heaviest item
+In the table, ⇶ marks a multi-pickup route and H a heavy one (heaviest item
 ` + fmt.Sprintf("%d", HeavyLb) + ` lb or more). H and its note turn red over ` + fmt.Sprintf("%g", RedHeavyLb) + ` lb.
 
 Routes are ranked best first. The top route is green. When two routes are

@@ -405,7 +405,7 @@ func TestNotesAndIndicators(t *testing.T) {
 		t.Errorf("red notes = %d, want 1", redNotes)
 	}
 	mi, hi := indicators(r)
-	if mi.text != "M" || mi.red || hi.text != "H" || !hi.red {
+	if mi.text != MultiPickupMark || mi.red || hi.text != "H" || !hi.red {
 		t.Errorf("indicators = %+v %+v", mi, hi)
 	}
 	mi, hi = indicators(Route{HeaviestLb: 60})
@@ -1024,8 +1024,8 @@ func TestFitColumnSitsBetweenRouteAndMH(t *testing.T) {
 	}
 	rows := strings.Split(m.table(), "\n")
 	head := []rune(rows[2])
-	if head[31] != 'F' || string(head[33:35]) != "MH" {
-		t.Fatalf("header = %q: want F at 31 and MH at 33", rows[2])
+	if head[31] != 'F' || string(head[33:35]) != "⇶H" {
+		t.Fatalf("header = %q: want F at 31 and ⇶H at 33", rows[2])
 	}
 	// Rows are ranked: easy, tight, unknown, then does-not-fit last.
 	for i, want := range []rune{'E', 'T', ' ', 'N'} {
@@ -1070,5 +1070,23 @@ func TestFitLettersKeepTheirColoursExceptWhenSelected(t *testing.T) {
 	}
 	if !strings.Contains(r2, orange) {
 		t.Errorf("unselected rows keep the colour: %q", r2)
+	}
+}
+
+func TestMultiPickupMarkIsOneCellAndAligned(t *testing.T) {
+	if lipgloss.Width(MultiPickupMark) != 1 || MultiPickupMark != "⇶" {
+		t.Fatalf("MultiPickupMark = %q (%d cells), want ⇶ in one cell", MultiPickupMark, lipgloss.Width(MultiPickupMark))
+	}
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = []Route{
+		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1},
+		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 1, MultiPickup: true},
+	}
+	rows := strings.Split(m.table(), "\n")
+	head := strings.TrimSuffix(rows[2], "Notes")
+	multi, _, _ := strings.Cut(rows[4], "multi-pickup")
+	if !strings.Contains(multi, MultiPickupMark) || lipgloss.Width(multi) != lipgloss.Width(head) {
+		t.Errorf("multi-pickup row is %d cells, header %d:\n%s\n%s", lipgloss.Width(multi), lipgloss.Width(head), rows[2], rows[4])
 	}
 }

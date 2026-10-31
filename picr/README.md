@@ -61,7 +61,7 @@ The `F` column shows the fit: a green `E` (easy), a yellow `T` (tight) or an ora
 A gray superscript `¹`, `²` or `³` after a value gives that route's rank among the three best in that column (`TopRoutesMarked` in `route.go`): biggest first, except fewest miles, shortest time and fewest deliveries. The marks stay put as you change the ranking, so you can see each column's leaders while sorting by something else. A route that doesn't fit is never ranked.
 
 
-The `MH` column holds a letter per trait: `M` for a multi-pickup route and `H` for a heavy one (heaviest item 50 lb or more). `H` and the "heavy" note turn red when the heaviest item is over 100 lb; that limit is `RedHeavyLb` in `route.go`.
+The `⇶H` column holds a mark per trait: `⇶` (three right arrows, `MultiPickupMark` in `tui.go`) for a multi-pickup route and `H` for a heavy one (heaviest item 50 lb or more). `H` and the "heavy" note turn red when the heaviest item is over 100 lb; that limit is `RedHeavyLb` in `route.go`.
 
 ## Filters
 
