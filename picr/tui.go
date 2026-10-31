@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -63,6 +64,7 @@ type model struct {
 	sort       SortKey
 	filter     Filter
 	settings   Settings
+	now        func() time.Time  // the clock; tests replace it
 	costInputs []textinput.Model // mpg, gas $/gal, IRS $/mile
 	costFocus  int
 	mode       mode
@@ -91,7 +93,7 @@ func routesKey(routes []Route) string { return fmt.Sprint(routes) }
 func (m model) dirty() bool { return routesKey(m.routes) != m.savedKey }
 
 func newModel(store Store) model {
-	m := model{store: store, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields)}
+	m := model{store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields)}
 	m.nameInput = textinput.New()
 	m.nameInput.Prompt = "Name: "
 	m.nameInput.CharLimit = 60
@@ -409,6 +411,7 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.err = err
 			return m, nil
 		}
+		next.UpdatedAt = m.now()
 		if err := m.store.SaveSettings(next); err != nil {
 			m.err = fmt.Errorf("couldn't save costs: %w", err)
 			return m, nil
@@ -576,7 +579,11 @@ func indicators(r Route) (m, h note) {
 func (m model) View() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("picr") + dimStyle.Render("  pick the best route") + "\n")
-	b.WriteString(dimStyle.Render(m.setLine()) + "\n\n")
+	b.WriteString(dimStyle.Render(m.setLine()) + "\n")
+	if w := m.settings.StaleWarning(m.now()); w != "" && m.mode != modeHelp && m.mode != modeCosts {
+		b.WriteString(warnStyle.Render("⚠ "+w) + "\n")
+	}
+	b.WriteString("\n")
 	switch m.mode {
 	case modeHelp:
 		b.WriteString(helpText(m.store.Dir))
@@ -663,8 +670,8 @@ func (m model) table() string {
 	}
 	b.WriteString(titleStyle.Render(title) + "\n")
 	b.WriteString(dimStyle.Render(m.settings.Describe()) + "\n")
-	b.WriteString(dimStyle.Render(fmt.Sprintf("%-3s %-26s %-2s %9s %9s %6s %8s %4s %8s %8s %7s %7s  %s",
-		"#", "Route", "MH", "Pay", "Net", "Miles", "Time", "Del", "$/hr", "Net/hr", "$/mi", "$/del", "Notes")) + "\n")
+	b.WriteString(dimStyle.Render(fmt.Sprintf("%-3s %-26s %-2s %8s %9s %9s %6s %8s %4s %8s %7s %7s  %s",
+		"#", "Route", "MH", "Net/hr", "Pay", "Net", "Miles", "Time", "Del", "$/hr", "$/mi", "$/del", "Notes")) + "\n")
 	for rank, i := range order {
 		r := m.routes[i]
 		label := r.Label(i + 1)
@@ -696,9 +703,9 @@ func (m model) table() string {
 		mi, hi := indicators(r)
 		line := render(fmt.Sprintf("%-3s %-26s ", num, label), false) +
 			render(mi.text, mi.red) + render(hi.text, hi.red) +
-			render(fmt.Sprintf(" %9s %9s %6.1f %8s %4d %8s %8s %7s %7s  ",
-				money(r.Pay), money(m.settings.Net(r)), r.Miles, FormatDuration(r.Duration), r.Deliveries,
-				money(r.PerHour()), money(m.settings.NetPerHour(r)), money(r.PerMile()), money(r.PerDelivery())), false)
+			render(fmt.Sprintf(" %8s %9s %9s %6.1f %8s %4d %8s %7s %7s  ",
+				money(m.settings.NetPerHour(r)), money(r.Pay), money(m.settings.Net(r)), r.Miles, FormatDuration(r.Duration), r.Deliveries,
+				money(r.PerHour()), money(r.PerMile()), money(r.PerDelivery())), false)
 		for i, n := range notes(r) {
 			if i > 0 {
 				line += render(", ", false)
@@ -738,7 +745,7 @@ Esc switches to command mode (a or Enter goes back to the form):
   ↑ ↓    select a route        e   edit it        d   delete it
   s      rank by $/hr, $/mile, $/delivery, total pay, miles, duration,
          deliveries (the last three put the fewest or shortest first),
-         net pay or net $/hr
+         net pay or net $/hr (the list starts on net $/hr)
   g      costs: vehicle mpg, gas price and the IRS mileage rate
   x      net pay basis: IRS rate (default) or gas only
   f      filter: show only routes shorter than a time (blank clears)
@@ -747,7 +754,8 @@ Esc switches to command mode (a or Enter goes back to the form):
   c      clear all routes      q   quit
 
 In the form, ? in an empty field (or F1) opens this help. Ctrl+C quits.
-A * after the set name means unsaved changes.
+A * after the set name means unsaved changes. A warning under the set name
+means the costs were last saved over ` + fmt.Sprint(CostsStaleMonths) + ` months ago; open g and save to clear it.
 
 Saved sets live in ` + displayDir(dir) + `
 

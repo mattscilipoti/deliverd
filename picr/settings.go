@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // CostBasis is how a route's driving cost is worked out for its net pay.
@@ -35,16 +36,26 @@ const (
 	DefaultIRSPerMile = 0.76   // IRS business rate, Jul 1 - Dec 31 2026 (Announcement 2026-11)
 )
 
+// DefaultsUpdated is when the default gas price and IRS rate above were looked up.
+var DefaultsUpdated = time.Date(2026, time.October, 31, 0, 0, 0, 0, time.UTC)
+
+// CostsStaleMonths is how long the costs can go without being saved before the
+// main screen warns that they may be out of date.
+var CostsStaleMonths = 3
+
 // Settings are the vehicle and cost numbers behind net pay.
 type Settings struct {
 	MPG        float64   `json:"mpg"`
 	GasPerGal  float64   `json:"gasPerGal"`  // USD
 	IRSPerMile float64   `json:"irsPerMile"` // USD
 	Basis      CostBasis `json:"basis"`
+	// UpdatedAt is when the numbers were last saved on the costs screen. The
+	// zero value means unknown.
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 func DefaultSettings() Settings {
-	return Settings{MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile}
+	return Settings{MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile, UpdatedAt: DefaultsUpdated}
 }
 
 // Validate rejects numbers that would break the cost maths. A zero Settings
@@ -84,6 +95,19 @@ func (s Settings) Cost(miles float64) float64 {
 func (s Settings) Net(r Route) float64 { return r.Pay - s.Cost(r.Miles) }
 
 func (s Settings) NetPerHour(r Route) float64 { return s.Net(r) / r.Duration.Hours() }
+
+// StaleWarning returns a warning when the costs were last saved more than
+// CostsStaleMonths before now, or have no date; otherwise "".
+func (s Settings) StaleWarning(now time.Time) string {
+	if s.UpdatedAt.IsZero() {
+		return "Costs have no update date. Check gas and the IRS rate (g), then save."
+	}
+	if now.After(s.UpdatedAt.AddDate(0, CostsStaleMonths, 0)) {
+		return fmt.Sprintf("Costs last updated %s, over %d months ago. Check gas and the IRS rate (g), then save.",
+			s.UpdatedAt.Format("2006-01-02"), CostsStaleMonths)
+	}
+	return ""
+}
 
 // Describe says how net pay is worked out, for the table.
 func (s Settings) Describe() string {

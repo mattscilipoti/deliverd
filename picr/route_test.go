@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -556,5 +557,89 @@ func TestBasisToggle(t *testing.T) {
 	}
 	if again := newModel(Store{Dir: dir}); again.settings.Basis != BasisGas {
 		t.Error("basis was not saved")
+	}
+}
+
+func TestDefaultSortIsNetPerHour(t *testing.T) {
+	if m := newModel(Store{}); m.sort != SortNetPerHour {
+		t.Errorf("sort = %v, want net $/hr", m.sort)
+	}
+}
+
+func TestStaleWarning(t *testing.T) {
+	updated := time.Date(2026, time.July, 15, 0, 0, 0, 0, time.UTC)
+	s := Settings{UpdatedAt: updated}
+	for _, c := range []struct {
+		now   time.Time
+		stale bool
+	}{
+		{updated.AddDate(0, 0, 30), false},
+		{updated.AddDate(0, 3, 0), false}, // exactly three months is still fine
+		{updated.AddDate(0, 3, 1), true},
+		{updated.AddDate(1, 0, 0), true},
+	} {
+		if got := s.StaleWarning(c.now) != ""; got != c.stale {
+			t.Errorf("now %v: stale = %v, want %v", c.now.Format("2006-01-02"), got, c.stale)
+		}
+	}
+	if (Settings{}).StaleWarning(updated) == "" {
+		t.Error("costs with no date should warn")
+	}
+	old := CostsStaleMonths
+	defer func() { CostsStaleMonths = old }()
+	CostsStaleMonths = 1
+	if s.StaleWarning(updated.AddDate(0, 2, 0)) == "" {
+		t.Error("the months variable should be honored")
+	}
+}
+
+func TestStaleWarningShownAndClearedBySaving(t *testing.T) {
+	dir := t.TempDir()
+	old := Settings{MPG: 42, GasPerGal: 3, IRSPerMile: 0.7, UpdatedAt: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)}
+	if err := (Store{Dir: dir}).SaveSettings(old); err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(Store{Dir: dir})
+	m.now = func() time.Time { return time.Date(2026, time.October, 31, 0, 0, 0, 0, time.UTC) }
+	if !strings.Contains(m.View(), "Costs last updated 2026-01-01") {
+		t.Fatalf("expected a stale warning in:\n%s", m.View())
+	}
+	// Toggling the basis is not an update of the numbers.
+	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "x")
+	if !m.settings.UpdatedAt.Equal(old.UpdatedAt) {
+		t.Error("x should not change the costs date")
+	}
+	// Saving the costs screen is.
+	m = typeInto(m, "g")
+	m = press(m, tea.KeyEnter)
+	m = press(m, tea.KeyEnter)
+	m = press(m, tea.KeyEnter)
+	if m.err != nil || strings.Contains(m.View(), "Costs last updated") {
+		t.Errorf("err=%v; the warning should clear after saving:\n%s", m.err, m.View())
+	}
+	if again := newModel(Store{Dir: dir}); again.settings.UpdatedAt.Year() != 2026 || again.settings.UpdatedAt.Month() != time.October {
+		t.Errorf("saved date = %v", again.settings.UpdatedAt)
+	}
+}
+
+func TestFreshDefaultsDoNotWarn(t *testing.T) {
+	m := newModel(Store{})
+	m.now = func() time.Time { return DefaultsUpdated.AddDate(0, 1, 0) }
+	if strings.Contains(m.View(), "⚠") {
+		t.Error("defaults a month old should not warn")
+	}
+	m.now = func() time.Time { return DefaultsUpdated.AddDate(0, 4, 0) }
+	if !strings.Contains(m.View(), "⚠") {
+		t.Error("defaults four months old should warn")
+	}
+}
+
+func TestNetPerHourColumnComesBeforePay(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{{Pay: 60, Miles: 30, Duration: time.Hour, Deliveries: 1}}
+	header := strings.Split(m.table(), "\n")[2]
+	if strings.Index(header, "Net/hr") > strings.Index(header, "Pay") || strings.Count(header, "Net/hr") != 1 {
+		t.Errorf("header = %q, want Net/hr once, before Pay", header)
 	}
 }

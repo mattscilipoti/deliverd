@@ -39,7 +39,9 @@ Each route shows **Net** (pay minus the cost of driving its miles) and **Net/hr*
 - **IRS rate** (default): miles × the IRS business rate. The rate already includes fuel, so gas is not added on top.
 - **Gas only**: miles ÷ mpg × the gas price.
 
-`s` can rank by net pay or net $/hr (the last two sort options). Costs are saved in `.settings.json` in the saved-sets folder, which is not listed as a set.
+The list starts ranked by net $/hr (`DefaultSort` in `route.go`); `s` cycles on from there. Net pay and net $/hr are the last two sort options. Costs are saved in `.settings.json` in the saved-sets folder, which is not listed as a set, along with the date you last saved them on the costs screen (switching the basis with `x` does not change that date).
+
+If the costs were last saved more than 3 months ago (`CostsStaleMonths` in `settings.go`), a warning shows under the set name until you open `g` and save. The built-in defaults count as saved on 2026-10-31, when they were looked up.
 
 Defaults, as of 2026-10-31: 42 mpg (EPA combined for a 2013 Prius v), $4.0896/gal (AAA average regular for the Washington DC metro area) and $0.76/mile (IRS business rate for July-December 2026, Announcement 2026-11; it was 72.5¢ from January to June). The gas price and the IRS rate change, so update them on the costs screen. picr does not fetch prices itself.
 

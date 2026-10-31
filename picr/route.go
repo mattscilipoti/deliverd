@@ -195,6 +195,9 @@ const (
 	numSortKeys
 )
 
+// DefaultSort is what the list is ranked by on startup.
+const DefaultSort = SortNetPerHour
+
 func (k SortKey) String() string {
 	return [...]string{"$/hr", "$/mile", "$/delivery", "total pay",
 		"miles (fewest first)", "duration (shortest first)", "deliveries (fewest first)", "net pay", "net $/hr"}[k]
