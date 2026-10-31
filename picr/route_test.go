@@ -689,14 +689,14 @@ func TestNetPerHourColumnComesBeforePay(t *testing.T) {
 func TestCostsScreenShowsSources(t *testing.T) {
 	m := newModel(Store{})
 	m.beginCosts()
-	v := m.costsView()
-	for _, want := range []string{"gasprices.aaa.com", "irs.gov", "RepairPal", "COSTS.md", "unverified"} {
+	v := strings.ToLower(m.costsView())
+	for _, want := range []string{"gasprices.aaa.com", "irs.gov", "repairpal", "costs.md", "unverified", "not measured"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("costs screen is missing %q", want)
 		}
 	}
 	// The defaults quoted there must match the constants.
-	for _, want := range []string{"4.0896", "$0.76", "$0.12", " 42 "} {
+	for _, want := range []string{"4.0896", "$0.76", "$0.18", " 42 ", "midpoint"} {
 		if !strings.Contains(costSources, want) {
 			t.Errorf("costSources does not mention %q; update it with the defaults", want)
 		}

@@ -55,15 +55,16 @@ const (
 
 	// DefaultWearPerMile is a rough allowance for a 2013 Prius v past 150,000
 	// miles, not counting fuel, insurance or registration (those don't change
-	// with the route) or depreciation. Built two ways, both near 12-13 cents:
-	//   - AAA 2025 maintenance, repair and tires averages 11.04 c/mi for new
-	//     cars in their first 75,000 miles, plus about 3 c/mi for the hybrid
-	//     battery ($3,000 midpoint of $1,500-$4,500 over ~100,000 miles).
-	//   - RepairPal's $437/yr Prius v repairs and YourMechanic's $736/yr
-	//     maintenance, at 15,000 mi/yr, plus tires (~$650 a set per ~45,000 mi)
-	//     and the same battery reserve.
+	// with the route) or depreciation. Two estimates disagreed, so this is
+	// their midpoint, not a measured figure (details in COSTS.md):
+	//   - low, about 12.6 c/mi: AAA 2025 maintenance, repair and tires (11.04
+	//     c/mi, new cars) and a RepairPal + YourMechanic + tires build-up (9.2
+	//     c/mi), averaged, plus 2.5 c/mi battery reserve ($2,500 OEM over ~100,000 mi).
+	//   - high, about 23.8 c/mi: a 2021 Prius ownership-cost tool the user found,
+	//     $4,254/yr maintenance and repair at ~20,000 mi/yr = 21.3 c/mi, plus the
+	//     same battery reserve.
 	// Replace it with your own service records.
-	DefaultWearPerMile = 0.12
+	DefaultWearPerMile = 0.18
 )
 
 // DefaultsUpdated is when the default gas price and IRS rate above were looked up.

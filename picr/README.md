@@ -48,7 +48,7 @@ Defaults, as of 2026-10-31:
 - **42 mpg**: EPA combined for a 2013 Prius v.
 - **$4.0896/gal**: AAA average regular for the Washington DC metro area.
 - **$0.76/mile**: IRS business rate for July-December 2026 (Announcement 2026-11; it was 72.5¢ from January to June).
-- **$0.12/mile wear**: a rough figure for a Prius v past 150,000 miles. AAA's 2025 maintenance, repair and tires average is 11.04¢/mile for new cars in their first 75,000 miles, and a hybrid battery reserve adds about 3¢ ($3,000 over ~100,000 miles). Built bottom-up from RepairPal's $437/yr Prius v repairs, YourMechanic's $736/yr maintenance and tires, it lands at about 12¢. Treat it as a starting point and use your own service records if you have them.
+- **$0.18/mile wear**: not measured. It is the midpoint of two estimates that disagree for a Prius v past 150,000 miles: about 12.6¢ from AAA, RepairPal and YourMechanic figures, and about 23.8¢ from a 2021 Prius ownership-cost tool. Both include a 2.5¢ battery reserve ($2,500 OEM replacement over ~100,000 miles). Use your own service records if you have them.
 
 The sources, the arithmetic, what is still unverified and how to refresh each number are in [COSTS.md](COSTS.md). The costs screen (`g`) shows the same sources.
 

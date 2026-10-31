@@ -7,32 +7,35 @@ Defaults looked up **2026-10-31**. picr warns when saved costs are over `CostsSt
 | Gas price | $4.0896/gal | AAA, average regular, **Washington (entire metro area)** row at <https://gasprices.aaa.com/?state=DC>. DC alone was $4.2824 the same day. | Fetch the page; it works. |
 | IRS rate | $0.76/mi | IRS business standard mileage rate, July 1 - Dec 31 2026, [Announcement 2026-11](https://www.irs.gov/tax-professionals/standard-mileage-rates). It was 72.5¢ for Jan - Jun (Notice 2026-10). The July raise was attributed to fuel prices. | The rate is reset each January and sometimes mid-year. Check the IRS page. I confirmed 76¢ through search summaries of IRS pages, not by reading the page itself. |
 | MPG | 42 | EPA combined (44 city / 40 highway) for the 2013 Prius v, from memory. **Not re-checked online.** | <https://www.fueleconomy.gov>, or better, the user's own fill-up numbers. |
-| Wear | $0.12/mi | **My estimate.** See below. | The user's own service records beat all of this. |
+| Wear | $0.18/mi | **Not measured: the midpoint of two disagreeing estimates.** See below. | The user's own service records beat all of this. |
 
-## How the $0.12/mile wear estimate was built
+## How the $0.18/mile wear default was built
 
-For a 2013 Prius v past 150,000 miles. It covers maintenance, repairs, tires and a hybrid battery reserve. It leaves out fuel (counted separately), insurance and registration (fixed costs that don't change with the route) and depreciation.
+For a 2013 Prius v past 150,000 miles: maintenance, repairs, tires and a hybrid battery reserve. It leaves out fuel (counted separately), insurance and registration (fixed costs that don't change with the route) and depreciation.
 
-Top-down:
-- AAA's 2025 *Your Driving Costs* puts maintenance, repair and tires at **11.04¢/mi**, a weighted average across vehicle categories, for **new** cars over their first five years and 75,000 miles. An older car costs more to repair; a Prius spends less on brakes.
-- Add about **3¢/mi** for the hybrid battery: $3,000 (midpoint of $1,500 - $4,500) over about 100,000 miles.
-- That gives about 13-14¢ with the AAA anchor, 12-13¢ with a hybrid-category figure.
+Two estimates disagree, and the user asked to **split the difference** (their rule: average conflicting sources after discarding crazy outliers; neither seemed crazy), so the default is their midpoint. All figures are cents per mile.
 
-Bottom-up, at 15,000 mi/yr:
-- Repairs: [RepairPal](https://www.repairpal.com/toyota/prius-v) lists the Prius v at **$437/yr** (unscheduled repairs, all ages) = 2.9¢/mi.
-- Maintenance: [YourMechanic](https://YourMechanic.com/estimates/toyota/prius-v) estimates **$736/yr** = 4.9¢/mi. This may overlap with the repairs figure; the two use different methods.
-- Tires: roughly $650 a set per 45,000 miles = 1.4¢/mi. **My assumption**, not looked up.
-- Battery: 3¢/mi as above.
-- Total: about 12¢/mi.
+**Battery reserve (both estimates), 2.5¢:** the user's quotes are $2,500 OEM and $1,500 third-party. I used OEM, spread over an assumed ~100,000 more miles ($1,500 would be 1.5¢). The life is a guess.
 
-Rounded to $0.12.
+**Low estimate, about 12.6¢:**
+- AAA's 2025 *Your Driving Costs* puts maintenance, repair and tires at **11.04¢**, a weighted average across vehicle categories for **new** cars over five years and 75,000 miles. An older car costs more to repair; a Prius spends less on brakes. + 2.5¢ battery = 13.5¢.
+- Build-up at 15,000 mi/yr: [RepairPal](https://www.repairpal.com/toyota/prius-v) $437/yr repairs (2.9¢) + [YourMechanic](https://YourMechanic.com/estimates/toyota/prius-v) $736/yr maintenance (4.9¢, may overlap the repairs figure) + tires about $650 a set per 45,000 miles (1.4¢, **my assumption**) = 9.2¢. + 2.5¢ battery = 11.7¢.
+- Average of those two: **about 12.6¢**.
+
+**High estimate, about 23.8¢:** the user pasted a cost summary for a **2021** Prius (tool not named): per year fuel $1,716.80, MaintRepair $4,254.40, depreciation $2,535.40, insurance $1,113.60, fees & taxes $416.00, finance $640.00; total $10,676.20 a year, $0.53/mile, $53,381 over five years. Those totals only work at about **20,000 miles a year** (my inference). MaintRepair is then **21.3¢/mi**. + 2.5¢ battery (assuming the tool's line excludes it) = 23.8¢. The user expects a 2013 to run somewhat higher. That line is nearly twice AAA's and many times RepairPal's repair figure, so it may be priced at dealer rates; it was not treated as an outlier.
+
+**Midpoint:** (12.6 + 23.8) / 2 = 18.2¢, rounded to **$0.18**.
+
+The same tool's other lines are fixed ownership costs and are not used. Its fuel line, 8.6¢/mi, is a cross-check on the 9.7¢ picr computes from mpg and gas price.
 
 ## What is shaky
 
 - **AAA hybrid-category figure: not verified.** A search summary said 9.75¢/mi for hybrids but flagged that older AAA brochures disagree. The fact sheet PDF (<https://newsroom.aaa.com/wp-content/uploads/2025/09/UPDATE-AAA-Fact-Sheet-Your-Driving-Cost-9.2025-1.pdf>) is image-only to WebFetch, and <https://exchange.aaa.com/automotive/aaas-your-driving-costs> keeps its category table in an image dated 2022. **Ask the user to open the AAA brochure/calculator (<https://www.aaa.com/autorepair/drivingcosts>) and read the hybrid maintenance, repair and tires cents/mile.**
-- **Battery cost and life** come from low-quality content pages (mechanicbase, J.D. Power, blogs): $1,500-$2,000 refurbished, $2,500-$5,000 new, 100,000-200,000 miles of life. Rough. A quote from a hybrid shop for the user's car is better.
+- **Battery cost** is the user's own quotes ($2,500 OEM, $1,500 third-party). The **~100,000 miles of remaining life** is a guess; web pages said 100,000-200,000 miles total, from low-quality sources.
+- **The 2021 tool** is unnamed, its mileage assumption is inferred, and it is for a newer car. Its maintenance line is the main reason the default is as high as it is.
+- **The default is a midpoint, not a measurement.** The user's actual maintenance, repair and tire spend per mile over the last year or two would replace it. **Ask the user for it.**
 - **Tires** is an assumption.
-- **Annual mileage** of 15,000 is AAA's convention. A gig driver may do more, which makes fixed-ish costs per mile lower.
+- **Annual mileage:** 15,000 for the low estimate (AAA's convention), about 20,000 for the high one (inferred). A gig driver may do more, which makes fixed-ish costs per mile lower.
 
 ## Why three bases
 
