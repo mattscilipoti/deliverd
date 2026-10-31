@@ -190,20 +190,28 @@ const (
 	SortMiles
 	SortDuration
 	SortDeliveries
+	SortNet
+	SortNetPerHour
 	numSortKeys
 )
 
 func (k SortKey) String() string {
 	return [...]string{"$/hr", "$/mile", "$/delivery", "total pay",
-		"miles (fewest first)", "duration (shortest first)", "deliveries (fewest first)"}[k]
+		"miles (fewest first)", "duration (shortest first)", "deliveries (fewest first)", "net pay", "net $/hr"}[k]
 }
 
 // money reports whether k ranks by dollars, so TieTolerance applies.
-func (k SortKey) money() bool { return k <= SortPay }
+func (k SortKey) money() bool {
+	switch k {
+	case SortMiles, SortDuration, SortDeliveries:
+		return false
+	}
+	return true
+}
 
-// value is what the routes are ranked on; higher is better. Miles, duration
+// value is what the routes are ranked on, with s for net pay; higher is better. Miles, duration
 // and deliveries are negated so the fewest or shortest comes first.
-func (k SortKey) value(r Route) float64 {
+func (k SortKey) value(r Route, s Settings) float64 {
 	switch k {
 	case SortPerMile:
 		return r.PerMile()
@@ -211,6 +219,10 @@ func (k SortKey) value(r Route) float64 {
 		return r.PerDelivery()
 	case SortPay:
 		return r.Pay
+	case SortNet:
+		return s.Net(r)
+	case SortNetPerHour:
+		return s.NetPerHour(r)
 	case SortMiles:
 		return -r.Miles
 	case SortDuration:
@@ -244,7 +256,7 @@ var TieTolerance = 0.25
 // Ranked returns indexes into routes that pass f, best first by k. Routes
 // whose values are within TieTolerance are ordered shortest time first, and
 // routes that don't fit the vehicle come last. Ties keep entry order.
-func Ranked(routes []Route, k SortKey, f Filter) []int {
+func Ranked(routes []Route, k SortKey, f Filter, s Settings) []int {
 	var idx []int
 	for i, r := range routes {
 		if f.Match(r) {
@@ -255,7 +267,7 @@ func Ranked(routes []Route, k SortKey, f Filter) []int {
 		if (a.Fit == FitNo) != (b.Fit == FitNo) {
 			return b.Fit == FitNo
 		}
-		va, vb := k.value(a), k.value(b)
+		va, vb := k.value(a, s), k.value(b, s)
 		if !k.money() {
 			return va > vb
 		}
@@ -276,7 +288,7 @@ func Ranked(routes []Route, k SortKey, f Filter) []int {
 // TiebreakAffected reports which routes in order (indexes into routes) were
 // ranked differently because of the TieTolerance rule: those in a pair that
 // sits in the opposite order to what plain value ranking would give.
-func TiebreakAffected(routes []Route, order []int, k SortKey) map[int]bool {
+func TiebreakAffected(routes []Route, order []int, k SortKey, s Settings) map[int]bool {
 	out := map[int]bool{}
 	if !k.money() {
 		return out
@@ -287,7 +299,7 @@ func TiebreakAffected(routes []Route, order []int, k SortKey) map[int]bool {
 			if (a.Fit == FitNo) != (b.Fit == FitNo) {
 				continue
 			}
-			va, vb := k.value(a), k.value(b)
+			va, vb := k.value(a, s), k.value(b, s)
 			// i is ahead of j; plain ranking would put j first if it is worth
 			// more, or, when equal, if it was entered earlier.
 			if vb > va || (vb == va && j < i) {

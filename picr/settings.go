@@ -1,0 +1,147 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+)
+
+// CostBasis is how a route's driving cost is worked out for its net pay.
+type CostBasis int
+
+const (
+	// BasisIRS charges the IRS standard mileage rate per mile. It already
+	// covers fuel, so it is not added to the gas cost.
+	BasisIRS CostBasis = iota
+	// BasisGas charges only the fuel: miles / MPG * price per gallon.
+	BasisGas
+)
+
+func (b CostBasis) String() string {
+	if b == BasisGas {
+		return "gas only"
+	}
+	return "IRS rate"
+}
+
+// Defaults for Settings. The gas price and IRS rate go stale; edit them on the
+// costs screen (g) rather than here.
+const (
+	DefaultMPG        = 42.0   // EPA combined, 2013 Toyota Prius v (44 city / 40 highway)
+	DefaultGasPerGal  = 4.0896 // AAA average regular, Washington DC metro area, 2026-10-31
+	DefaultIRSPerMile = 0.76   // IRS business rate, Jul 1 - Dec 31 2026 (Announcement 2026-11)
+)
+
+// Settings are the vehicle and cost numbers behind net pay.
+type Settings struct {
+	MPG        float64   `json:"mpg"`
+	GasPerGal  float64   `json:"gasPerGal"`  // USD
+	IRSPerMile float64   `json:"irsPerMile"` // USD
+	Basis      CostBasis `json:"basis"`
+}
+
+func DefaultSettings() Settings {
+	return Settings{MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile}
+}
+
+// Validate rejects numbers that would break the cost maths. A zero Settings
+// (no costs) is not valid for saving but is fine as "no costs" in tests.
+func (s Settings) Validate() error {
+	for _, v := range []float64{s.MPG, s.GasPerGal, s.IRSPerMile} {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return errors.New("settings must be non-negative numbers")
+		}
+	}
+	if s.MPG <= 0 {
+		return errors.New("mpg must be more than zero")
+	}
+	if s.Basis != BasisIRS && s.Basis != BasisGas {
+		return errors.New("unknown cost basis")
+	}
+	return nil
+}
+
+func (s Settings) GasCost(miles float64) float64 {
+	if s.MPG <= 0 {
+		return 0
+	}
+	return miles / s.MPG * s.GasPerGal
+}
+
+func (s Settings) IRSCost(miles float64) float64 { return miles * s.IRSPerMile }
+
+// Cost is the driving cost of miles on the chosen basis.
+func (s Settings) Cost(miles float64) float64 {
+	if s.Basis == BasisGas {
+		return s.GasCost(miles)
+	}
+	return s.IRSCost(miles)
+}
+
+func (s Settings) Net(r Route) float64 { return r.Pay - s.Cost(r.Miles) }
+
+func (s Settings) NetPerHour(r Route) float64 { return s.Net(r) / r.Duration.Hours() }
+
+// Describe says how net pay is worked out, for the table.
+func (s Settings) Describe() string {
+	if s.Basis == BasisGas {
+		return fmt.Sprintf("Net = pay - gas ($%.2f/gal at %g mpg = $%.3f/mi)", s.GasPerGal, s.MPG, s.GasCost(1))
+	}
+	return fmt.Sprintf("Net = pay - IRS rate ($%.3f/mi)", s.IRSPerMile)
+}
+
+// settingsFile starts with a dot so List never offers it as a saved set.
+const settingsFile = ".settings.json"
+
+func (s Store) settingsPath() string { return filepath.Join(s.Dir, settingsFile) }
+
+// LoadSettings returns the saved settings, or the defaults if none are saved.
+func (s Store) LoadSettings() (Settings, error) {
+	if s.Dir == "" {
+		return DefaultSettings(), nil
+	}
+	data, err := os.ReadFile(s.settingsPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return DefaultSettings(), nil
+	}
+	if err != nil {
+		return DefaultSettings(), err
+	}
+	var set Settings
+	if err := json.Unmarshal(data, &set); err != nil {
+		return DefaultSettings(), fmt.Errorf("%s is not valid: %w", settingsFile, err)
+	}
+	if err := set.Validate(); err != nil {
+		return DefaultSettings(), fmt.Errorf("%s: %w", settingsFile, err)
+	}
+	return set, nil
+}
+
+func (s Store) SaveSettings(set Settings) error {
+	if s.Dir == "" {
+		return errors.New("saving is unavailable: no config directory (use -dir)")
+	}
+	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(set, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(s.Dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), s.settingsPath())
+}

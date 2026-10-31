@@ -52,22 +52,26 @@ const (
 	modeCommand             // inputs blurred; single-key commands active
 	modeSave                // typing a name to save the routes under
 	modeFilter              // typing the longest route time to show
+	modeCosts               // editing mpg, gas price and the IRS rate
 	modeOpen                // choosing a saved set to open
 	modeConfirm             // waiting for y/n
 	modeHelp                // showing the ? screen
 )
 
 type model struct {
-	routes  []Route
-	sort    SortKey
-	filter  Filter
-	mode    mode
-	inputs  []textinput.Model
-	focus   int
-	sel     int // selected row in ranked order
-	editing int // index into routes of the route being edited, or -1
-	err     error
-	status  string
+	routes     []Route
+	sort       SortKey
+	filter     Filter
+	settings   Settings
+	costInputs []textinput.Model // mpg, gas $/gal, IRS $/mile
+	costFocus  int
+	mode       mode
+	inputs     []textinput.Model
+	focus      int
+	sel        int // selected row in ranked order
+	editing    int // index into routes of the route being edited, or -1
+	err        error
+	status     string
 
 	store         Store
 	setName       string // saved set currently open, or ""
@@ -92,6 +96,11 @@ func newModel(store Store) model {
 	m.nameInput.Prompt = "Name: "
 	m.nameInput.CharLimit = 60
 	m.nameInput.Width = 30
+	m.costInputs = newCostInputs()
+	var err error
+	if m.settings, err = store.LoadSettings(); err != nil {
+		m.status = "using default costs: " + err.Error()
+	}
 	m.filterInput = textinput.New()
 	m.filterInput.Prompt = "Show routes shorter than: "
 	m.filterInput.Placeholder = "1h:30m, 5 39 or 90m (blank clears)"
@@ -107,6 +116,19 @@ func newModel(store Store) model {
 	}
 	m.inputs[fPay].Focus()
 	return m
+}
+
+func newCostInputs() []textinput.Model {
+	labels := []string{"Vehicle mpg", "Gas $/gallon", "IRS rate $/mile"}
+	in := make([]textinput.Model, len(labels))
+	for i, l := range labels {
+		t := textinput.New()
+		t.Prompt = fmt.Sprintf("%-16s", l)
+		t.CharLimit = 10
+		t.Width = 10
+		in[i] = t
+	}
+	return in
 }
 
 func (m model) Init() tea.Cmd { return textinput.Blink }
@@ -216,6 +238,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateSave(key)
 	case modeFilter:
 		return m.updateFilter(key)
+	case modeCosts:
+		return m.updateCosts(key)
 	case modeOpen:
 		return m.updateOpen(key)
 	case modeCommand:
@@ -335,8 +359,93 @@ func (m model) updateFilter(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m *model) beginCosts() {
+	m.mode = modeCosts
+	m.err = nil
+	m.fillCosts(m.settings)
+	m.costFocus = 0
+}
+
+func (m *model) fillCosts(s Settings) {
+	for i, v := range []float64{s.MPG, s.GasPerGal, s.IRSPerMile} {
+		m.costInputs[i].SetValue(strconv.FormatFloat(v, 'f', -1, 64))
+		m.costInputs[i].CursorEnd()
+	}
+}
+
+func (m *model) focusCost(i int) tea.Cmd {
+	m.costInputs[m.costFocus].Blur()
+	m.costFocus = (i + len(m.costInputs)) % len(m.costInputs)
+	return m.costInputs[m.costFocus].Focus()
+}
+
+func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch key.String() {
+	case "esc":
+		m.err = nil
+		m.costInputs[m.costFocus].Blur()
+		m.enterCommandMode()
+		return m, nil
+	case "ctrl+r":
+		m.fillCosts(Settings{MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile})
+		return m, nil
+	case "tab", "down":
+		return m, m.focusCost(m.costFocus + 1)
+	case "shift+tab", "up":
+		return m, m.focusCost(m.costFocus - 1)
+	case "enter":
+		if m.costFocus < len(m.costInputs)-1 {
+			return m, m.focusCost(m.costFocus + 1)
+		}
+		next := m.settings
+		var err error
+		for i, dst := range []*float64{&next.MPG, &next.GasPerGal, &next.IRSPerMile} {
+			if *dst, err = ParseNumber(m.costInputs[i].Value(), strings.ToLower(strings.TrimSpace(m.costInputs[i].Prompt))); err != nil {
+				m.err = err
+				return m, nil
+			}
+		}
+		if err := next.Validate(); err != nil {
+			m.err = err
+			return m, nil
+		}
+		if err := m.store.SaveSettings(next); err != nil {
+			m.err = fmt.Errorf("couldn't save costs: %w", err)
+			return m, nil
+		}
+		m.settings, m.err = next, nil
+		m.costInputs[m.costFocus].Blur()
+		m.status = "Costs saved"
+		m.enterCommandMode()
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.costInputs[m.costFocus], cmd = m.costInputs[m.costFocus].Update(key)
+	return m, cmd
+}
+
+func (m model) costsView() string {
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("Costs") + "\n\n")
+	for _, in := range m.costInputs {
+		b.WriteString(in.View() + "\n")
+	}
+	if m.err != nil {
+		b.WriteString("\n" + badStyle.Render(m.err.Error()) + "\n")
+	} else {
+		b.WriteString("\n")
+	}
+	b.WriteString(dimStyle.Render(fmt.Sprintf(
+		"Defaults: %g mpg (EPA combined, 2013 Prius v), $%.2f/gal (AAA, DC metro average,\n"+
+			"2026-10-31), $%.2f/mile (IRS business rate, Jul-Dec 2026). Gas prices and the IRS\n"+
+			"rate change: update them here. The IRS rate already includes fuel, so net pay\n"+
+			"uses one or the other; x switches (now: %s).",
+		DefaultMPG, DefaultGasPerGal, DefaultIRSPerMile, m.settings.Basis)) + "\n")
+	return b.String()
+}
+
 func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
-	order := Ranked(m.routes, m.sort, m.filter)
+	order := Ranked(m.routes, m.sort, m.filter, m.settings)
 	switch key.String() {
 	case "up", "k":
 		if m.sel > 0 {
@@ -382,6 +491,15 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.filterInput.CursorEnd()
 		return m, m.filterInput.Focus()
+	case "g":
+		m.beginCosts()
+		return m, m.costInputs[m.costFocus].Focus()
+	case "x":
+		m.settings.Basis = 1 - m.settings.Basis
+		m.status = "Net pay uses the " + m.settings.Basis.String()
+		if err := m.store.SaveSettings(m.settings); err != nil {
+			m.err = err
+		}
 	case "w":
 		m.saveCurrent()
 	case "W":
@@ -402,7 +520,12 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func money(f float64) string { return fmt.Sprintf("$%.2f", f) }
+func money(f float64) string {
+	if f < 0 {
+		return fmt.Sprintf("-$%.2f", -f)
+	}
+	return fmt.Sprintf("$%.2f", f)
+}
 
 // note is one piece of a route's notes; red pieces stand out in any row.
 type note struct {
@@ -461,6 +584,10 @@ func (m model) View() string {
 	case modeOpen:
 		b.WriteString(m.openView())
 		return b.String()
+	case modeCosts:
+		b.WriteString(m.costsView())
+		b.WriteString("\n" + m.footer() + "\n")
+		return b.String()
 	}
 	for i, in := range m.inputs {
 		b.WriteString(in.View() + "\n")
@@ -494,8 +621,10 @@ func (m model) footer() string {
 		return m.nameInput.View() + "\n" + dimStyle.Render("Enter save  Esc cancel")
 	case modeFilter:
 		return m.filterInput.View() + "\n" + dimStyle.Render("Enter apply  Esc cancel")
+	case modeCosts:
+		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+R defaults  Esc cancel")
 	case modeCommand:
-		return two("↑↓ select  e edit  d delete  a add route  s sort  f filter",
+		return two("↑↓ select  e edit  d delete  a add route  s sort  f filter  g costs  x net basis",
 			"w save  W save as  o open  c clear  ? help  q quit")
 	}
 	return two("Tab/↓ next field  Shift+Tab/↑ back  Enter add (once past Deliveries)",
@@ -521,20 +650,21 @@ func (m model) table() string {
 	if len(m.routes) == 0 {
 		return dimStyle.Render("No routes yet. Enter one above to compare.") + "\n"
 	}
-	order := Ranked(m.routes, m.sort, m.filter)
+	order := Ranked(m.routes, m.sort, m.filter, m.settings)
 	if len(order) == 0 {
 		return warnStyle.Render(fmt.Sprintf("All %d routes are hidden by the filter (%s). Press f to change it.",
 			len(m.routes), m.filter)) + "\n"
 	}
-	affected := TiebreakAffected(m.routes, order, m.sort)
+	affected := TiebreakAffected(m.routes, order, m.sort, m.settings)
 	var b strings.Builder
 	title := fmt.Sprintf("Ranked by %s", m.sort)
 	if hidden := len(m.routes) - len(order); hidden > 0 {
 		title += fmt.Sprintf(" (%d hidden by filter)", hidden)
 	}
 	b.WriteString(titleStyle.Render(title) + "\n")
-	b.WriteString(dimStyle.Render(fmt.Sprintf("%-3s %-26s %-2s %9s %6s %8s %4s %8s %7s %7s  %s",
-		"#", "Route", "MH", "Pay", "Miles", "Time", "Del", "$/hr", "$/mi", "$/del", "Notes")) + "\n")
+	b.WriteString(dimStyle.Render(m.settings.Describe()) + "\n")
+	b.WriteString(dimStyle.Render(fmt.Sprintf("%-3s %-26s %-2s %9s %9s %6s %8s %4s %8s %8s %7s %7s  %s",
+		"#", "Route", "MH", "Pay", "Net", "Miles", "Time", "Del", "$/hr", "Net/hr", "$/mi", "$/del", "Notes")) + "\n")
 	for rank, i := range order {
 		r := m.routes[i]
 		label := r.Label(i + 1)
@@ -566,9 +696,9 @@ func (m model) table() string {
 		mi, hi := indicators(r)
 		line := render(fmt.Sprintf("%-3s %-26s ", num, label), false) +
 			render(mi.text, mi.red) + render(hi.text, hi.red) +
-			render(fmt.Sprintf(" %9s %6.1f %8s %4d %8s %7s %7s  ",
-				money(r.Pay), r.Miles, FormatDuration(r.Duration), r.Deliveries,
-				money(r.PerHour()), money(r.PerMile()), money(r.PerDelivery())), false)
+			render(fmt.Sprintf(" %9s %9s %6.1f %8s %4d %8s %8s %7s %7s  ",
+				money(r.Pay), money(m.settings.Net(r)), r.Miles, FormatDuration(r.Duration), r.Deliveries,
+				money(r.PerHour()), money(m.settings.NetPerHour(r)), money(r.PerMile()), money(r.PerDelivery())), false)
 		for i, n := range notes(r) {
 			if i > 0 {
 				line += render(", ", false)
@@ -592,6 +722,9 @@ The rest is optional and shows up as notes when you compare.
   Multi-pickup   y or n
   Heaviest lb    flagged heavy from 50 lb
 
+Net is pay minus the driving cost for the route's miles. The IRS rate
+already includes fuel, so net uses the IRS rate or the gas cost, not both.
+
 In the table, M marks a multi-pickup route and H a heavy one (heaviest item
 ` + fmt.Sprintf("%d", HeavyLb) + ` lb or more). H and its note turn red over ` + fmt.Sprintf("%g", RedHeavyLb) + ` lb.
 
@@ -603,8 +736,11 @@ fit the vehicle are red and always rank last.
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
-  s      rank by $/hr, $/mile, $/delivery, total pay, miles, duration
-         or deliveries (the last three put the fewest or shortest first)
+  s      rank by $/hr, $/mile, $/delivery, total pay, miles, duration,
+         deliveries (the last three put the fewest or shortest first),
+         net pay or net $/hr
+  g      costs: vehicle mpg, gas price and the IRS mileage rate
+  x      net pay basis: IRS rate (default) or gas only
   f      filter: show only routes shorter than a time (blank clears)
   w      save (asks for a name the first time)
   W      save as a new name    o   open a saved set

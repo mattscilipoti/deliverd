@@ -28,9 +28,20 @@ Pay, miles, time and deliveries are required. Tab moves between fields; Enter mo
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` cycle what routes are ranked by ($/hr, $/mile, $/delivery, total pay, then miles, duration and deliveries), `f` filter, `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` cycle what routes are ranked by ($/hr, $/mile, $/delivery, total pay, then miles, duration, deliveries, net pay and net $/hr), `f` filter, `g` costs, `x` net basis, `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
+
+## Net pay and costs
+
+Each route shows **Net** (pay minus the cost of driving its miles) and **Net/hr**. `g` opens the costs screen to set the vehicle's mpg, the gas price per gallon and the IRS mileage rate; `x` switches what net pay subtracts:
+
+- **IRS rate** (default): miles × the IRS business rate. The rate already includes fuel, so gas is not added on top.
+- **Gas only**: miles ÷ mpg × the gas price.
+
+`s` can rank by net pay or net $/hr (the last two sort options). Costs are saved in `.settings.json` in the saved-sets folder, which is not listed as a set.
+
+Defaults, as of 2026-10-31: 42 mpg (EPA combined for a 2013 Prius v), $4.0896/gal (AAA average regular for the Washington DC metro area) and $0.76/mile (IRS business rate for July-December 2026, Announcement 2026-11; it was 72.5¢ from January to June). The gas price and the IRS rate change, so update them on the costs screen. picr does not fetch prices itself.
 
 ## Table markers
 
@@ -50,6 +61,6 @@ Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is ins
 
 - A route marked `no` (does not fit) is shown in red and always ranks last, whatever it pays.
 - Ranking by miles, duration or deliveries puts the fewest or shortest first, and has no tie rule.
-- If two routes are within $0.25 of each other on the value you rank by ($/hr, $/mile, $/delivery or total pay; not the last three sorts), the shorter one ranks first and both get a `*` in the `#` column. The threshold is `TieTolerance` in `route.go`.
+- If two routes are within $0.25 of each other on the value you rank by ($/hr, $/mile, $/delivery, total pay, net pay or net $/hr; not miles, duration or deliveries), the shorter one ranks first and both get a `*` in the `#` column. The threshold is `TieTolerance` in `route.go`.
 - Apart from that, the ranking uses only the numbers. Fit, pickups and weight are shown beside each route, not scored, so a high-paying tight route still ranks first; read the notes column.
 - Weight is in pounds, as in deliverd.

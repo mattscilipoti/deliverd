@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -60,7 +61,7 @@ func TestMetrics(t *testing.T) {
 func TestRankedTiesKeepEntryOrder(t *testing.T) {
 	a := Route{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 1}
 	b := Route{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 1}
-	got := Ranked([]Route{a, b, a}, SortPerHour, Filter{})
+	got := Ranked([]Route{a, b, a}, SortPerHour, Filter{}, Settings{})
 	if got[0] != 1 || got[1] != 0 || got[2] != 2 {
 		t.Errorf("Ranked = %v, want [1 0 2]", got)
 	}
@@ -70,7 +71,7 @@ func TestSortKeysDiffer(t *testing.T) {
 	longPay := Route{Pay: 100, Miles: 100, Duration: 5 * time.Hour, Deliveries: 5} // $20/hr
 	quick := Route{Pay: 30, Miles: 5, Duration: 30 * time.Minute, Deliveries: 1}   // $60/hr
 	routes := []Route{longPay, quick}
-	if Ranked(routes, SortPerHour, Filter{})[0] != 1 || Ranked(routes, SortPay, Filter{})[0] != 0 {
+	if Ranked(routes, SortPerHour, Filter{}, Settings{})[0] != 1 || Ranked(routes, SortPay, Filter{}, Settings{})[0] != 0 {
 		t.Error("$/hr should favor the quick route and total pay the long one")
 	}
 }
@@ -266,7 +267,7 @@ func TestFormRejectsBadInput(t *testing.T) {
 func TestNoFitRanksLast(t *testing.T) {
 	great := Route{Pay: 200, Miles: 10, Duration: time.Hour, Deliveries: 1, Fit: FitNo}
 	ok := Route{Pay: 20, Miles: 10, Duration: time.Hour, Deliveries: 1}
-	got := Ranked([]Route{great, ok}, SortPerHour, Filter{})
+	got := Ranked([]Route{great, ok}, SortPerHour, Filter{}, Settings{})
 	if got[0] != 1 || got[1] != 0 {
 		t.Errorf("Ranked = %v, want the route that fits first", got)
 	}
@@ -278,10 +279,10 @@ func TestFilter(t *testing.T) {
 	long := Route{Pay: 10, Miles: 1, Duration: 2 * time.Hour, Deliveries: 1}
 	routes := []Route{long, short, exact}
 	f := Filter{MaxDuration: time.Hour}
-	if got := Ranked(routes, SortPerHour, f); len(got) != 1 || got[0] != 1 {
+	if got := Ranked(routes, SortPerHour, f, Settings{}); len(got) != 1 || got[0] != 1 {
 		t.Errorf("under 1h = %v, want only the 45m route (strictly less)", got)
 	}
-	if got := Ranked(routes, SortPerHour, Filter{}); len(got) != 3 {
+	if got := Ranked(routes, SortPerHour, Filter{}, Settings{}); len(got) != 3 {
 		t.Errorf("no filter = %v, want all", got)
 	}
 }
@@ -302,7 +303,7 @@ func TestFilterFlow(t *testing.T) {
 	if m.err != nil || m.mode != modeCommand || m.filter.MaxDuration != 90*time.Minute {
 		t.Fatalf("err=%v mode=%v filter=%+v", m.err, m.mode, m.filter)
 	}
-	if len(Ranked(m.routes, m.sort, m.filter)) != 1 {
+	if len(Ranked(m.routes, m.sort, m.filter, m.settings)) != 1 {
 		t.Error("filter should hide the 3h route")
 	}
 	// Bad input keeps the prompt open and the old filter.
@@ -325,11 +326,11 @@ func TestTieToleranceShorterWins(t *testing.T) {
 	slowRich := Route{Pay: 80, Miles: 10, Duration: 2 * time.Hour, Deliveries: 1}
 	quick := Route{Pay: 39.9, Miles: 10, Duration: time.Hour, Deliveries: 1}
 	routes := []Route{slowRich, quick}
-	order := Ranked(routes, SortPerHour, Filter{})
+	order := Ranked(routes, SortPerHour, Filter{}, Settings{})
 	if order[0] != 1 {
 		t.Fatalf("order = %v, want the shorter route first", order)
 	}
-	if aff := TiebreakAffected(routes, order, SortPerHour); !aff[0] || !aff[1] {
+	if aff := TiebreakAffected(routes, order, SortPerHour, Settings{}); !aff[0] || !aff[1] {
 		t.Errorf("affected = %v, want both marked", aff)
 	}
 }
@@ -339,14 +340,14 @@ func TestTieToleranceBoundary(t *testing.T) {
 	short := Route{Pay: 20, Miles: 10, Duration: 30 * time.Minute, Deliveries: 1} // $40/hr
 	// Exactly $0.25 apart counts as a tie.
 	routes := []Route{long, short}
-	if order := Ranked(routes, SortPerHour, Filter{}); order[0] != 1 {
+	if order := Ranked(routes, SortPerHour, Filter{}, Settings{}); order[0] != 1 {
 		t.Errorf("exactly at the tolerance: order = %v, want shorter first", order)
 	}
 	// Beyond it, value wins again and nothing is marked.
 	long.Pay = 41
 	routes = []Route{long, short}
-	order := Ranked(routes, SortPerHour, Filter{})
-	if order[0] != 0 || len(TiebreakAffected(routes, order, SortPerHour)) != 0 {
+	order := Ranked(routes, SortPerHour, Filter{}, Settings{})
+	if order[0] != 0 || len(TiebreakAffected(routes, order, SortPerHour, Settings{})) != 0 {
 		t.Errorf("beyond the tolerance: order = %v", order)
 	}
 }
@@ -356,8 +357,8 @@ func TestTiebreakNotMarkedWhenOrderUnchanged(t *testing.T) {
 	a := Route{Pay: 40, Miles: 10, Duration: 30 * time.Minute, Deliveries: 1} // $80/hr
 	b := Route{Pay: 79.9, Miles: 10, Duration: time.Hour, Deliveries: 1}      // $79.90/hr
 	routes := []Route{a, b}
-	order := Ranked(routes, SortPerHour, Filter{})
-	if aff := TiebreakAffected(routes, order, SortPerHour); len(aff) != 0 {
+	order := Ranked(routes, SortPerHour, Filter{}, Settings{})
+	if aff := TiebreakAffected(routes, order, SortPerHour, Settings{}); len(aff) != 0 {
 		t.Errorf("affected = %v, want none", aff)
 	}
 }
@@ -365,7 +366,7 @@ func TestTiebreakNotMarkedWhenOrderUnchanged(t *testing.T) {
 func TestTiebreakAppliesToEverySortKey(t *testing.T) {
 	slow := Route{Pay: 30, Miles: 10, Duration: 3 * time.Hour, Deliveries: 1}
 	fast := Route{Pay: 29.9, Miles: 10, Duration: time.Hour, Deliveries: 1}
-	if order := Ranked([]Route{slow, fast}, SortPay, Filter{}); order[0] != 1 {
+	if order := Ranked([]Route{slow, fast}, SortPay, Filter{}, Settings{}); order[0] != 1 {
 		t.Errorf("total pay within $0.25: order = %v, want shorter first", order)
 	}
 }
@@ -423,16 +424,16 @@ func TestNewSortKeys(t *testing.T) {
 		SortDuration:   {2, 1, 0},
 		SortDeliveries: {2, 0, 1},
 	} {
-		got := Ranked(routes, k, Filter{})
+		got := Ranked(routes, k, Filter{}, Settings{})
 		if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
 			t.Errorf("%v: Ranked = %v, want %v", k, got, want)
 		}
-		if len(TiebreakAffected(routes, got, k)) != 0 {
+		if len(TiebreakAffected(routes, got, k, Settings{})) != 0 {
 			t.Errorf("%v: the $ tiebreak should not apply", k)
 		}
 	}
-	if numSortKeys != 7 || SortDeliveries.String() == "" {
-		t.Error("expected seven sort keys, miles/duration/deliveries last")
+	if numSortKeys != 9 || SortDeliveries.String() == "" {
+		t.Error("expected nine sort keys, net pay and net $/hr last")
 	}
 }
 
@@ -440,7 +441,120 @@ func TestNonMoneySortIgnoresTolerance(t *testing.T) {
 	// 10.0 and 10.1 miles are within 0.25 numerically, but that is dollars only.
 	a := Route{Pay: 10, Miles: 10.1, Duration: time.Hour, Deliveries: 1}
 	b := Route{Pay: 10, Miles: 10, Duration: 2 * time.Hour, Deliveries: 1}
-	if got := Ranked([]Route{a, b}, SortMiles, Filter{}); got[0] != 1 {
+	if got := Ranked([]Route{a, b}, SortMiles, Filter{}, Settings{}); got[0] != 1 {
 		t.Errorf("Ranked = %v, want fewest miles first", got)
+	}
+}
+
+func TestNetPay(t *testing.T) {
+	r := Route{Pay: 50, Miles: 42, Duration: 2 * time.Hour, Deliveries: 1}
+	gas := Settings{MPG: 42, GasPerGal: 4, IRSPerMile: 0.76, Basis: BasisGas}
+	if got := gas.Net(r); got != 46 { // 42 mi / 42 mpg * $4 = $4
+		t.Errorf("gas net = %v, want 46", got)
+	}
+	irs := gas
+	irs.Basis = BasisIRS
+	if got := irs.Net(r); math.Abs(got-(50-42*0.76)) > 1e-9 { // $31.92 cost
+		t.Errorf("IRS net = %v", got)
+	}
+	if got := irs.NetPerHour(r); math.Abs(got-(50-31.92)/2) > 1e-9 {
+		t.Errorf("IRS net/hr = %v", got)
+	}
+	if got := (Settings{}).Net(r); got != 50 {
+		t.Errorf("no costs: net = %v, want pay", got)
+	}
+}
+
+func TestNetCanGoNegative(t *testing.T) {
+	r := Route{Pay: 10, Miles: 30, Duration: time.Hour, Deliveries: 1}
+	s := DefaultSettings()
+	if s.Net(r) >= 0 {
+		t.Fatalf("net = %v, want negative", s.Net(r))
+	}
+	if got := money(s.Net(r)); got[0] != '-' || got[1] != '$' {
+		t.Errorf("money = %q, want -$x.xx", got)
+	}
+}
+
+func TestNetSortsChangeTheOrder(t *testing.T) {
+	// Pays more but drives far enough that the cost flips the order.
+	far := Route{Pay: 60, Miles: 80, Duration: 2 * time.Hour, Deliveries: 1}  // $30/hr gross
+	near := Route{Pay: 40, Miles: 10, Duration: 2 * time.Hour, Deliveries: 1} // $20/hr gross
+	routes := []Route{far, near}
+	s := Settings{MPG: 40, GasPerGal: 4, IRSPerMile: 0.76}
+	if Ranked(routes, SortPerHour, Filter{}, s)[0] != 0 {
+		t.Fatal("gross $/hr should favor the far route")
+	}
+	if Ranked(routes, SortNetPerHour, Filter{}, s)[0] != 1 || Ranked(routes, SortNet, Filter{}, s)[0] != 1 {
+		t.Error("net sorts should favor the near route")
+	}
+}
+
+func TestSettingsStore(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	got, err := s.LoadSettings()
+	if err != nil || got != DefaultSettings() {
+		t.Fatalf("missing file: %+v, %v", got, err)
+	}
+	want := Settings{MPG: 38, GasPerGal: 3.5, IRSPerMile: 0.7, Basis: BasisGas}
+	if err := s.SaveSettings(want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.LoadSettings(); err != nil || got != want {
+		t.Errorf("got %+v, %v; want %+v", got, err, want)
+	}
+	// The settings file must not show up as a saved set.
+	if names, _ := s.List(); len(names) != 0 {
+		t.Errorf("List = %v, want none", names)
+	}
+	os.WriteFile(filepath.Join(s.Dir, settingsFile), []byte(`{"mpg":0}`), 0o644)
+	if got, err := s.LoadSettings(); err == nil || got != DefaultSettings() {
+		t.Errorf("bad file: %+v, %v; want defaults and an error", got, err)
+	}
+}
+
+func TestCostsScreen(t *testing.T) {
+	dir := t.TempDir()
+	m := newModel(Store{Dir: dir})
+	if m.settings != DefaultSettings() {
+		t.Fatalf("settings = %+v, want defaults", m.settings)
+	}
+	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "g")
+	if m.mode != modeCosts || m.costInputs[0].Value() != "42" {
+		t.Fatalf("mode=%v mpg=%q", m.mode, m.costInputs[0].Value())
+	}
+	m.costInputs[0].SetValue("50")
+	m = press(m, tea.KeyEnter)
+	m = press(m, tea.KeyEnter)
+	m.costInputs[2].SetValue("0.7")
+	m = press(m, tea.KeyEnter)
+	if m.err != nil || m.mode != modeCommand || m.settings.MPG != 50 || m.settings.IRSPerMile != 0.7 {
+		t.Fatalf("err=%v mode=%v settings=%+v", m.err, m.mode, m.settings)
+	}
+	if again := newModel(Store{Dir: dir}); again.settings.MPG != 50 {
+		t.Error("costs were not saved")
+	}
+	// Bad input stays on the screen.
+	m = typeInto(m, "g")
+	m.costInputs[0].SetValue("0")
+	m = press(m, tea.KeyEnter)
+	m = press(m, tea.KeyEnter)
+	m = press(m, tea.KeyEnter)
+	if m.err == nil || m.mode != modeCosts {
+		t.Errorf("zero mpg: err=%v mode=%v", m.err, m.mode)
+	}
+}
+
+func TestBasisToggle(t *testing.T) {
+	dir := t.TempDir()
+	m := newModel(Store{Dir: dir})
+	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "x")
+	if m.settings.Basis != BasisGas {
+		t.Fatal("x should switch to gas only")
+	}
+	if again := newModel(Store{Dir: dir}); again.settings.Basis != BasisGas {
+		t.Error("basis was not saved")
 	}
 }
