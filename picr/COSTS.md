@@ -49,5 +49,5 @@ The page's other lines are fixed ownership costs and are not used. Its fuel line
 
 Things I asked for and have not had yet. Remind them when we next work on costs (their rule: if I ask and they ignore it, remind them).
 
-- **Their real maintenance, repair and tire spend** per mile (or per year and miles) over the last year or two. It would replace the $0.18 midpoint.
-- **Whether AAA's Maintenance/Repair line includes an extended-warranty premium** (it may not be separable on the page). If it does, the high estimate is overstated.
+- **Their real maintenance, repair and tire spend** per mile (or per year and miles). It would replace the $0.18 midpoint. **Deferred on purpose:** the user bought the Prius v on 2026-08-06 and has no history yet. **Remind them on or after 2027-08-06** (one year of ownership), not before. Ask for: total spent on maintenance, repairs and tires since purchase, and the odometer reading then and now.
+- **Whether AAA's Maintenance/Repair line includes an extended-warranty premium** (it may not be separable on the page). If it does, the high estimate is overstated. No action needed from the user unless they happen to know.

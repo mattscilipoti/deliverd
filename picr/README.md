@@ -28,7 +28,7 @@ Pay, miles, time and deliveries are required. Tab moves between fields; Enter mo
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` cycle what routes are ranked by ($/hr, $/mile, $/delivery, total pay, then miles, duration, deliveries, net pay and net $/hr), `f` filter, `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` cycle what routes are ranked by (in the order of the table columns: net $/hr, $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery), `f` filter, `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
 
@@ -40,7 +40,7 @@ Each route shows **Net** (pay minus the cost of driving its miles) and **Net/hr*
 2. **IRS rate**: miles × the IRS business rate. The rate already includes fuel, so gas is not added on top. This is the figure for a standard mileage deduction; it is not an estimate of what the car costs you.
 3. **Gas only**: miles ÷ mpg × the gas price. A floor.
 
-The list starts ranked by net $/hr (`DefaultSort` in `route.go`); `s` cycles on from there. Net pay and net $/hr are the last two sort options. Costs are saved in `.settings.json` in the saved-sets folder, which is not listed as a set, along with the date you last saved them on the costs screen (switching the basis with `x` does not change that date).
+The list starts ranked by net $/hr (`DefaultSort` in `route.go`); `s` cycles on from there, left to right through the table's columns. The ranked column's header has an arrow: ▼ means biggest first, ▲ means smallest first (miles, time and deliveries). Costs are saved in `.settings.json` in the saved-sets folder, which is not listed as a set, along with the date you last saved them on the costs screen (switching the basis with `x` does not change that date).
 
 If the costs were last saved more than 3 months ago (`CostsStaleMonths` in `settings.go`), a warning shows under the set name until you open `g` and save. The built-in defaults count as saved on 2026-10-31, when they were looked up.
 

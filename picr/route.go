@@ -179,19 +179,20 @@ func ParseBool(s, what string) (bool, error) {
 	return false, fmt.Errorf("%s must be y or n", what)
 }
 
-// SortKey is what the route list is ranked by, best first.
+// SortKey is what the route list is ranked by, best first. The keys are in
+// the order of the table's columns, which is the order the s key cycles in.
 type SortKey int
 
 const (
-	SortPerHour SortKey = iota
-	SortPerMile
-	SortPerDelivery
+	SortNetPerHour SortKey = iota
+	SortPerHour
 	SortPay
+	SortNet
 	SortMiles
 	SortDuration
 	SortDeliveries
-	SortNet
-	SortNetPerHour
+	SortPerMile
+	SortPerDelivery
 	numSortKeys
 )
 
@@ -199,8 +200,17 @@ const (
 const DefaultSort = SortNetPerHour
 
 func (k SortKey) String() string {
-	return [...]string{"$/hr", "$/mile", "$/delivery", "total pay",
-		"miles (fewest first)", "duration (shortest first)", "deliveries (fewest first)", "net pay", "net $/hr"}[k]
+	return [...]string{"net $/hr", "$/hr", "total pay", "net pay",
+		"miles (fewest first)", "duration (shortest first)", "deliveries (fewest first)",
+		"$/mile", "$/delivery"}[k]
+}
+
+// Arrow marks k's table column: ▼ when the biggest value is first, ▲ when the smallest is.
+func (k SortKey) Arrow() string {
+	if k.money() {
+		return "▼"
+	}
+	return "▲"
 }
 
 // money reports whether k ranks by dollars, so TieTolerance applies.
@@ -233,7 +243,7 @@ func (k SortKey) value(r Route, s Settings) float64 {
 	case SortDeliveries:
 		return -float64(r.Deliveries)
 	}
-	return r.PerHour()
+	return r.PerHour() // SortPerHour
 }
 
 // Filter hides routes from the list. The zero value shows everything.

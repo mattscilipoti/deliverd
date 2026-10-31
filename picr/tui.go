@@ -666,8 +666,17 @@ func (m model) table() string {
 	}
 	b.WriteString(titleStyle.Render(title) + "\n")
 	b.WriteString(dimStyle.Render(m.settings.Describe()) + "\n")
-	b.WriteString(dimStyle.Render(fmt.Sprintf("%-3s %-26s %-2s %8s %9s %9s %6s %8s %4s %8s %7s %7s  %s",
-		"#", "Route", "MH", "Net/hr", "Pay", "Net", "Miles", "Time", "Del", "$/hr", "$/mi", "$/del", "Notes")) + "\n")
+	// The sorted column's header carries an arrow; widths match the rows below.
+	h := func(name string, k SortKey) string {
+		if m.sort == k {
+			return name + k.Arrow()
+		}
+		return name
+	}
+	b.WriteString(dimStyle.Render(fmt.Sprintf("%-3s %-26s %-2s %8s %8s %9s %9s %6s %8s %4s %7s %7s  %s",
+		"#", "Route", "MH", h("Net/hr", SortNetPerHour), h("$/hr", SortPerHour), h("Pay", SortPay),
+		h("Net", SortNet), h("Miles", SortMiles), h("Time", SortDuration), h("Del", SortDeliveries),
+		h("$/mi", SortPerMile), h("$/del", SortPerDelivery), "Notes")) + "\n")
 	for rank, i := range order {
 		r := m.routes[i]
 		label := r.Label(i + 1)
@@ -699,9 +708,9 @@ func (m model) table() string {
 		mi, hi := indicators(r)
 		line := render(fmt.Sprintf("%-3s %-26s ", num, label), false) +
 			render(mi.text, mi.red) + render(hi.text, hi.red) +
-			render(fmt.Sprintf(" %8s %9s %9s %6.1f %8s %4d %8s %7s %7s  ",
-				money(m.settings.NetPerHour(r)), money(r.Pay), money(m.settings.Net(r)), r.Miles, FormatDuration(r.Duration), r.Deliveries,
-				money(r.PerHour()), money(r.PerMile()), money(r.PerDelivery())), false)
+			render(fmt.Sprintf(" %8s %8s %9s %9s %6.1f %8s %4d %7s %7s  ",
+				money(m.settings.NetPerHour(r)), money(r.PerHour()), money(r.Pay), money(m.settings.Net(r)),
+				r.Miles, FormatDuration(r.Duration), r.Deliveries, money(r.PerMile()), money(r.PerDelivery())), false)
 		for i, n := range notes(r) {
 			if i > 0 {
 				line += render(", ", false)
@@ -739,9 +748,10 @@ fit the vehicle are red and always rank last.
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
-  s      rank by $/hr, $/mile, $/delivery, total pay, miles, duration,
-         deliveries (the last three put the fewest or shortest first),
-         net pay or net $/hr (the list starts on net $/hr)
+  s      change the ranking, in the order of the table's columns: net $/hr (the
+         start), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
+         An arrow marks the ranked column: ▼ biggest first, ▲ smallest first
+         (miles, time and deliveries put the fewest or shortest first)
   g      costs: vehicle mpg, gas price, the IRS mileage rate and a wear allowance
   x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
   f      filter: show only routes shorter than a time (blank clears)

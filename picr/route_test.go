@@ -434,7 +434,7 @@ func TestNewSortKeys(t *testing.T) {
 		}
 	}
 	if numSortKeys != 9 || SortDeliveries.String() == "" {
-		t.Error("expected nine sort keys, net pay and net $/hr last")
+		t.Error("expected nine sort keys")
 	}
 }
 
@@ -715,5 +715,63 @@ func TestDescribeAgainstIRS(t *testing.T) {
 	s.Basis = BasisIRS
 	if d := s.Describe(); strings.Contains(d, "against") {
 		t.Errorf("IRS basis: %q should not compare the rate with itself", d)
+	}
+}
+
+func TestHeaderColumnsAndSortArrow(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{{Pay: 60, Miles: 30, Duration: time.Hour, Deliveries: 1}}
+	header := func() string { return strings.Split(m.table(), "\n")[2] }
+
+	h := header()
+	order := []string{"Net/hr", "$/hr", "Pay", "Net ", "Miles", "Time", "Del", "$/mi", "$/del"}
+	last := -1
+	for _, c := range order {
+		i := strings.Index(h, c)
+		if i <= last {
+			t.Fatalf("column %q is out of order in %q", c, h)
+		}
+		last = i
+	}
+	if !strings.Contains(h, "Net/hr▼") || strings.Count(h, "▼")+strings.Count(h, "▲") != 1 {
+		t.Errorf("default sort should mark only Net/hr: %q", h)
+	}
+	// Rows line up under their headers whichever column is marked.
+	m.sort = SortMiles
+	if h = header(); !strings.Contains(h, "Miles▲") || strings.Contains(h, "▼") {
+		t.Errorf("miles sort should show an up arrow only on Miles: %q", h)
+	}
+}
+
+func TestSortCycleFollowsColumns(t *testing.T) {
+	m := newModel(Store{})
+	m = press(m, tea.KeyEsc)
+	want := []SortKey{SortNetPerHour, SortPerHour, SortPay, SortNet, SortMiles, SortDuration,
+		SortDeliveries, SortPerMile, SortPerDelivery, SortNetPerHour}
+	if m.sort != want[0] {
+		t.Fatalf("starts on %v", m.sort)
+	}
+	for _, k := range want[1:] {
+		m = typeInto(m, "s")
+		if m.sort != k {
+			t.Fatalf("s gave %v, want %v", m.sort, k)
+		}
+	}
+}
+
+func TestNetPerHourFollowedByPerHour(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{{Pay: 60, Miles: 30, Duration: 2 * time.Hour, Deliveries: 1}}
+	rows := strings.Split(m.table(), "\n")
+	fields := strings.Fields(rows[3])
+	// # Route(2 words) ... use the dollar columns: net/hr, $/hr, pay.
+	var dollars []string
+	for _, f := range fields {
+		if strings.HasPrefix(f, "$") || strings.HasPrefix(f, "-$") {
+			dollars = append(dollars, f)
+		}
+	}
+	if len(dollars) < 3 || dollars[0] != money(m.settings.NetPerHour(m.routes[0])) || dollars[1] != "$30.00" || dollars[2] != "$60.00" {
+		t.Errorf("dollar columns = %v, want net/hr, $/hr, pay", dollars)
 	}
 }
