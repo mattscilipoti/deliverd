@@ -19,7 +19,7 @@ Press `?` for the key list and field formats.
 | Miles | decimal |
 | Time | `1h:30m`, `1h30m`, `1:30`, `5 39` (5h39m), `90m` or `45` (minutes) |
 | Deliveries | whole number, 1 or more |
-| Fit | optional: `easy` or `tight`, or just `e` / `t` |
+| Fit | optional: `easy`, `tight` or `no` (does not fit), or just `e` / `t` / `n` |
 | Multi-pickup | optional: `y` or `n` |
 | Start, End | optional; used as the route's name |
 | Heaviest lb | optional; flagged as heavy from 50 lb |
@@ -28,9 +28,13 @@ Pay, miles, time and deliveries are required. Tab moves between fields; Enter mo
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` change what routes are ranked by, `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` change what routes are ranked by, `f` filter, `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
+
+## Filters
+
+`f` asks for the longest route time to show, in the same format as the Time field (`1h:30m`, `5 39`, `90m`). Only routes strictly shorter than that are listed; the rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set.
 
 ## Saved sets
 
@@ -40,5 +44,6 @@ Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is ins
 
 ## Notes
 
-- The ranking uses only the numbers. Fit, pickups and weight are shown beside each route, not scored, so a high-paying tight route still ranks first; read the notes column.
+- A route marked `no` (does not fit) is shown in red and always ranks last, whatever it pays.
+- Apart from that, the ranking uses only the numbers. Fit, pickups and weight are shown beside each route, not scored, so a high-paying tight route still ranks first; read the notes column.
 - Weight is in pounds, as in deliverd.

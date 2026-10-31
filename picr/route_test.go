@@ -60,7 +60,7 @@ func TestMetrics(t *testing.T) {
 func TestRankedTiesKeepEntryOrder(t *testing.T) {
 	a := Route{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 1}
 	b := Route{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 1}
-	got := Ranked([]Route{a, b, a}, SortPerHour)
+	got := Ranked([]Route{a, b, a}, SortPerHour, Filter{})
 	if got[0] != 1 || got[1] != 0 || got[2] != 2 {
 		t.Errorf("Ranked = %v, want [1 0 2]", got)
 	}
@@ -70,7 +70,7 @@ func TestSortKeysDiffer(t *testing.T) {
 	longPay := Route{Pay: 100, Miles: 100, Duration: 5 * time.Hour, Deliveries: 5} // $20/hr
 	quick := Route{Pay: 30, Miles: 5, Duration: 30 * time.Minute, Deliveries: 1}   // $60/hr
 	routes := []Route{longPay, quick}
-	if Ranked(routes, SortPerHour)[0] != 1 || Ranked(routes, SortPay)[0] != 0 {
+	if Ranked(routes, SortPerHour, Filter{})[0] != 1 || Ranked(routes, SortPay, Filter{})[0] != 0 {
 		t.Error("$/hr should favor the quick route and total pay the long one")
 	}
 }
@@ -89,7 +89,7 @@ func TestLabelAndFlags(t *testing.T) {
 }
 
 func TestParseFit(t *testing.T) {
-	for in, want := range map[string]Fit{"": FitUnknown, "e": FitEasy, "E": FitEasy, "easy": FitEasy, "t": FitTight, "Tight": FitTight} {
+	for in, want := range map[string]Fit{"": FitUnknown, "e": FitEasy, "E": FitEasy, "easy": FitEasy, "t": FitTight, "Tight": FitTight, "n": FitNo, "No": FitNo} {
 		if got, err := ParseFit(in); err != nil || got != want {
 			t.Errorf("ParseFit(%q) = %v, %v; want %v", in, got, err, want)
 		}
@@ -260,5 +260,62 @@ func TestFormRejectsBadInput(t *testing.T) {
 	m = press(m, tea.KeyEnter)
 	if m.err == nil || len(m.routes) != 0 {
 		t.Errorf("zero miles should be rejected: err=%v routes=%d", m.err, len(m.routes))
+	}
+}
+
+func TestNoFitRanksLast(t *testing.T) {
+	great := Route{Pay: 200, Miles: 10, Duration: time.Hour, Deliveries: 1, Fit: FitNo}
+	ok := Route{Pay: 20, Miles: 10, Duration: time.Hour, Deliveries: 1}
+	got := Ranked([]Route{great, ok}, SortPerHour, Filter{})
+	if got[0] != 1 || got[1] != 0 {
+		t.Errorf("Ranked = %v, want the route that fits first", got)
+	}
+}
+
+func TestFilter(t *testing.T) {
+	short := Route{Pay: 10, Miles: 1, Duration: 45 * time.Minute, Deliveries: 1}
+	exact := Route{Pay: 10, Miles: 1, Duration: time.Hour, Deliveries: 1}
+	long := Route{Pay: 10, Miles: 1, Duration: 2 * time.Hour, Deliveries: 1}
+	routes := []Route{long, short, exact}
+	f := Filter{MaxDuration: time.Hour}
+	if got := Ranked(routes, SortPerHour, f); len(got) != 1 || got[0] != 1 {
+		t.Errorf("under 1h = %v, want only the 45m route (strictly less)", got)
+	}
+	if got := Ranked(routes, SortPerHour, Filter{}); len(got) != 3 {
+		t.Errorf("no filter = %v, want all", got)
+	}
+}
+
+func TestFilterFlow(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{
+		{Pay: 10, Miles: 1, Duration: 45 * time.Minute, Deliveries: 1},
+		{Pay: 10, Miles: 1, Duration: 3 * time.Hour, Deliveries: 1},
+	}
+	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "f")
+	if m.mode != modeFilter {
+		t.Fatalf("mode = %v, want filter", m.mode)
+	}
+	m = typeInto(m, "1 30")
+	m = press(m, tea.KeyEnter)
+	if m.err != nil || m.mode != modeCommand || m.filter.MaxDuration != 90*time.Minute {
+		t.Fatalf("err=%v mode=%v filter=%+v", m.err, m.mode, m.filter)
+	}
+	if len(Ranked(m.routes, m.sort, m.filter)) != 1 {
+		t.Error("filter should hide the 3h route")
+	}
+	// Bad input keeps the prompt open and the old filter.
+	m = typeInto(m, "f")
+	m = typeInto(m, "x")
+	m = press(m, tea.KeyEnter)
+	if m.err == nil || m.mode != modeFilter || m.filter.MaxDuration != 90*time.Minute {
+		t.Errorf("bad input: err=%v mode=%v", m.err, m.mode)
+	}
+	// Blank clears.
+	m.filterInput.SetValue("")
+	m = press(m, tea.KeyEnter)
+	if m.filter.Active() {
+		t.Error("blank should clear the filter")
 	}
 }

@@ -41,7 +41,7 @@ var fieldLabels = [numFields]string{
 }
 
 var fieldHints = [numFields]string{
-	"", "", "1h:30m, 5 39 or 90m", "", "easy or tight (optional)", "y or n (optional)",
+	"", "", "1h:30m, 5 39 or 90m", "", "easy, tight or no (optional)", "y or n (optional)",
 	"optional", "optional", "optional",
 }
 
@@ -51,6 +51,7 @@ const (
 	modeForm    mode = iota // typing a route
 	modeCommand             // inputs blurred; single-key commands active
 	modeSave                // typing a name to save the routes under
+	modeFilter              // typing the longest route time to show
 	modeOpen                // choosing a saved set to open
 	modeConfirm             // waiting for y/n
 	modeHelp                // showing the ? screen
@@ -59,6 +60,7 @@ const (
 type model struct {
 	routes  []Route
 	sort    SortKey
+	filter  Filter
 	mode    mode
 	inputs  []textinput.Model
 	focus   int
@@ -71,6 +73,7 @@ type model struct {
 	setName       string // saved set currently open, or ""
 	savedKey      string // routesKey of the routes as last saved or opened
 	nameInput     textinput.Model
+	filterInput   textinput.Model
 	openNames     []string
 	openSel       int
 	confirmPrompt string
@@ -89,6 +92,11 @@ func newModel(store Store) model {
 	m.nameInput.Prompt = "Name: "
 	m.nameInput.CharLimit = 60
 	m.nameInput.Width = 30
+	m.filterInput = textinput.New()
+	m.filterInput.Prompt = "Show routes shorter than: "
+	m.filterInput.Placeholder = "1h:30m, 5 39 or 90m (blank clears)"
+	m.filterInput.CharLimit = 20
+	m.filterInput.Width = 36
 	for i := range m.inputs {
 		t := textinput.New()
 		t.Prompt = fmt.Sprintf("%-13s", fieldLabels[i])
@@ -206,6 +214,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateConfirm(key)
 	case modeSave:
 		return m.updateSave(key)
+	case modeFilter:
+		return m.updateFilter(key)
 	case modeOpen:
 		return m.updateOpen(key)
 	case modeCommand:
@@ -266,6 +276,7 @@ func (m *model) enterCommandMode() {
 	m.mode = modeCommand
 	m.inputs[m.focus].Blur()
 	m.nameInput.Blur()
+	m.filterInput.Blur()
 }
 
 func (m *model) enterFormMode() tea.Cmd {
@@ -279,6 +290,7 @@ func (m *model) askConfirm(prompt string, action func(*model) tea.Cmd) {
 	m.confirmAction = action
 	m.inputs[m.focus].Blur()
 	m.nameInput.Blur()
+	m.filterInput.Blur()
 }
 
 func (m model) updateConfirm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -296,8 +308,35 @@ func (m model) updateConfirm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m model) updateFilter(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch key.String() {
+	case "esc":
+		m.err = nil
+		m.enterCommandMode()
+		return m, nil
+	case "enter":
+		f := Filter{}
+		if strings.TrimSpace(m.filterInput.Value()) != "" {
+			d, err := ParseDuration(m.filterInput.Value())
+			if err != nil {
+				m.err = err
+				return m, nil
+			}
+			f.MaxDuration = d
+		}
+		m.err = nil
+		m.filter, m.sel = f, 0
+		m.status = "Filter: " + f.String()
+		m.enterCommandMode()
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.filterInput, cmd = m.filterInput.Update(key)
+	return m, cmd
+}
+
 func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
-	order := Ranked(m.routes, m.sort)
+	order := Ranked(m.routes, m.sort, m.filter)
 	switch key.String() {
 	case "up", "k":
 		if m.sel > 0 {
@@ -321,7 +360,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(order) > 0 {
 			i := order[m.sel]
 			m.routes = append(m.routes[:i], m.routes[i+1:]...)
-			if m.sel >= len(m.routes) && m.sel > 0 {
+			if m.sel >= len(order)-1 && m.sel > 0 {
 				m.sel--
 			}
 			m.status = "deleted"
@@ -334,6 +373,15 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return nil
 			})
 		}
+	case "f":
+		m.mode = modeFilter
+		m.err = nil
+		m.filterInput.SetValue("")
+		if m.filter.Active() {
+			m.filterInput.SetValue(FormatDuration(m.filter.MaxDuration))
+		}
+		m.filterInput.CursorEnd()
+		return m, m.filterInput.Focus()
 	case "w":
 		m.saveCurrent()
 	case "W":
@@ -359,6 +407,9 @@ func money(f float64) string { return fmt.Sprintf("$%.2f", f) }
 // flags summarizes the things that make a route harder than its pay suggests.
 func flags(r Route) string {
 	var f []string
+	if r.Fit == FitNo {
+		f = append(f, "doesn't fit")
+	}
 	if r.Fit == FitTight {
 		f = append(f, "tight")
 	}
@@ -403,17 +454,26 @@ func (m model) View() string {
 	}
 	b.WriteString("\n" + m.table())
 	b.WriteString("\n")
+	b.WriteString(m.footer())
+	return b.String() + "\n"
+}
+
+// footer is two lines: the prompt or hotkeys, then more hotkeys.
+func (m model) footer() string {
+	two := func(a, b string) string { return dimStyle.Render(a) + "\n" + dimStyle.Render(b) }
 	switch m.mode {
 	case modeConfirm:
-		b.WriteString(warnStyle.Render(m.confirmPrompt))
+		return warnStyle.Render(m.confirmPrompt) + "\n" + dimStyle.Render("y yes  any other key cancels")
 	case modeSave:
-		b.WriteString(m.nameInput.View() + "\n" + dimStyle.Render("Enter save  Esc cancel"))
+		return m.nameInput.View() + "\n" + dimStyle.Render("Enter save  Esc cancel")
+	case modeFilter:
+		return m.filterInput.View() + "\n" + dimStyle.Render("Enter apply  Esc cancel")
 	case modeCommand:
-		b.WriteString(dimStyle.Render("↑↓ select  e edit  d delete  s sort  w/W save  o open  c clear  a add  ? help  q quit"))
-	default:
-		b.WriteString(dimStyle.Render("Tab next field  Enter add (after Deliveries)  Esc commands  ? help"))
+		return two("↑↓ select  e edit  d delete  a add route  s sort  f filter",
+			"w save  W save as  o open  c clear  ? help  q quit")
 	}
-	return b.String() + "\n"
+	return two("Tab/↓ next field  Shift+Tab/↑ back  Enter add (once past Deliveries)",
+		"Esc commands (sort, filter, save, open)  ? help  Ctrl+C quit")
 }
 
 // setLine says which saved set is open and whether it has unsaved changes.
@@ -425,6 +485,9 @@ func (m model) setLine() string {
 	if m.dirty() && len(m.routes) > 0 {
 		name += " *"
 	}
+	if m.filter.Active() {
+		name += "  ·  filter: " + m.filter.String()
+	}
 	return name
 }
 
@@ -432,11 +495,20 @@ func (m model) table() string {
 	if len(m.routes) == 0 {
 		return dimStyle.Render("No routes yet. Enter one above to compare.") + "\n"
 	}
+	order := Ranked(m.routes, m.sort, m.filter)
+	if len(order) == 0 {
+		return warnStyle.Render(fmt.Sprintf("All %d routes are hidden by the filter (%s). Press f to change it.",
+			len(m.routes), m.filter)) + "\n"
+	}
 	var b strings.Builder
-	b.WriteString(titleStyle.Render(fmt.Sprintf("Ranked by %s", m.sort)) + "\n")
+	title := fmt.Sprintf("Ranked by %s", m.sort)
+	if hidden := len(m.routes) - len(order); hidden > 0 {
+		title += fmt.Sprintf(" (%d hidden by filter)", hidden)
+	}
+	b.WriteString(titleStyle.Render(title) + "\n")
 	b.WriteString(dimStyle.Render(fmt.Sprintf("%-3s %-26s %9s %6s %8s %4s %8s %7s %7s  %s",
 		"#", "Route", "Pay", "Miles", "Time", "Del", "$/hr", "$/mi", "$/del", "Notes")) + "\n")
-	for rank, i := range Ranked(m.routes, m.sort) {
+	for rank, i := range order {
 		r := m.routes[i]
 		label := r.Label(i + 1)
 		if rs := []rune(label); len(rs) > 26 {
@@ -448,6 +520,8 @@ func (m model) table() string {
 		switch {
 		case m.mode == modeCommand && rank == m.sel:
 			line = selStyle.Render(line)
+		case r.Fit == FitNo:
+			line = badStyle.Render(line)
 		case rank == 0:
 			line = okStyle.Render(line)
 		}
@@ -461,16 +535,18 @@ func helpText(dir string) string {
 The rest is optional and shows up as notes when you compare.
 
   Time           1h:30m, 1h30m, 1:30, 5 39 (5h39m), 90m or just 45
-  Fit            easy or tight (e / t)
+  Fit            easy, tight or no / does not fit (e / t / n)
   Multi-pickup   y or n
   Heaviest lb    flagged heavy from 50 lb
 
-Routes are ranked best first. The top route is green.
+Routes are ranked best first. The top route is green. Routes that do not
+fit the vehicle are red and always rank last.
 
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
   s      rank by $/hr, $/mile, $/delivery or total pay
+  f      filter: show only routes shorter than a time (blank clears)
   w      save (asks for a name the first time)
   W      save as a new name    o   open a saved set
   c      clear all routes      q   quit

@@ -17,6 +17,7 @@ const (
 	FitUnknown Fit = iota
 	FitEasy
 	FitTight
+	FitNo // does not fit; last so saved files keep their values
 )
 
 func (f Fit) String() string {
@@ -25,6 +26,8 @@ func (f Fit) String() string {
 		return "easy"
 	case FitTight:
 		return "tight"
+	case FitNo:
+		return "no"
 	}
 	return ""
 }
@@ -143,7 +146,7 @@ func FormatDuration(d time.Duration) string {
 	return fmt.Sprintf("%dh:%02dm", mins/60, mins%60)
 }
 
-// ParseFit reads "", "easy"/"e" or "tight"/"t".
+// ParseFit reads "", "easy"/"e", "tight"/"t" or "no"/"n" (does not fit).
 func ParseFit(s string) (Fit, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "":
@@ -152,8 +155,10 @@ func ParseFit(s string) (Fit, error) {
 		return FitEasy, nil
 	case "t", "tight":
 		return FitTight, nil
+	case "n", "no":
+		return FitNo, nil
 	}
-	return FitUnknown, errors.New("fit must be easy or tight")
+	return FitUnknown, errors.New("fit must be easy, tight or no (e, t, n)")
 }
 
 // ParseBool reads "", "y"/"yes" or "n"/"no"; blank means no.
@@ -194,15 +199,40 @@ func (k SortKey) value(r Route) float64 {
 	return r.PerHour()
 }
 
-// Ranked returns indexes into routes, best first by k. Ties keep entry order.
-func Ranked(routes []Route, k SortKey) []int {
-	idx := make([]int, len(routes))
-	for i := range idx {
-		idx[i] = i
+// Filter hides routes from the list. The zero value shows everything.
+type Filter struct {
+	MaxDuration time.Duration // show only routes shorter than this; 0 is off
+}
+
+func (f Filter) Active() bool { return f.MaxDuration > 0 }
+
+func (f Filter) Match(r Route) bool { return f.MaxDuration <= 0 || r.Duration < f.MaxDuration }
+
+func (f Filter) String() string {
+	if !f.Active() {
+		return "none"
+	}
+	return "time under " + FormatDuration(f.MaxDuration)
+}
+
+// Ranked returns indexes into routes that pass f, best first by k. Routes that
+// don't fit the vehicle come last. Ties keep entry order.
+func Ranked(routes []Route, k SortKey, f Filter) []int {
+	var idx []int
+	for i, r := range routes {
+		if f.Match(r) {
+			idx = append(idx, i)
+		}
+	}
+	better := func(a, b Route) bool {
+		if (a.Fit == FitNo) != (b.Fit == FitNo) {
+			return b.Fit == FitNo
+		}
+		return k.value(a) > k.value(b)
 	}
 	// Insertion sort keeps equal routes in the order they were entered.
 	for i := 1; i < len(idx); i++ {
-		for j := i; j > 0 && k.value(routes[idx[j]]) > k.value(routes[idx[j-1]]); j-- {
+		for j := i; j > 0 && better(routes[idx[j]], routes[idx[j-1]]); j-- {
 			idx[j], idx[j-1] = idx[j-1], idx[j]
 		}
 	}
