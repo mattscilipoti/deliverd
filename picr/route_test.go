@@ -1017,7 +1017,7 @@ func TestFitColumnSitsBetweenRouteAndMH(t *testing.T) {
 		{Pay: 99, Miles: 9, Duration: time.Hour, Deliveries: 1, Fit: FitNo},
 	}
 	rows := strings.Split(m.table(), "\n")
-	fit := 4 + routeInitials.Width() + 1 // "# " column, a space, the Route column, a space
+	fit := 4 + len("Route 1") + routeGap // the rank column, the Route column ("Route N" is the longest here), the gap
 	head := []rune(rows[2])
 	if head[fit] != 'F' || string(head[fit+2:fit+4]) != "⇶H" {
 		t.Fatalf("header = %q: want F at %d and ⇶H at %d", rows[2], fit, fit+2)
@@ -1364,5 +1364,36 @@ func TestClippedDestinationKeepsItsState(t *testing.T) {
 	// Too narrow to keep a city and the state: fall back to a plain clip.
 	if got := compactClipped(in, "MD", 3); runewidth.StringWidth(got) > 3 {
 		t.Errorf("w=3: %q", got)
+	}
+}
+
+func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = []Route{
+		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "Sterling, VA", End: "Fort Meade", Fit: FitEasy},
+		{Pay: 40, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "Bowie", End: "Largo", Fit: FitTight},
+	}
+	longest := segmentsWidth(routeSegments(m.routes[0], 1, routeInitials, "MD")) // "S,VA→FortMeade"
+	fitCol := 4 + longest + routeGap
+	rows := strings.Split(m.table(), "\n")
+	if got := []rune(rows[2])[fitCol]; got != 'F' {
+		t.Errorf("F should be at %d, %q: %q", fitCol, string(got), rows[2])
+	}
+	for i, want := range []rune{'E', 'T'} {
+		if got := []rune(rows[3+i])[fitCol]; got != want {
+			t.Errorf("row %d: fit letter %q at %d, want %q: %q", i+1, string(got), fitCol, string(want), rows[3+i])
+		}
+	}
+	// The longest row has exactly routeGap spaces before its fit letter.
+	longRow := []rune(rows[3])
+	if string(longRow[fitCol-routeGap:fitCol]) != strings.Repeat(" ", routeGap) || longRow[fitCol-routeGap-1] == ' ' {
+		t.Errorf("gap after the longest route: %q", string(longRow[:fitCol+1]))
+	}
+	// Short routes alone: the column shrinks further, but not below the "Route" header.
+	m.routes = []Route{{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "A", End: "B"}}
+	rows = strings.Split(m.table(), "\n")
+	if got := []rune(rows[2])[4+len("Route")+routeGap]; got != 'F' {
+		t.Errorf("with short routes F should follow the Route header: %q", rows[2])
 	}
 }

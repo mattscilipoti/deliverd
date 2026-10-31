@@ -602,6 +602,9 @@ func indicators(r Route) (m, h note) {
 	return m, h
 }
 
+// routeGap is the number of spaces between the longest route and the F column.
+const routeGap = 1
+
 // fitStyle is the colour of a fit letter.
 func fitStyle(f Fit) lipgloss.Style {
 	switch f {
@@ -736,7 +739,13 @@ func (m model) table() string {
 		}
 		return name
 	}
-	head := fmt.Sprintf("%-3s %-*s %s %-2s", "#", m.routeMode.Width(), "Route", "F", MultiPickupMark+"H")
+	// The Route column is as wide as the longest route shown (at most the layout's width),
+	// so short routes don't leave a gap before the F column.
+	routeW := len("Route")
+	for _, i := range order {
+		routeW = max(routeW, segmentsWidth(routeSegments(m.routes[i], i+1, m.routeMode, m.settings.HomeState)))
+	}
+	head := fmt.Sprintf("%-3s %-*s%s%s %-2s", "#", routeW, "Route", strings.Repeat(" ", routeGap), "F", MultiPickupMark+"H")
 	for _, c := range cols {
 		head += fmt.Sprintf(" %*s", c.w+1, h(c.name, c.key))
 	}
@@ -798,8 +807,8 @@ func (m model) table() string {
 				route += render(sg.text, false)
 			}
 		}
-		route += render(strings.Repeat(" ", m.routeMode.Width()-segmentsWidth(segs)), false)
-		line := render(fmt.Sprintf("%-3s ", num), false) + route + render(" ", false) + fit + render(" ", false) +
+		route += render(strings.Repeat(" ", routeW-segmentsWidth(segs)), false)
+		line := render(fmt.Sprintf("%-3s ", num), false) + route + render(strings.Repeat(" ", routeGap), false) + fit + render(" ", false) +
 			render(mi.text, mi.red) + render(hi.text, hi.red)
 		for _, c := range cols {
 			line += render(fmt.Sprintf(" %*s", c.w, c.val(r)), false) + rankMark(tops[c.key][i])
