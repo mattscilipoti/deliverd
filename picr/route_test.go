@@ -768,10 +768,83 @@ func TestNetPerHourFollowedByPerHour(t *testing.T) {
 	var dollars []string
 	for _, f := range fields {
 		if strings.HasPrefix(f, "$") || strings.HasPrefix(f, "-$") {
-			dollars = append(dollars, f)
+			dollars = append(dollars, strings.TrimSuffix(f, "!"))
 		}
 	}
 	if len(dollars) < 3 || dollars[0] != money(m.settings.NetPerHour(m.routes[0])) || dollars[1] != "$30.00" || dollars[2] != "$60.00" {
 		t.Errorf("dollar columns = %v, want net/hr, $/hr, pay", dollars)
+	}
+}
+
+func TestShiftSGoesBack(t *testing.T) {
+	m := newModel(Store{})
+	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "S") // before the first key: wraps to the last
+	if m.sort != SortPerDelivery {
+		t.Fatalf("S from the start gave %v, want the last key", m.sort)
+	}
+	m = typeInto(m, "s") // and forward again
+	if m.sort != SortNetPerHour {
+		t.Errorf("s after S gave %v, want net $/hr", m.sort)
+	}
+	m = typeInto(m, "s")
+	m = typeInto(m, "s")
+	m = typeInto(m, "S")
+	if m.sort != SortPerHour {
+		t.Errorf("s s S gave %v, want $/hr", m.sort)
+	}
+}
+
+func rowsWithBang(table string) []string {
+	var out []string
+	for _, l := range strings.Split(table, "\n")[3:] {
+		if strings.Contains(l, "!") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func TestTopRoutesMarkedWhateverTheSort(t *testing.T) {
+	m := newModel(Store{})
+	m.settings = Settings{} // no costs, so net = pay
+	hour := time.Hour
+	m.routes = []Route{
+		{Pay: 10, Miles: 1, Duration: hour, Deliveries: 1},             // 0
+		{Pay: 50, Miles: 9, Duration: hour, Deliveries: 1},             // 1 top
+		{Pay: 40, Miles: 8, Duration: hour, Deliveries: 1},             // 2 top
+		{Pay: 30, Miles: 7, Duration: hour, Deliveries: 1},             // 3 top
+		{Pay: 20, Miles: 2, Duration: hour, Deliveries: 1},             // 4
+		{Pay: 99, Miles: 3, Duration: hour, Deliveries: 1, Fit: FitNo}, // never marked
+	}
+	for _, k := range []SortKey{SortNetPerHour, SortMiles, SortPerDelivery} {
+		m.sort = k
+		got := TopByNetPerHour(m.routes, m.filter, m.settings)
+		if len(got) != 3 || !got[1] || !got[2] || !got[3] {
+			t.Fatalf("sort %v: top = %v, want routes 1, 2, 3", k, got)
+		}
+		if rows := rowsWithBang(m.table()); len(rows) != 3 {
+			t.Errorf("sort %v: %d rows marked, want 3:\n%s", k, len(rows), m.table())
+		}
+	}
+}
+
+func TestTopRoutesMarkedRespectsFilterAndCount(t *testing.T) {
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = []Route{
+		{Pay: 90, Miles: 1, Duration: 3 * time.Hour, Deliveries: 1}, // $30/hr, hidden by the filter
+		{Pay: 20, Miles: 1, Duration: time.Hour, Deliveries: 1},     // $20/hr
+		{Pay: 10, Miles: 1, Duration: time.Hour, Deliveries: 1},     // $10/hr
+	}
+	m.filter = Filter{MaxDuration: 2 * time.Hour}
+	if top := TopByNetPerHour(m.routes, m.filter, m.settings); len(top) != 2 || top[0] {
+		t.Errorf("top = %v, want only the two visible routes", top)
+	}
+	old := TopRoutesMarked
+	defer func() { TopRoutesMarked = old }()
+	TopRoutesMarked = 1
+	if top := TopByNetPerHour(m.routes, m.filter, m.settings); len(top) != 1 || !top[1] {
+		t.Errorf("top = %v, want just route 1", top)
 	}
 }

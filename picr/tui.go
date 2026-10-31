@@ -457,6 +457,9 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "s":
 		m.sort = (m.sort + 1) % numSortKeys
 		m.sel = 0
+	case "S":
+		m.sort = (m.sort + numSortKeys - 1) % numSortKeys
+		m.sel = 0
 	case "e":
 		if len(order) > 0 {
 			m.editing = order[m.sel]
@@ -627,7 +630,7 @@ func (m model) footer() string {
 	case modeCosts:
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+R defaults  Esc cancel")
 	case modeCommand:
-		return two("↑↓ select  e edit  d delete  a add route  s sort  f filter  g costs  x net basis",
+		return two("↑↓ select  e edit  d delete  a add route  s/S sort  f filter  g costs  x net basis",
 			"w save  W save as  o open  c clear  ? help  q quit")
 	}
 	return two("Tab/↓ next field  Shift+Tab/↑ back  Enter add (once past Deliveries)",
@@ -659,6 +662,7 @@ func (m model) table() string {
 			len(m.routes), m.filter)) + "\n"
 	}
 	affected := TiebreakAffected(m.routes, order, m.sort, m.settings)
+	top := TopByNetPerHour(m.routes, m.filter, m.settings)
 	var b strings.Builder
 	title := fmt.Sprintf("Ranked by %s", m.sort)
 	if hidden := len(m.routes) - len(order); hidden > 0 {
@@ -695,21 +699,31 @@ func (m model) table() string {
 			base = okStyle
 		}
 		selected := m.mode == modeCommand && rank == m.sel
-		render := func(text string, red bool) string {
+		renderAs := func(text string, red, bold bool) string {
 			st := base
 			if red {
 				st = badStyle
+			}
+			if bold {
+				st = st.Bold(true)
 			}
 			if selected {
 				st = st.Reverse(true)
 			}
 			return st.Render(text)
 		}
+		render := func(text string, red bool) string { return renderAs(text, red, false) }
+		mark := " "
+		if top[i] {
+			mark = "!"
+		}
 		mi, hi := indicators(r)
 		line := render(fmt.Sprintf("%-3s %-26s ", num, label), false) +
 			render(mi.text, mi.red) + render(hi.text, hi.red) +
-			render(fmt.Sprintf(" %8s %8s %9s %9s %6.1f %8s %4d %7s %7s  ",
-				money(m.settings.NetPerHour(r)), money(r.PerHour()), money(r.Pay), money(m.settings.Net(r)),
+			render(fmt.Sprintf(" %7s", money(m.settings.NetPerHour(r))), false) +
+			renderAs(mark, false, true) +
+			render(fmt.Sprintf(" %8s %9s %9s %6.1f %8s %4d %7s %7s  ",
+				money(r.PerHour()), money(r.Pay), money(m.settings.Net(r)),
 				r.Miles, FormatDuration(r.Duration), r.Deliveries, money(r.PerMile()), money(r.PerDelivery())), false)
 		for i, n := range notes(r) {
 			if i > 0 {
@@ -748,10 +762,12 @@ fit the vehicle are red and always rank last.
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
-  s      change the ranking, in the order of the table's columns: net $/hr (the
+  s, S   change the ranking forward or back, in the order of the table's columns: net $/hr (the
          start), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
          An arrow marks the ranked column: ▼ biggest first, ▲ smallest first
          (miles, time and deliveries put the fewest or shortest first)
+  !      after a net $/hr marks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes by net $/hr whatever the ranking
+         is (never a route that doesn't fit)
   g      costs: vehicle mpg, gas price, the IRS mileage rate and a wear allowance
   x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
   f      filter: show only routes shorter than a time (blank clears)

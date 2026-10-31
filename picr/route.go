@@ -246,6 +246,26 @@ func (k SortKey) value(r Route, s Settings) float64 {
 	return r.PerHour() // SortPerHour
 }
 
+// TopRoutesMarked is how many routes get a ! after their net $/hr, whatever
+// the list is ranked by.
+var TopRoutesMarked = 3
+
+// TopByNetPerHour returns the routes (indexes into routes) that pass f and
+// rank in the first TopRoutesMarked by net $/hr. Routes that don't fit the
+// vehicle are never among them.
+func TopByNetPerHour(routes []Route, f Filter, s Settings) map[int]bool {
+	top := map[int]bool{}
+	for _, i := range Ranked(routes, SortNetPerHour, f, s) {
+		if len(top) >= TopRoutesMarked {
+			break
+		}
+		if routes[i].Fit != FitNo {
+			top[i] = true
+		}
+	}
+	return top
+}
+
 // Filter hides routes from the list. The zero value shows everything.
 type Filter struct {
 	MaxDuration time.Duration // show only routes shorter than this; 0 is off
