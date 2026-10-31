@@ -80,6 +80,7 @@ type Settings struct {
 	GasPerGal   float64   `json:"gasPerGal"`   // USD
 	IRSPerMile  float64   `json:"irsPerMile"`  // USD
 	WearPerMile float64   `json:"wearPerMile"` // USD: maintenance, repairs, tires, battery
+	HomeState   string    `json:"homeState"`   // two letters; the state left out of a start's initials
 	Basis       CostBasis `json:"basis"`
 	// UpdatedAt is when the numbers were last saved on the costs screen. The
 	// zero value means unknown.
@@ -89,7 +90,7 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{
 		MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile,
-		WearPerMile: DefaultWearPerMile, Basis: BasisEstimate, UpdatedAt: DefaultsUpdated,
+		WearPerMile: DefaultWearPerMile, HomeState: DefaultHomeState, Basis: BasisEstimate, UpdatedAt: DefaultsUpdated,
 	}
 }
 
@@ -103,6 +104,11 @@ func (s Settings) Validate() error {
 	}
 	if s.MPG <= 0 {
 		return errors.New("mpg must be more than zero")
+	}
+	if s.HomeState != "" {
+		if code, ok := NormalizeState(s.HomeState); !ok || code != s.HomeState {
+			return errors.New("home state must be a two-letter US state code like MD")
+		}
 	}
 	if s.Basis < BasisIRS || s.Basis > BasisEstimate {
 		return errors.New("unknown cost basis")
@@ -180,6 +186,9 @@ func (s Store) LoadSettings() (Settings, error) {
 	var set Settings
 	if err := json.Unmarshal(data, &set); err != nil {
 		return DefaultSettings(), fmt.Errorf("%s is not valid: %w", settingsFile, err)
+	}
+	if set.HomeState == "" {
+		set.HomeState = DefaultHomeState // saved before the home state was a setting
 	}
 	var probe struct {
 		Wear *float64 `json:"wearPerMile"`

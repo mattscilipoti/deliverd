@@ -1,0 +1,118 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+
+	"github.com/mattn/go-runewidth"
+)
+
+// routeMode is how the Route column is laid out. The start is the less
+// important end, so it is dim and short; the destination gets the room first.
+// The r key switches between the two.
+type routeMode int
+
+const (
+	routeInitials  routeMode = iota // "S,VA→FortGeorgeG.Meade": the start's initials, then the end without spaces
+	routeSpaceless                  // "Sterling,VA→FortGeorgeG.Meade": both places without spaces
+	numRouteModes
+)
+
+func (rm routeMode) String() string {
+	return [...]string{"initials", "no spaces"}[rm]
+}
+
+// Width is the Route column's width in terminal cells.
+func (rm routeMode) Width() int {
+	return [...]int{24, 32}[rm]
+}
+
+// DefaultHomeState is the state left out of a start's initials label. A
+// terminal can't tell where it is, so the home state is a setting (costs screen).
+const DefaultHomeState = "MD"
+
+// maxStartCells caps the start's label ("BMCG,VA→"), so the destination keeps the room.
+const maxStartCells = 8
+
+// segment is a piece of the route text; dim pieces are drawn faint.
+type segment struct {
+	text string
+	dim  bool
+}
+
+func clip(s string, w int) string {
+	if w <= 0 {
+		return ""
+	}
+	return runewidth.Truncate(s, w, "…")
+}
+
+// abbrev is the first w cells of s with no ellipsis, for a deliberate short form.
+func abbrev(s string, w int) string { return runewidth.Truncate(s, w, "") }
+
+// StartLabel is a start's first initials, then its state if that isn't home,
+// then an arrow, with no spaces: "Glen Burnie, MD" is "GB→" at home in MD, and
+// "Sterling, VA" is "S,VA→". States are always the two-letter code.
+func StartLabel(start, home string) string {
+	place, state := splitState(start)
+	var initials string
+	for _, w := range strings.FieldsFunc(place, func(r rune) bool { return unicode.IsSpace(r) || r == '-' || r == ',' }) {
+		for _, r := range w {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				initials += string(unicode.ToUpper(r))
+				break
+			}
+		}
+	}
+	if initials == "" {
+		initials = "?"
+	}
+	suffix := ""
+	if state != "" && !strings.EqualFold(state, home) {
+		suffix = "," + state
+	}
+	return abbrev(initials, maxStartCells-runewidth.StringWidth(suffix)-1) + suffix + "→"
+}
+
+// compact is a place without spaces and with its state as ",ST" unless that is
+// the home state: "Fort George G Meade, Maryland" is "FortGeorgeGMeade" at home
+// in MD and "FortGeorgeGMeade,MD" anywhere else.
+func compact(s, home string) string {
+	place, state := splitState(s)
+	out := strings.Join(strings.Fields(place), "")
+	if state != "" && !strings.EqualFold(state, home) {
+		out += "," + state
+	}
+	return out
+}
+
+// routeSegments lays out route r (number n, for the fallback name) in at most
+// rm.Width() cells. home is the home state, or "" to show every state. Places
+// lose their spaces and their home state; other states are two-letter codes.
+func routeSegments(r Route, n int, rm routeMode, home string) []segment {
+	w := rm.Width()
+	start, end := strings.TrimSpace(r.Start), strings.TrimSpace(r.End)
+	if start == "" && end == "" {
+		return []segment{{fmt.Sprintf("Route %d", n), false}}
+	}
+	if start == "" {
+		return []segment{{clip("→"+compact(end, home), w), false}}
+	}
+	label := StartLabel(start, home)
+	if rm == routeSpaceless {
+		label = compact(start, home) + "→"
+	}
+	if end == "" {
+		return []segment{{clip(label, w), true}}
+	}
+	return []segment{{label, true}, {clip(compact(end, home), w-runewidth.StringWidth(label)), false}}
+}
+
+func segmentsWidth(segs []segment) int {
+	n := 0
+	for _, s := range segs {
+		n += runewidth.StringWidth(s.text)
+	}
+	return n
+}

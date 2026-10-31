@@ -75,19 +75,6 @@ func (r Route) Heavy() bool { return r.HeaviestLb >= HeavyLb }
 // VeryHeavy reports a heaviest item over RedHeavyLb.
 func (r Route) VeryHeavy() bool { return r.HeaviestLb > RedHeavyLb }
 
-// Label names the route by its endpoints, falling back to its position.
-func (r Route) Label(n int) string {
-	switch {
-	case r.Start != "" && r.End != "":
-		return r.Start + " → " + r.End
-	case r.Start != "":
-		return "from " + r.Start
-	case r.End != "":
-		return "to " + r.End
-	}
-	return fmt.Sprintf("Route %d", n)
-}
-
 // ParseMoney reads dollars such as "45", "$45.50" or "1,200".
 func ParseMoney(s string) (float64, error) {
 	s = strings.ReplaceAll(strings.TrimPrefix(strings.TrimSpace(s), "$"), ",", "")

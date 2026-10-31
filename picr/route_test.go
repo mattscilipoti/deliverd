@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/charmbracelet/lipgloss"
+	"github.com/mattn/go-runewidth"
 	"github.com/muesli/termenv"
 	"math"
 	"os"
@@ -80,13 +81,7 @@ func TestSortKeysDiffer(t *testing.T) {
 	}
 }
 
-func TestLabelAndFlags(t *testing.T) {
-	if got := (Route{Start: "A", End: "B"}).Label(3); got != "A → B" {
-		t.Errorf("label = %q", got)
-	}
-	if got := (Route{}).Label(3); got != "Route 3" {
-		t.Errorf("label = %q", got)
-	}
+func TestFlags(t *testing.T) {
 	got := flags(Route{Fit: FitTight, MultiPickup: true, HeaviestLb: 60})
 	if got != "tight, multi-pickup, heavy 60lb" {
 		t.Errorf("flags = %q", got)
@@ -501,7 +496,7 @@ func TestSettingsStore(t *testing.T) {
 	if err != nil || got != DefaultSettings() {
 		t.Fatalf("missing file: %+v, %v", got, err)
 	}
-	want := Settings{MPG: 38, GasPerGal: 3.5, IRSPerMile: 0.7, Basis: BasisGas}
+	want := Settings{MPG: 38, GasPerGal: 3.5, IRSPerMile: 0.7, HomeState: "VA", Basis: BasisGas}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
 	}
@@ -536,6 +531,7 @@ func TestCostsScreen(t *testing.T) {
 	m = press(m, tea.KeyEnter)
 	m.costInputs[3].SetValue("0.15")
 	m = press(m, tea.KeyEnter)
+	m = press(m, tea.KeyEnter) // past the home state: saves
 	if m.err != nil || m.mode != modeCommand || m.settings.MPG != 50 || m.settings.IRSPerMile != 0.7 || m.settings.WearPerMile != 0.15 {
 		t.Fatalf("err=%v mode=%v settings=%+v", m.err, m.mode, m.settings)
 	}
@@ -545,10 +541,9 @@ func TestCostsScreen(t *testing.T) {
 	// Bad input stays on the screen.
 	m = typeInto(m, "g")
 	m.costInputs[0].SetValue("0")
-	m = press(m, tea.KeyEnter)
-	m = press(m, tea.KeyEnter)
-	m = press(m, tea.KeyEnter)
-	m = press(m, tea.KeyEnter)
+	for i := 0; i < 5; i++ {
+		m = press(m, tea.KeyEnter)
+	}
 	if m.err == nil || m.mode != modeCosts {
 		t.Errorf("zero mpg: err=%v mode=%v", m.err, m.mode)
 	}
@@ -656,10 +651,9 @@ func TestStaleWarningShownAndClearedBySaving(t *testing.T) {
 	}
 	// Saving the costs screen is.
 	m = typeInto(m, "g")
-	m = press(m, tea.KeyEnter)
-	m = press(m, tea.KeyEnter)
-	m = press(m, tea.KeyEnter)
-	m = press(m, tea.KeyEnter)
+	for i := 0; i < 5; i++ {
+		m = press(m, tea.KeyEnter)
+	}
 	if m.err != nil || strings.Contains(m.View(), "Costs last updated") {
 		t.Errorf("err=%v; the warning should clear after saving:\n%s", m.err, m.View())
 	}
@@ -1023,13 +1017,14 @@ func TestFitColumnSitsBetweenRouteAndMH(t *testing.T) {
 		{Pay: 99, Miles: 9, Duration: time.Hour, Deliveries: 1, Fit: FitNo},
 	}
 	rows := strings.Split(m.table(), "\n")
+	fit := 4 + routeInitials.Width() + 1 // "# " column, a space, the Route column, a space
 	head := []rune(rows[2])
-	if head[31] != 'F' || string(head[33:35]) != "⇶H" {
-		t.Fatalf("header = %q: want F at 31 and ⇶H at 33", rows[2])
+	if head[fit] != 'F' || string(head[fit+2:fit+4]) != "⇶H" {
+		t.Fatalf("header = %q: want F at %d and ⇶H at %d", rows[2], fit, fit+2)
 	}
 	// Rows are ranked: easy, tight, unknown, then does-not-fit last.
 	for i, want := range []rune{'E', 'T', ' ', 'N'} {
-		if got := []rune(rows[3+i])[31]; got != want {
+		if got := []rune(rows[3+i])[fit]; got != want {
 			t.Errorf("row %d: fit letter %q, want %q: %q", i+1, got, want, rows[3+i])
 		}
 	}
@@ -1088,5 +1083,254 @@ func TestMultiPickupMarkIsOneCellAndAligned(t *testing.T) {
 	multi, _, _ := strings.Cut(rows[4], "multi-pickup")
 	if !strings.Contains(multi, MultiPickupMark) || lipgloss.Width(multi) != lipgloss.Width(head) {
 		t.Errorf("multi-pickup row is %d cells, header %d:\n%s\n%s", lipgloss.Width(multi), lipgloss.Width(head), rows[2], rows[4])
+	}
+}
+
+func TestRouteModesFitTheirWidthAndAlign(t *testing.T) {
+	cases := []Route{
+		{Start: "Bethesda Metro Center Garage", End: "Dulles International Airport"},
+		{Start: "A", End: "B"},
+		{Start: "Only a start that is quite long indeed"},
+		{End: "Only an end that is quite long indeed"},
+		{},
+		{Start: "東京駅の北口", End: "羽田空港第三ターミナル"}, // double-width characters
+	}
+	for rm := routeMode(0); rm < numRouteModes; rm++ {
+		m := newModel(Store{})
+		m.settings = Settings{}
+		m.routeMode = rm
+		for i, c := range cases {
+			c.Pay, c.Miles, c.Duration, c.Deliveries = float64(10+i), 5, time.Hour, 1
+			m.routes = append(m.routes, c)
+			if w := segmentsWidth(routeSegments(c, i+1, rm, "MD")); w > rm.Width() {
+				t.Errorf("%v: case %d is %d cells, over the %d-cell column", rm, i, w, rm.Width())
+			}
+		}
+		rows := strings.Split(m.table(), "\n")
+		head := lipgloss.Width(strings.TrimSuffix(rows[2], "Notes"))
+		for _, row := range rows[3 : 3+len(cases)] {
+			if w := lipgloss.Width(row); w != head {
+				t.Errorf("%v: row is %d cells, header %d:\n%s\n%s", rm, w, head, rows[2], row)
+			}
+		}
+	}
+}
+
+func TestStartLabel(t *testing.T) {
+	for _, c := range []struct{ start, home, want string }{
+		{"Glen Burnie, MD", "MD", "GB→"},
+		{"Sterling, VA", "MD", "S,VA→"},
+		{"Sterling VA", "MD", "S,VA→"},
+		{"Glen Burnie, MD", "VA", "GB,MD→"},
+		{"glen burnie, md", "MD", "GB→"},
+		{"Glen Burnie MD", "MD", "GB→"},
+		{"Washington, DC", "MD", "W,DC→"},
+		{"Home", "MD", "H→"},
+		{"Silver Spring", "MD", "SS→"},
+		{"Winston-Salem, NC", "MD", "WS,NC→"},
+		{"Bethesda Metro Center Garage", "MD", "BMCG→"},
+		{"Bethesda Metro Center Garage, VA", "MD", "BMCG,VA→"},
+		{"A B C D E F G H, VA", "MD", "ABCD,VA→"}, // initials are cut to keep it within 8 cells
+		{"Mount Rainier, Maryland", "MD", "MR→"},  // full state names become their codes
+		{"Sterling, Virginia", "MD", "S,VA→"},
+		{"Fort Meade, D.C.", "MD", "FM,DC→"},
+		{"  ", "MD", "?→"},
+	} {
+		got := StartLabel(c.start, c.home)
+		if got != c.want {
+			t.Errorf("StartLabel(%q, %q) = %q, want %q", c.start, c.home, got, c.want)
+		}
+		if runewidth.StringWidth(got) > maxStartCells {
+			t.Errorf("%q is %d cells, over %d", got, runewidth.StringWidth(got), maxStartCells)
+		}
+	}
+}
+
+func TestNormalizeAndSplitState(t *testing.T) {
+	for in, want := range map[string]string{
+		"MD": "MD", "md": "MD", " Maryland ": "MD", "west virginia": "WV", "D.C.": "DC",
+		"District of Columbia": "DC", "NEW YORK": "NY",
+	} {
+		if got, ok := NormalizeState(in); !ok || got != want {
+			t.Errorf("NormalizeState(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "XX", "Narnia", "M", "Mary land"} {
+		if got, ok := NormalizeState(in); ok {
+			t.Errorf("NormalizeState(%q) = %q, want not a state", in, got)
+		}
+	}
+	for in, want := range map[string][2]string{
+		"Sterling, VA":                    {"Sterling", "VA"},
+		"Sterling VA":                     {"Sterling", "VA"},
+		"Sterling Virginia":               {"Sterling", "VA"},
+		"Charleston West Virginia":        {"Charleston", "WV"},
+		"Washington District of Columbia": {"Washington", "DC"},
+		"Washington, DC":                  {"Washington", "DC"},
+		"Virginia Beach":                  {"Virginia Beach", ""}, // a state name needs a place before it
+		"Washington":                      {"Washington", ""},
+		"New York":                        {"New York", ""},
+		"Home HQ":                         {"Home HQ", ""}, // HQ isn't a state
+		"Go in":                           {"Go in", ""},   // lower case two letters stay words without a comma
+		"Burnie, Narnia":                  {"Burnie, Narnia", ""},
+	} {
+		if p, st := splitState(in); p != want[0] || st != want[1] {
+			t.Errorf("splitState(%q) = (%q, %q), want %v", in, p, st, want)
+		}
+	}
+}
+
+func TestHomeStateSettingAndCostsScreen(t *testing.T) {
+	dir := t.TempDir()
+	m := newModel(Store{Dir: dir})
+	if m.settings.HomeState != "MD" {
+		t.Fatalf("default home state = %q", m.settings.HomeState)
+	}
+	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "g")
+	if m.costInputs[4].Value() != "MD" {
+		t.Fatalf("home state input = %q", m.costInputs[4].Value())
+	}
+	m.costInputs[4].SetValue("Virginia")
+	for i := 0; i < 5; i++ {
+		m = press(m, tea.KeyEnter)
+	}
+	if m.err != nil || m.settings.HomeState != "VA" {
+		t.Fatalf("err=%v home state=%q, want VA", m.err, m.settings.HomeState)
+	}
+	if again := newModel(Store{Dir: dir}); again.settings.HomeState != "VA" {
+		t.Errorf("not saved: %q", again.settings.HomeState)
+	}
+	// Not a state: stays on the screen.
+	m = typeInto(m, "g")
+	m.costInputs[4].SetValue("Narnia")
+	for i := 0; i < 5; i++ {
+		m = press(m, tea.KeyEnter)
+	}
+	if m.err == nil || m.mode != modeCosts || m.settings.HomeState != "VA" {
+		t.Errorf("Narnia: err=%v mode=%v home=%q", m.err, m.mode, m.settings.HomeState)
+	}
+	// Ctrl+R restores the default, home state included.
+	m = press(m, tea.KeyCtrlR)
+	if m.costInputs[4].Value() != "MD" {
+		t.Errorf("Ctrl+R left home state %q", m.costInputs[4].Value())
+	}
+}
+
+func TestOldSettingsFileGetsTheDefaultHomeState(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, settingsFile),
+		[]byte(`{"mpg":40,"gasPerGal":3,"irsPerMile":0.7,"wearPerMile":0.1,"basis":0,"updatedAt":"2026-10-31T00:00:00Z"}`), 0o644)
+	if got, err := (Store{Dir: dir}).LoadSettings(); err != nil || got.HomeState != "MD" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	os.WriteFile(filepath.Join(dir, settingsFile),
+		[]byte(`{"mpg":40,"gasPerGal":3,"irsPerMile":0.7,"wearPerMile":0.1,"homeState":"Maryland","updatedAt":"2026-10-31T00:00:00Z"}`), 0o644)
+	if _, err := (Store{Dir: dir}).LoadSettings(); err == nil {
+		t.Error("a home state that isn't a two-letter code should be rejected")
+	}
+}
+
+func TestInitialsLayoutIsTheDefault(t *testing.T) {
+	if m := newModel(Store{}); m.routeMode != routeInitials {
+		t.Errorf("default layout = %v, want initials", m.routeMode)
+	}
+	segs := routeSegments(Route{Start: "Sterling, VA", End: "Fort George G. Meade, MD"}, 1, routeInitials, "MD")
+	if len(segs) != 2 || segs[0].text != "S,VA→" || !segs[0].dim || segs[1].text != "FortGeorgeG.Meade" || segs[1].dim {
+		t.Fatalf("segments = %+v: want S,VA→ then FortGeorgeG.Meade (no spaces, no home state, punctuation kept)", segs)
+	}
+}
+
+func TestInitialsLayoutRules(t *testing.T) {
+	seg := func(r Route, rm routeMode, home string) []segment { return routeSegments(r, 1, rm, home) }
+
+	// The home state is dropped at either end; any other state is a two-letter code.
+	got := seg(Route{Start: "Glen Burnie, Maryland", End: "Rockville, Virginia"}, routeInitials, "MD")
+	if got[0].text != "GB→" || got[1].text != "Rockville,VA" {
+		t.Errorf("home MD: %+v", got)
+	}
+	if got := seg(Route{Start: "Glen Burnie, MD", End: "Rockville, MD"}, routeInitials, "VA"); got[0].text != "GB,MD→" || got[1].text != "Rockville,MD" {
+		t.Errorf("home VA: %+v", got)
+	}
+	if got := seg(Route{Start: "Glen Burnie, MD", End: "Rockville, MD"}, routeInitials, ""); got[0].text != "GB,MD→" || got[1].text != "Rockville,MD" {
+		t.Errorf("no home state shows every state: %+v", got)
+	}
+	// No spaces anywhere in the places, and nothing between the arrow and the destination.
+	for _, sg := range seg(Route{Start: "Mount Rainier", End: "Dulles International Airport"}, routeInitials, "MD") {
+		if strings.Contains(sg.text, " ") {
+			t.Errorf("segment %q has a space", sg.text)
+		}
+	}
+	// A long destination is clipped, never the start, and the row fits the column.
+	long := seg(Route{Start: "Sterling, VA", End: "Dulles International Airport, Virginia"}, routeInitials, "MD")
+	if long[0].text != "S,VA→" || !strings.HasSuffix(long[1].text, "…") || segmentsWidth(long) > routeInitials.Width() {
+		t.Errorf("long: %+v (%d cells)", long, segmentsWidth(long))
+	}
+	// A route with one end, or neither.
+	if got := seg(Route{Start: "Sterling, VA"}, routeInitials, "MD"); len(got) != 1 || got[0].text != "S,VA→" || !got[0].dim {
+		t.Errorf("start only: %+v", got)
+	}
+	if got := seg(Route{End: "Fort Meade, Maryland"}, routeInitials, "MD"); len(got) != 1 || got[0].text != "→FortMeade" {
+		t.Errorf("end only: %+v", got)
+	}
+	if got := seg(Route{}, routeInitials, "MD"); got[0].text != "Route 1" {
+		t.Errorf("neither: %+v", got)
+	}
+}
+
+func TestSpacelessLayoutKeepsTheWholeStart(t *testing.T) {
+	segs := routeSegments(Route{Start: "Sterling, VA", End: "Fort George G. Meade, MD"}, 1, routeSpaceless, "MD")
+	if len(segs) != 2 || segs[0].text != "Sterling,VA→" || !segs[0].dim || segs[1].text != "FortGeorgeG.Meade" || segs[1].dim {
+		t.Fatalf("segments = %+v", segs)
+	}
+	if segmentsWidth(segs) > routeSpaceless.Width() {
+		t.Errorf("%d cells, over the %d-cell column", segmentsWidth(segs), routeSpaceless.Width())
+	}
+	// Same rules as the initials layout for the home state.
+	if got := routeSegments(Route{Start: "Glen Burnie, MD", End: "Bowie, Maryland"}, 1, routeSpaceless, "MD"); got[0].text != "GlenBurnie→" || got[1].text != "Bowie" {
+		t.Errorf("home MD: %+v", got)
+	}
+	if got := routeSegments(Route{Start: "Glen Burnie, MD", End: "Bowie, Maryland"}, 1, routeSpaceless, "VA"); got[0].text != "GlenBurnie,MD→" || got[1].text != "Bowie,MD" {
+		t.Errorf("home VA: %+v", got)
+	}
+	long := routeSegments(Route{Start: "Home", End: "A Very Long Destination Name Indeed, Virginia"}, 1, routeSpaceless, "MD")
+	if long[0].text != "Home→" || segmentsWidth(long) > routeSpaceless.Width() || !strings.HasSuffix(long[1].text, "…") {
+		t.Errorf("long: %+v", long)
+	}
+}
+
+func TestStartIsFaintAndDestinationIsNot(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = []Route{
+		{Pay: 90, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "Sterling, VA", End: "Dulles"},
+		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 1, Start: "Sterling, VA", End: "Dulles"}, // not the top row, so no bold green
+	}
+	for _, rm := range []routeMode{routeInitials, routeSpaceless} {
+		m.routeMode = rm
+		second := strings.Split(m.table(), "\n")[4]
+		if !strings.Contains(second, "\x1b[2m") {
+			t.Errorf("%v: the start should be faint: %q", rm, second)
+		}
+		if strings.Contains(second, "\x1b[2mDulles") {
+			t.Errorf("%v: the destination must not be faint: %q", rm, second)
+		}
+	}
+}
+
+func TestRKeyCyclesBetweenTheTwoLayouts(t *testing.T) {
+	m := newModel(Store{})
+	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "r")
+	if m.routeMode != routeSpaceless || !strings.Contains(m.status, "no spaces") {
+		t.Errorf("mode %v, status %q", m.routeMode, m.status)
+	}
+	m = typeInto(m, "r")
+	if m.routeMode != routeInitials {
+		t.Errorf("r again should return to initials, got %v", m.routeMode)
 	}
 }

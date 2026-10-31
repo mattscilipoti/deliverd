@@ -69,8 +69,9 @@ type model struct {
 	sort       SortKey
 	filter     Filter
 	settings   Settings
+	routeMode  routeMode         // the Route column layout (a prototype)
 	now        func() time.Time  // the clock; tests replace it
-	costInputs []textinput.Model // mpg, gas $/gal, IRS $/mile, wear $/mile
+	costInputs []textinput.Model // mpg, gas $/gal, IRS $/mile, wear $/mile, home state
 	costFocus  int
 	mode       mode
 	inputs     []textinput.Model
@@ -126,13 +127,17 @@ func newModel(store Store) model {
 }
 
 func newCostInputs() []textinput.Model {
-	labels := []string{"Vehicle mpg", "Gas $/gallon", "IRS rate $/mile", "Wear $/mile"}
+	labels := []string{"Vehicle mpg", "Gas $/gallon", "IRS rate $/mile", "Wear $/mile", "Home state"}
 	in := make([]textinput.Model, len(labels))
 	for i, l := range labels {
 		t := textinput.New()
 		t.Prompt = fmt.Sprintf("%-16s", l)
 		t.CharLimit = 10
 		t.Width = 10
+		if l == "Home state" {
+			t.CharLimit = 20 // "District of Columbia"
+			t.Width = 20
+		}
 		in[i] = t
 	}
 	return in
@@ -378,6 +383,8 @@ func (m *model) fillCosts(s Settings) {
 		m.costInputs[i].SetValue(strconv.FormatFloat(v, 'f', -1, 64))
 		m.costInputs[i].CursorEnd()
 	}
+	m.costInputs[4].SetValue(s.HomeState)
+	m.costInputs[4].CursorEnd()
 }
 
 func (m *model) focusCost(i int) tea.Cmd {
@@ -411,6 +418,15 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.err = err
 				return m, nil
 			}
+		}
+		next.HomeState = ""
+		if v := strings.TrimSpace(m.costInputs[4].Value()); v != "" {
+			code, ok := NormalizeState(v)
+			if !ok {
+				m.err = errors.New("home state must be a US state like MD or Maryland")
+				return m, nil
+			}
+			next.HomeState = code
 		}
 		if err := next.Validate(); err != nil {
 			m.err = err
@@ -501,6 +517,9 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "g":
 		m.beginCosts()
 		return m, m.costInputs[m.costFocus].Focus()
+	case "r":
+		m.routeMode = (m.routeMode + 1) % numRouteModes
+		m.status = fmt.Sprintf("Route column: %s  (%d of %d, r for the next)", m.routeMode, m.routeMode+1, numRouteModes)
 	case "x":
 		m.settings.Basis = m.settings.Basis.Next()
 		m.status = "Net pay uses the " + m.settings.Basis.String()
@@ -649,7 +668,7 @@ func (m model) footer() string {
 	case modeCosts:
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+R defaults  Esc cancel")
 	case modeCommand:
-		return two("↑↓ select  e edit  d delete  a add route  s/S sort  f filter  g costs  x net basis",
+		return two("↑↓ select  e edit  d delete  a add route  s/S sort  f filter  g costs  x net basis  r route layout",
 			"w save  W save as  o open  c clear  ? help  q quit")
 	}
 	return two("Tab/↓ next field  Shift+Tab/↑ back  Enter add (once past Deliveries)",
@@ -717,17 +736,13 @@ func (m model) table() string {
 		}
 		return name
 	}
-	head := fmt.Sprintf("%-3s %-26s %s %-2s", "#", "Route", "F", MultiPickupMark+"H")
+	head := fmt.Sprintf("%-3s %-*s %s %-2s", "#", m.routeMode.Width(), "Route", "F", MultiPickupMark+"H")
 	for _, c := range cols {
 		head += fmt.Sprintf(" %*s", c.w+1, h(c.name, c.key))
 	}
 	b.WriteString(dimStyle.Render(head+"  Notes") + "\n")
 	for rank, i := range order {
 		r := m.routes[i]
-		label := r.Label(i + 1)
-		if rs := []rune(label); len(rs) > 26 {
-			label = string(rs[:25]) + "…"
-		}
 		num := strconv.Itoa(rank + 1)
 		if affected[i] {
 			num += "*"
@@ -774,7 +789,17 @@ func (m model) table() string {
 			}
 		}
 		mi, hi := indicators(r)
-		line := render(fmt.Sprintf("%-3s %-26s ", num, label), false) + fit + render(" ", false) +
+		segs := routeSegments(r, i+1, m.routeMode, m.settings.HomeState)
+		route := ""
+		for _, sg := range segs {
+			if sg.dim {
+				route += renderAs(base.Faint(true), sg.text)
+			} else {
+				route += render(sg.text, false)
+			}
+		}
+		route += render(strings.Repeat(" ", m.routeMode.Width()-segmentsWidth(segs)), false)
+		line := render(fmt.Sprintf("%-3s ", num), false) + route + render(" ", false) + fit + render(" ", false) +
 			render(mi.text, mi.red) + render(hi.text, hi.red)
 		for _, c := range cols {
 			line += render(fmt.Sprintf(" %*s", c.w, c.val(r)), false) + rankMark(tops[c.key][i])
@@ -825,6 +850,9 @@ Esc switches to command mode (a or Enter goes back to the form):
   ¹ ² ³  a gray superscript after a value ranks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes in that column
          (fewest or shortest for miles, time, deliveries), whatever the ranking
          is. A route that doesn't fit is never ranked.
+  r      switch the Route column between the start as initials (S,VA→FortGeorgeG.Meade)
+         and both places in full without spaces (Sterling,VA→FortGeorgeG.Meade).
+         Your home state (the g screen) is left out; any other state is two letters
   g      costs: vehicle mpg, gas price, the IRS mileage rate and a wear allowance
   x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
   f      filter: show only routes shorter than a time (blank clears)

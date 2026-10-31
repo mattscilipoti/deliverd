@@ -54,6 +54,20 @@ The sources, the arithmetic, what is still unverified and how to refresh each nu
 
 The gas price and IRS rate change, so update them on the costs screen. picr does not fetch prices itself. A settings file saved before the estimate basis existed is switched to the estimate with the default wear the first time it loads.
 
+## The Route column
+
+Routes are shown start first, but the destination matters more, so the start is dim and short and the destination keeps the room. Spaces are removed so more fits. `r` switches between two layouts:
+
+| Layout | Example (Sterling, VA to Fort George G. Meade, MD) |
+|---|---|
+| **initials** (the default) | `S,VA→FortGeorgeG.Meade` |
+| no spaces | `Sterling,VA→FortGeorgeG.Meade` |
+
+- Your **home state** is left out, at either end; any other state is shown as a two-letter code after a comma. Set the home state on the costs screen (`g`); it defaults to `MD`. Full state names (`Virginia`) and `D.C.` are converted, so `Sterling, Virginia` and `Sterling VA` both give `VA`.
+- The start's initials are one letter per word (`Glen Burnie` is `GB`), up to 8 cells with the state and arrow.
+- A route with only a start shows `S,VA→`, one with only a destination shows `→FortMeade`, and one with neither shows `Route N`.
+- The home state can't be read from the terminal, so it is a setting rather than detected.
+
 ## Table markers
 
 The `F` column shows the fit: a green `E` (easy), a yellow `T` (tight) or an orange `N` (does not fit; those routes always rank last). It is blank when you left fit empty.
