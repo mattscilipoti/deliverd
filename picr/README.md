@@ -50,6 +50,8 @@ Defaults, as of 2026-10-31:
 - **$0.76/mile**: IRS business rate for July-December 2026 (Announcement 2026-11; it was 72.5¢ from January to June).
 - **$0.12/mile wear**: a rough figure for a Prius v past 150,000 miles. AAA's 2025 maintenance, repair and tires average is 11.04¢/mile for new cars in their first 75,000 miles, and a hybrid battery reserve adds about 3¢ ($3,000 over ~100,000 miles). Built bottom-up from RepairPal's $437/yr Prius v repairs, YourMechanic's $736/yr maintenance and tires, it lands at about 12¢. Treat it as a starting point and use your own service records if you have them.
 
+The sources, the arithmetic, what is still unverified and how to refresh each number are in [COSTS.md](COSTS.md). The costs screen (`g`) shows the same sources.
+
 The gas price and IRS rate change, so update them on the costs screen. picr does not fetch prices itself. A settings file saved before the estimate basis existed is switched to the estimate with the default wear the first time it loads.
 
 ## Table markers

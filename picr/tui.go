@@ -438,14 +438,8 @@ func (m model) costsView() string {
 	} else {
 		b.WriteString("\n")
 	}
-	b.WriteString(dimStyle.Render(fmt.Sprintf(
-		"Defaults: %g mpg (EPA combined, 2013 Prius v), $%.2f/gal (AAA, DC metro average,\n"+
-			"2026-10-31), $%.2f/mile IRS business rate (Jul-Dec 2026), and $%.2f/mile wear: a rough\n"+
-			"allowance for maintenance, repairs, tires and a hybrid battery reserve on a Prius v\n"+
-			"past 150,000 miles. Use your own service records if you have them.\n"+
-			"The IRS rate already includes fuel, so net pay uses one basis, never gas on top of it.\n"+
-			"x switches the basis (now: %s).",
-		DefaultMPG, DefaultGasPerGal, DefaultIRSPerMile, DefaultWearPerMile, m.settings.Basis)) + "\n")
+	b.WriteString(dimStyle.Render(costSources) + "\n")
+	b.WriteString(dimStyle.Render(fmt.Sprintf("x switches the basis (now: %s).", m.settings.Basis)) + "\n")
 	return b.String()
 }
 
