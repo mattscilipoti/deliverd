@@ -663,7 +663,28 @@ func (m model) table() string {
 			len(m.routes), m.filter)) + "\n"
 	}
 	affected := TiebreakAffected(m.routes, order, m.sort, m.settings)
-	top := TopByNetPerHour(m.routes, m.filter, m.settings)
+	// Every column ranks its own top routes, best in that column first.
+	tops := make([]map[int]int, numSortKeys)
+	for k := SortKey(0); k < numSortKeys; k++ {
+		tops[k] = TopBy(m.routes, k, m.filter, m.settings)
+	}
+	type col struct {
+		name string
+		key  SortKey
+		w    int // value width; a rank mark follows
+		val  func(Route) string
+	}
+	cols := []col{
+		{"Net/hr", SortNetPerHour, 7, func(r Route) string { return money(m.settings.NetPerHour(r)) }},
+		{"$/hr", SortPerHour, 8, func(r Route) string { return money(r.PerHour()) }},
+		{"Pay", SortPay, 9, func(r Route) string { return money(r.Pay) }},
+		{"Net", SortNet, 9, func(r Route) string { return money(m.settings.Net(r)) }},
+		{"Miles", SortMiles, 6, func(r Route) string { return fmt.Sprintf("%.1f", r.Miles) }},
+		{"Time", SortDuration, 8, func(r Route) string { return FormatDuration(r.Duration) }},
+		{"Del", SortDeliveries, 4, func(r Route) string { return strconv.Itoa(r.Deliveries) }},
+		{"$/mi", SortPerMile, 7, func(r Route) string { return money(r.PerMile()) }},
+		{"$/del", SortPerDelivery, 7, func(r Route) string { return money(r.PerDelivery()) }},
+	}
 	var b strings.Builder
 	title := fmt.Sprintf("Ranked by %s", m.sort)
 	if hidden := len(m.routes) - len(order); hidden > 0 {
@@ -678,10 +699,11 @@ func (m model) table() string {
 		}
 		return name
 	}
-	b.WriteString(dimStyle.Render(fmt.Sprintf("%-3s %-26s %-2s %8s %8s %9s %9s %6s %8s %4s %7s %7s  %s",
-		"#", "Route", "MH", h("Net/hr", SortNetPerHour), h("$/hr", SortPerHour), h("Pay", SortPay),
-		h("Net", SortNet), h("Miles", SortMiles), h("Time", SortDuration), h("Del", SortDeliveries),
-		h("$/mi", SortPerMile), h("$/del", SortPerDelivery), "Notes")) + "\n")
+	head := fmt.Sprintf("%-3s %-26s %-2s", "#", "Route", "MH")
+	for _, c := range cols {
+		head += fmt.Sprintf(" %*s", c.w+1, h(c.name, c.key))
+	}
+	b.WriteString(dimStyle.Render(head+"  Notes") + "\n")
 	for rank, i := range order {
 		r := m.routes[i]
 		label := r.Label(i + 1)
@@ -712,15 +734,24 @@ func (m model) table() string {
 			}
 			return renderAs(base, text)
 		}
-		rank3 := Superscript(top[i])
+		// A rank is gray, but reversed (the selected row) gray becomes a gray block, so
+		// there it takes the row's own colours in bold. No rank leaves the cell plain.
+		rankMark := func(n int) string {
+			switch {
+			case n == 0:
+				return render(" ", false)
+			case selected:
+				return renderAs(base.Bold(true), Superscript(n))
+			}
+			return renderAs(rankStyle, Superscript(n))
+		}
 		mi, hi := indicators(r)
 		line := render(fmt.Sprintf("%-3s %-26s ", num, label), false) +
-			render(mi.text, mi.red) + render(hi.text, hi.red) +
-			render(fmt.Sprintf(" %7s", money(m.settings.NetPerHour(r))), false) +
-			renderAs(rankStyle, rank3) +
-			render(fmt.Sprintf(" %8s %9s %9s %6.1f %8s %4d %7s %7s  ",
-				money(r.PerHour()), money(r.Pay), money(m.settings.Net(r)),
-				r.Miles, FormatDuration(r.Duration), r.Deliveries, money(r.PerMile()), money(r.PerDelivery())), false)
+			render(mi.text, mi.red) + render(hi.text, hi.red)
+		for _, c := range cols {
+			line += render(fmt.Sprintf(" %*s", c.w, c.val(r)), false) + rankMark(tops[c.key][i])
+		}
+		line += render("  ", false)
 		for i, n := range notes(r) {
 			if i > 0 {
 				line += render(", ", false)
@@ -762,8 +793,9 @@ Esc switches to command mode (a or Enter goes back to the form):
          start), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
          An arrow marks the ranked column: ▼ biggest first, ▲ smallest first
          (miles, time and deliveries put the fewest or shortest first)
-  ¹ ² ³  a gray superscript after a net $/hr marks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes by net $/hr,
-         whatever the ranking is (never a route that doesn't fit)
+  ¹ ² ³  a gray superscript after a value ranks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes in that column
+         (fewest or shortest for miles, time, deliveries), whatever the ranking
+         is. A route that doesn't fit is never ranked.
   g      costs: vehicle mpg, gas price, the IRS mileage rate and a wear allowance
   x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
   f      filter: show only routes shorter than a time (blank clears)

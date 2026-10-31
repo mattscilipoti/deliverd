@@ -246,8 +246,8 @@ func (k SortKey) value(r Route, s Settings) float64 {
 	return r.PerHour() // SortPerHour
 }
 
-// TopRoutesMarked is how many routes get their net $/hr rank (¹ ² ³) shown
-// after the value, whatever the list is ranked by. At most 9.
+// TopRoutesMarked is how many routes get their rank (¹ ² ³) shown after the
+// value in each column, whatever the list is ranked by. At most 9.
 var TopRoutesMarked = 3
 
 // Superscript returns n (1-9) as a superscript digit, or a space for anything else.
@@ -258,12 +258,12 @@ func Superscript(n int) string {
 	return []string{"¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"}[n-1]
 }
 
-// TopByNetPerHour maps the routes (indexes into routes) that pass f and rank
-// in the first TopRoutesMarked by net $/hr to that rank, starting at 1. Routes
+// TopBy maps the routes (indexes into routes) that pass f and rank in the
+// first TopRoutesMarked when ranked by k to that rank, starting at 1. Routes
 // that don't fit the vehicle are never among them.
-func TopByNetPerHour(routes []Route, f Filter, s Settings) map[int]int {
+func TopBy(routes []Route, k SortKey, f Filter, s Settings) map[int]int {
 	top := map[int]int{}
-	for _, i := range Ranked(routes, SortNetPerHour, f, s) {
+	for _, i := range Ranked(routes, k, f, s) {
 		if len(top) >= min(TopRoutesMarked, 9) {
 			break
 		}
@@ -272,6 +272,11 @@ func TopByNetPerHour(routes []Route, f Filter, s Settings) map[int]int {
 		}
 	}
 	return top
+}
+
+// TopByNetPerHour is TopBy for the net $/hr column.
+func TopByNetPerHour(routes []Route, f Filter, s Settings) map[int]int {
+	return TopBy(routes, SortNetPerHour, f, s)
 }
 
 // Filter hides routes from the list. The zero value shows everything.

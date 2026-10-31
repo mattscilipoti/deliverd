@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 	"math"
 	"os"
 	"path/filepath"
@@ -796,14 +798,15 @@ func TestShiftSGoesBack(t *testing.T) {
 	}
 }
 
-// rankMarks maps each row's label to the superscript after its net $/hr.
+// rankMarks maps each row's label to the superscript after its Net/hr value (the first dollar column).
 func rankMarks(table string) map[string]string {
 	label := regexp.MustCompile(`Route \d+`)
-	mark := regexp.MustCompile(`-?\$\d+\.\d\d([¹²³⁴⁵⁶⁷⁸⁹])`)
+	mark := regexp.MustCompile(`^[^$]*?-?\$\d+\.\d\d([¹²³⁴⁵⁶⁷⁸⁹]?)`)
 	out := map[string]string{}
 	for _, l := range strings.Split(table, "\n")[3:] {
 		if lab := label.FindString(l); lab != "" {
-			if m := mark.FindStringSubmatch(l); m != nil {
+			// The first dollar value after the label is the Net/hr column.
+			if m := mark.FindStringSubmatch(l); m != nil && m[1] != "" {
 				out[lab] = m[1]
 			}
 		}
@@ -871,5 +874,133 @@ func TestSuperscript(t *testing.T) {
 	}
 	if got := TopByNetPerHour(routes, Filter{}, Settings{}); len(got) != 9 {
 		t.Errorf("ranked %d routes, want the cap of 9", len(got))
+	}
+}
+
+func countSuperscripts(s string) int {
+	n := 0
+	for _, r := range s {
+		if strings.ContainsRune("¹²³⁴⁵⁶⁷⁸⁹", r) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestEveryColumnRanksItsOwnTopThree(t *testing.T) {
+	m := newModel(Store{})
+	m.settings = Settings{}
+	h := time.Hour
+	m.routes = []Route{
+		{Pay: 10, Miles: 50, Duration: 5 * h, Deliveries: 9},             // Route 1: worst everywhere
+		{Pay: 80, Miles: 40, Duration: 4 * h, Deliveries: 8},             // Route 2
+		{Pay: 70, Miles: 3, Duration: 3 * h, Deliveries: 7},              // Route 3: fewest miles
+		{Pay: 60, Miles: 30, Duration: 2 * h, Deliveries: 6},             // Route 4
+		{Pay: 50, Miles: 20, Duration: h, Deliveries: 1},                 // Route 5: shortest, fewest deliveries
+		{Pay: 999, Miles: 1, Duration: h / 4, Deliveries: 1, Fit: FitNo}, // never ranked
+	}
+	table := m.table()
+	want := 0
+	for k := SortKey(0); k < numSortKeys; k++ {
+		top := TopBy(m.routes, k, m.filter, m.settings)
+		want += len(top)
+		if top[5] != 0 {
+			t.Errorf("%v: the route that doesn't fit was ranked", k)
+		}
+	}
+	if got := countSuperscripts(table); got != want || want != 9*3 {
+		t.Errorf("%d superscripts, want %d (3 columns x 9):\n%s", got, want, table)
+	}
+	row := func(label string) string {
+		for _, l := range strings.Split(table, "\n") {
+			if strings.Contains(l, label+" ") {
+				return l
+			}
+		}
+		t.Fatalf("no row for %s", label)
+		return ""
+	}
+	// Route 3 has the fewest miles, Route 5 the shortest time and fewest deliveries.
+	if !strings.Contains(row("Route 3"), "3.0¹") {
+		t.Errorf("Route 3 should rank 1st by miles: %q", row("Route 3"))
+	}
+	if r5 := row("Route 5"); !strings.Contains(r5, "1h:00m¹") || !strings.Contains(r5, "1¹") {
+		t.Errorf("Route 5 should rank 1st by time and by deliveries: %q", r5)
+	}
+	if strings.ContainsAny(row("Route 6"), "¹²³") {
+		t.Errorf("a route that doesn't fit has marks: %q", row("Route 6"))
+	}
+	if strings.ContainsAny(row("Route 1"), "¹²³") {
+		t.Errorf("the worst route in every column has marks: %q", row("Route 1"))
+	}
+}
+
+func TestSortedColumnHeaderStillHasItsArrow(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{{Pay: 60, Miles: 30, Duration: time.Hour, Deliveries: 1}}
+	m.sort = SortPerDelivery
+	if h := strings.Split(m.table(), "\n")[2]; !strings.Contains(h, "$/del▼") || strings.Count(h, "▼")+strings.Count(h, "▲") != 1 {
+		t.Errorf("header = %q", h)
+	}
+}
+
+func TestSelectedRowRanksAreNotGrayBlocks(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = []Route{
+		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1},
+		{Pay: 40, Miles: 9, Duration: 2 * time.Hour, Deliveries: 2},
+	}
+	const gray = "38;5;245"
+	if !strings.Contains(m.table(), gray) {
+		t.Fatal("ranks should be gray when no row is selected")
+	}
+	m = press(m, tea.KeyEsc) // command mode selects row 0
+	rows := strings.Split(m.table(), "\n")
+	var selected, other string
+	for _, l := range rows {
+		switch {
+		case strings.Contains(l, "Route 1"):
+			selected = l
+		case strings.Contains(l, "Route 2"):
+			other = l
+		}
+	}
+	if selected == "" || other == "" {
+		t.Fatalf("rows not found:\n%s", m.table())
+	}
+	if strings.Contains(selected, gray) {
+		t.Errorf("the selected row must not use the gray colour (reversed it is a gray block): %q", selected)
+	}
+	if !strings.Contains(other, gray) {
+		t.Errorf("other rows keep gray ranks: %q", other)
+	}
+	if !strings.Contains(selected, "¹") {
+		t.Errorf("the selected row should still show its ranks: %q", selected)
+	}
+}
+
+func TestEmptyRankCellsAreNotStyled(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	m := newModel(Store{})
+	m.settings = Settings{}
+	// Five routes so the last has no rank in some columns.
+	for i := 0; i < 5; i++ {
+		m.routes = append(m.routes, Route{Pay: float64(10 * (i + 1)), Miles: float64(i + 1), Duration: time.Hour, Deliveries: 1})
+	}
+	// Count gray runs: each must hold a superscript, never a bare space.
+	table := m.table()
+	for _, seg := range strings.Split(table, "\x1b[38;5;245m")[1:] {
+		body, _, _ := strings.Cut(seg, "\x1b[0m")
+		if strings.TrimSpace(body) == "" {
+			t.Fatalf("a gray run holds only spaces: %q", body)
+		}
 	}
 }
