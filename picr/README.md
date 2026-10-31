@@ -65,6 +65,7 @@ Routes are shown start first, but the destination matters more, so the start is 
 
 - Your **home state** is left out, at either end; any other state is shown as a two-letter code after a comma. Set the home state on the costs screen (`g`); it defaults to `MD`. Full state names (`Virginia`) and `D.C.` are converted, so `Sterling, Virginia` and `Sterling VA` both give `VA`.
 - The start's initials are one letter per word (`Glen Burnie` is `GB`), up to 8 cells with the state and arrow.
+- A destination too long for the column is cut at the city, and an ellipsis takes the place of the comma so its state is kept: `DullesInternationalA…VA`. With no state to show (your home state, or none given) it just ends in an ellipsis.
 - A route with only a start shows `S,VA→`, one with only a destination shows `→FortMeade`, and one with neither shows `Route N`.
 - The home state can't be read from the terminal, so it is a setting rather than detected.
 

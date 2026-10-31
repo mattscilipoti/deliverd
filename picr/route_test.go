@@ -1263,7 +1263,7 @@ func TestInitialsLayoutRules(t *testing.T) {
 	}
 	// A long destination is clipped, never the start, and the row fits the column.
 	long := seg(Route{Start: "Sterling, VA", End: "Dulles International Airport, Virginia"}, routeInitials, "MD")
-	if long[0].text != "S,VA→" || !strings.HasSuffix(long[1].text, "…") || segmentsWidth(long) > routeInitials.Width() {
+	if long[0].text != "S,VA→" || !strings.HasSuffix(long[1].text, "…VA") || segmentsWidth(long) > routeInitials.Width() {
 		t.Errorf("long: %+v (%d cells)", long, segmentsWidth(long))
 	}
 	// A route with one end, or neither.
@@ -1294,7 +1294,7 @@ func TestSpacelessLayoutKeepsTheWholeStart(t *testing.T) {
 		t.Errorf("home VA: %+v", got)
 	}
 	long := routeSegments(Route{Start: "Home", End: "A Very Long Destination Name Indeed, Virginia"}, 1, routeSpaceless, "MD")
-	if long[0].text != "Home→" || segmentsWidth(long) > routeSpaceless.Width() || !strings.HasSuffix(long[1].text, "…") {
+	if long[0].text != "Home→" || segmentsWidth(long) > routeSpaceless.Width() || !strings.HasSuffix(long[1].text, "…VA") {
 		t.Errorf("long: %+v", long)
 	}
 }
@@ -1332,5 +1332,37 @@ func TestRKeyCyclesBetweenTheTwoLayouts(t *testing.T) {
 	m = typeInto(m, "r")
 	if m.routeMode != routeInitials {
 		t.Errorf("r again should return to initials, got %v", m.routeMode)
+	}
+}
+
+func TestClippedDestinationKeepsItsState(t *testing.T) {
+	const in = "Dulles International Airport, Virginia"
+	// It fits: the comma, no ellipsis.
+	if got := compactClipped(in, "MD", 30); got != "DullesInternationalAirport,VA" {
+		t.Errorf("fits: %q", got)
+	}
+	// It doesn't: the city is cut and the ellipsis takes the comma's place.
+	for w := 6; w < 29; w++ {
+		got := compactClipped(in, "MD", w)
+		if runewidth.StringWidth(got) != w {
+			t.Errorf("w=%d: %q is %d cells, want it to use them all", w, got, runewidth.StringWidth(got))
+		}
+		if !strings.HasSuffix(got, "…VA") || !strings.HasPrefix(got, "Dulles"[:min(w-3, 6)]) {
+			t.Errorf("w=%d: %q should be a cut city, then …VA", w, got)
+		}
+	}
+	if got := compactClipped(in, "MD", 23); got != "DullesInternationalA…VA" {
+		t.Errorf("w=23: %q", got)
+	}
+	// No state to keep (it is the home state, or there is none): a plain trailing ellipsis.
+	if got := compactClipped("Dulles International Airport, Maryland", "MD", 12); got != "DullesInter…" {
+		t.Errorf("home state: %q", got)
+	}
+	if got := compactClipped("Dulles International Airport", "MD", 12); got != "DullesInter…" {
+		t.Errorf("no state: %q", got)
+	}
+	// Too narrow to keep a city and the state: fall back to a plain clip.
+	if got := compactClipped(in, "MD", 3); runewidth.StringWidth(got) > 3 {
+		t.Errorf("w=3: %q", got)
 	}
 }

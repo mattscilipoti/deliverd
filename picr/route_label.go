@@ -87,6 +87,27 @@ func compact(s, home string) string {
 	return out
 }
 
+// compactClipped is compact(s, home) fitted into w cells. When the place has to
+// be cut and carries a state, the city is cut and the ellipsis stands where the
+// comma was, so the state survives: "DullesInternationalAirport,VA" becomes
+// "DullesInternatio…VA". With no state to keep, the ellipsis just ends the name.
+func compactClipped(s, home string, w int) string {
+	full := compact(s, home)
+	if runewidth.StringWidth(full) <= w {
+		return full
+	}
+	city, state, hasState := strings.Cut(full, ",")
+	if !hasState {
+		return clip(full, w)
+	}
+	tail := "…" + state
+	room := w - runewidth.StringWidth(tail)
+	if room < 1 {
+		return clip(full, w)
+	}
+	return abbrev(city, room) + tail
+}
+
 // routeSegments lays out route r (number n, for the fallback name) in at most
 // rm.Width() cells. home is the home state, or "" to show every state. Places
 // lose their spaces and their home state; other states are two-letter codes.
@@ -97,7 +118,7 @@ func routeSegments(r Route, n int, rm routeMode, home string) []segment {
 		return []segment{{fmt.Sprintf("Route %d", n), false}}
 	}
 	if start == "" {
-		return []segment{{clip("→"+compact(end, home), w), false}}
+		return []segment{{"→" + compactClipped(end, home, w-1), false}}
 	}
 	label := StartLabel(start, home)
 	if rm == routeSpaceless {
@@ -106,7 +127,7 @@ func routeSegments(r Route, n int, rm routeMode, home string) []segment {
 	if end == "" {
 		return []segment{{clip(label, w), true}}
 	}
-	return []segment{{label, true}, {clip(compact(end, home), w-runewidth.StringWidth(label)), false}}
+	return []segment{{label, true}, {compactClipped(end, home, w-runewidth.StringWidth(label)), false}}
 }
 
 func segmentsWidth(segs []segment) int {
