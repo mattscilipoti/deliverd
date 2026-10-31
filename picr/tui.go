@@ -20,6 +20,10 @@ var (
 	warnStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 	rankStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("245")) // gray: the net $/hr rank
 	selStyle   = lipgloss.NewStyle().Reverse(true)
+
+	fitEasyStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)   // green
+	fitTightStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Bold(true)   // yellow
+	fitNoStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("208")).Bold(true) // orange
 )
 
 // Form field positions. The first fieldRequired fields must be filled in.
@@ -576,6 +580,17 @@ func indicators(r Route) (m, h note) {
 	return m, h
 }
 
+// fitStyle is the colour of a fit letter.
+func fitStyle(f Fit) lipgloss.Style {
+	switch f {
+	case FitEasy:
+		return fitEasyStyle
+	case FitTight:
+		return fitTightStyle
+	}
+	return fitNoStyle
+}
+
 func (m model) View() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("picr") + dimStyle.Render("  pick the best route") + "\n")
@@ -699,7 +714,7 @@ func (m model) table() string {
 		}
 		return name
 	}
-	head := fmt.Sprintf("%-3s %-26s %-2s", "#", "Route", "MH")
+	head := fmt.Sprintf("%-3s %-26s %s %-2s", "#", "Route", "F", "MH")
 	for _, c := range cols {
 		head += fmt.Sprintf(" %*s", c.w+1, h(c.name, c.key))
 	}
@@ -745,8 +760,18 @@ func (m model) table() string {
 			}
 			return renderAs(rankStyle, Superscript(n))
 		}
+		// Like the ranks, a fit letter in the selected row can't be coloured (reversed it
+		// is a colour block), so there it takes the row's own colours in bold.
+		fit := render(" ", false)
+		if letter := r.Fit.Letter(); letter != " " {
+			if selected {
+				fit = renderAs(base.Bold(true), letter)
+			} else {
+				fit = renderAs(fitStyle(r.Fit), letter)
+			}
+		}
 		mi, hi := indicators(r)
-		line := render(fmt.Sprintf("%-3s %-26s ", num, label), false) +
+		line := render(fmt.Sprintf("%-3s %-26s ", num, label), false) + fit + render(" ", false) +
 			render(mi.text, mi.red) + render(hi.text, hi.red)
 		for _, c := range cols {
 			line += render(fmt.Sprintf(" %*s", c.w, c.val(r)), false) + rankMark(tops[c.key][i])
@@ -793,6 +818,7 @@ Esc switches to command mode (a or Enter goes back to the form):
          start), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
          An arrow marks the ranked column: ▼ biggest first, ▲ smallest first
          (miles, time and deliveries put the fewest or shortest first)
+  E T N  the fit: green easy, yellow tight, orange does not fit (those rank last)
   ¹ ² ³  a gray superscript after a value ranks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes in that column
          (fewest or shortest for miles, time, deliveries), whatever the ranking
          is. A route that doesn't fit is never ranked.

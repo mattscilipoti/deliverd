@@ -56,6 +56,8 @@ The gas price and IRS rate change, so update them on the costs screen. picr does
 
 ## Table markers
 
+The `F` column shows the fit: a green `E` (easy), a yellow `T` (tight) or an orange `N` (does not fit; those routes always rank last). It is blank when you left fit empty.
+
 A gray superscript `¹`, `²` or `³` after a value gives that route's rank among the three best in that column (`TopRoutesMarked` in `route.go`): biggest first, except fewest miles, shortest time and fewest deliveries. The marks stay put as you change the ranking, so you can see each column's leaders while sorting by something else. A route that doesn't fit is never ranked.
 
 

@@ -1004,3 +1004,71 @@ func TestEmptyRankCellsAreNotStyled(t *testing.T) {
 		}
 	}
 }
+
+func TestFitLetters(t *testing.T) {
+	for f, want := range map[Fit]string{FitUnknown: " ", FitEasy: "E", FitTight: "T", FitNo: "N"} {
+		if got := f.Letter(); got != want {
+			t.Errorf("%v: Letter = %q, want %q", f, got, want)
+		}
+	}
+}
+
+func TestFitColumnSitsBetweenRouteAndMH(t *testing.T) {
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = []Route{
+		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Fit: FitEasy},
+		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 1, Fit: FitTight, MultiPickup: true},
+		{Pay: 30, Miles: 9, Duration: time.Hour, Deliveries: 1},
+		{Pay: 99, Miles: 9, Duration: time.Hour, Deliveries: 1, Fit: FitNo},
+	}
+	rows := strings.Split(m.table(), "\n")
+	head := []rune(rows[2])
+	if head[31] != 'F' || string(head[33:35]) != "MH" {
+		t.Fatalf("header = %q: want F at 31 and MH at 33", rows[2])
+	}
+	// Rows are ranked: easy, tight, unknown, then does-not-fit last.
+	for i, want := range []rune{'E', 'T', ' ', 'N'} {
+		if got := []rune(rows[3+i])[31]; got != want {
+			t.Errorf("row %d: fit letter %q, want %q: %q", i+1, got, want, rows[3+i])
+		}
+	}
+}
+
+func TestFitLettersKeepTheirColoursExceptWhenSelected(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = []Route{
+		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Fit: FitTight},
+		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 1, Fit: FitNo},
+	}
+	const yellow, orange = "1;33m", "38;5;208" // colour 3 is emitted as the basic code 33
+	rows := func() (string, string) {
+		var a, b string
+		for _, l := range strings.Split(m.table(), "\n") {
+			if strings.Contains(l, "Route 1") {
+				a = l
+			}
+			if strings.Contains(l, "Route 2") {
+				b = l
+			}
+		}
+		return a, b
+	}
+	r1, r2 := rows()
+	if !strings.Contains(r1, yellow) || !strings.Contains(r2, orange) {
+		t.Fatalf("T should be yellow and N orange:\n%q\n%q", r1, r2)
+	}
+	m = press(m, tea.KeyEsc) // selects the first row
+	r1, r2 = rows()
+	if strings.Contains(r1, yellow) {
+		t.Errorf("the selected row's fit letter must not be coloured (reverse makes a block): %q", r1)
+	}
+	if !strings.Contains(r2, orange) {
+		t.Errorf("unselected rows keep the colour: %q", r2)
+	}
+}

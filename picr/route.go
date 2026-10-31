@@ -32,6 +32,20 @@ func (f Fit) String() string {
 	return ""
 }
 
+// Letter is the fit column's letter: E easy, T tight, N does not fit, or a
+// space when it isn't known.
+func (f Fit) Letter() string {
+	switch f {
+	case FitEasy:
+		return "E"
+	case FitTight:
+		return "T"
+	case FitNo:
+		return "N"
+	}
+	return " "
+}
+
 // HeavyLb is the heaviest-item weight from which a route is flagged as heavy.
 const HeavyLb = 50
 
