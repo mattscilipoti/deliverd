@@ -85,8 +85,8 @@ func ParseNumber(s, what string) (float64, error) {
 
 var durationRE = regexp.MustCompile(`^(?:(\d+)\s*h)?\s*:?\s*(?:(\d+)\s*m?)?$`)
 
-// ParseDuration reads "1h:30m", "1h30m", "1h", "45m", "1:30" (hours:minutes)
-// or a bare number of minutes.
+// ParseDuration reads "1h:30m", "1h30m", "1h", "45m", "1:30" or "1 30"
+// (hours and minutes), or a bare number of minutes.
 func ParseDuration(s string) (time.Duration, error) {
 	bad := errors.New("duration must look like 1h:30m")
 	s = strings.ToLower(strings.TrimSpace(s))
@@ -95,7 +95,15 @@ func ParseDuration(s string) (time.Duration, error) {
 	}
 	var h, m int
 	var err error
-	if !strings.Contains(s, "h") && strings.Contains(s, ":") {
+	if f := strings.Fields(s); len(f) == 2 && !strings.ContainsAny(s, "h:") {
+		// "5 39" is 5h39m.
+		if h, err = strconv.Atoi(f[0]); err != nil {
+			return 0, bad
+		}
+		if m, err = strconv.Atoi(strings.TrimSuffix(f[1], "m")); err != nil {
+			return 0, bad
+		}
+	} else if !strings.Contains(s, "h") && strings.Contains(s, ":") {
 		hs, ms, _ := strings.Cut(s, ":")
 		if h, err = strconv.Atoi(strings.TrimSpace(hs)); err != nil {
 			return 0, bad

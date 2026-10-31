@@ -6,10 +6,10 @@ A terminal tool for picking between delivery routes. Enter each candidate and it
 
 ```
 go run .                 # from the picr directory
-go run . -file ./my.json # use a different route list
+go run . -dir ./sets     # keep saved sets somewhere else
 ```
 
-Routes are saved as you add, edit and delete them, in `~/.config/picr/routes.json`.
+Press `?` for the key list and field formats.
 
 ## Entering a route
 
@@ -17,9 +17,9 @@ Routes are saved as you add, edit and delete them, in `~/.config/picr/routes.jso
 |---|---|
 | Pay | USD: `45`, `$45.50` |
 | Miles | decimal |
-| Time | `1h:30m`, `1h30m`, `1:30`, `90m` or `45` (minutes) |
+| Time | `1h:30m`, `1h30m`, `1:30`, `5 39` (5h39m), `90m` or `45` (minutes) |
 | Deliveries | whole number, 1 or more |
-| Fit | optional: `easy` or `tight` |
+| Fit | optional: `easy` or `tight`, or just `e` / `t` |
 | Multi-pickup | optional: `y` or `n` |
 | Start, End | optional; used as the route's name |
 | Heaviest lb | optional; flagged as heavy from 50 lb |
@@ -28,7 +28,15 @@ Pay, miles, time and deliveries are required. Tab moves between fields; Enter mo
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` change what routes are ranked by, `c` clear all, `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` change what routes are ranked by, `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
+
+In the form, `?` in an empty field (or `F1`) opens help.
+
+## Saved sets
+
+`w` saves the routes under a name (asking the first time), `W` saves under a new name, and `o` opens one. A `*` next to the set name means unsaved changes; quitting or opening another set asks before discarding them. Nothing is saved automatically.
+
+Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is inside deliverd's config directory, so in the dev container it lands on the same `deliverd-saved-loads` volume and survives rebuilds.
 
 ## Notes
 

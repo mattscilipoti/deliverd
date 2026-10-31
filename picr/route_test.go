@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,13 +14,14 @@ func TestParseDuration(t *testing.T) {
 		"1h:30m": 90 * time.Minute, "1h30m": 90 * time.Minute, "1H 30M": 90 * time.Minute,
 		"1:30": 90 * time.Minute, "2h": 2 * time.Hour, "45m": 45 * time.Minute,
 		"45": 45 * time.Minute, "0h:45m": 45 * time.Minute,
+		"5 39": 339 * time.Minute, "5 39m": 339 * time.Minute, "5h 39": 339 * time.Minute, "  2   05 ": 125 * time.Minute,
 	} {
 		got, err := ParseDuration(in)
 		if err != nil || got != want {
 			t.Errorf("ParseDuration(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "abc", "0", "0h:0m", "h", "1h:xm", "-5m", "1:"} {
+	for _, in := range []string{"", "abc", "0", "0h:0m", "h", "1h:xm", "-5m", "1:", "1 2 3", "a 5", "0 0"} {
 		if d, err := ParseDuration(in); err == nil {
 			t.Errorf("ParseDuration(%q) = %v, want error", in, d)
 		}
@@ -86,21 +88,60 @@ func TestLabelAndFlags(t *testing.T) {
 	}
 }
 
+func TestParseFit(t *testing.T) {
+	for in, want := range map[string]Fit{"": FitUnknown, "e": FitEasy, "E": FitEasy, "easy": FitEasy, "t": FitTight, "Tight": FitTight} {
+		if got, err := ParseFit(in); err != nil || got != want {
+			t.Errorf("ParseFit(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	if _, err := ParseFit("x"); err == nil {
+		t.Error("ParseFit(x) should fail")
+	}
+}
+
 func TestStoreRoundTrip(t *testing.T) {
-	s := Store{Path: filepath.Join(t.TempDir(), "sub", "routes.json")}
-	if got, err := s.Load(); err != nil || got != nil {
-		t.Fatalf("missing file: %v, %v", got, err)
+	s := Store{Dir: filepath.Join(t.TempDir(), "sub")}
+	if names, err := s.List(); err != nil || names != nil {
+		t.Fatalf("missing dir: %v, %v", names, err)
 	}
 	want := []Route{{Pay: 45.5, Miles: 12, Duration: 75 * time.Minute, Deliveries: 3, Fit: FitTight, MultiPickup: true, Start: "X", HeaviestLb: 70}}
-	if err := s.Save(want); err != nil {
+	if err := s.Save("friday", want); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Load()
+	if err := s.Save("monday", want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Load("friday")
 	if err != nil || len(got) != 1 || got[0] != want[0] {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
 	}
-	if err := (Store{}).Save(want); err == nil {
-		t.Error("saving with no path should fail")
+	if names, _ := s.List(); len(names) != 2 || names[0] != "friday" || names[1] != "monday" {
+		t.Errorf("List = %v", names)
+	}
+	if !s.Exists("friday") || s.Exists("nope") {
+		t.Error("Exists is wrong")
+	}
+	if err := (Store{}).Save("x", want); err == nil {
+		// An empty Dir would write into the working directory.
+		os.Remove("x.json")
+		t.Error("saving with no dir should fail")
+	}
+}
+
+func TestStoreRejectsBadFiles(t *testing.T) {
+	dir := t.TempDir()
+	s := Store{Dir: dir}
+	os.WriteFile(filepath.Join(dir, "junk.json"), []byte("{"), 0o644)
+	os.WriteFile(filepath.Join(dir, "zero.json"), []byte(`{"routes":[{"pay":5,"miles":0,"duration":1,"deliveries":1}]}`), 0o644)
+	for _, n := range []string{"junk", "zero", "missing"} {
+		if _, err := s.Load(n); err == nil {
+			t.Errorf("Load(%q) should fail", n)
+		}
+	}
+	for _, n := range []string{"", ".x", "a/b", "a:b"} {
+		if _, err := ValidateName(n); err == nil {
+			t.Errorf("ValidateName(%q) should fail", n)
+		}
 	}
 }
 
@@ -118,10 +159,7 @@ func press(m model, k tea.KeyType) model {
 }
 
 func TestFormFlow(t *testing.T) {
-	m, err := newModel(Store{Path: filepath.Join(t.TempDir(), "r.json")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := newModel(Store{Dir: t.TempDir()})
 	m = typeInto(m, "$60")
 	m = press(m, tea.KeyEnter)
 	m = typeInto(m, "30")
@@ -139,15 +177,79 @@ func TestFormFlow(t *testing.T) {
 	if m.focus != fPay || m.inputs[fPay].Value() != "" {
 		t.Error("form should reset to Pay")
 	}
-	// Persisted.
-	again, _ := newModel(m.store)
-	if len(again.routes) != 1 {
-		t.Error("route not saved")
+	if !m.dirty() {
+		t.Error("a new route should make the set dirty")
+	}
+}
+
+func TestSaveOpenFlow(t *testing.T) {
+	dir := t.TempDir()
+	m := newModel(Store{Dir: dir})
+	m.routes = []Route{{Pay: 60, Miles: 30, Duration: 90 * time.Minute, Deliveries: 4}}
+	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "w") // no name yet: asks
+	if m.mode != modeSave {
+		t.Fatalf("mode = %v, want save", m.mode)
+	}
+	m = typeInto(m, "fri")
+	m = press(m, tea.KeyEnter)
+	if m.err != nil || m.setName != "fri" || m.dirty() || !m.store.Exists("fri") {
+		t.Fatalf("err=%v name=%q dirty=%v", m.err, m.setName, m.dirty())
+	}
+	// A fresh session opens it.
+	m2 := newModel(Store{Dir: dir})
+	m2 = press(m2, tea.KeyEsc)
+	m2 = typeInto(m2, "o")
+	m2 = press(m2, tea.KeyEnter)
+	if m2.err != nil || len(m2.routes) != 1 || m2.setName != "fri" || m2.dirty() {
+		t.Fatalf("open: err=%v routes=%d name=%q", m2.err, len(m2.routes), m2.setName)
+	}
+	// Opening over unsaved routes asks first.
+	m2.routes = append(m2.routes, m2.routes[0])
+	m2 = typeInto(m2, "o")
+	m2 = press(m2, tea.KeyEnter)
+	if m2.mode != modeConfirm {
+		t.Fatalf("mode = %v, want confirm", m2.mode)
+	}
+	m2 = typeInto(m2, "n")
+	if len(m2.routes) != 2 {
+		t.Error("declining should keep the routes")
+	}
+}
+
+func TestHelpKey(t *testing.T) {
+	m := newModel(Store{})
+	m = typeInto(m, "?") // empty field
+	if m.mode != modeHelp {
+		t.Fatalf("mode = %v, want help", m.mode)
+	}
+	m = typeInto(m, "x")
+	if m.mode != modeForm {
+		t.Errorf("mode = %v, want form after a key", m.mode)
+	}
+	m = typeInto(m, "5?") // not empty: text
+	if m.mode != modeForm || m.inputs[fPay].Value() != "5?" {
+		t.Errorf("? in a filled field should be text, got %q", m.inputs[fPay].Value())
+	}
+	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "?")
+	if m.mode != modeHelp {
+		t.Error("? in command mode should open help")
+	}
+}
+
+func TestQuitAsksWhenUnsaved(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	m.routes = []Route{{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1}}
+	m = press(m, tea.KeyEsc)
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	if next.(model).mode != modeConfirm || cmd != nil {
+		t.Error("q with unsaved routes should ask first")
 	}
 }
 
 func TestFormRejectsBadInput(t *testing.T) {
-	m, _ := newModel(Store{})
+	m := newModel(Store{})
 	m = typeInto(m, "10")
 	m = press(m, tea.KeyTab)
 	m = typeInto(m, "0") // zero miles

@@ -41,41 +41,64 @@ var fieldLabels = [numFields]string{
 }
 
 var fieldHints = [numFields]string{
-	"", "", "1h:30m, 45m or 1:30", "", "easy or tight (optional)", "y or n (optional)",
+	"", "", "1h:30m, 5 39 or 90m", "", "easy or tight (optional)", "y or n (optional)",
 	"optional", "optional", "optional",
 }
+
+type mode int
+
+const (
+	modeForm    mode = iota // typing a route
+	modeCommand             // inputs blurred; single-key commands active
+	modeSave                // typing a name to save the routes under
+	modeOpen                // choosing a saved set to open
+	modeConfirm             // waiting for y/n
+	modeHelp                // showing the ? screen
+)
 
 type model struct {
 	routes  []Route
 	sort    SortKey
+	mode    mode
 	inputs  []textinput.Model
 	focus   int
-	command bool // inputs blurred; single-key commands active
-	sel     int  // selected row in ranked order
-	editing int  // index into routes of the route being edited, or -1
-	confirm bool // waiting for y/n before clearing
-	help    bool
+	sel     int // selected row in ranked order
+	editing int // index into routes of the route being edited, or -1
 	err     error
 	status  string
-	store   Store
+
+	store         Store
+	setName       string // saved set currently open, or ""
+	savedKey      string // routesKey of the routes as last saved or opened
+	nameInput     textinput.Model
+	openNames     []string
+	openSel       int
+	confirmPrompt string
+	confirmAction func(*model) tea.Cmd
+	helpReturn    mode // mode to go back to when help closes
 }
 
-func newModel(store Store) (model, error) {
-	routes, err := store.Load()
-	if err != nil {
-		return model{}, err
-	}
-	m := model{routes: routes, store: store, editing: -1, inputs: make([]textinput.Model, numFields)}
+func routesKey(routes []Route) string { return fmt.Sprint(routes) }
+
+// dirty reports whether the routes differ from what was last saved or opened.
+func (m model) dirty() bool { return routesKey(m.routes) != m.savedKey }
+
+func newModel(store Store) model {
+	m := model{store: store, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields)}
+	m.nameInput = textinput.New()
+	m.nameInput.Prompt = "Name: "
+	m.nameInput.CharLimit = 60
+	m.nameInput.Width = 30
 	for i := range m.inputs {
 		t := textinput.New()
 		t.Prompt = fmt.Sprintf("%-13s", fieldLabels[i])
 		t.Placeholder = fieldHints[i]
 		t.CharLimit = 40
-		t.Width = 28
+		t.Width = 40
 		m.inputs[i] = t
 	}
 	m.inputs[fPay].Focus()
-	return m, nil
+	return m
 }
 
 func (m model) Init() tea.Cmd { return textinput.Blink }
@@ -148,12 +171,6 @@ func (m *model) loadForm(r Route) {
 	}
 }
 
-func (m *model) persist() {
-	if err := m.store.Save(m.routes); err != nil {
-		m.status = "not saved: " + err.Error()
-	}
-}
-
 func (m *model) submit() {
 	r, err := m.parseForm()
 	if err != nil {
@@ -168,7 +185,6 @@ func (m *model) submit() {
 		m.routes = append(m.routes, r)
 		m.status = "added"
 	}
-	m.persist()
 	m.clearForm()
 	m.sel = 0
 }
@@ -182,31 +198,34 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key.String() == "ctrl+c" {
 		return m, tea.Quit
 	}
-	switch {
-	case m.help:
-		m.help = false
+	switch m.mode {
+	case modeHelp:
+		m.mode = m.helpReturn
 		return m, nil
-	case m.confirm:
-		if key.String() == "y" {
-			m.routes, m.sel = nil, 0
-			m.persist()
-			m.status = "cleared"
-		}
-		m.confirm = false
-		return m, nil
-	case m.command:
+	case modeConfirm:
+		return m.updateConfirm(key)
+	case modeSave:
+		return m.updateSave(key)
+	case modeOpen:
+		return m.updateOpen(key)
+	case modeCommand:
 		return m.updateCommand(key)
 	}
 	return m.updateForm(key)
 }
 
 func (m model) updateInput(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if m.command {
+	if m.mode != modeForm {
 		return m, nil
 	}
 	var cmd tea.Cmd
 	m.inputs[m.focus], cmd = m.inputs[m.focus].Update(msg)
 	return m, cmd
+}
+
+func (m *model) showHelp() {
+	m.helpReturn = m.mode
+	m.mode = modeHelp
 }
 
 func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -217,9 +236,17 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.err = nil
 			return m, nil
 		}
-		m.command = true
-		m.inputs[m.focus].Blur()
+		m.enterCommandMode()
 		return m, nil
+	case "f1":
+		m.showHelp()
+		return m, nil
+	case "?":
+		// A ? in an empty field is help; elsewhere it's text.
+		if m.inputs[m.focus].Value() == "" {
+			m.showHelp()
+			return m, nil
+		}
 	case "tab", "down":
 		return m, m.setFocus(m.focus + 1)
 	case "shift+tab", "up":
@@ -233,6 +260,40 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m.updateInput(key)
+}
+
+func (m *model) enterCommandMode() {
+	m.mode = modeCommand
+	m.inputs[m.focus].Blur()
+	m.nameInput.Blur()
+}
+
+func (m *model) enterFormMode() tea.Cmd {
+	m.mode = modeForm
+	return m.inputs[m.focus].Focus()
+}
+
+func (m *model) askConfirm(prompt string, action func(*model) tea.Cmd) {
+	m.mode = modeConfirm
+	m.confirmPrompt = prompt
+	m.confirmAction = action
+	m.inputs[m.focus].Blur()
+	m.nameInput.Blur()
+}
+
+func (m model) updateConfirm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	action := m.confirmAction
+	m.confirmAction = nil
+	var cmd tea.Cmd
+	if key.String() == "y" && action != nil {
+		cmd = action(&m)
+	} else {
+		m.status = "Cancelled"
+	}
+	if m.mode == modeConfirm {
+		m.enterCommandMode()
+	}
+	return m, cmd
 }
 
 func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -253,8 +314,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(order) > 0 {
 			m.editing = order[m.sel]
 			m.loadForm(m.routes[m.editing])
-			m.command = false
-			return m, m.setFocus(fPay)
+			m.focus = fPay
+			return m, m.enterFormMode()
 		}
 	case "d":
 		if len(order) > 0 {
@@ -263,19 +324,31 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if m.sel >= len(m.routes) && m.sel > 0 {
 				m.sel--
 			}
-			m.persist()
 			m.status = "deleted"
 		}
 	case "c":
 		if len(m.routes) > 0 {
-			m.confirm = true
+			m.askConfirm("Clear all routes? (y/n)", func(m *model) tea.Cmd {
+				m.routes, m.sel = nil, 0
+				m.status = "cleared"
+				return nil
+			})
 		}
+	case "w":
+		m.saveCurrent()
+	case "W":
+		m.beginSaveAs()
+	case "o":
+		m.beginOpen()
 	case "a", "i", "enter":
-		m.command = false
-		return m, m.setFocus(m.focus)
+		return m, m.enterFormMode()
 	case "?":
-		m.help = true
+		m.showHelp()
 	case "q":
+		if m.dirty() && len(m.routes) > 0 {
+			m.askConfirm("Quit and discard unsaved routes? (y/n)", func(*model) tea.Cmd { return tea.Quit })
+			return m, nil
+		}
 		return m, tea.Quit
 	}
 	return m, nil
@@ -302,9 +375,14 @@ func flags(r Route) string {
 
 func (m model) View() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("picr") + dimStyle.Render("  pick the best route") + "\n\n")
-	if m.help {
-		b.WriteString(helpText)
+	b.WriteString(titleStyle.Render("picr") + dimStyle.Render("  pick the best route") + "\n")
+	b.WriteString(dimStyle.Render(m.setLine()) + "\n\n")
+	switch m.mode {
+	case modeHelp:
+		b.WriteString(helpText(m.store.Dir))
+		return b.String()
+	case modeOpen:
+		b.WriteString(m.openView())
 		return b.String()
 	}
 	for i, in := range m.inputs {
@@ -325,15 +403,29 @@ func (m model) View() string {
 	}
 	b.WriteString("\n" + m.table())
 	b.WriteString("\n")
-	switch {
-	case m.confirm:
-		b.WriteString(warnStyle.Render("Clear all routes? y/n"))
-	case m.command:
-		b.WriteString(dimStyle.Render("↑↓ select  e edit  d delete  s sort  c clear  a add  ? help  q quit"))
+	switch m.mode {
+	case modeConfirm:
+		b.WriteString(warnStyle.Render(m.confirmPrompt))
+	case modeSave:
+		b.WriteString(m.nameInput.View() + "\n" + dimStyle.Render("Enter save  Esc cancel"))
+	case modeCommand:
+		b.WriteString(dimStyle.Render("↑↓ select  e edit  d delete  s sort  w/W save  o open  c clear  a add  ? help  q quit"))
 	default:
-		b.WriteString(dimStyle.Render("Tab next field  Enter add (after Deliveries)  Esc commands"))
+		b.WriteString(dimStyle.Render("Tab next field  Enter add (after Deliveries)  Esc commands  ? help"))
 	}
 	return b.String() + "\n"
+}
+
+// setLine says which saved set is open and whether it has unsaved changes.
+func (m model) setLine() string {
+	name := m.setName
+	if name == "" {
+		name = "unsaved routes"
+	}
+	if m.dirty() && len(m.routes) > 0 {
+		name += " *"
+	}
+	return name
 }
 
 func (m model) table() string {
@@ -354,7 +446,7 @@ func (m model) table() string {
 			rank+1, label, money(r.Pay), r.Miles, FormatDuration(r.Duration), r.Deliveries,
 			money(r.PerHour()), money(r.PerMile()), money(r.PerDelivery()), flags(r))
 		switch {
-		case m.command && rank == m.sel:
+		case m.mode == modeCommand && rank == m.sel:
 			line = selStyle.Render(line)
 		case rank == 0:
 			line = okStyle.Render(line)
@@ -364,20 +456,30 @@ func (m model) table() string {
 	return b.String()
 }
 
-const helpText = `Enter a route: pay, miles, time and deliveries are required.
+func helpText(dir string) string {
+	return `Enter a route: pay, miles, time and deliveries are required.
 The rest is optional and shows up as notes when you compare.
 
-  Time           1h:30m, 1h30m, 1:30, 90m or just 45m
+  Time           1h:30m, 1h30m, 1:30, 5 39 (5h39m), 90m or just 45
   Fit            easy or tight (e / t)
   Multi-pickup   y or n
   Heaviest lb    flagged heavy from 50 lb
 
-Routes are ranked best first. Press s in command mode to switch between
-$/hr, $/mile, $/delivery and total pay. The top route is green. Routes are
-saved as you go.
+Routes are ranked best first. The top route is green.
 
-Esc switches to command mode; a or Enter goes back to the form.
-Ctrl+C quits from anywhere.
+Esc switches to command mode (a or Enter goes back to the form):
+
+  ↑ ↓    select a route        e   edit it        d   delete it
+  s      rank by $/hr, $/mile, $/delivery or total pay
+  w      save (asks for a name the first time)
+  W      save as a new name    o   open a saved set
+  c      clear all routes      q   quit
+
+In the form, ? in an empty field (or F1) opens this help. Ctrl+C quits.
+A * after the set name means unsaved changes.
+
+Saved sets live in ` + displayDir(dir) + `
 
 Press any key to go back.
 `
+}
