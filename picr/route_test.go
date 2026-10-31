@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -768,7 +769,7 @@ func TestNetPerHourFollowedByPerHour(t *testing.T) {
 	var dollars []string
 	for _, f := range fields {
 		if strings.HasPrefix(f, "$") || strings.HasPrefix(f, "-$") {
-			dollars = append(dollars, strings.TrimSuffix(f, "!"))
+			dollars = append(dollars, strings.TrimRight(f, "¹²³⁴⁵⁶⁷⁸⁹"))
 		}
 	}
 	if len(dollars) < 3 || dollars[0] != money(m.settings.NetPerHour(m.routes[0])) || dollars[1] != "$30.00" || dollars[2] != "$60.00" {
@@ -795,11 +796,16 @@ func TestShiftSGoesBack(t *testing.T) {
 	}
 }
 
-func rowsWithBang(table string) []string {
-	var out []string
+// rankMarks maps each row's label to the superscript after its net $/hr.
+func rankMarks(table string) map[string]string {
+	label := regexp.MustCompile(`Route \d+`)
+	mark := regexp.MustCompile(`-?\$\d+\.\d\d([¹²³⁴⁵⁶⁷⁸⁹])`)
+	out := map[string]string{}
 	for _, l := range strings.Split(table, "\n")[3:] {
-		if strings.Contains(l, "!") {
-			out = append(out, l)
+		if lab := label.FindString(l); lab != "" {
+			if m := mark.FindStringSubmatch(l); m != nil {
+				out[lab] = m[1]
+			}
 		}
 	}
 	return out
@@ -810,21 +816,22 @@ func TestTopRoutesMarkedWhateverTheSort(t *testing.T) {
 	m.settings = Settings{} // no costs, so net = pay
 	hour := time.Hour
 	m.routes = []Route{
-		{Pay: 10, Miles: 1, Duration: hour, Deliveries: 1},             // 0
-		{Pay: 50, Miles: 9, Duration: hour, Deliveries: 1},             // 1 top
-		{Pay: 40, Miles: 8, Duration: hour, Deliveries: 1},             // 2 top
-		{Pay: 30, Miles: 7, Duration: hour, Deliveries: 1},             // 3 top
-		{Pay: 20, Miles: 2, Duration: hour, Deliveries: 1},             // 4
-		{Pay: 99, Miles: 3, Duration: hour, Deliveries: 1, Fit: FitNo}, // never marked
+		{Pay: 10, Miles: 1, Duration: hour, Deliveries: 1},             // Route 1
+		{Pay: 50, Miles: 9, Duration: hour, Deliveries: 1},             // Route 2: best
+		{Pay: 40, Miles: 8, Duration: hour, Deliveries: 1},             // Route 3
+		{Pay: 30, Miles: 7, Duration: hour, Deliveries: 1},             // Route 4
+		{Pay: 20, Miles: 2, Duration: hour, Deliveries: 1},             // Route 5
+		{Pay: 99, Miles: 3, Duration: hour, Deliveries: 1, Fit: FitNo}, // never ranked
 	}
 	for _, k := range []SortKey{SortNetPerHour, SortMiles, SortPerDelivery} {
 		m.sort = k
 		got := TopByNetPerHour(m.routes, m.filter, m.settings)
-		if len(got) != 3 || !got[1] || !got[2] || !got[3] {
-			t.Fatalf("sort %v: top = %v, want routes 1, 2, 3", k, got)
+		if len(got) != 3 || got[1] != 1 || got[2] != 2 || got[3] != 3 {
+			t.Fatalf("sort %v: top = %v, want routes 1, 2, 3 ranked 1, 2, 3", k, got)
 		}
-		if rows := rowsWithBang(m.table()); len(rows) != 3 {
-			t.Errorf("sort %v: %d rows marked, want 3:\n%s", k, len(rows), m.table())
+		marks := rankMarks(m.table())
+		if len(marks) != 3 || marks["Route 2"] != "¹" || marks["Route 3"] != "²" || marks["Route 4"] != "³" {
+			t.Errorf("sort %v: marks = %v\n%s", k, marks, m.table())
 		}
 	}
 }
@@ -838,13 +845,31 @@ func TestTopRoutesMarkedRespectsFilterAndCount(t *testing.T) {
 		{Pay: 10, Miles: 1, Duration: time.Hour, Deliveries: 1},     // $10/hr
 	}
 	m.filter = Filter{MaxDuration: 2 * time.Hour}
-	if top := TopByNetPerHour(m.routes, m.filter, m.settings); len(top) != 2 || top[0] {
+	if top := TopByNetPerHour(m.routes, m.filter, m.settings); len(top) != 2 || top[0] != 0 || top[1] != 1 || top[2] != 2 {
 		t.Errorf("top = %v, want only the two visible routes", top)
 	}
 	old := TopRoutesMarked
 	defer func() { TopRoutesMarked = old }()
 	TopRoutesMarked = 1
-	if top := TopByNetPerHour(m.routes, m.filter, m.settings); len(top) != 1 || !top[1] {
+	if top := TopByNetPerHour(m.routes, m.filter, m.settings); len(top) != 1 || top[1] != 1 {
 		t.Errorf("top = %v, want just route 1", top)
+	}
+}
+
+func TestSuperscript(t *testing.T) {
+	for n, want := range map[int]string{1: "¹", 2: "²", 3: "³", 9: "⁹", 0: " ", 10: " ", -1: " "} {
+		if got := Superscript(n); got != want {
+			t.Errorf("Superscript(%d) = %q, want %q", n, got, want)
+		}
+	}
+	old := TopRoutesMarked
+	defer func() { TopRoutesMarked = old }()
+	TopRoutesMarked = 50
+	var routes []Route
+	for i := 0; i < 12; i++ {
+		routes = append(routes, Route{Pay: float64(10 + i), Miles: 1, Duration: time.Hour, Deliveries: 1})
+	}
+	if got := TopByNetPerHour(routes, Filter{}, Settings{}); len(got) != 9 {
+		t.Errorf("ranked %d routes, want the cap of 9", len(got))
 	}
 }

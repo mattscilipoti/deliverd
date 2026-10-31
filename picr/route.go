@@ -246,21 +246,29 @@ func (k SortKey) value(r Route, s Settings) float64 {
 	return r.PerHour() // SortPerHour
 }
 
-// TopRoutesMarked is how many routes get a ! after their net $/hr, whatever
-// the list is ranked by.
+// TopRoutesMarked is how many routes get their net $/hr rank (¹ ² ³) shown
+// after the value, whatever the list is ranked by. At most 9.
 var TopRoutesMarked = 3
 
-// TopByNetPerHour returns the routes (indexes into routes) that pass f and
-// rank in the first TopRoutesMarked by net $/hr. Routes that don't fit the
-// vehicle are never among them.
-func TopByNetPerHour(routes []Route, f Filter, s Settings) map[int]bool {
-	top := map[int]bool{}
+// Superscript returns n (1-9) as a superscript digit, or a space for anything else.
+func Superscript(n int) string {
+	if n < 1 || n > 9 {
+		return " "
+	}
+	return []string{"¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"}[n-1]
+}
+
+// TopByNetPerHour maps the routes (indexes into routes) that pass f and rank
+// in the first TopRoutesMarked by net $/hr to that rank, starting at 1. Routes
+// that don't fit the vehicle are never among them.
+func TopByNetPerHour(routes []Route, f Filter, s Settings) map[int]int {
+	top := map[int]int{}
 	for _, i := range Ranked(routes, SortNetPerHour, f, s) {
-		if len(top) >= TopRoutesMarked {
+		if len(top) >= min(TopRoutesMarked, 9) {
 			break
 		}
 		if routes[i].Fit != FitNo {
-			top[i] = true
+			top[i] = len(top) + 1
 		}
 	}
 	return top

@@ -18,6 +18,7 @@ var (
 	okStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)
 	badStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true)
 	warnStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	rankStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("245")) // gray: the net $/hr rank
 	selStyle   = lipgloss.NewStyle().Reverse(true)
 )
 
@@ -699,29 +700,24 @@ func (m model) table() string {
 			base = okStyle
 		}
 		selected := m.mode == modeCommand && rank == m.sel
-		renderAs := func(text string, red, bold bool) string {
-			st := base
-			if red {
-				st = badStyle
-			}
-			if bold {
-				st = st.Bold(true)
-			}
+		renderAs := func(st lipgloss.Style, text string) string {
 			if selected {
 				st = st.Reverse(true)
 			}
 			return st.Render(text)
 		}
-		render := func(text string, red bool) string { return renderAs(text, red, false) }
-		mark := " "
-		if top[i] {
-			mark = "!"
+		render := func(text string, red bool) string {
+			if red {
+				return renderAs(badStyle, text)
+			}
+			return renderAs(base, text)
 		}
+		rank3 := Superscript(top[i])
 		mi, hi := indicators(r)
 		line := render(fmt.Sprintf("%-3s %-26s ", num, label), false) +
 			render(mi.text, mi.red) + render(hi.text, hi.red) +
 			render(fmt.Sprintf(" %7s", money(m.settings.NetPerHour(r))), false) +
-			renderAs(mark, false, true) +
+			renderAs(rankStyle, rank3) +
 			render(fmt.Sprintf(" %8s %9s %9s %6.1f %8s %4d %7s %7s  ",
 				money(r.PerHour()), money(r.Pay), money(m.settings.Net(r)),
 				r.Miles, FormatDuration(r.Duration), r.Deliveries, money(r.PerMile()), money(r.PerDelivery())), false)
@@ -766,8 +762,8 @@ Esc switches to command mode (a or Enter goes back to the form):
          start), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
          An arrow marks the ranked column: ▼ biggest first, ▲ smallest first
          (miles, time and deliveries put the fewest or shortest first)
-  !      after a net $/hr marks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes by net $/hr whatever the ranking
-         is (never a route that doesn't fit)
+  ¹ ² ³  a gray superscript after a net $/hr marks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes by net $/hr,
+         whatever the ranking is (never a route that doesn't fit)
   g      costs: vehicle mpg, gas price, the IRS mileage rate and a wear allowance
   x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
   f      filter: show only routes shorter than a time (blank clears)
