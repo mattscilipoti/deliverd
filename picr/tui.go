@@ -65,7 +65,7 @@ type model struct {
 	filter     Filter
 	settings   Settings
 	now        func() time.Time  // the clock; tests replace it
-	costInputs []textinput.Model // mpg, gas $/gal, IRS $/mile
+	costInputs []textinput.Model // mpg, gas $/gal, IRS $/mile, wear $/mile
 	costFocus  int
 	mode       mode
 	inputs     []textinput.Model
@@ -121,7 +121,7 @@ func newModel(store Store) model {
 }
 
 func newCostInputs() []textinput.Model {
-	labels := []string{"Vehicle mpg", "Gas $/gallon", "IRS rate $/mile"}
+	labels := []string{"Vehicle mpg", "Gas $/gallon", "IRS rate $/mile", "Wear $/mile"}
 	in := make([]textinput.Model, len(labels))
 	for i, l := range labels {
 		t := textinput.New()
@@ -369,7 +369,7 @@ func (m *model) beginCosts() {
 }
 
 func (m *model) fillCosts(s Settings) {
-	for i, v := range []float64{s.MPG, s.GasPerGal, s.IRSPerMile} {
+	for i, v := range []float64{s.MPG, s.GasPerGal, s.IRSPerMile, s.WearPerMile} {
 		m.costInputs[i].SetValue(strconv.FormatFloat(v, 'f', -1, 64))
 		m.costInputs[i].CursorEnd()
 	}
@@ -389,7 +389,7 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.enterCommandMode()
 		return m, nil
 	case "ctrl+r":
-		m.fillCosts(Settings{MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile})
+		m.fillCosts(DefaultSettings())
 		return m, nil
 	case "tab", "down":
 		return m, m.focusCost(m.costFocus + 1)
@@ -401,7 +401,7 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		next := m.settings
 		var err error
-		for i, dst := range []*float64{&next.MPG, &next.GasPerGal, &next.IRSPerMile} {
+		for i, dst := range []*float64{&next.MPG, &next.GasPerGal, &next.IRSPerMile, &next.WearPerMile} {
 			if *dst, err = ParseNumber(m.costInputs[i].Value(), strings.ToLower(strings.TrimSpace(m.costInputs[i].Prompt))); err != nil {
 				m.err = err
 				return m, nil
@@ -440,10 +440,12 @@ func (m model) costsView() string {
 	}
 	b.WriteString(dimStyle.Render(fmt.Sprintf(
 		"Defaults: %g mpg (EPA combined, 2013 Prius v), $%.2f/gal (AAA, DC metro average,\n"+
-			"2026-10-31), $%.2f/mile (IRS business rate, Jul-Dec 2026). Gas prices and the IRS\n"+
-			"rate change: update them here. The IRS rate already includes fuel, so net pay\n"+
-			"uses one or the other; x switches (now: %s).",
-		DefaultMPG, DefaultGasPerGal, DefaultIRSPerMile, m.settings.Basis)) + "\n")
+			"2026-10-31), $%.2f/mile IRS business rate (Jul-Dec 2026), and $%.2f/mile wear: a rough\n"+
+			"allowance for maintenance, repairs, tires and a hybrid battery reserve on a Prius v\n"+
+			"past 150,000 miles. Use your own service records if you have them.\n"+
+			"The IRS rate already includes fuel, so net pay uses one basis, never gas on top of it.\n"+
+			"x switches the basis (now: %s).",
+		DefaultMPG, DefaultGasPerGal, DefaultIRSPerMile, DefaultWearPerMile, m.settings.Basis)) + "\n")
 	return b.String()
 }
 
@@ -498,7 +500,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.beginCosts()
 		return m, m.costInputs[m.costFocus].Focus()
 	case "x":
-		m.settings.Basis = 1 - m.settings.Basis
+		m.settings.Basis = m.settings.Basis.Next()
 		m.status = "Net pay uses the " + m.settings.Basis.String()
 		if err := m.store.SaveSettings(m.settings); err != nil {
 			m.err = err
@@ -730,7 +732,7 @@ The rest is optional and shows up as notes when you compare.
   Heaviest lb    flagged heavy from 50 lb
 
 Net is pay minus the driving cost for the route's miles. The IRS rate
-already includes fuel, so net uses the IRS rate or the gas cost, not both.
+already includes fuel, so net uses one basis, never gas on top of the IRS rate.
 
 In the table, M marks a multi-pickup route and H a heavy one (heaviest item
 ` + fmt.Sprintf("%d", HeavyLb) + ` lb or more). H and its note turn red over ` + fmt.Sprintf("%g", RedHeavyLb) + ` lb.
@@ -746,8 +748,8 @@ Esc switches to command mode (a or Enter goes back to the form):
   s      rank by $/hr, $/mile, $/delivery, total pay, miles, duration,
          deliveries (the last three put the fewest or shortest first),
          net pay or net $/hr (the list starts on net $/hr)
-  g      costs: vehicle mpg, gas price and the IRS mileage rate
-  x      net pay basis: IRS rate (default) or gas only
+  g      costs: vehicle mpg, gas price, the IRS mileage rate and a wear allowance
+  x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
   f      filter: show only routes shorter than a time (blank clears)
   w      save (asks for a name the first time)
   W      save as a new name    o   open a saved set

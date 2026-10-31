@@ -28,22 +28,29 @@ Pay, miles, time and deliveries are required. Tab moves between fields; Enter mo
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` cycle what routes are ranked by ($/hr, $/mile, $/delivery, total pay, then miles, duration, deliveries, net pay and net $/hr), `f` filter, `g` costs, `x` net basis, `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` cycle what routes are ranked by ($/hr, $/mile, $/delivery, total pay, then miles, duration, deliveries, net pay and net $/hr), `f` filter, `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
 
 ## Net pay and costs
 
-Each route shows **Net** (pay minus the cost of driving its miles) and **Net/hr**. `g` opens the costs screen to set the vehicle's mpg, the gas price per gallon and the IRS mileage rate; `x` switches what net pay subtracts:
+Each route shows **Net** (pay minus the cost of driving its miles) and **Net/hr**. `g` opens the costs screen to set the vehicle's mpg, the gas price per gallon, the IRS mileage rate and a wear allowance. `x` cycles what net pay subtracts, in this order:
 
-- **IRS rate** (default): miles × the IRS business rate. The rate already includes fuel, so gas is not added on top.
-- **Gas only**: miles ÷ mpg × the gas price.
+1. **Estimate** (the default): gas plus wear. Wear is a per-mile allowance for maintenance, repairs, tires and a hybrid battery reserve. It leaves out insurance and registration (the same whichever route you take) and depreciation.
+2. **IRS rate**: miles × the IRS business rate. The rate already includes fuel, so gas is not added on top. This is the figure for a standard mileage deduction; it is not an estimate of what the car costs you.
+3. **Gas only**: miles ÷ mpg × the gas price. A floor.
 
 The list starts ranked by net $/hr (`DefaultSort` in `route.go`); `s` cycles on from there. Net pay and net $/hr are the last two sort options. Costs are saved in `.settings.json` in the saved-sets folder, which is not listed as a set, along with the date you last saved them on the costs screen (switching the basis with `x` does not change that date).
 
 If the costs were last saved more than 3 months ago (`CostsStaleMonths` in `settings.go`), a warning shows under the set name until you open `g` and save. The built-in defaults count as saved on 2026-10-31, when they were looked up.
 
-Defaults, as of 2026-10-31: 42 mpg (EPA combined for a 2013 Prius v), $4.0896/gal (AAA average regular for the Washington DC metro area) and $0.76/mile (IRS business rate for July-December 2026, Announcement 2026-11; it was 72.5¢ from January to June). The gas price and the IRS rate change, so update them on the costs screen. picr does not fetch prices itself.
+Defaults, as of 2026-10-31:
+- **42 mpg**: EPA combined for a 2013 Prius v.
+- **$4.0896/gal**: AAA average regular for the Washington DC metro area.
+- **$0.76/mile**: IRS business rate for July-December 2026 (Announcement 2026-11; it was 72.5¢ from January to June).
+- **$0.12/mile wear**: a rough figure for a Prius v past 150,000 miles. AAA's 2025 maintenance, repair and tires average is 11.04¢/mile for new cars in their first 75,000 miles, and a hybrid battery reserve adds about 3¢ ($3,000 over ~100,000 miles). Built bottom-up from RepairPal's $437/yr Prius v repairs, YourMechanic's $736/yr maintenance and tires, it lands at about 12¢. Treat it as a starting point and use your own service records if you have them.
+
+The gas price and IRS rate change, so update them on the costs screen. picr does not fetch prices itself. A settings file saved before the estimate basis existed is switched to the estimate with the default wear the first time it loads.
 
 ## Table markers
 

@@ -469,6 +469,7 @@ func TestNetPay(t *testing.T) {
 func TestNetCanGoNegative(t *testing.T) {
 	r := Route{Pay: 10, Miles: 30, Duration: time.Hour, Deliveries: 1}
 	s := DefaultSettings()
+	s.Basis = BasisIRS
 	if s.Net(r) >= 0 {
 		t.Fatalf("net = %v, want negative", s.Net(r))
 	}
@@ -530,7 +531,9 @@ func TestCostsScreen(t *testing.T) {
 	m = press(m, tea.KeyEnter)
 	m.costInputs[2].SetValue("0.7")
 	m = press(m, tea.KeyEnter)
-	if m.err != nil || m.mode != modeCommand || m.settings.MPG != 50 || m.settings.IRSPerMile != 0.7 {
+	m.costInputs[3].SetValue("0.15")
+	m = press(m, tea.KeyEnter)
+	if m.err != nil || m.mode != modeCommand || m.settings.MPG != 50 || m.settings.IRSPerMile != 0.7 || m.settings.WearPerMile != 0.15 {
 		t.Fatalf("err=%v mode=%v settings=%+v", m.err, m.mode, m.settings)
 	}
 	if again := newModel(Store{Dir: dir}); again.settings.MPG != 50 {
@@ -542,21 +545,59 @@ func TestCostsScreen(t *testing.T) {
 	m = press(m, tea.KeyEnter)
 	m = press(m, tea.KeyEnter)
 	m = press(m, tea.KeyEnter)
+	m = press(m, tea.KeyEnter)
 	if m.err == nil || m.mode != modeCosts {
 		t.Errorf("zero mpg: err=%v mode=%v", m.err, m.mode)
 	}
 }
 
-func TestBasisToggle(t *testing.T) {
+func TestBasisToggleOrder(t *testing.T) {
 	dir := t.TempDir()
 	m := newModel(Store{Dir: dir})
-	m = press(m, tea.KeyEsc)
-	m = typeInto(m, "x")
-	if m.settings.Basis != BasisGas {
-		t.Fatal("x should switch to gas only")
+	if m.settings.Basis != BasisEstimate {
+		t.Fatalf("default basis = %v, want estimate", m.settings.Basis)
 	}
+	m = press(m, tea.KeyEsc)
+	for _, want := range []CostBasis{BasisIRS, BasisGas, BasisEstimate} {
+		m = typeInto(m, "x")
+		if m.settings.Basis != want {
+			t.Fatalf("x gave %v, want %v", m.settings.Basis, want)
+		}
+	}
+	m = typeInto(m, "x") // IRS
+	m = typeInto(m, "x") // gas
 	if again := newModel(Store{Dir: dir}); again.settings.Basis != BasisGas {
 		t.Error("basis was not saved")
+	}
+}
+
+func TestEstimateCost(t *testing.T) {
+	s := Settings{MPG: 40, GasPerGal: 4, WearPerMile: 0.12, Basis: BasisEstimate}
+	r := Route{Pay: 50, Miles: 100, Duration: 2 * time.Hour, Deliveries: 1}
+	// 100 mi: $10 gas + $12 wear.
+	if got := s.Net(r); math.Abs(got-28) > 1e-9 {
+		t.Errorf("net = %v, want 28", got)
+	}
+	if d := DefaultSettings(); d.Basis != BasisEstimate || d.WearPerMile != DefaultWearPerMile {
+		t.Errorf("defaults = %+v", d)
+	}
+}
+
+func TestOldSettingsFileGetsTheEstimate(t *testing.T) {
+	dir := t.TempDir()
+	// Written before the estimate basis existed: no wearPerMile, basis IRS.
+	os.WriteFile(filepath.Join(dir, settingsFile),
+		[]byte(`{"mpg":40,"gasPerGal":3,"irsPerMile":0.7,"basis":0,"updatedAt":"2026-10-31T00:00:00Z"}`), 0o644)
+	got, err := (Store{Dir: dir}).LoadSettings()
+	if err != nil || got.Basis != BasisEstimate || got.WearPerMile != DefaultWearPerMile || got.MPG != 40 {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	// A file that has the field keeps its basis, even a zero wear.
+	os.WriteFile(filepath.Join(dir, settingsFile),
+		[]byte(`{"mpg":40,"gasPerGal":3,"irsPerMile":0.7,"wearPerMile":0,"basis":0,"updatedAt":"2026-10-31T00:00:00Z"}`), 0o644)
+	got, _ = (Store{Dir: dir}).LoadSettings()
+	if got.Basis != BasisIRS || got.WearPerMile != 0 {
+		t.Errorf("got %+v, want basis and wear kept", got)
 	}
 }
 
@@ -612,6 +653,7 @@ func TestStaleWarningShownAndClearedBySaving(t *testing.T) {
 	}
 	// Saving the costs screen is.
 	m = typeInto(m, "g")
+	m = press(m, tea.KeyEnter)
 	m = press(m, tea.KeyEnter)
 	m = press(m, tea.KeyEnter)
 	m = press(m, tea.KeyEnter)

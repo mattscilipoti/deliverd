@@ -10,7 +10,8 @@ import (
 	"time"
 )
 
-// CostBasis is how a route's driving cost is worked out for its net pay.
+// CostBasis is how a route's driving cost is worked out for its net pay. The
+// numbers are saved in settings files, so add new bases at the end.
 type CostBasis int
 
 const (
@@ -19,13 +20,30 @@ const (
 	BasisIRS CostBasis = iota
 	// BasisGas charges only the fuel: miles / MPG * price per gallon.
 	BasisGas
+	// BasisEstimate charges fuel plus a per-mile allowance for wear:
+	// maintenance, repairs, tires and a battery reserve.
+	BasisEstimate
 )
 
 func (b CostBasis) String() string {
-	if b == BasisGas {
+	switch b {
+	case BasisGas:
 		return "gas only"
+	case BasisEstimate:
+		return "estimate (gas + wear)"
 	}
 	return "IRS rate"
+}
+
+// Next is the x key's order: estimate, IRS rate, gas only, and round again.
+func (b CostBasis) Next() CostBasis {
+	switch b {
+	case BasisEstimate:
+		return BasisIRS
+	case BasisIRS:
+		return BasisGas
+	}
+	return BasisEstimate
 }
 
 // Defaults for Settings. The gas price and IRS rate go stale; edit them on the
@@ -34,6 +52,18 @@ const (
 	DefaultMPG        = 42.0   // EPA combined, 2013 Toyota Prius v (44 city / 40 highway)
 	DefaultGasPerGal  = 4.0896 // AAA average regular, Washington DC metro area, 2026-10-31
 	DefaultIRSPerMile = 0.76   // IRS business rate, Jul 1 - Dec 31 2026 (Announcement 2026-11)
+
+	// DefaultWearPerMile is a rough allowance for a 2013 Prius v past 150,000
+	// miles, not counting fuel, insurance or registration (those don't change
+	// with the route) or depreciation. Built two ways, both near 12-13 cents:
+	//   - AAA 2025 maintenance, repair and tires averages 11.04 c/mi for new
+	//     cars in their first 75,000 miles, plus about 3 c/mi for the hybrid
+	//     battery ($3,000 midpoint of $1,500-$4,500 over ~100,000 miles).
+	//   - RepairPal's $437/yr Prius v repairs and YourMechanic's $736/yr
+	//     maintenance, at 15,000 mi/yr, plus tires (~$650 a set per ~45,000 mi)
+	//     and the same battery reserve.
+	// Replace it with your own service records.
+	DefaultWearPerMile = 0.12
 )
 
 // DefaultsUpdated is when the default gas price and IRS rate above were looked up.
@@ -45,23 +75,27 @@ var CostsStaleMonths = 3
 
 // Settings are the vehicle and cost numbers behind net pay.
 type Settings struct {
-	MPG        float64   `json:"mpg"`
-	GasPerGal  float64   `json:"gasPerGal"`  // USD
-	IRSPerMile float64   `json:"irsPerMile"` // USD
-	Basis      CostBasis `json:"basis"`
+	MPG         float64   `json:"mpg"`
+	GasPerGal   float64   `json:"gasPerGal"`   // USD
+	IRSPerMile  float64   `json:"irsPerMile"`  // USD
+	WearPerMile float64   `json:"wearPerMile"` // USD: maintenance, repairs, tires, battery
+	Basis       CostBasis `json:"basis"`
 	// UpdatedAt is when the numbers were last saved on the costs screen. The
 	// zero value means unknown.
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 func DefaultSettings() Settings {
-	return Settings{MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile, UpdatedAt: DefaultsUpdated}
+	return Settings{
+		MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile,
+		WearPerMile: DefaultWearPerMile, Basis: BasisEstimate, UpdatedAt: DefaultsUpdated,
+	}
 }
 
 // Validate rejects numbers that would break the cost maths. A zero Settings
 // (no costs) is not valid for saving but is fine as "no costs" in tests.
 func (s Settings) Validate() error {
-	for _, v := range []float64{s.MPG, s.GasPerGal, s.IRSPerMile} {
+	for _, v := range []float64{s.MPG, s.GasPerGal, s.IRSPerMile, s.WearPerMile} {
 		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
 			return errors.New("settings must be non-negative numbers")
 		}
@@ -69,7 +103,7 @@ func (s Settings) Validate() error {
 	if s.MPG <= 0 {
 		return errors.New("mpg must be more than zero")
 	}
-	if s.Basis != BasisIRS && s.Basis != BasisGas {
+	if s.Basis < BasisIRS || s.Basis > BasisEstimate {
 		return errors.New("unknown cost basis")
 	}
 	return nil
@@ -86,8 +120,11 @@ func (s Settings) IRSCost(miles float64) float64 { return miles * s.IRSPerMile }
 
 // Cost is the driving cost of miles on the chosen basis.
 func (s Settings) Cost(miles float64) float64 {
-	if s.Basis == BasisGas {
+	switch s.Basis {
+	case BasisGas:
 		return s.GasCost(miles)
+	case BasisEstimate:
+		return s.GasCost(miles) + miles*s.WearPerMile
 	}
 	return s.IRSCost(miles)
 }
@@ -111,8 +148,11 @@ func (s Settings) StaleWarning(now time.Time) string {
 
 // Describe says how net pay is worked out, for the table.
 func (s Settings) Describe() string {
-	if s.Basis == BasisGas {
+	switch s.Basis {
+	case BasisGas:
 		return fmt.Sprintf("Net = pay - gas ($%.2f/gal at %g mpg = $%.3f/mi)", s.GasPerGal, s.MPG, s.GasCost(1))
+	case BasisEstimate:
+		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi", s.GasCost(1), s.WearPerMile, s.Cost(1))
 	}
 	return fmt.Sprintf("Net = pay - IRS rate ($%.3f/mi)", s.IRSPerMile)
 }
@@ -137,6 +177,13 @@ func (s Store) LoadSettings() (Settings, error) {
 	var set Settings
 	if err := json.Unmarshal(data, &set); err != nil {
 		return DefaultSettings(), fmt.Errorf("%s is not valid: %w", settingsFile, err)
+	}
+	var probe struct {
+		Wear *float64 `json:"wearPerMile"`
+	}
+	if json.Unmarshal(data, &probe) == nil && probe.Wear == nil {
+		// Saved before the estimate basis existed: adopt it and its default.
+		set.WearPerMile, set.Basis = DefaultWearPerMile, BasisEstimate
 	}
 	if err := set.Validate(); err != nil {
 		return DefaultSettings(), fmt.Errorf("%s: %w", settingsFile, err)
