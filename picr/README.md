@@ -71,6 +71,8 @@ Routes are shown start first, but the destination matters more, so the start is 
 
 ## Table markers
 
+A delivery count over 8 (`ManyDeliveries` in `route.go`) is shown in yellow, the same warning colour as a tight fit; in the selected row it is just bold.
+
 The `F` column shows the fit: a green `E` (easy), a yellow `T` (tight) or an orange `N` (does not fit; those routes always rank last). It is blank when you left fit empty.
 
 A gray superscript `¹`, `²` or `³` after a value gives that route's rank among the three best in that column (`TopRoutesMarked` in `route.go`): biggest first, except fewest miles, shortest time and fewest deliveries. The marks stay put as you change the ranking, so you can see each column's leaders while sorting by something else. A route that doesn't fit is never ranked.

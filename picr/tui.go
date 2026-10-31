@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/mattn/go-runewidth"
 )
 
 var (
@@ -18,7 +19,8 @@ var (
 	okStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)
 	badStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true)
 	warnStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	rankStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("245")) // gray: the net $/hr rank
+	manyStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Bold(true) // yellow: a count over ManyDeliveries
+	rankStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))          // gray: the net $/hr rank
 	selStyle   = lipgloss.NewStyle().Reverse(true)
 
 	fitEasyStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)   // green
@@ -713,17 +715,18 @@ func (m model) table() string {
 		key  SortKey
 		w    int // value width; a rank mark follows
 		val  func(Route) string
+		warn func(Route) bool // draw the value in the warning colour; nil for none
 	}
 	cols := []col{
-		{"Net/hr", SortNetPerHour, 7, func(r Route) string { return money(m.settings.NetPerHour(r)) }},
-		{"$/hr", SortPerHour, 8, func(r Route) string { return money(r.PerHour()) }},
-		{"Pay", SortPay, 9, func(r Route) string { return money(r.Pay) }},
-		{"Net", SortNet, 9, func(r Route) string { return money(m.settings.Net(r)) }},
-		{"Miles", SortMiles, 6, func(r Route) string { return fmt.Sprintf("%.1f", r.Miles) }},
-		{"Time", SortDuration, 8, func(r Route) string { return FormatDuration(r.Duration) }},
-		{"Del", SortDeliveries, 4, func(r Route) string { return strconv.Itoa(r.Deliveries) }},
-		{"$/mi", SortPerMile, 7, func(r Route) string { return money(r.PerMile()) }},
-		{"$/del", SortPerDelivery, 7, func(r Route) string { return money(r.PerDelivery()) }},
+		{"Net/hr", SortNetPerHour, 7, func(r Route) string { return money(m.settings.NetPerHour(r)) }, nil},
+		{"$/hr", SortPerHour, 8, func(r Route) string { return money(r.PerHour()) }, nil},
+		{"Pay", SortPay, 9, func(r Route) string { return money(r.Pay) }, nil},
+		{"Net", SortNet, 9, func(r Route) string { return money(m.settings.Net(r)) }, nil},
+		{"Miles", SortMiles, 6, func(r Route) string { return fmt.Sprintf("%.1f", r.Miles) }, nil},
+		{"Time", SortDuration, 8, func(r Route) string { return FormatDuration(r.Duration) }, nil},
+		{"Del", SortDeliveries, 4, func(r Route) string { return strconv.Itoa(r.Deliveries) }, Route.Many},
+		{"$/mi", SortPerMile, 7, func(r Route) string { return money(r.PerMile()) }, nil},
+		{"$/del", SortPerDelivery, 7, func(r Route) string { return money(r.PerDelivery()) }, nil},
 	}
 	var b strings.Builder
 	title := fmt.Sprintf("Ranked by %s", m.sort)
@@ -811,7 +814,18 @@ func (m model) table() string {
 		line := render(fmt.Sprintf("%-3s ", num), false) + route + render(strings.Repeat(" ", routeGap), false) + fit + render(" ", false) +
 			render(mi.text, mi.red) + render(hi.text, hi.red)
 		for _, c := range cols {
-			line += render(fmt.Sprintf(" %*s", c.w, c.val(r)), false) + rankMark(tops[c.key][i])
+			text := c.val(r)
+			pad := render(strings.Repeat(" ", 1+c.w-runewidth.StringWidth(text)), false)
+			switch {
+			case c.warn != nil && c.warn(r) && selected:
+				// Reversed, a colour becomes a block, so the selected row's warning is just bold.
+				line += pad + renderAs(base.Bold(true), text)
+			case c.warn != nil && c.warn(r):
+				line += pad + renderAs(manyStyle, text)
+			default:
+				line += pad + render(text, false)
+			}
+			line += rankMark(tops[c.key][i])
 		}
 		line += render("  ", false)
 		for i, n := range notes(r) {
@@ -855,6 +869,7 @@ Esc switches to command mode (a or Enter goes back to the form):
          start), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
          An arrow marks the ranked column: ▼ biggest first, ▲ smallest first
          (miles, time and deliveries put the fewest or shortest first)
+  Del    turns yellow over ` + fmt.Sprint(ManyDeliveries) + ` deliveries
   E T N  the fit: green easy, yellow tight, orange does not fit (those rank last)
   ¹ ² ³  a gray superscript after a value ranks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes in that column
          (fewest or shortest for miles, time, deliveries), whatever the ranking

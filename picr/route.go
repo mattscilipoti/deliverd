@@ -32,6 +32,13 @@ func (f Fit) String() string {
 	return ""
 }
 
+// ManyDeliveries is the delivery count above which a route's count is shown in
+// the warning colour.
+var ManyDeliveries = 8
+
+// Many reports a delivery count over ManyDeliveries.
+func (r Route) Many() bool { return r.Deliveries > ManyDeliveries }
+
 // Letter is the fit column's letter: E easy, T tight, N does not fit, or a
 // space when it isn't known.
 func (f Fit) Letter() string {

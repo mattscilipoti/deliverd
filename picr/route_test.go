@@ -1397,3 +1397,65 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 		t.Errorf("with short routes F should follow the Route header: %q", rows[2])
 	}
 }
+
+func TestManyDeliveriesThreshold(t *testing.T) {
+	for n, want := range map[int]bool{1: false, 8: false, 9: true, 20: true} {
+		if got := (Route{Deliveries: n}).Many(); got != want {
+			t.Errorf("%d deliveries: Many = %v, want %v", n, got, want)
+		}
+	}
+	old := ManyDeliveries
+	defer func() { ManyDeliveries = old }()
+	ManyDeliveries = 3
+	if !(Route{Deliveries: 4}).Many() || (Route{Deliveries: 3}).Many() {
+		t.Error("the threshold variable should be honored")
+	}
+}
+
+func TestManyDeliveriesAreYellowExceptWhenSelected(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = []Route{
+		{Pay: 90, Miles: 5, Duration: time.Hour, Deliveries: 9, Start: "A", End: "B"}, // top row
+		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 8, Start: "A", End: "B"},
+		{Pay: 30, Miles: 9, Duration: time.Hour, Deliveries: 12, Start: "A", End: "B"},
+	}
+	// The yellow digit(s) of the Del column, padded to the column, then a reset.
+	yellow := func(row, digits string) bool { return strings.Contains(row, "\x1b[1;33m"+digits+"\x1b[0m") }
+	rows := strings.Split(m.table(), "\n")
+	if !yellow(rows[3], "9") || !yellow(rows[5], "12") {
+		t.Errorf("9 and 12 deliveries should be yellow:\n%q\n%q", rows[3], rows[5])
+	}
+	if yellow(rows[4], "8") {
+		t.Errorf("8 deliveries (not over the threshold) must not be yellow: %q", rows[4])
+	}
+	// The selected row can't be coloured (reversed it is a block): no yellow there.
+	m = press(m, tea.KeyEsc) // selects row 1
+	rows = strings.Split(m.table(), "\n")
+	if yellow(rows[3], "9") {
+		t.Errorf("the selected row must not use the yellow: %q", rows[3])
+	}
+	if !yellow(rows[5], "12") {
+		t.Errorf("other rows keep it: %q", rows[5])
+	}
+}
+
+func TestDeliveryColumnStillAlignsWithItsHeader(t *testing.T) {
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = []Route{
+		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 12, Start: "A", End: "B"},
+		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 3, Start: "A", End: "B"},
+	}
+	rows := strings.Split(m.table(), "\n")
+	head := lipgloss.Width(strings.TrimSuffix(rows[2], "Notes"))
+	for _, row := range rows[3:5] {
+		if w := lipgloss.Width(row); w != head {
+			t.Errorf("row is %d cells, header %d:\n%s\n%s", w, head, rows[2], row)
+		}
+	}
+}
