@@ -146,10 +146,6 @@ func TestMarkSomeSetsAcrossFoldersAndOpenThemTogetherReadOnly(t *testing.T) {
 	if !strings.Contains(m.status, "Read-only") {
 		t.Errorf("editing must be refused: %q", m.status)
 	}
-	m = typeInto(m, "O") // back to what was there
-	if m.viewAll {
-		t.Error("O goes back")
-	}
 }
 
 func TestOpeningFromAnEmptyStoreSaysSo(t *testing.T) {
@@ -171,76 +167,43 @@ func TestTheRoutesHeaderSaysWhatIsOpenAndHowMuchOfIt(t *testing.T) {
 		t.Errorf("unsaved = %q", got)
 	}
 	m.openSet("demo/a")
+	m.savedKey = routesKey(m.routes)
 	if got := title(); got != "Routes (demo/a:1 file,1 route): ranked by net $/hr" {
 		t.Errorf("one set = %q", got)
 	}
 	m = typeInto(m, "O")
+	m = typeInto(m, "y") // the one-set routes are saved, so no question
 	if got := title(); got != "Routes (all saved sets:2 files,2 routes): ranked by net $/hr" {
 		t.Errorf("all = %q", got)
 	}
-	m = typeInto(m, "O")
-	m.openMarked = map[string]bool{"demo/a": true, "demo/b": true, "monday": true}
-	next, _ := m.showSets(m.markedSets(), "3 selected sets")
-	m = next.(model)
+	m.showSets([]string{"demo/a", "demo/b", "monday"}, "3 selected sets")
 	if got := title(); got != "Routes (3 selected sets:3 files,3 routes): ranked by net $/hr" {
 		t.Errorf("selection = %q", got)
 	}
 }
 
-func TestOOpensAnotherSetFromTheAllSetsView(t *testing.T) {
+func TestOpeningAGroupOrASetReplacesTheRoutesLikeAnyOtherOpen(t *testing.T) {
 	m := openModel(t)
 	m.routes = oneRoute(1) // unsaved work
-	m = typeInto(m, "O")
-	if !m.viewAll || !m.unsaved() || !strings.HasSuffix(plainText(m.setLine()), "*") && !strings.Contains(plainText(m.setLine()), " *") {
-		t.Fatalf("viewAll %v, unsaved %v, line %q", m.viewAll, m.unsaved(), m.setLine())
-	}
-	// o works there; picking one set would drop the unsaved routes put aside, so it asks first.
-	m = typeInto(m, "o")
-	if m.mode != modeOpen {
-		t.Fatalf("o should open the dialog from the all-sets view: mode %v", m.mode)
-	}
-	m = press(m, tea.KeyDown) // monday
-	m = press(m, tea.KeyEnter)
-	if m.mode != modeConfirm || !m.viewAll {
-		t.Fatalf("mode %v, viewAll %v: should ask before dropping the unsaved routes", m.mode, m.viewAll)
-	}
-	m = typeInto(m, "y")
-	if m.viewAll || m.setName != "monday" || m.stash != nil || len(m.routes) != 1 || m.routes[0].Pay != 50 {
-		t.Errorf("viewAll %v, set %q, %+v", m.viewAll, m.setName, m.routes)
-	}
-	// With nothing unsaved it simply opens, and a new session does too.
-	m = typeInto(m, "O")
-	m = typeInto(m, "o")
-	m = press(m, tea.KeyDown)
-	m = press(m, tea.KeyDown) // tuesday
-	if m = press(m, tea.KeyEnter); m.mode != modeCommand || m.setName != "tuesday" || m.viewAll {
-		t.Errorf("mode %v, set %q, viewAll %v", m.mode, m.setName, m.viewAll)
-	}
-	m = typeInto(m, "O")
-	if m = typeInto(m, "N"); m.viewAll || m.setName != "" || len(m.routes) != 0 {
-		t.Errorf("N from the all-sets view starts a new session: viewAll %v, %+v", m.viewAll, m.routes)
-	}
-}
-
-func TestOpeningAGroupFromTheAllSetsViewKeepsTheRoutesPutAside(t *testing.T) {
-	m := openModel(t)
-	m.routes = oneRoute(1)
-	m = typeInto(m, "O")
 	m = typeInto(m, "o")
 	m = typeInto(m, "a") // everything at the top level
-	if m = press(m, tea.KeyEnter); !m.viewAll || m.stash == nil || m.stash.routes[0].Pay != 1 {
-		t.Fatalf("viewAll %v, stash %+v", m.viewAll, m.stash)
+	m = press(m, tea.KeyEnter)
+	if m.mode != modeConfirm || !strings.Contains(m.confirmPrompt, "Discard unsaved routes and open 2 selected sets") {
+		t.Fatalf("mode %v, prompt %q: a group asks first, like a single set", m.mode, m.confirmPrompt)
 	}
-	if m = typeInto(m, "O"); m.viewAll || m.routes[0].Pay != 1 {
-		t.Errorf("O should still bring back the first routes: %+v", m.routes)
+	m = typeInto(m, "y")
+	if !m.viewAll || len(m.routes) != 2 || m.unsaved() {
+		t.Fatalf("viewAll %v, %d routes", m.viewAll, len(m.routes))
 	}
-}
-
-func TestQuittingFromTheAllSetsViewStillAsksAboutUnsavedRoutesPutAside(t *testing.T) {
-	m := openModel(t)
-	m.routes = oneRoute(1)
+	// o works from there; the group's routes are not unsaved, so a single set just opens.
+	m = typeInto(m, "o")
+	m = press(m, tea.KeyDown) // monday
+	if m = press(m, tea.KeyEnter); m.mode != modeCommand || m.viewAll || m.setName != "monday" || len(m.routes) != 1 || m.routes[0].Pay != 50 {
+		t.Fatalf("mode %v, viewAll %v, set %q, %+v", m.mode, m.viewAll, m.setName, m.routes)
+	}
+	// And so does a new session, over a group.
 	m = typeInto(m, "O")
-	if m = typeInto(m, "q"); m.mode != modeConfirm || !strings.Contains(m.confirmPrompt, "Quit and discard") {
-		t.Errorf("mode %v, prompt %q", m.mode, m.confirmPrompt)
+	if m = typeInto(m, "N"); m.viewAll || m.setName != "" || len(m.routes) != 0 {
+		t.Errorf("viewAll %v, %+v", m.viewAll, m.routes)
 	}
 }

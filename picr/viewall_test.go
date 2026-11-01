@@ -29,9 +29,17 @@ func viewAllModel(t *testing.T) model {
 	return m
 }
 
-func TestOShowsEverySavedSetTogetherAndOGoesBack(t *testing.T) {
-	m := viewAllModel(t)
+func TestOOpensEverySavedSetTogetherReplacingTheRoutes(t *testing.T) {
+	m := viewAllModel(t) // something unsaved is on screen
 	m = typeInto(m, "O")
+	if m.mode != modeConfirm || !strings.Contains(m.confirmPrompt, "Discard unsaved routes and open all saved sets") {
+		t.Fatalf("it should ask first, like any open: mode %v, %q", m.mode, m.confirmPrompt)
+	}
+	if m = typeInto(m, "n"); m.viewAll || len(m.routes) != 1 {
+		t.Fatal("declining keeps the routes")
+	}
+	m = typeInto(m, "O")
+	m = typeInto(m, "y")
 	if !m.viewAll || len(m.routes) != 3 {
 		t.Fatalf("viewAll %v, %d routes, err %v", m.viewAll, len(m.routes), m.err)
 	}
@@ -41,21 +49,22 @@ func TestOShowsEverySavedSetTogetherAndOGoesBack(t *testing.T) {
 			t.Errorf("the screen should contain %q:\n%s", want, v)
 		}
 	}
-	if m.dirty() {
+	if strings.Contains(v, "O to go back") || strings.Contains(v, "Reston") {
+		t.Errorf("there is no way back, and the old routes are gone:\n%s", v)
+	}
+	if m.dirty() || m.unsaved() {
 		t.Error("nothing shown is unsaved")
 	}
-	m = typeInto(m, "O")
-	if m.viewAll || len(m.routes) != 1 || m.routes[0].Origin != "Reston, VA" || !m.dirty() {
-		t.Errorf("going back should restore the unsaved route: viewAll %v, %+v, dirty %v", m.viewAll, m.routes, m.dirty())
-	}
-	if m.stash != nil || strings.Contains(m.table(), "in monday") {
-		t.Error("the sets' names should be gone")
+	// Open again with nothing unsaved: no question.
+	if m = typeInto(m, "O"); m.mode != modeCommand || !m.viewAll {
+		t.Errorf("mode %v", m.mode)
 	}
 }
 
 func TestEditingAndSavingAreOffWhileAllTheSetsAreShown(t *testing.T) {
 	m := viewAllModel(t)
 	m = typeInto(m, "O")
+	m = typeInto(m, "y")
 	before := len(m.routes)
 	for _, k := range []string{"a", "e", "d", "u", "w", "W"} {
 		m = typeInto(m, k)
@@ -83,10 +92,9 @@ func TestEditingAndSavingAreOffWhileAllTheSetsAreShown(t *testing.T) {
 	if m = typeInto(m, "s"); m.sort == s {
 		t.Error("s should still sort")
 	}
-	// q has nothing unsaved to ask about here: the routes put aside were a saved set's.
-	m.stash.routes, m.stash.savedKey = nil, routesKey(nil)
+	// q has nothing unsaved to ask about: the old routes were replaced, as in any open.
 	if _, cmd := m.updateCommand(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}); cmd == nil {
-		t.Error("q should quit without a confirmation when nothing is unsaved")
+		t.Error("q should quit without a confirmation")
 	}
 }
 

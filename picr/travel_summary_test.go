@@ -97,9 +97,10 @@ func TestATimedOutLookupIsTriedAgainAFewTimesThenGivenUp(t *testing.T) {
 func TestTheSummaryAfterAllSetsAreLookedUpOffersToSaveThemToTheirFiles(t *testing.T) {
 	m := viewAllModel(t) // monday: Bowie, Largo; tuesday: Laurel; and something unsaved
 	d := &deadlineTravel{miles: 8}
-	m.travel = d
 	m.settings.HomeCity = "Glen Burnie, MD"
-	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("O")}) // the lookups start with the key
+	m = typeInto(m, "O")
+	m.travel = d                                                              // after the question, so the unsaved Reston route isn't looked up too
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")}) // the lookups start once it is open
 	m = next.(model)
 	m = run(m, cmd)
 	if d.calls != 3 || m.travelBusy != 0 {
@@ -166,9 +167,10 @@ type nothing struct{}
 
 func TestTheLookupsCanBeWatchedAsTheyFinish(t *testing.T) {
 	m := viewAllModel(t)
-	m.travel = &deadlineTravel{miles: 8}
 	m.settings.HomeCity = "Glen Burnie, MD"
-	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("O")})
+	m = typeInto(m, "O")
+	m.travel = &deadlineTravel{miles: 8}
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
 	m = next.(model)
 	batch, ok := cmd().(tea.BatchMsg)
 	if !ok || len(batch) < 3 {
@@ -220,6 +222,7 @@ func TestTheLookupsCanBeWatchedAsTheyFinish(t *testing.T) {
 func TestTheFormCannotBeEnteredWhileAllTheSetsAreShown(t *testing.T) {
 	m := viewAllModel(t)
 	m = typeInto(m, "O")
+	m = typeInto(m, "y")
 	if cmd := m.enterFormMode(); cmd != nil || m.mode != modeCommand {
 		t.Errorf("enterFormMode must leave the command mode: mode %v", m.mode)
 	}
@@ -229,9 +232,11 @@ func TestTheFormCannotBeEnteredWhileAllTheSetsAreShown(t *testing.T) {
 	if m.mode != modeCommand || !m.viewAll {
 		t.Errorf("the palette's Add a route must not open the form: mode %v", m.mode)
 	}
-	// Nor does going back leave it unable to: the form is there again.
-	m = typeInto(m, "O")
+	// Opening a single set brings the form back.
+	m = typeInto(m, "o")
+	m = press(m, tea.KeyDown)
+	m = press(m, tea.KeyEnter)
 	if m = typeInto(m, "a"); m.mode != modeForm {
-		t.Errorf("after O the form works again: mode %v", m.mode)
+		t.Errorf("after opening one set the form works again: mode %v", m.mode)
 	}
 }

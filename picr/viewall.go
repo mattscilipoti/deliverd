@@ -7,24 +7,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// routesStash is what viewAll puts aside to come back to.
-type routesStash struct {
-	routes   []Route
-	setName  string
-	savedKey string
-	sel      int
-}
-
-// toggleViewAll shows every saved set in one table, each route noting its set, with
-// editing and saving off; pressed again it puts back the routes that were there.
-func (m model) toggleViewAll() (tea.Model, tea.Cmd) {
-	if m.viewAll {
-		s := m.stash
-		m.routes, m.setName, m.savedKey, m.sel = s.routes, s.setName, s.savedKey, s.sel
-		m.viewAll, m.stash = false, nil
-		m.status = "Back to your routes"
-		return m, nil
-	}
+// showAllSets is O: every saved set at the top level, opened together.
+func (m model) showAllSets() (tea.Model, tea.Cmd) {
 	if err := m.storeAvailable(); err != nil {
 		m.err = err
 		return m, nil
@@ -34,12 +18,27 @@ func (m model) toggleViewAll() (tea.Model, tea.Cmd) {
 		m.err = err
 		return m, nil
 	}
-	return m.showSets(names, "all saved sets")
+	return m.openGroup(names, "all saved sets")
 }
 
-// showSets shows the named sets (paths from the sets directory) in one read-only table, putting
-// the routes that were there aside to come back to. label says what is shown, for the set line.
-func (m model) showSets(names []string, label string) (tea.Model, tea.Cmd) {
+// openGroup opens several sets together like any other open: the routes on screen are replaced,
+// after asking if they have unsaved changes.
+func (m model) openGroup(names []string, label string) (tea.Model, tea.Cmd) {
+	open := func(m *model) tea.Cmd {
+		m.showSets(names, label)
+		return nil
+	}
+	if m.unsaved() {
+		m.askConfirm(fmt.Sprintf("Discard unsaved routes and open %s? (y/n)", label), open)
+		return m, nil
+	}
+	open(&m)
+	return m, nil
+}
+
+// showSets puts the named sets (paths from the sets directory) in one read-only table, each route
+// noting its set. label says what they are, for the set line and the header.
+func (m *model) showSets(names []string, label string) {
 	var all []Route
 	var failed []string
 	for _, name := range names {
@@ -53,34 +52,22 @@ func (m model) showSets(names []string, label string) (tea.Model, tea.Cmd) {
 			all = append(all, r)
 		}
 	}
+	m.enterCommandMode()
 	if len(all) == 0 {
 		m.status = "No saved routes to show"
-		return m, nil
-	}
-	if !m.viewAll {
-		m.stash = &routesStash{m.routes, m.setName, m.savedKey, m.sel}
+		return
 	}
 	m.routes, m.setName, m.sel, m.editing = all, "", 0, -1
 	m.savedKey = routesKey(all) // nothing here is unsaved
 	m.viewAll, m.viewLabel = true, label
-	m.status = fmt.Sprintf("%d routes from %d sets, read-only (O goes back)", len(all), len(names)-len(failed))
+	m.status = fmt.Sprintf("%d routes from %d sets, read-only (o opens one to edit)", len(all), len(names)-len(failed))
 	if len(failed) > 0 {
 		m.err = fmt.Errorf("couldn't read %s", strings.Join(failed, ", "))
 	}
-	return m, nil
 }
 
-// unsaved reports routes that would be lost by quitting or replacing them: those on screen, or,
-// while all the sets are shown, the ones put aside to come back to.
-func (m model) unsaved() bool {
-	if m.viewAll && m.stash != nil {
-		return len(m.stash.routes) > 0 && routesKey(m.stash.routes) != m.stash.savedKey
-	}
-	return m.dirty() && len(m.routes) > 0
-}
+// unsaved reports routes on screen that quitting or opening something else would lose.
+func (m model) unsaved() bool { return m.dirty() && len(m.routes) > 0 }
 
-// leaveViewAll drops the all-sets view for good, along with the routes put aside; the caller then
-// replaces the routes, having asked first if they were unsaved.
-func (m *model) leaveViewAll() {
-	m.viewAll, m.stash, m.viewLabel = false, nil, ""
-}
+// leaveViewAll is for opening a single set or a new session over the read-only view.
+func (m *model) leaveViewAll() { m.viewAll, m.viewLabel = false, "" }

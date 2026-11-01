@@ -26,7 +26,7 @@ func (m *model) saveTo(name string) error {
 		return err
 	}
 	if m.viewAll {
-		return errors.New("read-only while all the sets are shown: O goes back to your routes")
+		return errors.New("read-only while several sets are shown: o opens one to edit")
 	}
 	if len(m.routes) == 0 {
 		return errors.New("nothing to save: add a route first")

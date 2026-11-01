@@ -140,7 +140,8 @@ func (m model) updateOpen(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		switch {
 		case len(m.openMarked) > 1:
-			return m.showSets(m.markedSetsAndLeave())
+			names, label := m.markedSets(), fmt.Sprintf("%d selected sets", len(m.openMarked))
+			return m.openGroup(names, label)
 		case len(m.openMarked) == 1:
 			return m.openOne(m.markedSets()[0])
 		case cur.kind == openSet:
@@ -150,13 +151,6 @@ func (m model) updateOpen(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
-}
-
-// markedSetsAndLeave closes the dialog and gives the marked sets with a label for them.
-func (m *model) markedSetsAndLeave() ([]string, string) {
-	names := m.markedSets()
-	m.enterCommandMode()
-	return names, fmt.Sprintf("%d selected sets", len(names))
 }
 
 // openOne opens one set to edit, asking first if that would drop unsaved routes.

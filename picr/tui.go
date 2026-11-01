@@ -160,7 +160,6 @@ type model struct {
 	travelTries   map[string]int
 	batch         travelBatch  // what the lookups since the last summary found
 	offer         *travelOffer // a question about saving what they found, waiting for the command mode
-	stash         *routesStash // the routes to come back to from viewAll
 	noCtrlP       bool         // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
 	paletteReturn mode         // mode to go back to when the palette closes
 	filterInput   textinput.Model
@@ -386,7 +385,7 @@ func (m *model) loadForm(r Route) {
 
 func (m *model) submit() {
 	if m.viewAll {
-		m.err = errors.New("read-only while all the sets are shown: O goes back to your routes")
+		m.err = errors.New("read-only while several sets are shown: o opens one to edit")
 		return
 	}
 	r, err := m.parseForm()
@@ -949,7 +948,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.viewAll {
 		switch key.String() {
 		case "a", "i", "enter", "e", "d", "u", "w", "W":
-			m.status = "Read-only while all the sets are shown. O goes back to your routes."
+			m.status = "Read-only while several sets are shown. o opens one to edit."
 			return m, nil
 		}
 	}
@@ -986,7 +985,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.status = "deleted"
 		}
 	case "O":
-		return m.toggleViewAll()
+		return m.showAllSets()
 	case ":":
 		return m, m.beginPalette()
 	case "u":
@@ -1335,7 +1334,7 @@ func (m model) footer() string {
 func (m model) setLine() string {
 	name := m.setName
 	if m.viewAll {
-		name = m.viewLabel + " together, read-only (O to go back)"
+		name = m.viewLabel + " together, read-only"
 	} else if name == "" {
 		name = "unsaved routes"
 	}
@@ -1741,9 +1740,10 @@ Esc switches to command mode (a or Enter goes back to the form):
          time (11/2 3:45pm). It sinks to the bottom, dim apart from its alerts and
          Net/hr, and u again makes it available. Routes get the date and time they
          were added automatically
-  O      show every saved set together in the table, each route noting its set. It is
-         read-only: add, edit, delete, mark gone and save are refused. O goes back to
-         the routes you had; o and N replace the view instead
+  O      open every saved set together in the table, each route noting its set,
+         replacing the routes on screen like any other open (it asks first if they
+         are unsaved). Several sets are read-only: add, edit, delete, mark gone and
+         save are refused; o opens one set to edit
   b      hide or show the "How the net pay is worked out" lines (also hidden on a short terminal)
   v      list every alert description under the table (otherwise the first few and
          those about the selected row, which are set in bold)
