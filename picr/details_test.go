@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -490,15 +491,15 @@ func TestTheNetPerHourCellIsColouredWithTheSymbol(t *testing.T) {
 		t.Errorf("the good route has no $: %q", rows[0])
 	}
 
-	// In the selected row a colour would be a block when reversed: the cell and the symbol are just bold.
+	// The selected row is underlined but keeps its colours: the cell and the symbol stay red.
 	m = press(m, tea.KeyEsc)
 	m.sel = 2 // the $5 route
 	sel := tableLines(m.table())[3+2]
-	if strings.Contains(sel, red+nph(bad)) || strings.Contains(sel, red+"$") {
-		t.Errorf("the selected row must not use the red: %q", sel)
+	if !strings.Contains(sel, "\x1b[1;4;31;4m$") && !strings.Contains(sel, "31;4m$") {
+		t.Errorf("the selected row's $ should stay red: %q", sel)
 	}
-	if !strings.Contains(sel, nph(bad)) || !strings.Contains(sel, "$") {
-		t.Errorf("the selected row still shows the cell and the symbol: %q", sel)
+	if !strings.Contains(plainText(sel), nph(bad)) || !strings.Contains(sel, "31") {
+		t.Errorf("the selected row still shows the cell, in red: %q", sel)
 	}
 }
 
@@ -583,7 +584,7 @@ func TestACutRowEndsInACountOfWhatIsLeftOutAndNeverAnEllipsis(t *testing.T) {
 	}
 }
 
-func TestTheUnseenCountIsPlainTextAndBoldInTheSelectedRow(t *testing.T) {
+func TestTheUnseenCountIsPlainTextInTheSelectedRow(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
@@ -614,10 +615,16 @@ func TestTheUnseenCountIsPlainTextAndBoldInTheSelectedRow(t *testing.T) {
 			t.Errorf("the count should be plain text, but is coloured %q: %q", colour, arlington)
 		}
 	}
-	// In the selected row everything is just bold; the count is still there.
+	// The selected row is underlined, with each cell its own escape; the count is still there and plain.
 	m = press(m, tea.KeyEsc)
 	m.sel = len(routes) - 1 // the last row is Arlington
-	if sel := row(); !strings.Contains(sel, "⁺⁵") || strings.Contains(sel, "38;5;245m⁺") {
+	var sel string
+	for _, r := range tableLines(m.table())[3:] {
+		if p := plainText(r); strings.Contains(p, "Arlington") && unicode.IsDigit([]rune(p)[0]) {
+			sel = r
+		}
+	}
+	if !strings.Contains(plainText(sel), "⁺⁵") || strings.Contains(sel, "38;5;245m⁺") || strings.Contains(sel, "33m⁺") || strings.Contains(sel, "31m⁺") {
 		t.Errorf("the selected row keeps the count, uncoloured: %q", sel)
 	}
 }
@@ -813,7 +820,7 @@ func TestTheNetPerHourCellHasTheColourOfTheMoneySymbolForBothAlerts(t *testing.T
 	}
 }
 
-func TestTheGoldNetPerHourCellIsBoldInTheSelectedRow(t *testing.T) {
+func TestTheGoldNetPerHourCellStaysGoldInTheSelectedRow(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
@@ -823,8 +830,7 @@ func TestTheGoldNetPerHourCellIsBoldInTheSelectedRow(t *testing.T) {
 	m.routes = routes
 	m = press(m, tea.KeyEsc) // the first row: Fort Meade, whose pay is far above the others
 	row := tableLines(m.table())[3]
-	cell := "$133.29"
-	if !strings.Contains(row, cell) || strings.Contains(row, LevelCheck.style().Render(cell)) {
-		t.Errorf("the selected row keeps its Net/hr text but not the gold: %q", row)
+	if !strings.Contains(plainText(row), "$133.29") || !strings.Contains(row, "38;5;178") {
+		t.Errorf("the selected row keeps its Net/hr text and the gold: %q", row)
 	}
 }

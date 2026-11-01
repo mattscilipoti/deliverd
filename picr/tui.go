@@ -949,9 +949,10 @@ func (m model) table() string {
 			base = okStyle
 		}
 		selected := m.mode == modeCommand && rank == m.sel
+		// The selected row is underlined and keeps its colours; only its rank number is a reversed block.
 		renderAs := func(st lipgloss.Style, text string) string {
 			if selected {
-				st = st.Reverse(true)
+				st = st.Underline(true)
 			}
 			return st.Render(text)
 		}
@@ -961,14 +962,10 @@ func (m model) table() string {
 			}
 			return renderAs(base, text)
 		}
-		// A rank is gray, but reversed (the selected row) gray becomes a gray block, so
-		// there it takes the row's own colours in bold. No rank leaves the cell plain.
+		// A rank is gray. No rank leaves the cell plain.
 		rankMark := func(n int) string {
-			switch {
-			case n == 0:
+			if n == 0 {
 				return render(" ", false)
-			case selected:
-				return renderAs(base.Bold(true), Superscript(n))
 			}
 			return renderAs(rankStyle, Superscript(n))
 		}
@@ -982,16 +979,13 @@ func (m model) table() string {
 			}
 		}
 		route += render(strings.Repeat(" ", routeW-segmentsWidth(segs)), false)
-		// Fit and pickup: a fit letter in its colour, then the pickup mark. In the selected row
-		// a colour would be a block when reversed, so there the letter is just bold.
+		// Fit and pickup: a fit letter in its colour, then the pickup mark.
 		fp := ""
 		if anyFit {
 			letter := r.Fit.Letter()
 			switch {
 			case letter == " ":
 				fp += render(" ", false)
-			case selected:
-				fp += renderAs(base.Bold(true), letter)
 			default:
 				fp += renderAs(fitStyle(r.Fit), letter)
 			}
@@ -1003,13 +997,10 @@ func (m model) table() string {
 				fp += render(" ", false)
 			}
 		}
-		// Alerts: each symbol in its level's colour (LevelFor); in the selected row a colour
-		// would be a block when reversed, so there they are just bold.
+		// Alerts: each symbol in its level's colour (LevelFor).
 		alertCells, alertN := "", 0
 		for _, bd := range RowBadges(r, rowKinds[rank+1], m.settings) {
 			switch {
-			case selected:
-				alertCells += renderAs(base.Bold(true), bd.Text)
 			case bd.Dim:
 				alertCells += render(bd.Text, false) // the count of alerts left out: plain text; the superscript marks it
 			default:
@@ -1019,7 +1010,11 @@ func (m model) table() string {
 		}
 		alertCells += render(strings.Repeat(" ", alertW-alertN), false)
 
-		line := render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)+"  ", false) + route + render(strings.Repeat(" ", routeGap), false)
+		rankCell := render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)+"  ", false)
+		if selected {
+			rankCell = lipgloss.NewStyle().Reverse(true).Render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)) + render("  ", false)
+		}
+		line := rankCell + route + render(strings.Repeat(" ", routeGap), false)
 		if fpW > 0 {
 			line += fp
 		}
@@ -1030,8 +1025,7 @@ func (m model) table() string {
 			text := c.format(c.num(r))
 			pad := render(spaces(1+c.w-runewidth.StringWidth(text)), false)
 			// A coloured value takes the colour of its alert: the Net/hr cell from the row's money alerts, the
-			// delivery count from "many deliveries". In the selected row a colour would be a block when
-			// reversed, so there it is just bold.
+			// delivery count from "many deliveries".
 			cell := render(text, false)
 			lv, coloured := AlertLevel(0), false
 			if c.key == SortNetPerHour {
@@ -1040,13 +1034,9 @@ func (m model) table() string {
 				lv, coloured = c.level(r)
 			}
 			if coloured {
-				if selected {
-					cell = renderAs(base.Bold(true), text)
-				} else {
-					cell = renderAs(lv.style(), text)
-				}
+				cell = renderAs(lv.style(), text)
 			}
-			if c.small && !selected {
+			if c.small {
 				cell = renderAs(dimStyle, text)
 			}
 			line += pad + cell

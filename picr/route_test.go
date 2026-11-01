@@ -926,7 +926,7 @@ func TestSortedColumnHeaderStillHasItsArrow(t *testing.T) {
 	}
 }
 
-func TestSelectedRowRanksAreNotGrayBlocks(t *testing.T) {
+func TestSelectedRowKeepsGrayRanksAndReversesItsRankNumber(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
@@ -946,17 +946,23 @@ func TestSelectedRowRanksAreNotGrayBlocks(t *testing.T) {
 	var selected, other string
 	for _, l := range rows {
 		switch {
-		case strings.Contains(l, "Route 1"):
+		case strings.Contains(plainText(l), "Route 1"):
 			selected = l
-		case strings.Contains(l, "Route 2"):
+		case strings.Contains(plainText(l), "Route 2"):
 			other = l
 		}
 	}
 	if selected == "" || other == "" {
 		t.Fatalf("rows not found:\n%s", m.table())
 	}
-	if strings.Contains(selected, gray) {
-		t.Errorf("the selected row must not use the gray colour (reversed it is a gray block): %q", selected)
+	if !strings.Contains(selected, gray) {
+		t.Errorf("the selected row keeps its gray ranks: %q", selected)
+	}
+	if !strings.HasPrefix(selected, "\x1b[7m1") {
+		t.Errorf("the selected row's rank number should be a reversed block: %q", selected)
+	}
+	if !strings.Contains(selected, "\x1b[4") || strings.Contains(other, "\x1b[4") {
+		t.Errorf("only the selected row is underlined:\n%q\n%q", selected, other)
 	}
 	if !strings.Contains(other, gray) {
 		t.Errorf("other rows keep gray ranks: %q", other)

@@ -77,13 +77,17 @@ Routes are shown start first, but the destination matters more, so the start is 
 
 In command mode the form at the top, the same one that adds and edits a route, shows the highlighted route: every field is filled in with its values (pay, miles, time, deliveries, fit, pickups, start, end and the optional details) and follows the highlight as you go up and down the table. It is only a display; `e` edits that route in the form, and `a`, `i` or Enter goes back to the blank form for a new route.
 
+## The highlighted row
+
+In command mode the selected row is underlined and keeps all its colours (fit, alerts, Net/hr, ranks); its rank number is a reversed block. The dim columns stay dim.
+
 ## Dim columns
 
-The columns that matter least are drawn dim, in whole dollars: **Rte/hr** (net per hour *without* the travel, for comparing with the Net/hr beside it, which counts it), **$/hr** and **Pay**. Miles are also whole numbers. The typical-values row sits under the values, not under their rank marks. The selected row shows them in bold like the rest, since a dim colour would be a block when reversed. Rte/hr has no sort of its own.
+The columns that matter least are drawn dim, in whole dollars: **Rte/hr** (net per hour *without* the travel, for comparing with the Net/hr beside it, which counts it), **$/hr** and **Pay**. Miles are also whole numbers. The typical-values row sits under the values, not under their rank marks. Rte/hr has no sort of its own.
 
 ## Table markers
 
-A delivery count over 8 (`ManyDeliveries` in `route.go`) is shown in yellow, the same warning colour as a tight fit; in the selected row it is just bold.
+A delivery count over 8 (`ManyDeliveries` in `route.go`) is shown in yellow, the same warning colour as a tight fit.
 
 A gray superscript `¹`, `²` or `³` after a value gives that route's rank among the three best in that column (`TopRoutesMarked` in `route.go`): biggest first, except fewest miles, shortest time and fewest deliveries. The marks stay put as you change the ranking, so you can see each column's leaders while sorting by something else. A route that doesn't fit is never ranked.
 
