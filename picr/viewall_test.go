@@ -57,7 +57,7 @@ func TestEditingAndSavingAreOffWhileAllTheSetsAreShown(t *testing.T) {
 	m := viewAllModel(t)
 	m = typeInto(m, "O")
 	before := len(m.routes)
-	for _, k := range []string{"a", "e", "d", "u", "w", "W", "N", "o"} {
+	for _, k := range []string{"a", "e", "d", "u", "w", "W"} {
 		m = typeInto(m, k)
 		if m.mode != modeCommand || len(m.routes) != before || !strings.Contains(m.status, "Read-only") {
 			t.Errorf("%q should be refused: mode %v, %d routes, status %q", k, m.mode, len(m.routes), m.status)
@@ -83,9 +83,10 @@ func TestEditingAndSavingAreOffWhileAllTheSetsAreShown(t *testing.T) {
 	if m = typeInto(m, "s"); m.sort == s {
 		t.Error("s should still sort")
 	}
-	// q leaves without asking.
+	// q has nothing unsaved to ask about here: the routes put aside were a saved set's.
+	m.stash.routes, m.stash.savedKey = nil, routesKey(nil)
 	if _, cmd := m.updateCommand(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}); cmd == nil {
-		t.Error("q should quit without a confirmation")
+		t.Error("q should quit without a confirmation when nothing is unsaved")
 	}
 }
 

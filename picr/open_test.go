@@ -186,3 +186,61 @@ func TestTheRoutesHeaderSaysWhatIsOpenAndHowMuchOfIt(t *testing.T) {
 		t.Errorf("selection = %q", got)
 	}
 }
+
+func TestOOpensAnotherSetFromTheAllSetsView(t *testing.T) {
+	m := openModel(t)
+	m.routes = oneRoute(1) // unsaved work
+	m = typeInto(m, "O")
+	if !m.viewAll || !m.unsaved() || !strings.HasSuffix(plainText(m.setLine()), "*") && !strings.Contains(plainText(m.setLine()), " *") {
+		t.Fatalf("viewAll %v, unsaved %v, line %q", m.viewAll, m.unsaved(), m.setLine())
+	}
+	// o works there; picking one set would drop the unsaved routes put aside, so it asks first.
+	m = typeInto(m, "o")
+	if m.mode != modeOpen {
+		t.Fatalf("o should open the dialog from the all-sets view: mode %v", m.mode)
+	}
+	m = press(m, tea.KeyDown) // monday
+	m = press(m, tea.KeyEnter)
+	if m.mode != modeConfirm || !m.viewAll {
+		t.Fatalf("mode %v, viewAll %v: should ask before dropping the unsaved routes", m.mode, m.viewAll)
+	}
+	m = typeInto(m, "y")
+	if m.viewAll || m.setName != "monday" || m.stash != nil || len(m.routes) != 1 || m.routes[0].Pay != 50 {
+		t.Errorf("viewAll %v, set %q, %+v", m.viewAll, m.setName, m.routes)
+	}
+	// With nothing unsaved it simply opens, and a new session does too.
+	m = typeInto(m, "O")
+	m = typeInto(m, "o")
+	m = press(m, tea.KeyDown)
+	m = press(m, tea.KeyDown) // tuesday
+	if m = press(m, tea.KeyEnter); m.mode != modeCommand || m.setName != "tuesday" || m.viewAll {
+		t.Errorf("mode %v, set %q, viewAll %v", m.mode, m.setName, m.viewAll)
+	}
+	m = typeInto(m, "O")
+	if m = typeInto(m, "N"); m.viewAll || m.setName != "" || len(m.routes) != 0 {
+		t.Errorf("N from the all-sets view starts a new session: viewAll %v, %+v", m.viewAll, m.routes)
+	}
+}
+
+func TestOpeningAGroupFromTheAllSetsViewKeepsTheRoutesPutAside(t *testing.T) {
+	m := openModel(t)
+	m.routes = oneRoute(1)
+	m = typeInto(m, "O")
+	m = typeInto(m, "o")
+	m = typeInto(m, "a") // everything at the top level
+	if m = press(m, tea.KeyEnter); !m.viewAll || m.stash == nil || m.stash.routes[0].Pay != 1 {
+		t.Fatalf("viewAll %v, stash %+v", m.viewAll, m.stash)
+	}
+	if m = typeInto(m, "O"); m.viewAll || m.routes[0].Pay != 1 {
+		t.Errorf("O should still bring back the first routes: %+v", m.routes)
+	}
+}
+
+func TestQuittingFromTheAllSetsViewStillAsksAboutUnsavedRoutesPutAside(t *testing.T) {
+	m := openModel(t)
+	m.routes = oneRoute(1)
+	m = typeInto(m, "O")
+	if m = typeInto(m, "q"); m.mode != modeConfirm || !strings.Contains(m.confirmPrompt, "Quit and discard") {
+		t.Errorf("mode %v, prompt %q", m.mode, m.confirmPrompt)
+	}
+}

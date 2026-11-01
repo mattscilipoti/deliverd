@@ -162,11 +162,12 @@ func (m *model) markedSetsAndLeave() ([]string, string) {
 // openOne opens one set to edit, asking first if that would drop unsaved routes.
 func (m model) openOne(name string) (tea.Model, tea.Cmd) {
 	open := func(m *model) tea.Cmd {
+		m.leaveViewAll()
 		m.err = m.openSet(name)
 		m.enterCommandMode()
 		return nil
 	}
-	if m.dirty() && len(m.routes) > 0 {
+	if m.unsaved() {
 		m.askConfirm(fmt.Sprintf("Discard unsaved routes and open %q? (y/n)", name), open)
 		return m, nil
 	}

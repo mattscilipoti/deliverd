@@ -69,3 +69,18 @@ func (m model) showSets(names []string, label string) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// unsaved reports routes that would be lost by quitting or replacing them: those on screen, or,
+// while all the sets are shown, the ones put aside to come back to.
+func (m model) unsaved() bool {
+	if m.viewAll && m.stash != nil {
+		return len(m.stash.routes) > 0 && routesKey(m.stash.routes) != m.stash.savedKey
+	}
+	return m.dirty() && len(m.routes) > 0
+}
+
+// leaveViewAll drops the all-sets view for good, along with the routes put aside; the caller then
+// replaces the routes, having asked first if they were unsaved.
+func (m *model) leaveViewAll() {
+	m.viewAll, m.stash, m.viewLabel = false, nil, ""
+}

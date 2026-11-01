@@ -948,7 +948,7 @@ func (m model) costsView() string {
 func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.viewAll {
 		switch key.String() {
-		case "a", "i", "enter", "e", "d", "u", "w", "W", "N", "o":
+		case "a", "i", "enter", "e", "d", "u", "w", "W":
 			m.status = "Read-only while all the sets are shown. O goes back to your routes."
 			return m, nil
 		}
@@ -997,13 +997,14 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.hideBreakdown = !m.hideBreakdown
 	case "N":
 		start := func(m *model) tea.Cmd {
+			m.leaveViewAll()
 			m.routes, m.sel = nil, 0
 			m.setName, m.savedKey = "", routesKey(nil)
 			m.clearForm()
 			m.status = "New session: no set is open, so saving asks for a name"
 			return nil
 		}
-		if m.dirty() && len(m.routes) > 0 {
+		if m.unsaved() {
 			m.askConfirm("Discard unsaved routes and start a new session? (y/n)", start)
 			return m, nil
 		}
@@ -1086,7 +1087,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		m.showHelp()
 	case "q":
-		if m.dirty() && len(m.routes) > 0 {
+		if m.unsaved() {
 			m.askConfirm("Quit and discard unsaved routes? (y/n)", func(*model) tea.Cmd { return tea.Quit })
 			return m, nil
 		}
@@ -1338,7 +1339,7 @@ func (m model) setLine() string {
 	} else if name == "" {
 		name = "unsaved routes"
 	}
-	if m.dirty() && len(m.routes) > 0 {
+	if m.unsaved() {
 		name += " *"
 	}
 	if m.filter.Active() {
@@ -1741,8 +1742,8 @@ Esc switches to command mode (a or Enter goes back to the form):
          Net/hr, and u again makes it available. Routes get the date and time they
          were added automatically
   O      show every saved set together in the table, each route noting its set. It is
-         read-only: add, edit, delete, mark gone, save, open and new are refused
-         until O goes back to the routes you had
+         read-only: add, edit, delete, mark gone and save are refused. O goes back to
+         the routes you had; o and N replace the view instead
   b      hide or show the "How the net pay is worked out" lines (also hidden on a short terminal)
   v      list every alert description under the table (otherwise the first few and
          those about the selected row, which are set in bold)
