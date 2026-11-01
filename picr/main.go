@@ -24,7 +24,9 @@ func main() {
 	}
 	m := newModel(Store{Dir: storeDir})
 	m.travel = NewGeo(storeDir)
-	m.gas = NewEIA()
+	eia := NewEIA()
+	eia.Lookup = func() string { v, _ := m.store.SecretValue(EIAKey); return v }
+	m.gas = eia
 	exe, _ := os.Executable()
 	m.noCtrlP = devInVSCode(os.Getenv("TERM_PROGRAM"), exe)
 	if _, err := tea.NewProgram(m).Run(); err != nil {

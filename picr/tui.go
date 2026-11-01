@@ -206,6 +206,10 @@ func newModel(store Store) model {
 	return m
 }
 
+// firstSecretField is where the masked secret fields start in the costs screen's inputs: after
+// mpg, gas, IRS rate, wear, home state, home city and home ZIP.
+const firstSecretField = 7
+
 func newCostInputs() []textinput.Model {
 	labels := []string{"Vehicle mpg", "Gas $/gal", "IRS $/mile", "Wear $/mile", "Home state", "Home city", "Home ZIP"}
 	in := make([]textinput.Model, len(labels))
@@ -227,6 +231,13 @@ func newCostInputs() []textinput.Model {
 			t.Width = 14
 		}
 		in[i] = t
+	}
+	for _, sec := range Secrets { // a masked field for each secret, after the others
+		t := textinput.New()
+		t.Prompt = fmt.Sprintf("%-12s", sec.Label)
+		t.EchoMode, t.EchoCharacter = textinput.EchoPassword, '•'
+		t.CharLimit, t.Width = 200, 22
+		in = append(in, t)
 	}
 	return in
 }
@@ -363,6 +374,10 @@ func (m *model) submit() {
 
 // Update handles msg, then starts any travel lookups the change made necessary.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if vm, ok := msg.(verifyMsg); ok {
+		m.applyVerify(vm)
+		return m, nil
+	}
 	if gm, ok := msg.(gasMsg); ok {
 		m.applyGas(gm)
 		return m, nil
@@ -707,6 +722,10 @@ func (m *model) fillCosts(s Settings) {
 		m.costInputs[4+i].SetValue(v)
 		m.costInputs[4+i].CursorEnd()
 	}
+	for i := firstSecretField; i < len(m.costInputs); i++ {
+		m.costInputs[i].SetValue("") // a saved secret is never shown; blank keeps it
+		m.costInputs[i].Placeholder = m.secretPlaceholder(Secrets[i-firstSecretField])
+	}
 }
 
 func (m *model) focusCost(i int) tea.Cmd {
@@ -769,6 +788,11 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			// Typed by hand: the weekly refresh keeps off it, unless it is the EIA's price again.
 			next.GasManual = next.GasRef == 0 || next.GasPerGal != next.GasRef
 		}
+		secretsSaved, err := m.saveSecretFields()
+		if err != nil {
+			m.err = err
+			return m, nil
+		}
 		markSetByHand(&m.settings, &next, m.now())
 		next.UpdatedAt = m.now()
 		if err := m.store.SaveSettings(next); err != nil {
@@ -779,18 +803,22 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.settings, m.err = next, nil
 		m.costInputs[m.costFocus].Blur()
 		m.status = "Costs persisted"
+		for _, c := range secretsSaved {
+			m.status += "  " + info(c.message())
+		}
 		if stateFilled {
 			m.status += "  " + info("Home state set to "+next.HomeState+" from the city")
 		}
 		m.enterCommandMode()
+		keyCmd := m.verifySecrets(secretsSaved)
 		if !homeChanged {
-			return m, nil // the home, and so everything looked up from it, is as it was
+			return m, keyCmd // the home, and so everything looked up from it, is as it was
 		}
 		m.asked = map[string]bool{}
 		m.homeReport = !next.Home().Empty()
 		cmd := m.startHomeLookup(next.Home())
 		m.reportHome() // at once, if this home was already looked up
-		return m, cmd
+		return m, tea.Batch(cmd, keyCmd)
 	}
 	var cmd tea.Cmd
 	m.costInputs[m.costFocus], cmd = m.costInputs[m.costFocus].Update(key)
@@ -808,7 +836,18 @@ func (m model) costsView() string {
 			for _, h := range m.costInputs[len(notes):] {
 				pad = max(pad, lipgloss.Width(h.View()))
 			}
-			b.WriteString(strings.Repeat(" ", pad-lipgloss.Width(in.View())) + " " + dimStyle.Render(homePurposes[i-len(notes)]))
+			note := ""
+			if k := i - len(notes); k < len(homePurposes) {
+				note = homePurposes[k]
+			} else {
+				note = m.secretNote(Secrets[i-firstSecretField])
+			}
+			b.WriteString(strings.Repeat(" ", pad-lipgloss.Width(in.View())) + " " + dimStyle.Render(note))
+			if i >= firstSecretField {
+				if hint := m.secretHint(Secrets[i-firstSecretField]); hint != "" {
+					b.WriteString("\n" + strings.Repeat(" ", pad) + " " + dimStyle.Render(hint))
+				}
+			}
 		}
 		if i < len(notes) {
 			style := dimStyle

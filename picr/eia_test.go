@@ -171,7 +171,7 @@ func TestTypingAGasPriceOnTheCostsScreenKeepsTheEIAPriceBesideIt(t *testing.T) {
 	m.mode = modeCommand
 	m = typeInto(m, "g")
 	m.costInputs[1].SetValue("3.99")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err != nil || m.settings.GasPerGal != 3.99 || !m.settings.GasManual || m.settings.GasRef != 3.5 || m.settings.GasSource == "" {
@@ -180,7 +180,7 @@ func TestTypingAGasPriceOnTheCostsScreenKeepsTheEIAPriceBesideIt(t *testing.T) {
 	// Typing the EIA's own price again goes back to following it.
 	m = typeInto(m, "g")
 	m.costInputs[1].SetValue("3.5")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.settings.GasManual {
@@ -259,7 +259,7 @@ func TestTheDateOfAUserCostIsKeptWhenSavedAndClearedWhenChangedBack(t *testing.T
 	m.mode = modeCommand
 	m = typeInto(m, "g")
 	m.costInputs[3].SetValue("0.15")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if !m.settings.WearSetAt.Equal(m.now()) {
@@ -272,7 +272,7 @@ func TestTheDateOfAUserCostIsKeptWhenSavedAndClearedWhenChangedBack(t *testing.T
 		t.Errorf("a saved manual cost should keep the date it was set:\n%s", v)
 	}
 	m.costInputs[3].SetValue("0.18")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if !m.settings.WearSetAt.IsZero() {
@@ -320,7 +320,7 @@ func TestBlankHomeStateIsTakenFromTheCity(t *testing.T) {
 	m = typeInto(m, "g")
 	m.costInputs[4].SetValue("")
 	m.costInputs[5].SetValue("Sterling, VA")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err != nil || m.settings.HomeState != "VA" || m.settings.HomeCity != "Sterling, VA" {
@@ -333,7 +333,7 @@ func TestBlankHomeStateIsTakenFromTheCity(t *testing.T) {
 	m = typeInto(m, "g")
 	m.costInputs[4].SetValue("MD")
 	m.costInputs[5].SetValue("Sterling, VA")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.settings.HomeState != "MD" {
@@ -342,7 +342,7 @@ func TestBlankHomeStateIsTakenFromTheCity(t *testing.T) {
 	m = typeInto(m, "g")
 	m.costInputs[4].SetValue("")
 	m.costInputs[5].SetValue("Sterling")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.settings.HomeState != "" || m.settings.HomeCity != "Sterling" {

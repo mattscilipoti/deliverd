@@ -1,5 +1,5 @@
 // Weekly US retail gas prices from the U.S. Energy Information Administration's open data API
-// (needs a free key in EIA_API_KEY): the client, the state-to-region map, and the TUI wiring that
+// (needs a free key: saved on the costs screen, or in EIA_API_KEY): the client, the state-to-region map, and the TUI wiring that
 // fills the gas price setting at startup (weekly) and on the p key.
 
 package main
@@ -12,7 +12,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -25,8 +24,10 @@ import (
 // So picr shows the name wherever the price is shown, and never the logo.
 const eiaCredit = "U.S. Energy Information Administration (EIA)"
 
+// eiaURL is a variable so tests can point it at a fake server.
+var eiaURL = "https://api.eia.gov/v2/petroleum/pri/gnd/data/"
+
 const (
-	eiaURL     = "https://api.eia.gov/v2/petroleum/pri/gnd/data/"
 	eiaKeyEnv  = "EIA_API_KEY"
 	eiaSignup  = "https://www.eia.gov/opendata/register.php"
 	gasRefresh = 7 * 24 * time.Hour // EIA publishes weekly, on Mondays
@@ -45,18 +46,33 @@ type GasPrices interface {
 	Fetch(ctx context.Context, state string) (GasPrice, error)
 }
 
+// KeyRejectedError says the service refused the key itself (HTTP 401 or 403), as opposed to a
+// network failure or a busy server.
+type KeyRejectedError struct{ Host string }
+
+func (e *KeyRejectedError) Error() string { return e.Host + " rejected the key" }
+
 // EIA is GasPrices over the EIA API.
 type EIA struct {
 	Client *http.Client
 	URL    string
-	Key    string
+	Key    string // a fixed key (tests); otherwise Lookup is asked each time, so a key saved on the costs screen is used at once
+	Lookup func() string
 }
 
 func NewEIA() *EIA {
-	return &EIA{Client: &http.Client{Timeout: 15 * time.Second}, URL: eiaURL, Key: strings.TrimSpace(os.Getenv(eiaKeyEnv))}
+	return &EIA{Client: &http.Client{Timeout: 15 * time.Second}, URL: eiaURL}
 }
 
-func (e *EIA) HasKey() bool { return e.Key != "" }
+// key is the API key now: the fixed one, or the saved or environment one.
+func (e *EIA) key() string {
+	if e.Key != "" || e.Lookup == nil {
+		return e.Key
+	}
+	return e.Lookup()
+}
+
+func (e *EIA) HasKey() bool { return e.key() != "" }
 
 // eiaArea is the EIA region whose price stands for a state. EIA publishes weekly prices for the
 // US, for its five PADD regions (the East Coast is split in three) and for a few states and cities.
@@ -81,21 +97,22 @@ func eiaArea(state string) string {
 
 // scrub keeps the API key out of an error: Go's HTTP errors print the whole URL.
 func (e *EIA) scrub(err error) error {
-	if err == nil || e.Key == "" {
-		return err
+	if k := e.key(); err != nil && k != "" {
+		return errors.New(strings.ReplaceAll(err.Error(), k, "***"))
 	}
-	return errors.New(strings.ReplaceAll(err.Error(), e.Key, "***"))
+	return err
 }
 
 // Fetch is the latest weekly price of regular gasoline for the state's region.
 func (e *EIA) Fetch(ctx context.Context, state string) (GasPrice, error) {
 	if !e.HasKey() {
-		return GasPrice{}, fmt.Errorf("no EIA key: register free at %s, then set %s", eiaSignup, eiaKeyEnv)
+		return GasPrice{}, fmt.Errorf("no EIA key: register free at %s, then enter it on the costs screen (g) or set %s", eiaSignup, eiaKeyEnv)
 	}
 	area := eiaArea(state)
 	for _, a := range []string{area, "NUS"} {
 		p, err := e.fetchArea(ctx, a)
-		if err == nil || a == "NUS" {
+		var rejected *KeyRejectedError
+		if err == nil || a == "NUS" || errors.As(err, &rejected) {
 			return p, err
 		}
 	}
@@ -104,7 +121,7 @@ func (e *EIA) Fetch(ctx context.Context, state string) (GasPrice, error) {
 
 func (e *EIA) fetchArea(ctx context.Context, area string) (GasPrice, error) {
 	q := url.Values{
-		"api_key": {e.Key}, "frequency": {"weekly"}, "data[0]": {"value"},
+		"api_key": {e.key()}, "frequency": {"weekly"}, "data[0]": {"value"},
 		"facets[duoarea][]": {area}, "sort[0][column]": {"period"}, "sort[0][direction]": {"desc"},
 		"length": {"40"}, // the newest week or two of every grade and fuel for the area
 	}
@@ -118,6 +135,9 @@ func (e *EIA) fetchArea(ctx context.Context, area string) (GasPrice, error) {
 		return GasPrice{}, e.scrub(err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return GasPrice{}, &KeyRejectedError{Host: req.URL.Host}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return GasPrice{}, fmt.Errorf("EIA answered %s", resp.Status)
 	}

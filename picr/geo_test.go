@@ -118,6 +118,10 @@ func run(m model, cmd tea.Cmd) model {
 			for _, sub := range msg {
 				drain(sub)
 			}
+		case verifyMsg:
+			nm, next := m.Update(msg)
+			m = nm.(model)
+			drain(next)
 		case homeMsg:
 			nm, _ := m.Update(msg)
 			m = nm.(model)
@@ -351,7 +355,7 @@ func TestSavingCostsReportsTheHomeLookupOnTheMainScreen(t *testing.T) {
 	m.costInputs[6].SetValue("21061")
 	var save tea.Cmd
 	var cmds []tea.Cmd
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		nm, save = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		m = nm.(model)
 		cmds = append(cmds, save)
@@ -394,7 +398,7 @@ func TestSavingCostsOnlyLooksUpAndReportsTheHomeWhenItChanged(t *testing.T) {
 	// save presses Enter through the costs screen, keeping every command it starts.
 	save := func(m model) model {
 		var cmds []tea.Cmd
-		for i := 0; i < 7; i++ {
+		for i := 0; i < 8; i++ {
 			nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 			m = nm.(model)
 			cmds = append(cmds, cmd)

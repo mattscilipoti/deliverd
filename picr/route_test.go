@@ -524,7 +524,8 @@ func TestCostsScreen(t *testing.T) {
 	m = press(m, tea.KeyEnter)
 	m = press(m, tea.KeyEnter)
 	m = press(m, tea.KeyEnter)
-	m = press(m, tea.KeyEnter) // past the home ZIP: saves
+	m = press(m, tea.KeyEnter)
+	m = press(m, tea.KeyEnter) // past the secrets: saves
 	if m.err != nil || m.mode != modeCommand || m.settings.MPG != 50 || m.settings.IRSPerMile != 0.7 || m.settings.WearPerMile != 0.15 {
 		t.Fatalf("err=%v mode=%v settings=%+v", m.err, m.mode, m.settings)
 	}
@@ -534,7 +535,7 @@ func TestCostsScreen(t *testing.T) {
 	// Bad input stays on the screen.
 	m = typeInto(m, "g")
 	m.costInputs[0].SetValue("0")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err == nil || m.mode != modeCosts {
@@ -644,7 +645,7 @@ func TestStaleWarningShownAndClearedBySaving(t *testing.T) {
 	}
 	// Saving the costs screen is.
 	m = typeInto(m, "g")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err != nil || strings.Contains(m.View(), "Costs last updated") {
@@ -985,7 +986,7 @@ func TestEmptyRankCellsAreNotStyled(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	// Five routes so the last has no rank in some columns.
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m.routes = append(m.routes, Route{Pay: float64(10 * (i + 1)), Miles: float64(i + 1), Duration: time.Hour, Deliveries: 1})
 	}
 	// Count gray runs: each must hold a superscript, never a bare space.
@@ -1196,7 +1197,7 @@ func TestHomeStateSettingAndCostsScreen(t *testing.T) {
 		t.Fatalf("home state input = %q", m.costInputs[4].Value())
 	}
 	m.costInputs[4].SetValue("Virginia")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err != nil || m.settings.HomeState != "VA" {
@@ -1208,7 +1209,7 @@ func TestHomeStateSettingAndCostsScreen(t *testing.T) {
 	// Not a state: stays on the screen.
 	m = typeInto(m, "g")
 	m.costInputs[4].SetValue("Narnia")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 8; i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err == nil || m.mode != modeCosts || m.settings.HomeState != "VA" {
