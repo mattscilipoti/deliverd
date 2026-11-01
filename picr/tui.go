@@ -570,14 +570,19 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.status = "deleted"
 		}
-	case "c":
-		if len(m.routes) > 0 {
-			m.askConfirm("Clear all routes? (y/n)", func(m *model) tea.Cmd {
-				m.routes, m.sel = nil, 0
-				m.status = "cleared"
-				return nil
-			})
+	case "N":
+		start := func(m *model) tea.Cmd {
+			m.routes, m.sel = nil, 0
+			m.setName, m.savedKey = "", routesKey(nil)
+			m.clearForm()
+			m.status = "New session: no set is open, so saving asks for a name"
+			return nil
 		}
+		if m.dirty() && len(m.routes) > 0 {
+			m.askConfirm("Discard unsaved routes and start a new session? (y/n)", start)
+			return m, nil
+		}
+		start(&m)
 	case "f":
 		m.mode = modeFilter
 		m.err = nil
@@ -816,7 +821,7 @@ func (m model) footer() string {
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+R defaults  Esc cancel")
 	case modeCommand:
 		return two("↑↓ select  e edit  d delete  a add  s/S sort  f filter  D dups  v all alerts",
-			"g costs  x basis  r route  w save  W save as  o open  c clear  ? help  q quit")
+			"g costs  x basis  r route  w save  W save as  o open  N new  ? help  q quit")
 	}
 	return two("Tab/↓ next field  Shift+Tab/↑ back  Enter add (once past Deliveries)",
 		"Esc commands (sort, filter, alerts, save, open)  ? help  Ctrl+C quit")
@@ -1159,7 +1164,8 @@ Esc switches to command mode (a or Enter goes back to the form):
   f      filter: show only routes shorter than a time (blank clears)
   w      save (asks for a name the first time)
   W      save as a new name    o   open a saved set
-  c      clear all routes      q   quit
+  N      new session: clear the routes and forget the open set, so saving
+         asks for a name and never overwrites a saved set      q   quit
 
 In the form, ? in an empty field (or F1) opens this help. Ctrl+C quits.
 A * after the set name means unsaved changes. A warning under the set name
