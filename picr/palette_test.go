@@ -1,3 +1,5 @@
+// Tests for the command palette: ranking, filtering, running a command, and Ctrl+P handling.
+
 package main
 
 import (

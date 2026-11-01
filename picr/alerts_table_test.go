@@ -1,3 +1,6 @@
+// Tests for the alerts column, the table's layout and alignment, the footers, and the duplicates
+// filter.
+
 package main
 
 import (

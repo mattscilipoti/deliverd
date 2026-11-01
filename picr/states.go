@@ -1,3 +1,6 @@
+// US state names and codes: normalising a state, splitting "City, ST", and adding or dropping the
+// home state in a place.
+
 package main
 
 import (

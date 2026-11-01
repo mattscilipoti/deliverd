@@ -1,3 +1,6 @@
+// The save, save-as and open flows of the TUI: writing and loading sets, the name prompt and the
+// list of saved sets.
+
 package main
 
 import (

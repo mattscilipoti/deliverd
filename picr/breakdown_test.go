@@ -1,3 +1,5 @@
+// Tests for the net-pay breakdown and how the main screen fits the terminal.
+
 package main
 
 import (

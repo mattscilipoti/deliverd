@@ -1,3 +1,6 @@
+// Store: named sets of routes saved as one JSON file each; validates names and lists, loads and
+// saves sets.
+
 package main
 
 import (

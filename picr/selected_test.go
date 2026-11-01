@@ -1,3 +1,6 @@
+// Tests for the form showing the highlighted route, new sessions, required-field marks and
+// home-state handling.
+
 package main
 
 import (

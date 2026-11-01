@@ -1,3 +1,6 @@
+// Short labels for a route's start and end (initials, home state left out) and how the Route
+// column fits them into a width.
+
 package main
 
 import (

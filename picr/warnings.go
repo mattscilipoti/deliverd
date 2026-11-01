@@ -1,3 +1,6 @@
+// Alerts and duplicate detection: the checks that flag a route to review, their symbols and
+// colours, and the warning texts.
+
 package main
 
 import (

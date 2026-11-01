@@ -1,3 +1,6 @@
+// The table's numeric columns: their headings, formats and values for a route under the current
+// settings.
+
 package main
 
 import (

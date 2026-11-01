@@ -1,3 +1,6 @@
+// The typical-values row above the table: mean, median and range of a column, and how each is
+// shown.
+
 package main
 
 import (

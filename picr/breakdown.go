@@ -1,3 +1,6 @@
+// The net-pay breakdown shown under the table: the working for the highlighted route, line by
+// line, on each cost basis.
+
 package main
 
 import (

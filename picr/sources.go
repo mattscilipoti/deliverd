@@ -1,3 +1,6 @@
+// The short note of where the cost defaults come from, shown on the costs screen (the long version
+// is COSTS.md).
+
 package main
 
 // costSources is shown under the costs fields. The long version, with the

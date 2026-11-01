@@ -1,3 +1,5 @@
+// Tests for duplicate detection and for each alert firing and staying quiet.
+
 package main
 
 import (

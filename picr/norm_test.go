@@ -1,3 +1,5 @@
+// Tests for the typical-values row and its statistics.
+
 package main
 
 import (
