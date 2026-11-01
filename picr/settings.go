@@ -53,7 +53,11 @@ func (b CostBasis) Next() CostBasis {
 // Defaults for Settings. The gas price and IRS rate go stale; edit them on the
 // costs screen (g) rather than here.
 const (
-	DefaultMPG        = 41.0   // the user's own average, reported 2026-10-31 (EPA combined for a 2013 Prius v is 42)
+	// DefaultEPAMPG is the EPA combined rating of a 2013 Prius v on fueleconomy.gov, read 2026-11-01,
+	// shown beside mpg for comparison (the first-published rating, 42, is in COSTS.md).
+	DefaultEPAMPG = 41.0
+
+	DefaultMPG        = 41.0   // the user's own average, reported 2026-10-31 (fueleconomy.gov lists the 2013 Prius v at 41 combined; older ratings said 42)
 	DefaultGasPerGal  = 4.0896 // AAA average regular, Washington DC metro area, 2026-10-31
 	DefaultIRSPerMile = 0.76   // IRS business rate, Jul 1 - Dec 31 2026 (Announcement 2026-11)
 
@@ -69,6 +73,13 @@ const (
 	//     same battery reserve.
 	// Replace it with your own service records.
 	DefaultWearPerMile = 0.18
+)
+
+// Where each default came from, in a few words, as the costs screen shows it beside the number
+// (the long version is COSTS.md). Keep these in step with the comments above.
+var (
+	MPGReported  = time.Date(2026, time.October, 31, 0, 0, 0, 0, time.UTC) // when you reported your own average
+	EPARetrieved = time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC) // when the EPA rating was read on fueleconomy.gov
 )
 
 // DefaultsUpdated is when the default gas price and IRS rate above were looked up.
@@ -96,6 +107,11 @@ type Settings struct {
 	GasSource  string    `json:"gasSource,omitempty"`
 	GasFetched time.Time `json:"gasFetched,omitzero"`
 	GasManual  bool      `json:"gasManual,omitempty"`
+	// When each cost was last changed by hand on the costs screen (zero: never, so the default stands).
+	MPGSetAt  time.Time `json:"mpgSetAt,omitzero"`
+	GasSetAt  time.Time `json:"gasSetAt,omitzero"`
+	IRSSetAt  time.Time `json:"irsSetAt,omitzero"`
+	WearSetAt time.Time `json:"wearSetAt,omitzero"`
 	// UpdatedAt is when the numbers were last saved on the costs screen. The
 	// zero value means unknown.
 	UpdatedAt time.Time `json:"updatedAt"`

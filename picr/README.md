@@ -175,6 +175,6 @@ It needs a free API key: register at <https://www.eia.gov/opendata/register.php>
 
 The price is data from the U.S. Energy Information Administration (EIA), and picr names it wherever it shows it. picr is not endorsed or approved by the EIA, and it does not use the EIA logo, which is trademarked.
 
-## Seeing what you overrode
+## Where the costs came from
 
-On the costs screen, a cost you have changed gets a yellow note beside it with the number it replaced and how far yours is from it, in dollars and percent: `EIA $4.25: yours +$0.30 (+7.1%)`. The reference is the EIA price for gas (the default if none was fetched) and the default for mpg, the IRS rate and wear. It updates as you type and disappears when you match the reference. The code is in `overrides.go`.
+On the costs screen every cost has one dim line beside it in a fixed shape: `User (261031), EPA 41 (261101), Δ 0 (0%)`. `User` and its date appear when the number is one you set (your mpg is always manual: it is your own average), then the source's number and the date it was retrieved (dates are yymmdd) (EPA for mpg, EIA for gas or AAA until one is fetched, IRS, and the wear estimate, "Est."), then how far yours is from it in units and percent. The line turns yellow when yours differs. The supporting detail (fueleconomy.gov, the EIA week and credit, the wear arithmetic) is in the sources block lower on the screen, and in `COSTS.md`. The code is in `overrides.go`.

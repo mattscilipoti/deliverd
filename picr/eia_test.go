@@ -198,31 +198,88 @@ func TestTitleAreaKeepsPaddUpperCase(t *testing.T) {
 	}
 }
 
-func TestTheCostsScreenComparesAnOverrideWithTheNumberItReplaced(t *testing.T) {
+func TestEachCostHasOneLineWithItsSourceDateAndDifference(t *testing.T) {
 	m := gasModel(t, &fakeGas{})
-	m.settings.GasRef, m.settings.GasPerGal = 4.25, 4.25
 	m.mode = modeCommand
 	m = typeInto(m, "g")
-	if strings.Contains(m.View(), "yours") {
-		t.Errorf("a note with nothing overridden:\n%s", m.View())
+	v := plainText(m.View())
+	for _, want := range []string{
+		"User (261031), EPA 41 (261101), Δ 0 (0%)", // mpg: yours is manual even when the same as the EPA's
+		"AAA $4.09 (261031), Δ 0 (0%)",
+		"IRS $0.760 (261031), Δ 0 (0%)",
+		"Est. $0.180 (261031), Δ 0 (0%)",
+	} {
+		if !strings.Contains(v, want) {
+			t.Errorf("costs screen is missing %q:\n%s", want, v)
+		}
 	}
+	if strings.Contains(v, "yours") {
+		t.Error("the old wording is still on the screen")
+	}
+	// The supporting detail sits lower on the screen.
+	for _, want := range []string{"fueleconomy.gov", "gasprices.aaa.com", "irs.gov"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("sources block is missing %q", want)
+		}
+	}
+}
+
+func TestOverridingACostShowsTodaysDateAndTheDifference(t *testing.T) {
+	m := gasModel(t, &fakeGas{})
+	m.settings.GasRef, m.settings.GasPerGal, m.settings.GasFetched = 4.25, 4.25, m.now()
+	m.mode = modeCommand
+	m = typeInto(m, "g")
+	m.costInputs[0].SetValue("45")
 	m.costInputs[1].SetValue("4.55")
 	m.costInputs[3].SetValue("0.15")
-	m.costInputs[0].SetValue("45")
 	v := plainText(m.View())
-	for _, want := range []string{"EIA $4.25: yours +$0.30 (+7.1%)", "default $0.180: yours -$0.030 (-16.7%)", "default 41 mpg: yours +4 mpg (+9.8%)"} {
+	for _, want := range []string{
+		"User (261102), EPA 41 (261101), Δ +4 (+9.8%)",
+		"User (261102), EIA $4.25 (261102), Δ +$0.30 (+7.1%)",
+		"User (261102), Est. $0.180 (261031), Δ -$0.030 (-16.7%)",
+		"IRS $0.760 (261031), Δ 0 (0%)", // untouched: no User part
+	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("costs screen is missing %q:\n%s", want, v)
 		}
 	}
 	m.costInputs[1].SetValue("abc")
-	if strings.Contains(plainText(m.View()), "EIA $4.25") {
-		t.Error("a note for a price that isn't a number")
+	if strings.Contains(plainText(m.View()), "Δ +$") {
+		t.Error("a difference for a price that isn't a number")
 	}
 	m.settings.GasRef = 0
 	m.costInputs[1].SetValue("4.59")
-	if v := plainText(m.View()); !strings.Contains(v, "default $4.09: yours +$0.50 (+12.2%)") {
+	if v := plainText(m.View()); !strings.Contains(v, "User (261102), AAA $4.09 (261031), Δ +$0.50 (+12.2%)") {
 		t.Errorf("without an EIA price the default is the reference:\n%s", v)
+	}
+}
+
+func TestTheDateOfAUserCostIsKeptWhenSavedAndClearedWhenChangedBack(t *testing.T) {
+	m := gasModel(t, &fakeGas{})
+	m.mode = modeCommand
+	m = typeInto(m, "g")
+	m.costInputs[3].SetValue("0.15")
+	for i := 0; i < 7; i++ {
+		m = press(m, tea.KeyEnter)
+	}
+	if !m.settings.WearSetAt.Equal(m.now()) {
+		t.Fatalf("WearSetAt = %v, want %v", m.settings.WearSetAt, m.now())
+	}
+	later := m.now().Add(48 * time.Hour)
+	m.now = func() time.Time { return later }
+	m = typeInto(m, "g")
+	if v := plainText(m.View()); !strings.Contains(v, "User (261102), Est.") {
+		t.Errorf("a saved manual cost should keep the date it was set:\n%s", v)
+	}
+	m.costInputs[3].SetValue("0.18")
+	for i := 0; i < 7; i++ {
+		m = press(m, tea.KeyEnter)
+	}
+	if !m.settings.WearSetAt.IsZero() {
+		t.Errorf("WearSetAt = %v; changed back to the estimate, so not manual", m.settings.WearSetAt)
+	}
+	if again := newModel(Store{Dir: m.store.Dir}); !again.settings.WearSetAt.IsZero() || again.settings.WearPerMile != 0.18 {
+		t.Errorf("not saved: %+v", again.settings)
 	}
 }
 
@@ -236,5 +293,23 @@ func TestSettingsSavedBeforeTheReferenceWasKeptTreatTheirPriceAsTheEIAs(t *testi
 	}
 	if got, _ := st.LoadSettings(); got.GasRef != 4.25 {
 		t.Errorf("GasRef = %v, want 4.25", got.GasRef)
+	}
+}
+
+func TestGasSaysWhereItCameFromWhenItIsNotOverridden(t *testing.T) {
+	m := gasModel(t, &fakeGas{})
+	m.mode = modeCommand
+	m = typeInto(m, "g")
+	if v := plainText(m.View()); !strings.Contains(v, "AAA $4.09") || strings.Contains(v, "Source: "+eiaCredit) {
+		t.Errorf("default gas should name AAA and not the EIA:\n%s", v)
+	}
+	m.settings.GasRef, m.settings.GasPerGal, m.settings.GasSource, m.settings.GasFetched = 4.25, 4.25, "EIA PADD 1B, week of 2026-10-26", m.now()
+	m = typeInto(press(m, tea.KeyEsc), "g")
+	v := plainText(m.View())
+	if !strings.Contains(v, "EIA $4.25 (261102), Δ 0 (0%)") || strings.Contains(v, "User (261102), EIA") {
+		t.Errorf("fetched gas has no EIA line, or calls itself manual:\n%s", v)
+	}
+	if !strings.Contains(v, "EIA PADD 1B, week of 2026-10-26, retrieved 2026-11-02. Source: "+eiaCredit) {
+		t.Errorf("fetched gas has no attribution below:\n%s", v)
 	}
 }

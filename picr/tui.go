@@ -207,13 +207,13 @@ func newModel(store Store) model {
 }
 
 func newCostInputs() []textinput.Model {
-	labels := []string{"Vehicle mpg", "Gas $/gallon", "IRS rate $/mile", "Wear $/mile", "Home state", "Home city", "Home ZIP"}
+	labels := []string{"Vehicle mpg", "Gas $/gal", "IRS $/mile", "Wear $/mile", "Home state", "Home city", "Home ZIP"}
 	in := make([]textinput.Model, len(labels))
 	for i, l := range labels {
 		t := textinput.New()
-		t.Prompt = fmt.Sprintf("%-16s", l)
+		t.Prompt = fmt.Sprintf("%-12s", l)
 		t.CharLimit = 10
-		t.Width = 10
+		t.Width = 8
 		if l == "Home city" {
 			t.CharLimit, t.Width = 40, 30 // "Glen Burnie, MD"
 			t.Placeholder = "city, state (optional)"
@@ -763,16 +763,21 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			// Typed by hand: the weekly refresh keeps off it, unless it is the EIA's price again.
 			next.GasManual = next.GasRef == 0 || next.GasPerGal != next.GasRef
 		}
+		markSetByHand(&m.settings, &next, m.now())
 		next.UpdatedAt = m.now()
 		if err := m.store.SaveSettings(next); err != nil {
 			m.err = fmt.Errorf("couldn't save costs: %w", err)
 			return m, nil
 		}
+		homeChanged := next.Home() != m.settings.Home()
 		m.settings, m.err = next, nil
-		m.asked = map[string]bool{}
 		m.costInputs[m.costFocus].Blur()
-		m.status = "Costs saved"
+		m.status = "Costs persisted"
 		m.enterCommandMode()
+		if !homeChanged {
+			return m, nil // the home, and so everything looked up from it, is as it was
+		}
+		m.asked = map[string]bool{}
 		m.homeReport = !next.Home().Empty()
 		cmd := m.startHomeLookup(next.Home())
 		m.reportHome() // at once, if this home was already looked up
@@ -786,18 +791,19 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m model) costsView() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("Costs") + "\n\n")
-	notes := m.overrideNotes()
+	notes := m.costNotes()
 	for i, in := range m.costInputs {
 		b.WriteString(in.View())
-		if i < len(notes) && notes[i] != "" {
-			b.WriteString("  " + warnStyle.Render(notes[i]))
+		if i < len(notes) { // the home fields have none
+			style := dimStyle
+			if notes[i].differs {
+				style = warnStyle
+			}
+			b.WriteString(" " + style.Render(notes[i].text))
 		}
 		b.WriteString("\n")
 	}
 	b.WriteString(m.homeView())
-	if m.settings.GasSource != "" {
-		b.WriteString(dimStyle.Render("Gas price: "+m.settings.GasSource+", fetched "+m.settings.GasFetched.Format("2006-01-02")+". Source: "+eiaCredit+".") + "\n")
-	}
 	if m.err != nil {
 		b.WriteString("\n" + badStyle.Render(m.err.Error()) + "\n")
 	} else {
@@ -807,6 +813,9 @@ func (m model) costsView() string {
 		b.WriteString(dimStyle.Render("Home: the smaller of the city and the ZIP is used. Tab out of them to look them up.") + "\n")
 	}
 	b.WriteString(dimStyle.Render(costSources) + "\n")
+	if m.settings.GasSource != "" {
+		b.WriteString(dimStyle.Render("  gas (EIA)  "+m.settings.GasSource+", retrieved "+m.settings.GasFetched.Format(dateFmt)+". Source: "+eiaCredit+".") + "\n")
+	}
 	b.WriteString(dimStyle.Render(fmt.Sprintf("x switches the basis (now: %s).", m.settings.Basis)) + "\n")
 	return b.String()
 }

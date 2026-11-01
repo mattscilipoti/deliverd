@@ -119,9 +119,14 @@ type homeMsg struct {
 	res Resolution
 }
 
-// homeInputs are the home city and ZIP as typed on the costs screen.
+// homeInputs are the home city and ZIP as typed on the costs screen, the city with the home state
+// added as saving does, so that the lookup made here is the one saving would make.
 func (m model) homeInputs() Place {
-	return Place{City: strings.TrimSpace(m.costInputs[5].Value()), Zip: strings.TrimSpace(m.costInputs[6].Value())}
+	city := strings.TrimSpace(m.costInputs[5].Value())
+	if code, ok := NormalizeState(strings.TrimSpace(m.costInputs[4].Value())); ok && city != "" {
+		city = WithHomeState(city, code)
+	}
+	return Place{City: city, Zip: strings.TrimSpace(m.costInputs[6].Value())}
 }
 
 // lookupHome shows what the costs screen's home looks up as. It waits until the

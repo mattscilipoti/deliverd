@@ -6,8 +6,10 @@ package main
 // costSources is shown under the costs fields. The long version, with the
 // arithmetic and what is still unverified, is in COSTS.md.
 const costSources = `Defaults looked up 2026-10-31 (details and open items: picr/COSTS.md)
-  mpg    41        Your own average, reported 2026-10-31 (EPA combined for a 2013 Prius v: 42).
-  gas    $4.0896   AAA, avg regular, Washington DC metro area, gasprices.aaa.com/?state=DC
+  mpg    41        User: your own average, reported 2026-10-31. EPA: fueleconomy.gov, 2013 Toyota
+                   Prius v, combined 41 (43 city, 39 highway; first published as 42), retrieved 2026-11-01.
+  gas    $4.0896   AAA, avg regular, Washington DC metro area, gasprices.aaa.com/?state=DC (the default
+                   until an EIA price is fetched with p: weekly regular, your state's PADD region)
   IRS    $0.76     IRS business rate Jul-Dec 2026, Announcement 2026-11,
                    irs.gov/tax-professionals/standard-mileage-rates
   wear   $0.18     NOT measured: the midpoint of two estimates that disagree, for a 2013 Prius v

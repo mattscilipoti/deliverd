@@ -342,25 +342,28 @@ func TestSavingCostsReportsTheHomeLookupOnTheMainScreen(t *testing.T) {
 	geo := testGeo(srv, "")
 	m := newModel(Store{Dir: t.TempDir()})
 	m.travel = geo
-	m.settings.HomeCity, m.settings.HomeZip = "Glen Burnie, MD", "21061"
+	m.settings.HomeCity = "Baltimore, MD"
 	m.mode = modeCommand
 	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
-	m = nm.(model)
-	m = run(m, cmd)
-	// Save without changing anything: the lookup is already done, so the summary is immediate.
+	m = run(nm.(model), cmd)
+	// Change the home to Glen Burnie and its ZIP, and save.
+	m.costInputs[5].SetValue("Glen Burnie, MD")
+	m.costInputs[6].SetValue("21061")
 	var save tea.Cmd
+	var cmds []tea.Cmd
 	for i := 0; i < 7; i++ {
 		nm, save = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		m = nm.(model)
+		cmds = append(cmds, save)
 	}
-	m = run(m, save)
+	m = run(m, tea.Batch(cmds...))
 	if m.mode != modeCommand {
 		t.Fatalf("mode = %v, want the main screen", m.mode)
 	}
 	if !strings.Contains(m.status, InfoMark) {
 		t.Errorf("status %q has no info mark", m.status)
 	}
-	for _, want := range []string{"Costs saved", "Home: ", "ZIP 21061 used", "offline: Census", "City Glen Burnie, MD not used", "network: OSM"} {
+	for _, want := range []string{"Costs persisted", "Home: ", "ZIP 21061 used", "offline: Census", "City Glen Burnie, MD not used", "network: OSM"} {
 		if !strings.Contains(m.status, want) {
 			t.Errorf("status %q is missing %q", m.status, want)
 		}
@@ -377,5 +380,43 @@ func TestInformationalMessagesCarryTheInfoMark(t *testing.T) {
 	m.mode = modeCommand
 	if v := m.View(); !strings.Contains(v, InfoMark) || !strings.Contains(v, "No routes yet") {
 		t.Errorf("the empty-table hint has no info mark:\n%s", v)
+	}
+}
+
+func TestSavingCostsOnlyLooksUpAndReportsTheHomeWhenItChanged(t *testing.T) {
+	var calls atomic.Int32
+	srv := fakeOSM(t, &calls)
+	defer srv.Close()
+	m := newModel(Store{Dir: t.TempDir()})
+	m.travel = testGeo(srv, "")
+	m.settings.HomeCity, m.settings.HomeZip = "Glen Burnie, MD", "21061"
+	m.mode = modeCommand
+	// save presses Enter through the costs screen, keeping every command it starts.
+	save := func(m model) model {
+		var cmds []tea.Cmd
+		for i := 0; i < 7; i++ {
+			nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			m = nm.(model)
+			cmds = append(cmds, cmd)
+		}
+		return run(m, tea.Batch(cmds...))
+	}
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
+	m = run(nm.(model), cmd) // the saved home is looked up once, on first showing it
+	seen := calls.Load()
+
+	// Change only the gas price: no lookups, and no home message.
+	m.costInputs[1].SetValue("3.99")
+	m = save(m)
+	if calls.Load() != seen || m.status != "Costs persisted" {
+		t.Errorf("calls %d -> %d, status %q; changing the gas price should not touch the home", seen, calls.Load(), m.status)
+	}
+
+	// Change the city: it is looked up and reported.
+	m = typeInto(m, "g")
+	m.costInputs[5].SetValue("Baltimore, MD")
+	m = save(m)
+	if !strings.Contains(m.status, "Home: ") || !strings.Contains(m.status, "Baltimore, MD") || calls.Load() == seen {
+		t.Errorf("calls %d -> %d, status %q; a new city should be looked up and reported", seen, calls.Load(), m.status)
 	}
 }
