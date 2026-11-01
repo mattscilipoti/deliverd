@@ -22,19 +22,23 @@ Press `?` for the key list and field formats.
 | Fit | optional: `easy`, `tight` or `no` (does not fit), or just `e` / `t` / `n` |
 | Multi-pickup | optional: `y` or `n` |
 | Start, End | optional; used as the route's name |
+| Items | optional; how many items there are (more than the deliveries if some stops have several) |
 | Heaviest lb | optional; flagged as heavy from 50 lb |
+| Total lb | optional; the weight of everything |
+| Max dim in | optional; the longest side of the largest item, in inches |
+| Travel mi, Travel time | optional; the extra miles and time to get to the start (and back, if you count it), on top of the route's own. Time is entered like the Time field |
 
-Pay, miles, time and deliveries are required. Tab moves between fields; Enter moves on, and adds the route once you are past Deliveries.
+Pay, miles, time and deliveries are required. **Net and Net/hr count the travel**: the cost covers the route's miles plus the travel miles, and the net is spread over the route's time plus the travel time. The $/hr, $/mile and $/delivery columns stay the route's own. Tab moves between fields; Enter moves on, and adds the route once you are past Deliveries.
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
 
 ## Net pay and costs
 
-Each route shows **Net** (pay minus the cost of driving its miles) and **Net/hr**. `g` opens the costs screen to set the vehicle's mpg, the gas price per gallon, the IRS mileage rate and a wear allowance. `x` cycles what net pay subtracts, in this order:
+Each route shows **Net** (pay minus the cost of driving its miles, travel to the start included) and **Net/hr** (spread over the route's time plus the travel time). `g` opens the costs screen to set the vehicle's mpg, the gas price per gallon, the IRS mileage rate and a wear allowance. `x` cycles what net pay subtracts, in this order:
 
 1. **Estimate** (the default): gas plus wear. Wear is a per-mile allowance for maintenance, repairs, tires and a hybrid battery reserve. It leaves out insurance and registration (the same whichever route you take) and depreciation.
 2. **IRS rate**: miles × the IRS business rate. The rate already includes fuel, so gas is not added on top. This is the figure for a standard mileage deduction; it is not an estimate of what the car costs you.
@@ -75,6 +79,15 @@ A delivery count over 8 (`ManyDeliveries` in `route.go`) is shown in yellow, the
 
 A gray superscript `¹`, `²` or `³` after a value gives that route's rank among the three best in that column (`TopRoutesMarked` in `route.go`): biggest first, except fewest miles, shortest time and fewest deliveries. The marks stay put as you change the ranking, so you can see each column's leaders while sorting by something else. A route that doesn't fit is never ranked.
 
+A dim row above the column headings shows what is typical, so you can see how far a route is from the norm. By default it is the **median** of each column over the routes shown: the middle value, which a few odd routes can't drag (the mean would be pulled by a single $2,000 typo; the median would not move). It is laid out exactly like the headings, using each column's own format, and a filter changes which routes it covers. `n` cycles it:
+
+1. **median** (the default);
+2. **mid 50%**, the middle half (25th to 75th percentile) of each column, where that fits the column, and the median where it is too wide;
+3. **mean**;
+4. off.
+
+The typical values ignore the odd routes; the **outside the norm** alert (`⇅`, below) points them out.
+
 Two columns sit side by side between Route and Net/hr, each only as wide as it needs to be (and gone when empty):
 
 - **`F⇶`**: the fit as a letter, a green `E` (easy), a yellow `T` (tight) or an orange `N` (does not fit; those routes always rank last), then `⇶` (three right arrows, `MultiPickupMark` in `tui.go`) for a multi-pickup route.
@@ -86,19 +99,23 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 
 | Symbol | Meaning | Raised when |
 |---|---|---|
-| `☍` | heavy item | the heaviest item is 50 lb or more (`HeavyLb`) |
+| `☍` | heavy item | the heaviest item is 50 lb or more (`HeavyLb`): yellow, red over 100 lb (`RedHeavyLb`) |
 | `⧉` | possible duplicate | 3 of pay, miles, time and deliveries match (`DuplicateMatches`), with a $0.50 delta on pay and 5 minutes on time |
 | `↯` | implausible speed | miles ÷ time is over 65 mph or under 5 mph |
-| `$⇣` | loses money | net pay is negative on your chosen basis |
+| `$` | low net pay | net pay per hour (travel included, on your chosen cost basis) is under $14 (`NetPerHourWarn`): yellow; under $10 (`NetPerHourBad`): **red**. A route that loses money is far under $10. The Net/hr cell is coloured the same way |
 | `⧖` | too few minutes per delivery | under 4 minutes each |
-| `☈` | fit contradicts the load | an easy fit or a multi-pickup route with an item over 100 lb, or more deliveries than a Prius v holds (`MaxItemsInCar`, 60) |
-| `$⇡` | pay far above the others | $/hr or $/mile over 2x the median, with at least 4 routes |
+| `⋮` | many deliveries | more than 8 (`ManyDeliveries`, the same threshold as the yellow count in the Del column) |
+| `☈` | fit contradicts the load | an easy fit or a multi-pickup route with an item over 100 lb; or more items than a Prius v holds (`MaxItemsInCar`, 60, counting the items given, or else the deliveries); or more than 740 lb in all (`MaxCargoLb`); or an item longer than 89 in (`MaxLengthIn`). Not raised for a route already marked as not fitting |
+| `$` (gold) | pay far above the others | $/hr or $/mile over 2x the median, with at least 4 routes. It is the same plain `$` as low net pay, told apart by colour: gold here, yellow or red there |
+| `⇅` | outside the norm | a route is far above or below the rest in miles, time or deliveries: more than 1.5 middle-half widths beyond the middle half (`DeviationFence` in `norm.go`), with at least 4 routes (`DeviationMinRoutes`). The money columns are left to the two `$` alerts. The line names the columns with their value and the typical (median) one |
+| `⇢` | travel eats the pay | the travel leaves less than 70% (`TravelWarnKept`) of the route's hourly pay or pay per mile: yellow under 70%, **red under 50%** (`TravelBadKept`). A 60-minute route with 40 minutes of travel keeps 60% |
+| `☍` (red) | details that cannot be true | the heaviest item is more than the total weight. It is the same barbell as the heavy flag but always red, since something has to change; a row can show both |
 | `↻` | start and end are the same | `Sterling, VA` and `Sterling Virginia` count as the same place |
 | `?` | missing info | a top-3 route has no fit or no heaviest item |
 
-Every alert is yellow unless `LevelFor` in `warnings.go` gives it a reason to be red: losing money (`$⇣`) and a heaviest item over 100 lb (`RedHeavyLb`). A new alert is yellow without an entry. In the selected row the symbols are just bold. Every threshold above is a variable at the top of `warnings.go`.
+Every alert is yellow unless `LevelFor` in `warnings.go` gives it a reason to be gold (pay far above the others: too much money to be true, so check it) or red: net pay under $10 an hour (the `$`, which includes losing money), a heaviest item over 100 lb (`RedHeavyLb`), travel that leaves under half the pay (`⇢`), and weights that cannot be true (the red `☍`). A new alert is yellow without an entry. In the selected row the symbols are just bold. Every threshold above is a variable at the top of `warnings.go`.
 
-A row shows at most 4 cells of symbols (`MaxAlertCells`). More than that shows what fits in three cells and a `…`; the lines under the table always have everything. Only the first 6 lines are listed; `v` lists them all.
+A row shows at most 5 cells of symbols (`MaxAlertCells`). **Red alerts come first**, then the rest in the order of the table above (gold keeps its place), so a red one is always shown. If the row has more than fit, the whole symbols that fit in three cells are kept and the last two cells are a `⁺` and a digit in the normal text colour: how many alerts are left out (`⁺⁺` for ten or more). The lines under the table list a row's alerts in the same order, red first, and always have everything.
 
 `D` shows only the routes that may be duplicates of another (combined with the time filter). The demo set `picr/testdata/alerts-demo.json` has an example of every alert, some on the same route; copy it into the saved-sets folder and open it with `o`.
 
