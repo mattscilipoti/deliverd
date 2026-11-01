@@ -79,7 +79,7 @@ var fieldLabels = [numFields]string{
 
 var fieldHints = [numFields]string{
 	"", "", "1h:30m, 5 39 or 90m", "", "easy, tight or no (optional)", "y or n (optional)",
-	"optional", "optional",
+	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
 	"longest side, inches (optional)", "getting there (optional)", "1h:30m, 5 39 or 90m (optional)",
 }
@@ -223,7 +223,7 @@ func (m model) parseForm() (Route, error) {
 	if r.MultiPickup, err = ParseBool(v(fPickups), "multi-pickup"); err != nil {
 		return r, err
 	}
-	r.Start, r.End = v(fStart), v(fEnd)
+	r.Start, r.End = WithHomeState(v(fStart), m.settings.HomeState), WithHomeState(v(fEnd), m.settings.HomeState)
 	if v(fItems) != "" {
 		n, err := strconv.Atoi(v(fItems))
 		if err != nil || n < 1 {
@@ -416,6 +416,9 @@ func (m model) formView() string {
 		// The width counts the prompt for a placeholder but not for a value, so allow for both.
 		ins[i].Width = 13 + 1 + 20
 		ins[i].Placeholder = strings.TrimSuffix(ins[i].Placeholder, " (optional)")
+		if (i == fStart || i == fEnd) && m.settings.HomeState != "" {
+			ins[i].Placeholder = "city, ST (else " + m.settings.HomeState + ")"
+		}
 	}
 	rows := 0
 	for _, n := range formColumns {

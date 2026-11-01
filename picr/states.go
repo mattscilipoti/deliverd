@@ -78,3 +78,20 @@ func displayPlace(s string) string {
 	}
 	return place + ", " + state
 }
+
+// WithHomeState is a place as it is shown and saved, with the home state added
+// when it names none: "Bowie" is "Bowie, MD" for home MD. Blank stays blank, and
+// so does a place when there is no home state.
+func WithHomeState(s, home string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if code, ok := NormalizeState(s); ok {
+		return code // just a state, as in "Virginia"
+	}
+	if _, state := splitState(s); state != "" || home == "" {
+		return displayPlace(s)
+	}
+	return s + ", " + home
+}

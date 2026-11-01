@@ -21,7 +21,7 @@ Press `?` for the key list and field formats.
 | Deliveries | whole number, 1 or more |
 | Fit | optional: `easy`, `tight` or `no` (does not fit), or just `e` / `t` / `n` |
 | Multi-pickup | optional: `y` or `n` |
-| Start, End | optional; used as the route's name |
+| Start, End | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so |
 | Items | optional; how many items there are (more than the deliveries if some stops have several) |
 | Heaviest lb | optional; flagged as heavy from 50 lb |
 | Total lb | optional; the weight of everything |

@@ -105,3 +105,47 @@ func TestTheTableHasItsHeadersAndAPaddingLine(t *testing.T) {
 		t.Errorf("no alerts, so no header:\n%s", m.table())
 	}
 }
+
+func TestWithHomeStateAddsItOnlyWhereThereIsNone(t *testing.T) {
+	for _, c := range []struct{ in, home, want string }{
+		{"Bowie", "MD", "Bowie, MD"},
+		{"  Glen Burnie ", "MD", "Glen Burnie, MD"},
+		{"Sterling, VA", "MD", "Sterling, VA"},
+		{"Sterling Virginia", "MD", "Sterling, VA"},
+		{"Virginia Beach", "MD", "Virginia Beach, MD"},
+		{"Virginia", "MD", "VA"},
+		{"", "MD", ""},
+		{"Bowie", "", "Bowie"},
+	} {
+		if got := WithHomeState(c.in, c.home); got != c.want {
+			t.Errorf("WithHomeState(%q, %q) = %q, want %q", c.in, c.home, got, c.want)
+		}
+	}
+}
+
+func TestTheHomeStateIsAddedOnEntryAndSavedWithTheSet(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	m.settings.HomeState = "MD"
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Start: "Bowie", End: "Reston, VA"})
+	m.submit()
+	if len(m.routes) != 1 || m.routes[0].Start != "Bowie, MD" || m.routes[0].End != "Reston, VA" {
+		t.Fatalf("routes = %+v, err %v", m.routes, m.err)
+	}
+	// A set opened from before the home state was added gets it when saved.
+	m.routes[0].Start = "Bowie"
+	if err := m.saveTo("monday"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.store.Load("monday")
+	if err != nil || got[0].Start != "Bowie, MD" || m.routes[0].Start != "Bowie, MD" {
+		t.Errorf("saved %+v, screen %+v, err %v", got, m.routes, err)
+	}
+}
+
+func TestTheStartAndEndHintsNameTheHomeState(t *testing.T) {
+	m := newModel(Store{})
+	m.settings.HomeState = "MD"
+	if v := m.formView(); strings.Count(v, "city, ST (else MD)") != 2 {
+		t.Errorf("start and end should both hint at the home state:\n%s", v)
+	}
+}

@@ -97,7 +97,7 @@ func TestBadOptionalFieldsAreRejectedWithAMessage(t *testing.T) {
 }
 
 func TestTheOptionalFieldsRoundTripThroughTheFormAndASavedSet(t *testing.T) {
-	want := Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4, Fit: FitTight, Start: "A", End: "B",
+	want := Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4, Fit: FitTight, Start: "A, VA", End: "B, MD",
 		Items: 12, HeaviestLb: 45, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelTime: 65 * time.Minute}
 	m := newModel(Store{})
 	m.loadForm(want)
