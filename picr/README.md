@@ -87,7 +87,7 @@ The table is titled "Routes: ranked by …" (the sort), with a blank line before
 
 ## How the net pay is worked out
 
-Under the form's legend, "How the net pay is worked out" shows the numbers behind the highlighted route's Net Pay and Net/hr (or, in the form, the route as far as it is typed): the headline from the paid $/hr to the net $/hr, the pay and time, the miles and time with the travel added, what the miles cost on the chosen basis (gas and wear for the estimate, the IRS rate, or gas only), then net pay and net per hour with their divisions. It is always eight lines, so the table below doesn't move.
+Under the form's legend, "How the net pay is worked out" shows the numbers behind the highlighted route's Net Pay and Net/hr (or, in the form, the route as far as it is typed): the headline from the paid $/hr to the net $/hr, the pay and time, the miles and time with the travel added, what the miles cost on the chosen basis (gas and wear for the estimate, the IRS rate, or gas only), then net pay and net per hour with their divisions. It is always eight lines, so the table below doesn't move. `b` collapses it to its title and brings it back. The screen is kept to the terminal's height: when the routes don't fit, the rows scroll to keep the highlighted one in view (the title says which rows are shown) and the alerts below give way first; on a short terminal the working hides itself, and below about 24 lines the legend goes too.
 
 ## Dim columns
 

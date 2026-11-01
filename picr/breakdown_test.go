@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	tea "github.com/charmbracelet/bubbletea"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -53,5 +55,55 @@ func TestTheBreakdownFollowsTheHighlightAndTheTypedRoute(t *testing.T) {
 	f.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	if v := f.View(); !strings.Contains(v, "From $40.00/hr") {
 		t.Errorf("a complete form should show its breakdown:\n%s", v)
+	}
+}
+
+func TestTheMainScreenFitsTheTerminalAndKeepsTheHighlightInView(t *testing.T) {
+	routes, err := (Store{Dir: "testdata"}).Load("alerts-demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, height := range []int{24, 30, 40, 60} {
+		m := newModel(Store{})
+		m.routes = routes
+		next, _ := m.Update(tea.WindowSizeMsg{Width: 130, Height: height})
+		m = next.(model)
+		m.enterCommandMode()
+		for sel := 0; sel < len(routes); sel++ {
+			m.sel = sel
+			v := m.View()
+			if lines := strings.Count(v, "\n") + 1; lines > height {
+				t.Fatalf("height %d, row %d: the screen is %d lines", height, sel+1, lines)
+			}
+			// The highlighted row is the one whose rank block is reversed: find its rank number.
+			rank := regexp.MustCompile(fmt.Sprintf(`^%d[ *] `, sel+1))
+			found := false
+			for _, l := range strings.Split(plainText(v), "\n") {
+				if rank.MatchString(l) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("height %d: row %d is not on the screen:\n%s", height, sel+1, plainText(v))
+			}
+		}
+	}
+}
+
+func TestTheBreakdownCollapsesWithB(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2}}
+	m.enterCommandMode()
+	if !strings.Contains(m.View(), "From $90.00/hr") {
+		t.Fatal("the breakdown starts shown")
+	}
+	m = typeInto(m, "b")
+	v := m.View()
+	if strings.Contains(v, "From $90.00/hr") || !strings.Contains(v, breakdownTitle) || !strings.Contains(v, "b shows it") {
+		t.Errorf("collapsed, only the title and how to bring it back remain:\n%s", v)
+	}
+	m = typeInto(m, "b")
+	if !strings.Contains(m.View(), "From $90.00/hr") {
+		t.Error("b again should show it")
 	}
 }

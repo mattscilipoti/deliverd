@@ -129,6 +129,7 @@ type model struct {
 	helpReturn    mode // mode to go back to when help closes
 	helpTop       int  // the first help line shown, when the help is taller than the terminal
 	height        int  // the terminal height, once known
+	hideBreakdown bool // the net pay working is collapsed to its title (b)
 }
 
 func routesKey(routes []Route) string { return fmt.Sprint(routes) }
@@ -501,7 +502,7 @@ func (m model) formView() string {
 // breakdownView shows how the net pay and net per hour of the highlighted route
 // (or of the route as far as it is typed) are worked out. It keeps its height
 // when there is no route, so the screen doesn't jump.
-func (m model) breakdownView() string {
+func (m model) breakdownView(hide bool) string {
 	var r Route
 	ok := false
 	if m.mode == modeCommand {
@@ -512,7 +513,14 @@ func (m model) breakdownView() string {
 		r, ok = pr, true
 	}
 	var b strings.Builder
-	b.WriteString("\n" + titleStyle.Render(breakdownTitle) + "\n")
+	title := titleStyle.Render(breakdownTitle)
+	if m.mode == modeCommand {
+		title += dimStyle.Render(map[bool]string{true: "  (b shows it)", false: "  (b hides it)"}[hide])
+	}
+	b.WriteString("\n" + title + "\n")
+	if hide {
+		return b.String()
+	}
 	if !ok {
 		b.WriteString(strings.Repeat("\n", breakdownRows))
 		return b.String()
@@ -717,6 +725,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.status = "deleted"
 		}
+	case "b":
+		m.hideBreakdown = !m.hideBreakdown
 	case "N":
 		start := func(m *model) tea.Cmd {
 			m.routes, m.sel = nil, 0
@@ -933,23 +943,51 @@ func (m model) View() string {
 		return b.String()
 	}
 	b.WriteString(m.formView())
-	b.WriteString(dimStyle.Render("  Pay, Miles, Time and Deliveries are required ("+RequiredMark+"); the rest are optional") + "\n")
-	b.WriteString(m.breakdownView())
+	prefix := b.String()
+	legend := dimStyle.Render("  Pay, Miles, Time and Deliveries are required ("+RequiredMark+"); the rest are optional") + "\n"
+	var status string
 	switch {
 	case m.err != nil:
-		b.WriteString("\n" + badStyle.Render(m.err.Error()) + "\n")
+		status = "\n" + badStyle.Render(m.err.Error()) + "\n"
 	case m.status != "":
-		b.WriteString("\n" + okStyle.Render(m.status) + "\n")
+		status = "\n" + okStyle.Render(m.status) + "\n"
 	case m.editing >= 0:
-		b.WriteString("\n" + warnStyle.Render("editing a route — Enter saves, Esc cancels") + "\n")
+		status = "\n" + warnStyle.Render("editing a route — Enter saves, Esc cancels") + "\n"
 	default:
-		b.WriteString("\n")
+		status = "\n"
 	}
-	b.WriteString("\n" + m.table())
-	b.WriteString("\n")
-	b.WriteString(m.footer())
-	return b.String() + "\n"
+	// Above the table, then the table in what room is left (0 for no limit). If the table would
+	// get too little, the net pay working gives up its lines.
+	above := func(level int) (string, int) {
+		s := prefix + legend + m.breakdownView(m.hideBreakdown || level >= 1) + status + "\n"
+		if level >= 2 { // nothing but the form: no legend, working or spare blank lines
+			s = prefix
+			if status != "\n" {
+				s += status
+			}
+		}
+		if m.height <= 0 {
+			return s, 0
+		}
+		return s, m.height - strings.Count(s, "\n") - footerLines - 2
+	}
+	top, room := above(0)
+	for level := 1; m.height > 0 && room < tableMinLines && level <= 2; level++ {
+		top, room = above(level)
+	}
+	if m.height > 0 {
+		room = max(room, 1)
+	}
+	return top + m.tableIn(room) + "\n" + m.footer() + "\n"
 }
+
+// footerLines is how many lines the footer takes; tableMinLines is the least the
+// table should get before the net pay working is hidden to make room (the title,
+// description, blank line, typical values, headings and three rows).
+const (
+	footerLines   = 2
+	tableMinLines = 8
+)
 
 // footer is two lines: the prompt or hotkeys, then more hotkeys.
 func (m model) footer() string {
@@ -986,7 +1024,13 @@ func (m model) setLine() string {
 	return name
 }
 
-func (m model) table() string {
+// table is the whole table, whatever the terminal's height.
+func (m model) table() string { return m.tableIn(0) }
+
+// tableIn is the table in room lines (0 for no limit). When the routes don't fit
+// the rows scroll to keep the highlighted one in view, and the alerts below give
+// way before the rows do.
+func (m model) tableIn(room int) string {
 	if len(m.routes) == 0 {
 		return dimStyle.Render("No routes yet. Enter one above to compare.") + "\n"
 	}
@@ -1022,6 +1066,7 @@ func (m model) table() string {
 	if hidden := len(m.routes) - len(order); hidden > 0 {
 		title += fmt.Sprintf(" (%d hidden by filter)", hidden)
 	}
+	title += "\x00" // where the scroll note goes
 	b.WriteString(titleStyle.Render(title) + "\n")
 	b.WriteString(dimStyle.Render(m.settings.Describe()) + "\n")
 	// The sorted column's header carries an arrow; widths match the rows below.
@@ -1087,6 +1132,9 @@ func (m model) table() string {
 		b.WriteString(band.Render(padRight(normLine, lipgloss.Width(head))) + "\n")
 	}
 	b.WriteString(band.Bold(true).Render(head) + "\n")
+	headStr := b.String()
+	b.Reset()
+	var rows []string
 	for rank, i := range order {
 		r := m.routes[i]
 		tie := " "
@@ -1201,7 +1249,7 @@ func (m model) table() string {
 			}
 			line += render(n.text, n.red)
 		}
-		b.WriteString(line + "\n")
+		rows = append(rows, line)
 	}
 	if len(affected) > 0 {
 		b.WriteString(dimStyle.Render(fmt.Sprintf("* within $%.2f of another route, so the shorter time ranks first", TieTolerance)) + "\n")
@@ -1214,7 +1262,28 @@ func (m model) table() string {
 		b.WriteString(titleStyle.Render("Alerts:") + "\n")
 	}
 	b.WriteString(alertLines(ws, m.alertsAll, sel))
-	return b.String()
+	return assembleTable(headStr, rows, b.String(), sel-1, room)
+}
+
+// assembleTable joins the head, the rows and the tail in room lines (0 for no
+// limit), cutting the tail and then scrolling the rows around the selected one
+// (sel, from 0; -1 for none) if they don't fit. The head's \x00 takes a note of
+// which rows are shown.
+func assembleTable(head string, rows []string, tail string, sel, room int) string {
+	note := ""
+	headLines, tailLines := strings.Count(head, "\n"), strings.Count(tail, "\n")
+	if room > 0 && headLines+len(rows)+tailLines > room {
+		minRows := min(3, len(rows))
+		if keep := max(room-headLines-minRows, 0); tailLines > keep {
+			tail = strings.Join(strings.SplitAfter(tail, "\n")[:keep], "")
+			tailLines = keep
+		}
+		n := min(max(room-headLines-tailLines, 1), len(rows))
+		start := min(max(sel-n/2, 0), len(rows)-n)
+		note = dimStyle.Render(fmt.Sprintf("  (rows %d-%d of %d)", start+1, start+n, len(rows)))
+		rows = rows[start : start+n]
+	}
+	return strings.Replace(head, "\x00", note, 1) + strings.Join(rows, "\n") + "\n" + tail
 }
 
 // alertLines lists the warnings under the table: each starts with its symbol in the
@@ -1301,6 +1370,7 @@ Esc switches to command mode (a or Enter goes back to the form):
   A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-unseenWidth) + ` and a ⁺ and digit: how many
   alerts are left out (see them all below). Red alerts come first, so one is always shown
   ↑ ↓    move the highlight; the form at the top shows that route's details
+  b      hide or show the "How the net pay is worked out" lines (also hidden on a short terminal)
   v      list every alert description under the table (otherwise the first few and
          those about the selected row, which are set in bold)
   n      the row above the headings: the median of each column, then the middle half
