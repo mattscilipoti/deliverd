@@ -216,11 +216,9 @@ func TestEachCostHasOneLineWithItsSourceDateAndDifference(t *testing.T) {
 	if strings.Contains(v, "yours") {
 		t.Error("the old wording is still on the screen")
 	}
-	// The supporting detail sits lower on the screen.
-	for _, want := range []string{"fueleconomy.gov", "gasprices.aaa.com", "irs.gov"} {
-		if !strings.Contains(v, want) {
-			t.Errorf("sources block is missing %q", want)
-		}
+	// The supporting detail is for the cost you are on (periodic_test.go checks each one).
+	if !strings.Contains(v, "fueleconomy.gov") {
+		t.Errorf("the mpg detail is missing:\n%s", v)
 	}
 }
 
@@ -305,11 +303,12 @@ func TestGasSaysWhereItCameFromWhenItIsNotOverridden(t *testing.T) {
 	}
 	m.settings.GasRef, m.settings.GasPerGal, m.settings.GasSource, m.settings.GasFetched = 4.25, 4.25, "EIA PADD 1B, week of 2026-10-26", m.now()
 	m = typeInto(press(m, tea.KeyEsc), "g")
+	m = press(m, tea.KeyTab) // gas: its detail shows the EIA credit
 	v := plainText(m.View())
 	if !strings.Contains(v, "EIA $4.25 26-11-02, Δ 0 (0%)") || strings.Contains(v, "User 26-11-02, EIA") {
 		t.Errorf("fetched gas has no EIA line, or calls itself manual:\n%s", v)
 	}
-	if !strings.Contains(v, "EIA PADD 1B, week of 2026-10-26, retrieved 2026-11-02. Source: "+eiaCredit) {
+	if !strings.Contains(v, "Fetched: EIA PADD 1B, week of 2026-10-26, retrieved 2026-11-02.") || !strings.Contains(v, "Source: "+eiaCredit) {
 		t.Errorf("fetched gas has no attribution below:\n%s", v)
 	}
 }

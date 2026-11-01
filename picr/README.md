@@ -60,7 +60,7 @@ Defaults, as of 2026-10-31:
 
 The sources, the arithmetic, what is still unverified and how to refresh each number are in [COSTS.md](COSTS.md). The costs screen (`g`) shows the same sources.
 
-The gas price and IRS rate change, so update them on the costs screen. picr does not fetch prices itself. A settings file saved before the estimate basis existed is switched to the estimate with the default wear the first time it loads.
+The gas price and IRS rate change, so update them on the costs screen. picr fetches only the gas price itself (from the EIA, see below); the IRS rate is yours to check. A settings file saved before the estimate basis existed is switched to the estimate with the default wear the first time it loads.
 
 ## The Route column
 
@@ -177,4 +177,27 @@ The price is data from the U.S. Energy Information Administration (EIA), and pic
 
 ## Where the costs came from
 
-On the costs screen every cost has one dim line beside it in a fixed shape: `User 26-10-31, EPA 41 26-11-01, Δ 0 (0%)`. `User` and its date appear when the number is one you set (your mpg is always manual: it is your own average), then the source's number and the date it was retrieved (dates are yy-mm-dd) (EPA for mpg, EIA for gas or AAA until one is fetched, IRS, and the wear estimate, "Est."), then how far yours is from it in units and percent. The line turns yellow when yours differs. The supporting detail (fueleconomy.gov, the EIA week and credit, the wear arithmetic) is in the sources block lower on the screen, and in `COSTS.md`. The code is in `overrides.go`.
+On the costs screen every cost has one dim line beside it in a fixed shape: `User 26-10-31, EPA 41 26-11-01, Δ 0 (0%)`. `User` and its date appear when the number is one you set (your mpg is always manual: it is your own average), then the source's number and the date it was retrieved (dates are yy-mm-dd) (EPA for mpg, EIA for gas or AAA until one is fetched, IRS, and the wear estimate, "Est."), then how far yours is from it in units and percent. The line turns yellow when yours differs. The supporting detail (fueleconomy.gov, the EIA week and credit, the wear arithmetic) appears below the fields for the cost you are on, and is in `COSTS.md`. The code is in `overrides.go`.
+
+## Periodic actions
+
+Some things need redoing now and then. A table at the bottom of the costs screen (`g`), laid out like the routes table, always lists them, soonest due first, as a reminder each time you are there: whether it runs itself, how often, when it was last done and when it is next due, with the time in words. A row turns yellow when due or late. The rows for the cost you are on are underlined with a reversed number.
+
+```
+Periodic: soonest due first (1 due)
+Underlined rows are for the cost you are on. Yellow: due or late.
+
+#   Periodic    how    every    last done               next due
+1   Gas price   auto   weekly   never                   now
+2   IRS rate    manual Jan/Jul  26-10-31 (2 days ago)   27-01-01 (in 2 months)
+```
+
+| Item | How often | Automatic? |
+|---|---|---|
+| Gas price (EIA) | weekly | yes, at startup, with a key; `Ctrl+G` or `p` runs it now |
+| IRS rate | Jan 1 and Jul 1 | no |
+| Your mpg, EPA rating, AAA default price, ZIP table | yearly | no |
+| Maintenance (your real cost) | first due 27-08-06, then yearly | no |
+| Costs check | every 3 months (the stale-costs warning) | no |
+
+`Ctrl+G` updates the cost you are on now. Only the gas price can be fetched; for the rest it says where to check, and you type the new value into the field. `Ctrl+T` marks it checked today, even if nothing changed, and saves the date in `.periodic.json` beside the saved sets. The main screen warns when a manual item is due. The list is `PeriodicItems` in `periodic.go`; adding an item is one entry.

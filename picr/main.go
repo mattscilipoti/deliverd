@@ -23,6 +23,7 @@ func main() {
 		storeDir, _ = DefaultStoreDir()
 	}
 	m := newModel(Store{Dir: storeDir})
+	m.periodicOn = true
 	m.travel = NewGeo(storeDir)
 	eia := NewEIA()
 	eia.Lookup = func() string { v, _ := m.store.SecretValue(EIAKey); return v }

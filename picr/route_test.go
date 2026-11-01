@@ -680,17 +680,23 @@ func TestNetPerHourColumnComesBeforePay(t *testing.T) {
 func TestCostsScreenShowsSources(t *testing.T) {
 	m := newModel(Store{})
 	m.beginCosts()
-	v := strings.ToLower(m.costsView())
-	for _, want := range []string{"gasprices.aaa.com", "irs.gov", "repairpal", "costs.md", "unverified", "not measured"} {
-		if !strings.Contains(v, want) {
-			t.Errorf("costs screen is missing %q", want)
+	// Each cost shows its own detail when it is the one you are on, and only then.
+	all := ""
+	for field := 0; field <= 3; field++ {
+		m.costFocus = field
+		all += strings.ToLower(plainText(m.costsView()))
+		if own := strings.ToLower(plainText(m.costDetail(field))); !strings.Contains(own, "costs.md") {
+			t.Errorf("field %d detail has no pointer to COSTS.md: %q", field, own)
 		}
 	}
-	// The defaults quoted there must match the constants.
-	for _, want := range []string{"4.0896", "$0.76", "$0.18", " 41 ", "midpoint"} {
-		if !strings.Contains(costSources, want) {
-			t.Errorf("costSources does not mention %q; update it with the defaults", want)
+	for _, want := range []string{"gasprices.aaa.com", "irs.gov", "repairpal", "costs.md", "unverified", "not measured", "fueleconomy.gov", "midpoint"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no cost's detail mentions %q", want)
 		}
+	}
+	m.costFocus = 0
+	if v := strings.ToLower(plainText(m.costsView())); strings.Contains(v, "repairpal") || strings.Contains(v, "gasprices.aaa.com") {
+		t.Error("the mpg screen shows the wear and gas details too")
 	}
 }
 

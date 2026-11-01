@@ -162,14 +162,16 @@ type model struct {
 	height        int  // the terminal height, once known
 	hideBreakdown bool // the net pay working is collapsed to its title (b)
 
-	gas        GasPrices       // looks up the weekly gas price; nil turns that off
-	travel     Travel          // looks up road miles to an origin; nil turns that off
-	here       string          // where you are, as the destination of the last route taken; "" is home
-	homeKey    string          // the home city and ZIP last looked up on the costs screen
-	homeRes    Resolution      // what they looked up as
-	homeReport bool            // report the home lookup on the status line when it lands
-	homeBusy   bool            // the lookup is still out
-	asked      map[string]bool // travel lookups sent (in flight, done or failed), by where from and origin
+	checked    map[string]time.Time // periodic items you marked checked, by ID (.periodic.json)
+	periodicOn bool                 // warn on the main screen about due periodic items (set by main; tests leave it off)
+	gas        GasPrices            // looks up the weekly gas price; nil turns that off
+	travel     Travel               // looks up road miles to an origin; nil turns that off
+	here       string               // where you are, as the destination of the last route taken; "" is home
+	homeKey    string               // the home city and ZIP last looked up on the costs screen
+	homeRes    Resolution           // what they looked up as
+	homeReport bool                 // report the home lookup on the status line when it lands
+	homeBusy   bool                 // the lookup is still out
+	asked      map[string]bool      // travel lookups sent (in flight, done or failed), by where from and origin
 }
 
 func routesKey(routes []Route) string { return fmt.Sprint(routes) }
@@ -187,6 +189,9 @@ func newModel(store Store) model {
 	var err error
 	if m.settings, err = store.LoadSettings(); err != nil {
 		m.status = "using default costs: " + err.Error()
+	}
+	if m.checked, err = store.LoadPeriodic(); err != nil {
+		m.status = "ignoring the periodic dates: " + err.Error()
 	}
 	m.paletteInput = newPaletteInput()
 	m.filterInput = textinput.New()
@@ -744,6 +749,15 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+r":
 		m.fillCosts(DefaultSettings())
 		return m, nil
+	case "ctrl+g": // update the focused field's periodic item now, or say where to check
+		cmd, msg := m.runPeriodic(m.costFocus)
+		m.status = info(msg)
+		return m, cmd
+	case "ctrl+t": // mark the focused field's periodic items checked today
+		if msg := m.markChecked(m.costFocus); msg != "" {
+			m.status = info(msg)
+		}
+		return m, nil
 	case "tab", "down":
 		return m, m.focusCost(m.costFocus + 1)
 	case "shift+tab", "up":
@@ -867,11 +881,10 @@ func (m model) costsView() string {
 	if m.travel != nil {
 		b.WriteString(dimStyle.Render("Home: the smaller of the city and the ZIP is used. Tab out of them to look them up.") + "\n")
 	}
-	b.WriteString(dimStyle.Render(costSources) + "\n")
-	if m.settings.GasSource != "" {
-		b.WriteString(dimStyle.Render("  gas (EIA)  "+m.settings.GasSource+", retrieved "+m.settings.GasFetched.Format(dateFmt)+". Source: "+eiaCredit+".") + "\n")
-	}
-	b.WriteString(dimStyle.Render(fmt.Sprintf("x switches the basis (now: %s).", m.settings.Basis)) + "\n")
+	b.WriteString(m.costDetail(m.costFocus))
+	b.WriteString(m.periodicCheck(m.costFocus))
+	b.WriteString("\n" + m.periodicTable())
+	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("x switches the basis (now: %s).", m.settings.Basis)) + "\n")
 	return b.String()
 }
 
@@ -1137,6 +1150,11 @@ func (m model) View() string {
 	if w := m.settings.StaleWarning(m.now()); w != "" && m.mode != modeHelp && m.mode != modeCosts {
 		b.WriteString(warnStyle.Render("⚠ "+w) + "\n")
 	}
+	if m.periodicOn && m.mode != modeHelp && m.mode != modeCosts {
+		if w := m.periodicWarning(); w != "" {
+			b.WriteString(styled(warnStyle, info(w)) + "\n")
+		}
+	}
 	b.WriteString("\n")
 	switch m.mode {
 	case modeHelp:
@@ -1219,7 +1237,7 @@ func (m model) footer() string {
 	case modeFilter:
 		return m.filterInput.View() + "\n" + dimStyle.Render("Enter apply  Esc cancel")
 	case modeCosts:
-		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+R defaults  Esc cancel")
+		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+G update  Ctrl+T checked  Ctrl+R defaults  Esc cancel")
 	case modeCommand:
 		return two("↑↓ select  e edit  d delete  a add  s/S sort  f filter  "+m.paletteKeys()+" all commands",
 			"g costs  x basis  r route  w save  W save as  o open  N new  ? help  q quit")
@@ -1614,7 +1632,11 @@ Esc switches to command mode (a or Enter goes back to the form):
   r      switch the Route column between the origin as initials (S,VA→FortGeorgeG.Meade)
          and both places in full without spaces (Sterling,VA→FortGeorgeG.Meade).
          Your home state (the g screen) is left out; any other state is two letters
-  g      costs: vehicle mpg, gas price, the IRS mileage rate and a wear allowance
+  g      costs: vehicle mpg, gas price, the IRS mileage rate and a wear allowance. The cost you are
+         on shows where its number comes from. The table at the bottom always lists what is done
+         now and then (auto or manual, how often, last done, next due, in words; yellow when due),
+         with the rows for the cost you are on marked ▸. Ctrl+G updates that cost now (the gas
+         price) or says where to check; Ctrl+T marks it checked today
   x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
   f      filter: show only routes shorter than a time (blank clears)
   w      save (asks for a name the first time)
