@@ -105,7 +105,7 @@ var fieldLabels = [numFields]string{
 }
 
 var fieldHints = [numFields]string{
-	"", "", "1h:30m, 5 39 or 90m", "", "blank is now", "easy, tight or no (optional)", "y or n (optional)",
+	"", "", "1h:30m, 5 39 or 90m", "", "when it was posted", "easy, tight or no (optional)", "y or n (optional)",
 	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
 	"longest side, inches (optional)", "getting there (optional)", "1h:30m, 5 39 or 90m (optional)",
@@ -154,8 +154,9 @@ type model struct {
 	goneInput     textinput.Model
 	goneRoute     int // the route (index into routes) being marked gone
 	paletteSel    int
-	noCtrlP       bool // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
-	paletteReturn mode // mode to go back to when the palette closes
+	postedAuto    string // what Posted was last filled in with, to tell if it has been changed
+	noCtrlP       bool   // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
+	paletteReturn mode   // mode to go back to when the palette closes
 	filterInput   textinput.Model
 	openNames     []string
 	openSel       int
@@ -216,6 +217,7 @@ func newModel(store Store) model {
 	}
 	m.setPrompts()
 	m.inputs[fFit].SetValue(DefaultFit)
+	m.freshPosted()
 	m.inputs[fPay].Focus()
 	return m
 }
@@ -270,6 +272,7 @@ func (m *model) clearForm() {
 	}
 	m.editing = -1
 	m.inputs[fFit].SetValue(DefaultFit)
+	m.freshPosted()
 	m.setFocus(fPay)
 }
 
@@ -682,7 +685,16 @@ func (m *model) enterCommandMode() {
 	m.goneInput.Blur()
 }
 
+// freshPosted fills Posted with the time now, for a new route to be saved as it reads.
+func (m *model) freshPosted() {
+	m.postedAuto = whenInput(m.now())
+	m.inputs[fPosted].SetValue(m.postedAuto)
+}
+
 func (m *model) enterFormMode() tea.Cmd {
+	if m.editing < 0 && m.inputs[fPosted].Value() == m.postedAuto {
+		m.freshPosted() // still the time it was filled in with: bring it up to date
+	}
 	m.mode = modeForm
 	return m.inputs[m.focus].Focus()
 }
@@ -1619,7 +1631,7 @@ func helpText(dir string) string {
 The rest is optional and shows up as notes when you compare.
 
   Time           1h:30m, 1h30m, 1:30, 5 39 (5h39m), 90m or just 45
-  Posted         when it was added (blank is now); type 1:45pm or 11/1 9am to change it
+  Posted         when it was added (a new form starts with the time now; blank is also now); type 1:45pm or 11/1 9am to change it
   Fit            easy, tight or no / does not fit (e / t / n); starts as easy, clear for unknown
   Multi-pickup   y or n
   Items          how many (optional); Heaviest lb comes next, flagged heavy from 50 lb

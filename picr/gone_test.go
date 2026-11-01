@@ -280,3 +280,36 @@ func TestFitStartsAsEasyForANewRouteAndCanBeCleared(t *testing.T) {
 		t.Error("editing a route with no fit shouldn't invent one")
 	}
 }
+
+func TestANewFormStartsWithTheTimeItWasOpenedAndRefreshesWhileUntouched(t *testing.T) {
+	clock := posted
+	m := newModel(Store{})
+	m.now = func() time.Time { return clock }
+	m.clearForm()
+	if got := m.inputs[fPosted].Value(); got != "2026-11-02 2:10pm" {
+		t.Fatalf("a new form's Posted = %q", got)
+	}
+	// Adding the route saves what the field read, and the next form starts with the time then.
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.inputs[fPosted].SetValue(whenInput(clock))
+	m.submit()
+	if !m.routes[0].Created.Equal(clock) {
+		t.Errorf("saved Created = %v", m.routes[0].Created)
+	}
+	clock = clock.Add(20 * time.Minute)
+	m.clearForm()
+	m.enterCommandMode()
+	clock = clock.Add(10 * time.Minute)
+	m.enterFormMode()
+	if got := m.inputs[fPosted].Value(); got != "2026-11-02 2:40pm" {
+		t.Errorf("an untouched Posted should be brought up to date on returning to the form: %q", got)
+	}
+	// A time you typed is left alone.
+	m.inputs[fPosted].SetValue("2:15pm")
+	m.enterCommandMode()
+	clock = clock.Add(time.Hour)
+	m.enterFormMode()
+	if got := m.inputs[fPosted].Value(); got != "2:15pm" {
+		t.Errorf("a typed Posted must not be overwritten: %q", got)
+	}
+}

@@ -33,7 +33,7 @@ Every route gets the date and time it was added (`created` in the saved set; rou
 | Miles | decimal |
 | Time | `1h:30m`, `1h30m`, `1:30`, `5 39` (5h39m), `90m` or `45` (minutes) |
 | Deliveries | whole number, 1 or more |
-| Posted | optional; when the route was added, shown as `2026-11-02 2:10pm`. Blank is now. To change it type a time (`1:45pm`, on today's date) or a date and time (`11/1 9am`) |
+| Posted | optional; when the route was added, shown as `2026-11-02 2:10pm`. A new form starts with the time it was opened (and brings it up to date when you come back to it unchanged); blank also means now. To change it type a time (`1:45pm`, on today's date) or a date and time (`11/1 9am`) |
 | Fit | optional: `easy`, `tight` or `no` (does not fit), or just `e` / `t` / `n`. A new route starts as `easy`; clear it to leave the fit unknown |
 | Multi-pickup | optional: `y` or `n` |
 | Origin, Destination | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so |
