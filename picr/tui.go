@@ -81,7 +81,7 @@ type model struct {
 	filter     Filter
 	settings   Settings
 	norm       normView          // what the typical-values row shows (mean, range or off)
-	width      int               // the terminal width, once known; the details panel is cut to fit
+	width      int               // the terminal width, once known
 	alertsAll  bool              // list every alert description under the table, not just the first few (a prototype)
 	routeMode  routeMode         // the Route column layout (a prototype)
 	now        func() time.Time  // the clock; tests replace it
@@ -361,6 +361,23 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m.updateInput(key)
+}
+
+// formInputs are the fields as drawn. In command mode they show the
+// highlighted route, so the form that adds and edits a route also reads out its
+// details as the highlight moves; the inputs themselves are left alone.
+func (m model) formInputs() []textinput.Model {
+	if m.mode != modeCommand {
+		return m.inputs
+	}
+	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	if m.sel < 0 || m.sel >= len(order) {
+		return m.inputs
+	}
+	shown := m
+	shown.inputs = append([]textinput.Model(nil), m.inputs...)
+	shown.loadForm(m.routes[order[m.sel]])
+	return shown.inputs
 }
 
 func (m *model) enterCommandMode() {
@@ -763,7 +780,7 @@ func (m model) View() string {
 		b.WriteString("\n" + m.footer() + "\n")
 		return b.String()
 	}
-	for i, in := range m.inputs {
+	for i, in := range m.formInputs() {
 		b.WriteString(in.View() + "\n")
 		if i == fDeliveries {
 			b.WriteString(dimStyle.Render("  optional:") + "\n")
@@ -858,12 +875,6 @@ func (m model) table() string {
 	}
 	b.WriteString(titleStyle.Render(title) + "\n")
 	b.WriteString(dimStyle.Render(m.settings.Describe()) + "\n")
-	// As the highlight moves down the table the selected route's details appear here.
-	if m.mode == modeCommand && m.sel >= 0 && m.sel < len(order) {
-		summary, detail := selectedLines(m.routes[order[m.sel]], m.settings, m.sel+1)
-		b.WriteString(titleStyle.Render(clipLine(summary, m.width)) + "\n")
-		b.WriteString(clipLine(detail, m.width) + "\n")
-	}
 	// The sorted column's header carries an arrow; widths match the rows below.
 	h := func(name string, k SortKey) string {
 		if m.sort == k {
@@ -1130,9 +1141,7 @@ Esc switches to command mode (a or Enter goes back to the form):
     ↻ start and end are the same     ? a top route with no fit or heaviest item
   A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-unseenWidth) + ` and a ⁺ and digit: how many
   alerts are left out (see them all below). Red alerts come first, so one is always shown
-  ↑ ↓    as the highlight moves, two lines above the table describe the selected route in
-         full: where it goes, what it pays and everything entered about it (the items,
-         weights, size and travel the columns leave out), and what it nets with the travel
+  ↑ ↓    move the highlight; the form at the top shows that route's details
   v      list every alert description under the table (otherwise the first few and
          those about the selected row, which are set in bold)
   n      the row above the headings: the median of each column, then the middle half

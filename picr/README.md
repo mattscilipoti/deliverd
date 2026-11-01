@@ -75,14 +75,7 @@ Routes are shown start first, but the destination matters more, so the start is 
 
 ## The selected route
 
-In command mode, as the highlight moves down the table, two lines appear above the typical-values row and describe the selected route in full:
-
-```
-#5  Pasadena, MD → Severna Park  ·  $50.00, 12.0 mi, 1h:20m, 3 deliveries
-tight fit  ·  multi-pickup  ·  12 items  ·  heaviest 130 lb  ·  310.5 lb in all  ·  longest 52 in  ·  travel 20 mi, 50m keeps 41% of the pay  ·  net $46.64, $34.98/hr with the travel
-```
-
-The first line is the route: its rank, the full start and end (states as two-letter codes), the pay, miles, time and deliveries. The second is what the columns leave out or squeeze: the fit, pickups, item count, weights, longest dimension and travel (with the share of the pay the travel leaves), then the net and net per hour. Only what was entered is mentioned, and the net is always there. The lines are cut to the terminal width, so the table never moves as you go down it. They go away when you are back in the form.
+In command mode the form at the top, the same one that adds and edits a route, shows the highlighted route: every field is filled in with its values (pay, miles, time, deliveries, fit, pickups, start, end and the optional details) and follows the highlight as you go up and down the table. It is only a display; `e` edits that route in the form, and `a`, `i` or Enter goes back to the blank form for a new route.
 
 ## Table markers
 
