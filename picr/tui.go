@@ -95,6 +95,7 @@ const (
 	modeOpen                // choosing a saved set to open
 	modeConfirm             // waiting for y/n
 	modeHelp                // showing the ? screen
+	modePalette             // choosing a command by name
 )
 
 type model struct {
@@ -121,6 +122,9 @@ type model struct {
 	setName       string // saved set currently open, or ""
 	savedKey      string // routesKey of the routes as last saved or opened
 	nameInput     textinput.Model
+	paletteInput  textinput.Model
+	paletteSel    int
+	paletteReturn mode // mode to go back to when the palette closes
 	filterInput   textinput.Model
 	openNames     []string
 	openSel       int
@@ -148,6 +152,7 @@ func newModel(store Store) model {
 	if m.settings, err = store.LoadSettings(); err != nil {
 		m.status = "using default costs: " + err.Error()
 	}
+	m.paletteInput = newPaletteInput()
 	m.filterInput = textinput.New()
 	m.filterInput.Prompt = "Show routes shorter than: "
 	m.filterInput.Placeholder = "1h:30m, 5 39 or 90m (blank clears)"
@@ -320,7 +325,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key.String() == "ctrl+c" {
 		return m, tea.Quit
 	}
+	if key.String() == "ctrl+p" && (m.mode == modeForm || m.mode == modeCommand) {
+		return m, m.beginPalette()
+	}
 	switch m.mode {
+	case modePalette:
+		return m.updatePalette(key)
 	case modeHelp:
 		if top, scrolled := m.scrollHelp(key.String()); scrolled {
 			m.helpTop = top
@@ -725,6 +735,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.status = "deleted"
 		}
+	case ":":
+		return m, m.beginPalette()
 	case "b":
 		m.hideBreakdown = !m.hideBreakdown
 	case "N":
@@ -934,6 +946,9 @@ func (m model) View() string {
 	case modeHelp:
 		b.WriteString(m.helpView())
 		return b.String()
+	case modePalette:
+		b.WriteString(m.paletteView())
+		return b.String()
 	case modeOpen:
 		b.WriteString(m.openView())
 		return b.String()
@@ -1002,11 +1017,11 @@ func (m model) footer() string {
 	case modeCosts:
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+R defaults  Esc cancel")
 	case modeCommand:
-		return two("↑↓ select  e edit  d delete  a add  s/S sort  f filter  D dups  v all alerts",
+		return two("↑↓ select  e edit  d delete  a add  s/S sort  f filter  : or Ctrl+P all commands",
 			"g costs  x basis  r route  w save  W save as  o open  N new  ? help  q quit")
 	}
 	return two("Tab/↓ next field  Shift+Tab/↑ back  Enter add (once past Deliveries)",
-		"Esc commands (sort, filter, alerts, save, open)  ? help  Ctrl+C quit")
+		"Esc commands  Ctrl+P command palette  ? help  Ctrl+C quit")
 }
 
 // setLine says which saved set is open and whether it has unsaved changes.
@@ -1370,6 +1385,8 @@ Esc switches to command mode (a or Enter goes back to the form):
   A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-unseenWidth) + ` and a ⁺ and digit: how many
   alerts are left out (see them all below). Red alerts come first, so one is always shown
   ↑ ↓    move the highlight; the form at the top shows that route's details
+  :      the command palette (also Ctrl+P, in the form too): type part of a command's
+         name, ↑ ↓ to choose, Enter to run it. Every command here is in it
   b      hide or show the "How the net pay is worked out" lines (also hidden on a short terminal)
   v      list every alert description under the table (otherwise the first few and
          those about the selected row, which are set in bold)

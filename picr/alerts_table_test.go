@@ -327,7 +327,7 @@ func TestTheTableCutsAFullRowAndTheLinesHaveTheRest(t *testing.T) {
 	}
 }
 
-func TestFootersFitAnEightyColumnTerminalAndMentionV(t *testing.T) {
+func TestFootersFitAnEightyColumnTerminalAndMentionThePalette(t *testing.T) {
 	m := newModel(Store{})
 	for _, mode := range []mode{modeCommand, modeForm} {
 		m.mode = mode
@@ -340,19 +340,19 @@ func TestFootersFitAnEightyColumnTerminalAndMentionV(t *testing.T) {
 	}
 	m.mode = modeCommand
 	f := m.footer()
-	for _, key := range []string{"↑↓", "e edit", "d delete", "a add", "s/S sort", "f filter", "D dups", "v all alerts",
+	for _, key := range []string{"↑↓", "e edit", "d delete", "a add", "s/S sort", "f filter", "Ctrl+P all commands",
 		"g costs", "x basis", "r route", "w save", "W save as", "o open", "N new", "? help", "q quit"} {
 		if !strings.Contains(f, key) {
 			t.Errorf("the command footer is missing %q:\n%s", key, f)
 		}
 	}
-	// v is on the first row, so a narrow terminal that clips the second still shows it.
-	if first := strings.Split(f, "\n")[0]; !strings.Contains(first, "v all alerts") {
-		t.Errorf("v should be on the first footer row: %q", first)
+	// The palette hint is on the first row, so a narrow terminal that clips the second still shows it.
+	if first := strings.Split(f, "\n")[0]; !strings.Contains(first, "Ctrl+P") {
+		t.Errorf("the palette should be on the first footer row: %q", first)
 	}
 	m.mode = modeForm
-	if !strings.Contains(m.footer(), "alerts") {
-		t.Errorf("the form footer should say the commands include alerts: %q", m.footer())
+	if !strings.Contains(m.footer(), "Ctrl+P") {
+		t.Errorf("the form footer should mention the palette: %q", m.footer())
 	}
 }
 

@@ -11,6 +11,10 @@ go run . -dir ./sets     # keep saved sets somewhere else
 
 Press `?` for the key list and field formats. The help is cut to the terminal's height, so it never runs off the top; if it is taller, `↑` `↓` (or `k` `j`), `PgUp` `PgDn`, `Home` and `End` scroll it and any other key goes back.
 
+## The command palette
+
+`Ctrl+P` (in the form or in command mode) or `:` (in command mode) opens a list of every command, like VS Code's. Type part of a name (`basis`, `dups`, `save as`) to narrow it; the letters only have to appear in order. `↑` `↓` choose, `Enter` runs it, `Esc` cancels. Each line shows the key that does the same thing, and running one is pressing that key, so the palette can't drift from the keys. Commands that act on a route (edit, delete) are left out when there are no routes. Terminals can't tell `Ctrl+Shift+P` from `Ctrl+P`, so it isn't used.
+
 ## Entering a route
 
 | Field | Notes |
