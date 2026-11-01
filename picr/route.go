@@ -289,18 +289,28 @@ func TopByNetPerHour(routes []Route, f Filter, s Settings) map[int]int {
 
 // Filter hides routes from the list. The zero value shows everything.
 type Filter struct {
-	MaxDuration time.Duration // show only routes shorter than this; 0 is off
+	MaxDuration    time.Duration // show only routes shorter than this; 0 is off
+	DuplicatesOnly bool          // show only routes that may be duplicates of another
 }
 
-func (f Filter) Active() bool { return f.MaxDuration > 0 }
+func (f Filter) Active() bool { return f.MaxDuration > 0 || f.DuplicatesOnly }
 
+// Match applies the filters that look at one route alone; DuplicatesOnly needs
+// the other routes too, so Ranked applies it.
 func (f Filter) Match(r Route) bool { return f.MaxDuration <= 0 || r.Duration < f.MaxDuration }
 
 func (f Filter) String() string {
-	if !f.Active() {
+	var parts []string
+	if f.MaxDuration > 0 {
+		parts = append(parts, "time under "+FormatDuration(f.MaxDuration))
+	}
+	if f.DuplicatesOnly {
+		parts = append(parts, "possible duplicates only")
+	}
+	if len(parts) == 0 {
 		return "none"
 	}
-	return "time under " + FormatDuration(f.MaxDuration)
+	return strings.Join(parts, ", ")
 }
 
 // TieTolerance is how close two routes' sort values, in dollars, must be for
@@ -316,6 +326,16 @@ func Ranked(routes []Route, k SortKey, f Filter, s Settings) []int {
 		if f.Match(r) {
 			idx = append(idx, i)
 		}
+	}
+	if f.DuplicatesOnly {
+		dups := DuplicateRoutes(routes, idx)
+		kept := idx[:0]
+		for _, i := range idx {
+			if dups[i] {
+				kept = append(kept, i)
+			}
+		}
+		idx = kept
 	}
 	better := func(a, b Route) bool {
 		if (a.Fit == FitNo) != (b.Fit == FitNo) {
