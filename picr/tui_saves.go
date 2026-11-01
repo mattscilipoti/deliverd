@@ -31,7 +31,7 @@ func (m *model) saveTo(name string) error {
 	if len(m.routes) == 0 {
 		return errors.New("nothing to save: add a route first")
 	}
-	name, err := ValidateName(name)
+	name, err := ValidateSetPath(name)
 	if err != nil {
 		return err
 	}
@@ -87,30 +87,6 @@ func (m *model) beginSaveAs() {
 	m.nameInput.Focus()
 }
 
-func (m *model) beginOpen() {
-	if err := m.storeAvailable(); err != nil {
-		m.err = err
-		return
-	}
-	names, err := m.store.List()
-	if err != nil {
-		m.err = err
-		return
-	}
-	if len(names) == 0 {
-		m.status = "No saved sets yet. Press w to save the current routes."
-		return
-	}
-	m.openNames, m.openSel = names, 0
-	for i, n := range names {
-		if n == m.setName {
-			m.openSel = i
-		}
-	}
-	m.mode = modeOpen
-	m.err = nil
-}
-
 func (m model) updateSave(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key.String() {
 	case "esc":
@@ -140,48 +116,6 @@ func (m model) updateSave(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.nameInput, cmd = m.nameInput.Update(key)
 	return m, cmd
-}
-
-func (m model) updateOpen(key tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch key.String() {
-	case "esc", "q":
-		m.enterCommandMode()
-	case "up", "k":
-		if m.openSel > 0 {
-			m.openSel--
-		}
-	case "down", "j":
-		if m.openSel < len(m.openNames)-1 {
-			m.openSel++
-		}
-	case "enter":
-		name := m.openNames[m.openSel]
-		open := func(m *model) tea.Cmd {
-			m.err = m.openSet(name)
-			m.enterCommandMode()
-			return nil
-		}
-		if m.dirty() && len(m.routes) > 0 {
-			m.askConfirm(fmt.Sprintf("Discard unsaved routes and open %q? (y/n)", name), open)
-			return m, nil
-		}
-		open(&m)
-	}
-	return m, nil
-}
-
-func (m model) openView() string {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("Open a saved set") + "\n\n")
-	for i, n := range m.openNames {
-		line := "  " + n
-		if i == m.openSel {
-			line = selStyle.Render("> " + n)
-		}
-		b.WriteString(line + "\n")
-	}
-	b.WriteString("\n" + dimStyle.Render("↑↓ select  Enter open  Esc cancel") + "\n")
-	return b.String()
 }
 
 // displayDir is the store directory with the home directory shortened to ~.

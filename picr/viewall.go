@@ -34,6 +34,12 @@ func (m model) toggleViewAll() (tea.Model, tea.Cmd) {
 		m.err = err
 		return m, nil
 	}
+	return m.showSets(names, "all saved sets")
+}
+
+// showSets shows the named sets (paths from the sets directory) in one read-only table, putting
+// the routes that were there aside to come back to. label says what is shown, for the set line.
+func (m model) showSets(names []string, label string) (tea.Model, tea.Cmd) {
 	var all []Route
 	var failed []string
 	for _, name := range names {
@@ -51,10 +57,12 @@ func (m model) toggleViewAll() (tea.Model, tea.Cmd) {
 		m.status = "No saved routes to show"
 		return m, nil
 	}
-	m.stash = &routesStash{m.routes, m.setName, m.savedKey, m.sel}
+	if !m.viewAll {
+		m.stash = &routesStash{m.routes, m.setName, m.savedKey, m.sel}
+	}
 	m.routes, m.setName, m.sel, m.editing = all, "", 0, -1
 	m.savedKey = routesKey(all) // nothing here is unsaved
-	m.viewAll = true
+	m.viewAll, m.viewLabel = true, label
 	m.status = fmt.Sprintf("%d routes from %d sets, read-only (O goes back)", len(all), len(names)-len(failed))
 	if len(failed) > 0 {
 		m.err = fmt.Errorf("couldn't read %s", strings.Join(failed, ", "))

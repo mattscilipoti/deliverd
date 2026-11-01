@@ -164,8 +164,11 @@ type model struct {
 	noCtrlP       bool         // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
 	paletteReturn mode         // mode to go back to when the palette closes
 	filterInput   textinput.Model
-	openNames     []string
+	openDir       string // the folder the Open dialog is showing, "" for the sets directory
+	openEntries   []openEntry
 	openSel       int
+	openMarked    map[string]bool // sets marked for opening together, by path
+	viewLabel     string          // what the all-sets view is showing, for the set line
 	confirmPrompt string
 	confirmAction func(*model) tea.Cmd
 	helpReturn    mode // mode to go back to when help closes
@@ -1331,7 +1334,7 @@ func (m model) footer() string {
 func (m model) setLine() string {
 	name := m.setName
 	if m.viewAll {
-		name = "all saved sets together, read-only (O to go back)"
+		name = m.viewLabel + " together, read-only (O to go back)"
 	} else if name == "" {
 		name = "unsaved routes"
 	}
@@ -1744,7 +1747,7 @@ Esc switches to command mode (a or Enter goes back to the form):
   x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
   f      filter: show only routes shorter than a time (blank clears)
   w      save (asks for a name the first time)
-  W      save as a new name    o   open a saved set
+  W      save as a new name    o   open a set or folder (Space marks several)
   N      new session: clear the routes and forget the open set, so saving
          asks for a name and never overwrites a saved set      q   quit
 

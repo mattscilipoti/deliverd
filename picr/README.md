@@ -15,6 +15,10 @@ Press `?` for the key list and field formats. The help is cut to the terminal's 
 
 `O` loads every saved set into the one table, so you can compare gigs across files, spot a duplicate in another set, or find a route from the Roadie app. Each route's notes say which set it is `in`. While they are shown the table is read-only: adding, editing, deleting, marking gone, saving, opening and starting a new session are all refused (with a message), and the set line says so. Sorting, filtering, the alerts and the other views work as usual. `O` again puts back the routes you had, unsaved changes and all; nothing is written to any file. It is also in the command palette.
 
+## Opening sets and folders
+
+`o` is a small file browser over the sets directory. Folders are listed first (`▸ testdata/`); Enter or `→` goes into one, `←` (or the `..` line) comes back up. Enter on a set opens just that set to edit, and saving writes it back where it came from, so a set opened from `testdata/` stays in `testdata/`. To open several at once, mark them with `Space` (which moves on to the next, to mark a run), or press `a` to mark every set in the folder (again to unmark them); the marks stay as you move between folders, so you can take some from here and some from there. Enter then opens everything marked together in the read-only all-sets view (`O`): each route notes its set, nothing can be edited or saved, the set line says `3 selected sets together, read-only`, and `O` goes back to the routes you had. The dialog starts in the folder of the set that is open. `O` on its own still shows every set at the top level.
+
 ## Posted and gone
 
 Every route gets the date and time it was added (`created` in the saved set; routes saved before this have none). When you notice a route is no longer available, highlight it and press `u`: a prompt offers the time now, so Enter is enough, or type when you saw it go: `3:45pm`, `15:45` or `4pm` (on the date it was posted), or a date and time (`11/2 3:45pm`, `2026-11-02 15:45`). A time before the route was posted is refused. A gone route:
