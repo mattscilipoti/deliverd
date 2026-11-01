@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Store keeps named sets of routes as one JSON file each in Dir.
@@ -85,7 +86,13 @@ func (s Store) Save(name string, routes []Route) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(savedSet{Name: name, Routes: routes}, "", "  ")
+	// Times are saved in UTC, so a file means the same moment wherever it is read; they are held in local time.
+	utc := make([]Route, len(routes))
+	for i, r := range routes {
+		r.PostedAt, r.ClosedAt = r.PostedAt.UTC(), r.ClosedAt.UTC()
+		utc[i] = r
+	}
+	data, err := json.MarshalIndent(savedSet{Name: name, Routes: utc}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -132,6 +139,13 @@ func (s Store) Load(name string) ([]Route, error) {
 		bad = bad || r.Items < 0 || r.TravelTime < 0
 		if bad {
 			return nil, fmt.Errorf("%s: route #%d has an invalid pay, miles, time, deliveries, weight, size or travel", name, i+1)
+		}
+	}
+	for i := range ss.Routes {
+		for _, t := range []*time.Time{&ss.Routes[i].PostedAt, &ss.Routes[i].ClosedAt} {
+			if !t.IsZero() {
+				*t = t.Local()
+			}
 		}
 	}
 	return ss.Routes, nil

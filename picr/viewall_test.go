@@ -72,7 +72,7 @@ func TestEditingAndSavingAreOffWhileAllTheSetsAreShown(t *testing.T) {
 			t.Errorf("%q should be refused: mode %v, %d routes, status %q", k, m.mode, len(m.routes), m.status)
 		}
 	}
-	if m.routes[0].Gone() {
+	if m.routes[0].Closed() {
 		t.Error("u must not mark anything gone")
 	}
 	// Underneath, the same: the form and save refuse.

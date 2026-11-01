@@ -23,7 +23,7 @@ type paletteCommand struct {
 
 var paletteCommands = []paletteCommand{
 	{"Add a route", "a", false},
-	{"Mark the highlighted route gone (or available again)", "u", true},
+	{"Mark the highlighted route closed (or reopen it)", "u", true},
 	{"Edit the highlighted route", "e", true},
 	{"Delete the highlighted route", "d", true},
 	{"Sort by the next column", "s", false},

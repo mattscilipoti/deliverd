@@ -74,6 +74,7 @@ const (
 	AlertInconsistent                  // details that cannot all be true (the heaviest item outweighs the total)
 	AlertLoop                          // origin and destination are the same place
 	AlertMissing                       // a top route with no fit or heaviest item
+	AlertRequired                      // a required field has no value (the posted time)
 	numAlertKinds
 )
 
@@ -85,12 +86,12 @@ const FitMark = "☈"
 // colour: the two weight alerts are both the barbell, and the two money alerts are both a $
 // (yellow or red for low net pay, gold for pay far above the others).
 func (k AlertKind) Symbol() string {
-	return [...]string{HeavyMark, "⧉", "↯", "$", "⧖", "⋮", FitMark, "$", "⇅", "⇢", HeavyMark, "↻", "?"}[k]
+	return [...]string{HeavyMark, "⧉", "↯", "$", "⧖", "⋮", FitMark, "$", "⇅", "⇢", HeavyMark, "↻", "?", "∅"}[k]
 }
 
 func (k AlertKind) String() string {
 	return [...]string{"heavy item", "possible duplicate", "implausible speed", "low net pay", "too few minutes per delivery", "many deliveries",
-		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "origin and destination are the same", "missing info on a top route"}[k]
+		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "origin and destination are the same", "missing info on a top route", "missing required info"}[k]
 }
 
 // An AlertLevel is how an alert is drawn. Every alert is yellow (worth a look)
@@ -409,6 +410,9 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		}
 		if parts := deviations(cols, stats, r); len(parts) > 0 {
 			add(AlertDeviation, p, "is outside the norm: "+strings.Join(parts, ", ")+".")
+		}
+		if missing := r.Missing(); len(missing) > 0 {
+			add(AlertRequired, p, "is missing required info: "+strings.Join(missing, ", ")+".")
 		}
 		if samePlace(r.Origin, r.Destination) {
 			add(AlertLoop, p, fmt.Sprintf("starts and ends at %s: a round trip?", displayPlace(r.Origin)))

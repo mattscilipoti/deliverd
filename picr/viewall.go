@@ -61,6 +61,9 @@ func (m *model) showSets(names []string, label string) {
 	m.savedKey = routesKey(all) // nothing here is unsaved
 	m.viewAll, m.viewLabel = true, label
 	m.status = fmt.Sprintf("%d routes from %d sets, read-only (o opens one to edit)", len(all), len(names)-len(failed))
+	if n := m.autoClose(); n > 0 {
+		m.status += fmt.Sprintf("; %d auto-closed", n)
+	}
 	if len(failed) > 0 {
 		m.err = fmt.Errorf("couldn't read %s", strings.Join(failed, ", "))
 	}

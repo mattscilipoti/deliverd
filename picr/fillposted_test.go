@@ -36,7 +36,7 @@ func TestFillPostedGivesTheNameDayToRoutesWithNoTimeAndNeverOverwrites(t *testin
 		a := Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie, MD"}
 		b := Route{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Largo, MD"}
 		if withTime {
-			b.Created = have
+			b.PostedAt = have
 		}
 		return []Route{a, b}
 	}
@@ -45,7 +45,7 @@ func TestFillPostedGivesTheNameDayToRoutesWithNoTimeAndNeverOverwrites(t *testin
 		"261031DB":           two(false),
 		"alerts-demo":        two(false),
 		"testdata/261102Sub": two(false),
-		"261103Done":         {{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, Created: have}},
+		"261103Done":         {{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, PostedAt: have}},
 	} {
 		if err := store.Save(name, routes); err != nil {
 			t.Fatal(err)
@@ -59,7 +59,7 @@ func TestFillPostedGivesTheNameDayToRoutesWithNoTimeAndNeverOverwrites(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := store.Load("261031DB"); !got[0].Created.IsZero() {
+	if got, _ := store.Load("261031DB"); !got[0].PostedAt.IsZero() {
 		t.Fatal("a dry run must not change anything")
 	}
 	var report bytes.Buffer
@@ -78,13 +78,13 @@ func TestFillPostedGivesTheNameDayToRoutesWithNoTimeAndNeverOverwrites(t *testin
 	db, _ := store.Load("261031DB")
 	misc, _ := store.Load("261101Misc")
 	sub, _ := store.Load("testdata/261102Sub")
-	if !db[0].Created.Equal(noon(2026, 10, 31)) || !db[1].Created.Equal(noon(2026, 10, 31)) {
+	if !db[0].PostedAt.Equal(noon(2026, 10, 31)) || !db[1].PostedAt.Equal(noon(2026, 10, 31)) {
 		t.Errorf("261031DB = %+v", db)
 	}
-	if !misc[0].Created.Equal(noon(2026, 11, 1)) || !misc[1].Created.Equal(have) {
+	if !misc[0].PostedAt.Equal(noon(2026, 11, 1)) || !misc[1].PostedAt.Equal(have) {
 		t.Errorf("an existing time must stay and a missing one be filled: %+v", misc)
 	}
-	if !sub[0].Created.Equal(noon(2026, 11, 2)) {
+	if !sub[0].PostedAt.Equal(noon(2026, 11, 2)) {
 		t.Errorf("sets in folders are filled too: %+v", sub)
 	}
 	if after, _ := os.ReadFile(store.path("alerts-demo")); string(after) != string(before) {

@@ -24,11 +24,13 @@ func breakdownLines(r Route, s Settings) []string {
 	loss := func(f float64) string { return "-" + money(f) }
 
 	headline := fmt.Sprintf("From %s/hr paid to %s/hr net", money(r.PerHour()), money(s.NetPerHour(r)))
-	if !r.Created.IsZero() {
-		headline += "  ·  posted " + FormatWhen(r.Created, time.Time{})
+	if !r.PostedAt.IsZero() {
+		headline += "  ·  posted " + FormatWhen(r.PostedAt, time.Time{})
 	}
-	if r.Gone() {
-		headline += "  ·  gone " + FormatWhen(r.GoneAt, r.Created)
+	if r.AutoClosed() {
+		headline += "  ·  auto-closed at the end of the day"
+	} else if r.Closed() {
+		headline += "  ·  closed " + FormatWhen(r.ClosedAt, r.PostedAt)
 	}
 	lines := []string{headline}
 	lines = append(lines,

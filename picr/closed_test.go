@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -56,112 +57,112 @@ func TestARouteGetsItsDateTimeWhenAddedAndKeepsItWhenEdited(t *testing.T) {
 	m.now = func() time.Time { return posted }
 	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.submit()
-	if len(m.routes) != 1 || !m.routes[0].Created.Equal(posted) {
+	if len(m.routes) != 1 || !m.routes[0].PostedAt.Equal(posted) {
 		t.Fatalf("routes = %+v", m.routes)
 	}
-	m.routes[0].GoneAt = posted.Add(time.Hour)
+	m.routes[0].ClosedAt = posted.Add(time.Hour)
 	m.now = func() time.Time { return posted.Add(48 * time.Hour) }
 	m.editing = 0
 	m.loadForm(Route{Pay: 45, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.submit()
-	if r := m.routes[0]; r.Pay != 45 || !r.Created.Equal(posted) || !r.GoneAt.Equal(posted.Add(time.Hour)) {
+	if r := m.routes[0]; r.Pay != 45 || !r.PostedAt.Equal(posted) || !r.ClosedAt.Equal(posted.Add(time.Hour)) {
 		t.Errorf("an edit should keep when it was posted and when it went: %+v", r)
 	}
 }
 
 func TestTheTimesSurviveSavingAndOpening(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
-	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Created: posted, GoneAt: posted.Add(time.Hour)},
+	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, ClosedAt: posted.Add(time.Hour)},
 		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2}}
 	if err := m.saveTo("x"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := m.store.Load("x")
-	if err != nil || !got[0].Created.Equal(posted) || !got[0].GoneAt.Equal(posted.Add(time.Hour)) || !got[1].Created.IsZero() || got[1].Gone() {
+	if err != nil || !got[0].PostedAt.Equal(posted) || !got[0].ClosedAt.Equal(posted.Add(time.Hour)) || !got[1].PostedAt.IsZero() || got[1].Closed() {
 		t.Errorf("loaded %+v, %v", got, err)
 	}
 }
 
-func goneModel() model {
+func closedModel() model {
 	m := newModel(Store{})
 	m.settings = DefaultSettings()
 	m.now = func() time.Time { return posted.Add(95 * time.Minute) }
 	m.routes = []Route{
-		{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie, MD", Created: posted},
-		{Pay: 60, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Largo, MD", Created: posted},
-		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Laurel, MD", Created: posted},
+		{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie, MD", PostedAt: posted},
+		{Pay: 60, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Largo, MD", PostedAt: posted},
+		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Laurel, MD", PostedAt: posted},
 	}
 	m.enterCommandMode()
 	return m
 }
 
-func TestUMarksTheHighlightedRouteGoneAtANamedTimeAndItSinksToTheBottom(t *testing.T) {
-	m := goneModel()
+func TestUMarksTheHighlightedRouteClosedAtANamedTimeAndItSinksToTheBottom(t *testing.T) {
+	m := closedModel()
 	m = typeInto(m, "u")
-	if m.mode != modeGone || m.goneInput.Value() != "3:45pm" {
-		t.Fatalf("u should ask when, offering now: mode %v, %q", m.mode, m.goneInput.Value())
+	if m.mode != modeClose || m.closeInput.Value() != "3:45pm" {
+		t.Fatalf("u should ask when, offering now: mode %v, %q", m.mode, m.closeInput.Value())
 	}
 	// Enter accepts now; a typed time replaces it.
-	m.goneInput.SetValue("2:30pm")
+	m.closeInput.SetValue("2:30pm")
 	m = press(m, tea.KeyEnter)
-	if m.mode != modeCommand || !m.routes[0].Gone() || !m.routes[0].GoneAt.Equal(posted.Add(20*time.Minute)) {
+	if m.mode != modeCommand || !m.routes[0].Closed() || !m.routes[0].ClosedAt.Equal(posted.Add(20*time.Minute)) {
 		t.Fatalf("mode %v, route %+v, err %v", m.mode, m.routes[0], m.err)
 	}
 	order := Ranked(m.routes, m.sort, m.filter, m.settings)
 	if order[len(order)-1] != 0 {
-		t.Errorf("the gone route should be last: %v", order)
+		t.Errorf("the closed route should be last: %v", order)
 	}
 	if m.sel != len(order)-1 {
 		t.Errorf("the highlight should follow it down: %d", m.sel)
 	}
-	if !strings.Contains(m.table(), "gone 2:30pm") {
+	if !strings.Contains(m.table(), "closed 2:30pm") {
 		t.Errorf("its notes should say when:\n%s", m.table())
 	}
 	// u again brings it back to the top.
 	m = typeInto(m, "u")
-	if m.routes[0].Gone() || Ranked(m.routes, m.sort, m.filter, m.settings)[0] != 0 {
-		t.Errorf("u on a gone route makes it available again: %+v", m.routes[0])
+	if m.routes[0].Closed() || Ranked(m.routes, m.sort, m.filter, m.settings)[0] != 0 {
+		t.Errorf("u on a closed route reopens it: %+v", m.routes[0])
 	}
 }
 
-func TestGoneRejectsATimeBeforeThePostingAndBadText(t *testing.T) {
-	m := goneModel()
+func TestClosingRejectsATimeBeforeThePostingAndBadText(t *testing.T) {
+	m := closedModel()
 	m = typeInto(m, "u")
-	m.goneInput.SetValue("1:00pm")
+	m.closeInput.SetValue("1:00pm")
 	m = press(m, tea.KeyEnter)
-	if m.mode != modeGone || m.err == nil || !strings.Contains(m.err.Error(), "before the route was posted") {
+	if m.mode != modeClose || m.err == nil || !strings.Contains(m.err.Error(), "before the route was posted") {
 		t.Errorf("mode %v, err %v", m.mode, m.err)
 	}
-	m.goneInput.SetValue("whenever")
+	m.closeInput.SetValue("whenever")
 	m = press(m, tea.KeyEnter)
-	if m.mode != modeGone || m.err == nil {
+	if m.mode != modeClose || m.err == nil {
 		t.Errorf("bad text should stay in the prompt: %v", m.err)
 	}
-	if m = press(m, tea.KeyEsc); m.mode != modeCommand || m.routes[0].Gone() {
+	if m = press(m, tea.KeyEsc); m.mode != modeCommand || m.routes[0].Closed() {
 		t.Error("Esc cancels without marking")
 	}
 }
 
-func TestAGoneRouteIsLeftOutOfTheTopThreeAndTheTypicalValues(t *testing.T) {
-	m := goneModel()
-	m.routes[0].GoneAt = posted.Add(time.Hour) // the $90 one
+func TestAClosedRouteIsLeftOutOfTheTopThreeAndTheTypicalValues(t *testing.T) {
+	m := closedModel()
+	m.routes[0].ClosedAt = posted.Add(time.Hour) // the $90 one
 	top := TopBy(m.routes, SortPay, Filter{}, m.settings)
 	if _, ok := top[0]; ok || len(top) != 2 {
-		t.Errorf("a gone route earns no rank: %v", top)
+		t.Errorf("a closed route earns no rank: %v", top)
 	}
 	row := tableTop(m.table())[2]
 	if !strings.Contains(row, "$45") { // the median of $60 and $30, not of all three
-		t.Errorf("the typical values should skip the gone route: %q", row)
+		t.Errorf("the typical values should skip the closed route: %q", row)
 	}
 }
 
-func TestAGoneRowIsDimExceptItsAlertsAndNetPerHour(t *testing.T) {
+func TestAClosedRowIsDimExceptItsAlertsAndNetPerHour(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
 
-	m := goneModel()
-	m.routes[0].GoneAt = posted.Add(time.Hour)
+	m := closedModel()
+	m.routes[0].ClosedAt = posted.Add(time.Hour)
 	m.routes[0].Pay = 4 // loses money, so it has a red $ alert and a red Net/hr
 	m.enterCommandMode()
 	m.sel = 0 // the highlight is elsewhere
@@ -179,7 +180,7 @@ func TestAGoneRowIsDimExceptItsAlertsAndNetPerHour(t *testing.T) {
 	}
 	const faint = "\x1b[2m"
 	if !strings.HasPrefix(row, faint) || strings.HasPrefix(other, faint) {
-		t.Errorf("the gone row should be faint and an available one not:\n%q\n%q", row, other)
+		t.Errorf("the closed row should be faint and an available one not:\n%q\n%q", row, other)
 	}
 	if !strings.Contains(row, "\x1b[1;31m$") {
 		t.Errorf("its alert keeps its colour: %q", row)
@@ -190,9 +191,9 @@ func TestAGoneRowIsDimExceptItsAlertsAndNetPerHour(t *testing.T) {
 	}
 }
 
-func TestTheBreakdownSaysWhenItWasPostedAndGone(t *testing.T) {
-	r := Route{Pay: 20, Miles: 10, Duration: time.Hour, Deliveries: 1, Created: posted, GoneAt: posted.Add(95 * time.Minute)}
-	if h := breakdownLines(r, DefaultSettings())[0]; !strings.Contains(h, "posted Nov 2 2:10pm") || !strings.Contains(h, "gone 3:45pm") {
+func TestTheBreakdownSaysWhenItWasPostedAndClosed(t *testing.T) {
+	r := Route{Pay: 20, Miles: 10, Duration: time.Hour, Deliveries: 1, PostedAt: posted, ClosedAt: posted.Add(95 * time.Minute)}
+	if h := breakdownLines(r, DefaultSettings())[0]; !strings.Contains(h, "posted Nov 2 2:10pm") || !strings.Contains(h, "closed 3:45pm") {
 		t.Errorf("headline = %q", h)
 	}
 }
@@ -220,7 +221,7 @@ func (m model) withFocus(i int) model { m.setFocus(i); return m }
 func TestThePostedFieldShowsAndChangesWhenARouteWasAdded(t *testing.T) {
 	m := newModel(Store{})
 	m.now = func() time.Time { return posted.Add(5 * time.Hour) }
-	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Created: posted.Add(30 * time.Second)}}
+	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted.Add(30 * time.Second)}}
 	m.enterCommandMode()
 	if v := plainText(m.formView()); !strings.Contains(v, "2026-11-02 2:10pm") {
 		t.Errorf("the highlighted route's posted time should show:\n%s", v)
@@ -229,15 +230,15 @@ func TestThePostedFieldShowsAndChangesWhenARouteWasAdded(t *testing.T) {
 	m.editing = 0
 	m.loadForm(m.routes[0])
 	m.submit()
-	if !m.routes[0].Created.Equal(posted.Add(30 * time.Second)) {
-		t.Errorf("an unchanged Posted should keep the exact time: %v", m.routes[0].Created)
+	if !m.routes[0].PostedAt.Equal(posted.Add(30 * time.Second)) {
+		t.Errorf("an unchanged Posted should keep the exact time: %v", m.routes[0].PostedAt)
 	}
 	m.editing = 0
 	m.loadForm(m.routes[0])
 	m.inputs[fPosted].SetValue("1:45pm") // the day of "now"
 	m.submit()
-	if want := time.Date(2026, 11, 2, 13, 45, 0, 0, time.Local); !m.routes[0].Created.Equal(want) {
-		t.Errorf("Created = %v, want %v", m.routes[0].Created, want)
+	if want := time.Date(2026, 11, 2, 13, 45, 0, 0, time.Local); !m.routes[0].PostedAt.Equal(want) {
+		t.Errorf("PostedAt = %v, want %v", m.routes[0].PostedAt, want)
 	}
 	// A new route: typed, else now.
 	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
@@ -245,10 +246,10 @@ func TestThePostedFieldShowsAndChangesWhenARouteWasAdded(t *testing.T) {
 	m.submit()
 	m.loadForm(Route{Pay: 41, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.submit()
-	if got := m.routes[1].Created; !got.Equal(time.Date(2026, 11, 1, 9, 0, 0, 0, time.Local)) {
+	if got := m.routes[1].PostedAt; !got.Equal(time.Date(2026, 11, 1, 9, 0, 0, 0, time.Local)) {
 		t.Errorf("typed Posted = %v", got)
 	}
-	if got := m.routes[2].Created; !got.Equal(m.now()) {
+	if got := m.routes[2].PostedAt; !got.Equal(m.now()) {
 		t.Errorf("blank Posted should be now: %v", got)
 	}
 	m.loadForm(Route{Pay: 42, Miles: 10, Duration: time.Hour, Deliveries: 2})
@@ -319,13 +320,13 @@ func TestPostedIsFilledInWhenTheFirstFieldIsLeft(t *testing.T) {
 	}
 }
 
-func TestPayIsAReversedBlockExceptInAGoneRow(t *testing.T) {
+func TestPayIsAReversedBlockExceptInAClosedRow(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
 
-	m := goneModel()
-	m.routes[2].GoneAt = posted.Add(time.Hour) // the $30 one
+	m := closedModel()
+	m.routes[2].ClosedAt = posted.Add(time.Hour) // the $30 one
 	m.sel = 0
 	var rows []string
 	for _, l := range tableLines(m.table()) {
@@ -340,7 +341,7 @@ func TestPayIsAReversedBlockExceptInAGoneRow(t *testing.T) {
 		t.Errorf("Pay should be a reversed block: %q", rows[1])
 	}
 	if strings.Contains(rows[2], "\x1b[7m$30.00") {
-		t.Errorf("a gone route's Pay stays dim, not reversed: %q", rows[2])
+		t.Errorf("a closed route's Pay stays dim, not reversed: %q", rows[2])
 	}
 }
 
@@ -367,10 +368,10 @@ func TestPostedIsAColumnAfterPayAndASortNewestFirst(t *testing.T) {
 	m.settings = DefaultSettings()
 	at := func(h int) time.Time { return time.Date(2026, 11, 2, h, 5, 0, 0, time.Local) }
 	m.routes = []Route{
-		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "A, MD", Created: at(9)},
-		{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "B, MD", Created: at(15)},
+		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "A, MD", PostedAt: at(9)},
+		{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "B, MD", PostedAt: at(15)},
 		{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "C, MD"}, // no time
-		{Pay: 60, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "D, MD", Created: at(12)},
+		{Pay: 60, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "D, MD", PostedAt: at(12)},
 	}
 	m.sort = SortPosted
 	order := Ranked(m.routes, m.sort, m.filter, m.settings)
@@ -394,6 +395,118 @@ func TestPostedIsAColumnAfterPayAndASortNewestFirst(t *testing.T) {
 	for _, w := range Warnings(m.routes, order, m.settings) {
 		if strings.Contains(w.Text, "Posted") {
 			t.Errorf("an alert about the time: %q", w.Text)
+		}
+	}
+}
+
+func TestAMissingPostedTimeIsAnAlert(t *testing.T) {
+	RequirePosted = true
+	defer func() { RequirePosted = false }()
+	s := DefaultSettings()
+	bare := Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "A, MD", Destination: "B, MD", Fit: FitEasy, HeaviestLb: 5}
+	posted := bare
+	posted.PostedAt = time.Date(2026, 11, 2, 14, 10, 0, 0, time.Local)
+	if got := bare.Missing(); len(got) != 1 || got[0] != "Posted" {
+		t.Fatalf("Missing = %v", got)
+	}
+	if len(posted.Missing()) != 0 {
+		t.Errorf("a route with a posted time misses nothing: %v", posted.Missing())
+	}
+	has := func(r Route) (Warning, bool) {
+		for _, w := range Warnings([]Route{r}, []int{0}, s) {
+			if w.Kind == AlertRequired {
+				return w, true
+			}
+		}
+		return Warning{}, false
+	}
+	w, ok := has(bare)
+	if !ok || !strings.Contains(w.Text, "missing required info: Posted.") || w.Kind.Symbol() != "∅" {
+		t.Errorf("warning = %+v, %v", w, ok)
+	}
+	if _, ok := has(posted); ok {
+		t.Error("no alert when the posted time is there")
+	}
+	m := newModel(Store{})
+	m.settings = s
+	m.routes = []Route{bare}
+	if tbl := plainText(m.table()); !strings.Contains(tbl, "∅") || !strings.Contains(tbl, "#1 is missing required info: Posted.") {
+		t.Errorf("the table should show the symbol and the line:\n%s", tbl)
+	}
+}
+
+func TestARouteClosesAtTheEndOfTheDayItWasPostedUnlessReopened(t *testing.T) {
+	posted := time.Date(2026, 11, 2, 9, 30, 0, 0, time.Local)
+	r := Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted}
+	if r.AutoClose(time.Date(2026, 11, 2, 23, 59, 59, 0, time.Local)) {
+		t.Error("the day isn't over at 23:59:59 itself")
+	}
+	if !r.AutoClose(time.Date(2026, 11, 3, 0, 0, 1, 0, time.Local)) || !r.ClosedAt.Equal(time.Date(2026, 11, 2, 23, 59, 59, 0, time.Local)) {
+		t.Fatalf("it should close at 23:59:59 on the day it was posted: %v", r.ClosedAt)
+	}
+	if !r.AutoClosed() || r.AutoClose(time.Date(2026, 11, 9, 0, 0, 0, 0, time.Local)) {
+		t.Error("it closes once")
+	}
+	// One you closed yourself stays at your time; one with no posted time has no day to end.
+	mine := Route{PostedAt: posted, ClosedAt: posted.Add(time.Hour)}
+	if mine.AutoClose(time.Date(2026, 11, 9, 0, 0, 0, 0, time.Local)) || mine.AutoClosed() || !mine.ClosedAt.Equal(posted.Add(time.Hour)) {
+		t.Errorf("your time stands: %+v", mine)
+	}
+	if (&Route{}).AutoClose(time.Now()) {
+		t.Error("no posted time, no auto-close")
+	}
+	// Reopening stops it for good.
+	re := Route{PostedAt: posted, Reopened: true}
+	if re.AutoClose(time.Date(2026, 11, 9, 0, 0, 0, 0, time.Local)) {
+		t.Error("a reopened route stays open")
+	}
+}
+
+func TestOpeningASetAutoClosesEarlierDaysWithoutCountingItAsAnEditAndUReopens(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 12, 0, 0, 0, time.Local) }
+	if err := m.store.Save("261101x", []Route{
+		{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "A, MD", PostedAt: day(1)},
+		{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "B, MD", PostedAt: day(3)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return day(3).Add(time.Hour) }
+	if err := m.openSet("261101x"); err != nil {
+		t.Fatal(err)
+	}
+	if !m.routes[0].Closed() || m.routes[1].Closed() || m.dirty() {
+		t.Fatalf("closed %v/%v, dirty %v", m.routes[0].Closed(), m.routes[1].Closed(), m.dirty())
+	}
+	if !strings.Contains(m.status, "1 route auto-closed") || !strings.Contains(m.table(), "auto-closed") {
+		t.Errorf("status %q", m.status)
+	}
+	// The closing is written the next time the set is saved, as UTC, and read back as local time.
+	if err := m.saveTo("261101x"); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(m.store.path("261101x"))
+	if !strings.Contains(string(data), `"closedAt"`) || !strings.Contains(string(data), "Z\"") || strings.Contains(string(data), `"goneAt"`) {
+		t.Errorf("saved:\n%s", data)
+	}
+	got, _ := m.store.Load("261101x")
+	if !got[0].ClosedAt.Equal(endOfDay(day(1))) || got[0].ClosedAt.Location() != time.Local || !got[0].PostedAt.Equal(day(1)) {
+		t.Errorf("loaded %+v", got[0])
+	}
+	// u reopens it, and it stays open when the set is opened again.
+	m.enterCommandMode()
+	m.sel = 1 // the closed one is last in the table
+	m = typeInto(m, "u")
+	if m.routes[0].Closed() || !m.routes[0].Reopened {
+		t.Fatalf("u should reopen it: %+v", m.routes)
+	}
+	if err := m.saveTo("261101x"); err != nil {
+		t.Fatal(err)
+	}
+	m.openSet("261101x")
+	for _, r := range m.routes {
+		if r.Closed() {
+			t.Errorf("a reopened route must not close again: %+v", r)
 		}
 	}
 }

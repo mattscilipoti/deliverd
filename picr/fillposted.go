@@ -80,8 +80,8 @@ func FillPosted(store Store, now time.Time, write bool) ([]postedFill, error) {
 		}
 		stamp := time.Date(day.Year(), day.Month(), day.Day(), fillPostedHour, 0, 0, 0, time.Local)
 		for i := range routes {
-			if routes[i].Created.IsZero() {
-				routes[i].Created = stamp
+			if routes[i].PostedAt.IsZero() {
+				routes[i].PostedAt = stamp
 				f.Filled++
 			}
 		}

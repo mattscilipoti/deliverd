@@ -59,6 +59,9 @@ func (m *model) openSet(name string) error {
 	m.savedKey = routesKey(m.routes)
 	m.sel, m.editing = 0, -1
 	m.status = fmt.Sprintf("Opened %q", name)
+	if n := m.autoClose(); n > 0 {
+		m.status += fmt.Sprintf("; %d %s auto-closed (the day they were posted is over)", n, plural(n, "route", "routes"))
+	}
 	return nil
 }
 

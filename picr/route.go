@@ -85,26 +85,71 @@ type Route struct {
 	// TravelFrom is set when the two travel numbers were looked up (road miles from
 	// this place to Origin) rather than typed; they are then redone if the place changes.
 	TravelFrom string `json:"travelFrom,omitempty"`
-	// Created is when the route was added; zero for routes saved before it was kept.
-	Created time.Time `json:"created,omitzero"`
+	// PostedAt is when the route was posted. It is a required field; zero means it is missing (a set
+	// saved before it was kept), which is an alert. Saved in UTC, held in local time.
+	PostedAt time.Time `json:"postedAt,omitzero"`
 	// Set is the saved set a route came from, filled in when all the sets are shown together; never saved.
 	Set string `json:"-"`
-	// GoneAt is when the route was noticed to be no longer available (taken, closed); zero while it still is.
-	GoneAt time.Time `json:"goneAt,omitzero"`
+	// ClosedAt is when the route stopped being available: the time you noticed (taken, closed), or the
+	// end of the day it was posted, set automatically. Zero while it is open. Saved in UTC, held in local time.
+	ClosedAt time.Time `json:"closedAt,omitzero"`
+	// Reopened says you reopened a closed route, so it is not closed automatically again.
+	Reopened bool `json:"reopened,omitempty"`
 }
 
-// Gone reports that the route is no longer available.
-func (r Route) Gone() bool { return !r.GoneAt.IsZero() }
+// Closed reports that the route is no longer available.
+func (r Route) Closed() bool { return !r.ClosedAt.IsZero() }
+
+// endOfDay is 23:59:59 local time on the day of t.
+func endOfDay(t time.Time) time.Time {
+	t = t.Local()
+	return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, time.Local)
+}
+
+// AutoClosed reports that the route was closed by the end of its day, not by you.
+func (r Route) AutoClosed() bool {
+	return r.Closed() && !r.PostedAt.IsZero() && r.ClosedAt.Equal(endOfDay(r.PostedAt))
+}
+
+// AutoClose closes the route at the end of the day it was posted, if that day is over, it is still
+// open, and it has not been reopened; it says whether it did. A route with no PostedAt has no day to end.
+func (r *Route) AutoClose(now time.Time) bool {
+	if r.PostedAt.IsZero() || r.Closed() || r.Reopened {
+		return false
+	}
+	end := endOfDay(r.PostedAt)
+	if !now.After(end) {
+		return false
+	}
+	r.ClosedAt = end
+	return true
+}
+
+// RequirePosted makes a missing PostedAt an alert; the tests that predate the field turn it off.
+var RequirePosted = true
+
+// Missing lists the required fields the route has no value for. Pay, miles, time and deliveries
+// cannot be missing (a set that lacks them does not load), so today that is only the posted time.
+func (r Route) Missing() []string {
+	var missing []string
+	if RequirePosted && r.PostedAt.IsZero() {
+		missing = append(missing, "Posted")
+	}
+	return missing
+}
 
 // UnmarshalJSON reads a route, taking the origin and destination from the keys "start" and "end"
-// that saved sets used to have when "origin" and "destination" are not there. Saving always writes
+// that saved sets used to have when "origin" and "destination" are not there, and the times from
+// "created" and "goneAt", their earlier names. Saving always writes
 // the new keys, so a set is converted the next time it is saved. Once no old sets are left, delete this.
 func (r *Route) UnmarshalJSON(data []byte) error {
 	type plain Route // no methods, so decoding it does not come back here
 	old := struct {
 		*plain
-		Start string `json:"start"`
-		End   string `json:"end"`
+		Start   string    `json:"start"`
+		End     string    `json:"end"`
+		Created time.Time `json:"created"` // PostedAt's earlier name
+		GoneAt  time.Time `json:"goneAt"`  // ClosedAt's earlier name
 	}{plain: (*plain)(r)}
 	if err := json.Unmarshal(data, &old); err != nil {
 		return err
@@ -114,6 +159,12 @@ func (r *Route) UnmarshalJSON(data []byte) error {
 	}
 	if r.Destination == "" {
 		r.Destination = old.End
+	}
+	if r.PostedAt.IsZero() {
+		r.PostedAt = old.Created
+	}
+	if r.ClosedAt.IsZero() {
+		r.ClosedAt = old.GoneAt
 	}
 	return nil
 }
@@ -315,7 +366,7 @@ func (k SortKey) value(r Route, s Settings) float64 {
 	case SortPay:
 		return r.Pay
 	case SortPosted:
-		return float64(r.Created.Unix()) // routes with no time sort last
+		return float64(r.PostedAt.Unix()) // routes with no time sort last
 	case SortNet:
 		return s.Net(r)
 	case SortNetPerHour:
@@ -351,10 +402,10 @@ func TopBy(routes []Route, k SortKey, f Filter, s Settings) map[int]int {
 		if len(top) >= min(TopRoutesMarked, 9) {
 			break
 		}
-		if k == SortPosted && routes[i].Created.IsZero() {
+		if k == SortPosted && routes[i].PostedAt.IsZero() {
 			continue // no time, no rank
 		}
-		if routes[i].Fit != FitNo && !routes[i].Gone() {
+		if routes[i].Fit != FitNo && !routes[i].Closed() {
 			top[i] = len(top) + 1
 		}
 	}
@@ -436,7 +487,7 @@ func Ranked(routes []Route, k SortKey, f Filter, s Settings) []int {
 		}
 	}
 	// Routes that are gone sink to the bottom, each group keeping its order.
-	sort.SliceStable(idx, func(a, b int) bool { return !routes[idx[a]].Gone() && routes[idx[b]].Gone() })
+	sort.SliceStable(idx, func(a, b int) bool { return !routes[idx[a]].Closed() && routes[idx[b]].Closed() })
 	return idx
 }
 

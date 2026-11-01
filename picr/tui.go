@@ -87,7 +87,7 @@ func (m *model) setPrompts() {
 	for i := range m.inputs {
 		label, mark := fieldLabels[i], ""
 		used := runewidth.StringWidth(label)
-		if i < fieldRequired {
+		if i < fieldRequired || i == fPosted {
 			mark = dimStyle.Render(RequiredMark)
 			used += runewidth.StringWidth(RequiredMark)
 		}
@@ -123,7 +123,7 @@ const (
 	modeConfirm             // waiting for y/n
 	modeHelp                // showing the ? screen
 	modePalette             // choosing a command by name
-	modeGone                // typing when a route stopped being available
+	modeClose               // typing when a route stopped being available
 )
 
 type model struct {
@@ -151,8 +151,8 @@ type model struct {
 	savedKey      string // routesKey of the routes as last saved or opened
 	nameInput     textinput.Model
 	paletteInput  textinput.Model
-	goneInput     textinput.Model
-	goneRoute     int // the route (index into routes) being marked gone
+	closeInput    textinput.Model
+	closeRoute    int // the route (index into routes) being closed
 	paletteSel    int
 	viewAll       bool // every saved set is shown together, read-only
 	travelBusy    int  // travel lookups in flight
@@ -207,10 +207,10 @@ func newModel(store Store) model {
 		m.status = "ignoring the periodic dates: " + err.Error()
 	}
 	m.paletteInput = newPaletteInput()
-	m.goneInput = textinput.New()
-	m.goneInput.Prompt = "Gone at: "
-	m.goneInput.CharLimit = 30
-	m.goneInput.Width = 30
+	m.closeInput = textinput.New()
+	m.closeInput.Prompt = "Closed at: "
+	m.closeInput.CharLimit = 30
+	m.closeInput.Width = 30
 	m.filterInput = textinput.New()
 	m.filterInput.Prompt = "Show routes shorter than: "
 	m.filterInput.Placeholder = "1h:30m, 5 39 or 90m (blank clears)"
@@ -265,7 +265,7 @@ func newCostInputs() []textinput.Model {
 	return in
 }
 
-func (m model) Init() tea.Cmd { return tea.Batch(textinput.Blink, m.autoGas()) }
+func (m model) Init() tea.Cmd { return tea.Batch(textinput.Blink, m.autoGas(), dayTick()) }
 
 func (m *model) setFocus(i int) tea.Cmd {
 	// Saving the first field is when a new route is taken to have been posted.
@@ -309,7 +309,7 @@ func (m model) parseForm() (Route, error) {
 	}
 	r.Deliveries = n
 	if v(fPosted) != "" {
-		if r.Created, err = ParseWhen(v(fPosted), m.now()); err != nil {
+		if r.PostedAt, err = ParseWhen(v(fPosted), m.now()); err != nil {
 			return r, fmt.Errorf("posted: %w", err)
 		}
 	}
@@ -357,7 +357,7 @@ func (m *model) loadForm(r Route) {
 	set(fMiles, trim(r.Miles))
 	set(fDuration, FormatDuration(r.Duration))
 	set(fDeliveries, strconv.Itoa(r.Deliveries))
-	set(fPosted, whenInput(r.Created))
+	set(fPosted, whenInput(r.PostedAt))
 	set(fFit, r.Fit.String())
 	set(fPickups, map[bool]string{true: "y", false: ""}[r.MultiPickup])
 	set(fOrigin, r.Origin)
@@ -402,19 +402,20 @@ func (m *model) submit() {
 		}
 		old := m.routes[m.editing]
 		switch {
-		case r.Created.IsZero() || r.Created.Equal(old.Created.Truncate(time.Minute)):
-			r.Created = old.Created // blank or unchanged: keep it, seconds and all
+		case r.PostedAt.IsZero() || r.PostedAt.Equal(old.PostedAt.Truncate(time.Minute)):
+			r.PostedAt = old.PostedAt // blank or unchanged: keep it, seconds and all
 		}
-		r.GoneAt = old.GoneAt
+		r.ClosedAt = old.ClosedAt
 		m.routes[m.editing] = r
 		m.status = "updated"
 	} else {
-		if r.Created.IsZero() {
-			r.Created = m.now()
+		if r.PostedAt.IsZero() {
+			r.PostedAt = m.now()
 		}
 		m.routes = append(m.routes, r)
 		m.status = "added"
 	}
+	m.autoClose() // a route posted on an earlier day closes at once
 	m.clearForm()
 	m.sel = 0
 }
@@ -441,6 +442,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reportHome()
 		}
 		return m, nil
+	}
+	if _, ok := msg.(dayTickMsg); ok {
+		if n := m.autoClose(); n > 0 {
+			m.status = fmt.Sprintf("The day ended: %d %s auto-closed", n, plural(n, "route", "routes"))
+		}
+		return m, dayTick()
 	}
 	if tm, ok := msg.(travelMsg); ok {
 		retry := m.applyTravel(tm)
@@ -482,8 +489,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m.mode {
 	case modePalette:
 		return m.updatePalette(key)
-	case modeGone:
-		return m.updateGone(key)
+	case modeClose:
+		return m.updateClose(key)
 	case modeHelp:
 		if top, scrolled := m.scrollHelp(key.String()); scrolled {
 			m.helpTop = top
@@ -703,7 +710,7 @@ func (m *model) enterCommandMode() {
 	m.inputs[m.focus].Blur()
 	m.nameInput.Blur()
 	m.filterInput.Blur()
-	m.goneInput.Blur()
+	m.closeInput.Blur()
 }
 
 func (m *model) enterFormMode() tea.Cmd {
@@ -721,7 +728,7 @@ func (m *model) askConfirm(prompt string, action func(*model) tea.Cmd) {
 	m.inputs[m.focus].Blur()
 	m.nameInput.Blur()
 	m.filterInput.Blur()
-	m.goneInput.Blur()
+	m.closeInput.Blur()
 }
 
 func (m model) updateConfirm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -990,7 +997,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.beginPalette()
 	case "u":
 		if len(order) > 0 {
-			return m.toggleGone(order[m.sel])
+			return m.toggleClosed(order[m.sel])
 		}
 	case "b":
 		m.hideBreakdown = !m.hideBreakdown
@@ -1111,8 +1118,12 @@ type note struct {
 // notes lists the things that make a route harder than its pay suggests.
 func notes(r Route) []note {
 	var n []note
-	if r.Gone() {
-		n = append(n, note{text: "gone " + FormatWhen(r.GoneAt, r.Created)})
+	if r.Closed() {
+		if r.AutoClosed() {
+			n = append(n, note{text: "auto-closed"})
+		} else {
+			n = append(n, note{text: "closed " + FormatWhen(r.ClosedAt, r.PostedAt)})
+		}
 	}
 	if r.Fit == FitNo {
 		n = append(n, note{text: "doesn't fit"})
@@ -1249,7 +1260,7 @@ func (m model) View() string {
 	}
 	b.WriteString(m.formView())
 	prefix := b.String()
-	legend := dimStyle.Render("  Pay, Miles, Time and Deliveries are required ("+RequiredMark+"); the rest are optional") + "\n"
+	legend := dimStyle.Render("  Pay, Miles, Time, Deliveries and Posted are required ("+RequiredMark+"); Posted fills itself in. The rest are optional") + "\n"
 	var status string
 	switch {
 	case m.err != nil:
@@ -1312,8 +1323,8 @@ func (m model) footer() string {
 		return warnStyle.Render(m.confirmPrompt) + "\n" + dimStyle.Render("y yes  any other key cancels")
 	case modeSave:
 		return m.nameInput.View() + "\n" + dimStyle.Render("Enter save  Esc cancel")
-	case modeGone:
-		return m.goneInput.View() + "\n" + dimStyle.Render("Enter mark gone  Esc cancel  (a time is on the day it was posted, or add a date: 11/2 3:45pm)")
+	case modeClose:
+		return m.closeInput.View() + "\n" + dimStyle.Render("Enter mark closed  Esc cancel  (a time is on the day it was posted, or add a date: 11/2 3:45pm)")
 	case modeFilter:
 		return m.filterInput.View() + "\n" + dimStyle.Render("Enter apply  Esc cancel")
 	case modeCosts:
@@ -1432,7 +1443,7 @@ func (m model) tableIn(room int) string {
 	for ci, c := range cols {
 		var vals []float64 // of the routes still available, unless none are; a time that is unknown is left out
 		for _, i := range order {
-			if v := c.num(m.routes[i]); !m.routes[i].Gone() && (c.key != SortPosted || v != 0) {
+			if v := c.num(m.routes[i]); !m.routes[i].Closed() && (c.key != SortPosted || v != 0) {
 				vals = append(vals, v)
 			}
 		}
@@ -1494,7 +1505,7 @@ func (m model) tableIn(room int) string {
 			tie = "*"
 		}
 		base := lipgloss.NewStyle()
-		gone := r.Gone() // dim every column but the alerts and Net/hr
+		gone := r.Closed() // dim every column but the alerts and Net/hr
 		switch {
 		case gone:
 			base = lipgloss.NewStyle().Faint(true)
@@ -1732,19 +1743,20 @@ Esc switches to command mode (a or Enter goes back to the form):
     ☍ (red) details that cannot be true: the heaviest item outweighs the total
     ⋮ many deliveries (over ` + fmt.Sprint(ManyDeliveries) + `)    ⇢ travel leaves under ` + fmt.Sprintf("%.0f%%", TravelWarnKept*100) + ` of the pay (red under ` + fmt.Sprintf("%.0f%%", TravelBadKept*100) + `)
     ↻ origin and destination are the same     ? a top route with no fit or heaviest item
+    ∅ missing required info (a route with no posted time)
   A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-unseenWidth) + ` and a ⁺ and digit: how many
   alerts are left out (see them all below). Red alerts come first, so one is always shown
   ↑ ↓    move the highlight; the form at the top shows that route's details
   :      the command palette (also Ctrl+P, in the form too, except under go run in VS Code, which keeps
          it): type part of a command's name, ↑ ↓ to choose, Enter to run it. Every command here is in it
-  u      mark the highlighted route gone (taken or closed) and say when: Enter takes
-         now, or type a time (3:45pm, 15:45; on the day it was posted) or a date and
-         time (11/2 3:45pm). It sinks to the bottom, dim apart from its alerts and
-         Net/hr, and u again makes it available. Routes get the date and time they
-         were added automatically
+  u      close the highlighted route (taken, or no longer on offer) and say when:
+         Enter takes now, or type a time (3:45pm, 15:45; on the day it was posted) or a
+         date and time (11/2 3:45pm). It sinks to the bottom, dim apart from its alerts
+         and Net/hr, and u again reopens it. Every route closes by itself at 23:59:59 on
+         the day it was posted (noted auto-closed), unless it was reopened
   O      open every saved set together in the table, each route noting its set,
          replacing the routes on screen like any other open (it asks first if they
-         are unsaved). Several sets are read-only: add, edit, delete, mark gone and
+         are unsaved). Several sets are read-only: add, edit, delete, mark closed and
          save are refused; o opens one set to edit
   b      hide or show the "How the net pay is worked out" lines (also hidden on a short terminal)
   v      list every alert description under the table (otherwise the first few and

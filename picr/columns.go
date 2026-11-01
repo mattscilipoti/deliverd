@@ -71,10 +71,10 @@ func tableColumns(s Settings) []column {
 
 // postedNum is when a route was posted as seconds, 0 for a route saved before the time was kept.
 func postedNum(r Route) float64 {
-	if r.Created.IsZero() {
+	if r.PostedAt.IsZero() {
 		return 0
 	}
-	return float64(r.Created.Unix())
+	return float64(r.PostedAt.Unix())
 }
 
 // postedText is a moment from postedNum as "11/2 3:45p": short, since the table is wide; blank for none.

@@ -13,23 +13,30 @@ Press `?` for the key list and field formats. The help is cut to the terminal's 
 
 ## All the sets together
 
-`O` opens every saved set together in the one table, like any other open: it replaces the routes on screen (asking first if they have unsaved changes), so you can compare gigs across files, spot a duplicate in another set, or find a route from the Roadie app. Each route's notes say which set it is `in`. While they are shown the table is read-only: adding, editing, deleting, marking gone and saving are refused (with a message), and the set line says so. Sorting, filtering, the alerts and the other views work as usual. There is no going back: open something else with `o`, or start over with `N`, as you would from any set. Nothing is written to any file. It is also in the command palette.
+`O` opens every saved set together in the one table, like any other open: it replaces the routes on screen (asking first if they have unsaved changes), so you can compare gigs across files, spot a duplicate in another set, or find a route from the Roadie app. Each route's notes say which set it is `in`. While they are shown the table is read-only: adding, editing, deleting, marking closed and saving are refused (with a message), and the set line says so. Sorting, filtering, the alerts and the other views work as usual. There is no going back: open something else with `o`, or start over with `N`, as you would from any set. Nothing is written to any file. It is also in the command palette.
 
 ## Opening sets and folders
 
 `o` is a small file browser over the sets directory. Folders are listed first (`▸ testdata/`); Enter or `→` goes into one, `←` (or the `..` line) comes back up. Enter on a set opens just that set to edit, and saving writes it back where it came from, so a set opened from `testdata/` stays in `testdata/`. To open several at once, mark them with `Space` (which moves on to the next, to mark a run), or press `a` to mark every set in the folder (again to unmark them); the marks stay as you move between folders, so you can take some from here and some from there. Enter then opens everything marked together in the same read-only view as `O`, replacing the routes on screen (it asks first if they are unsaved): each route notes its set, nothing can be edited or saved, and the set line says `3 selected sets together, read-only`. The dialog starts in the folder of the set that is open. `O` on its own still shows every set at the top level.
 
-## Posted and gone
+## Posted and closed
 
-Every route gets the date and time it was added (`created` in the saved set; routes saved before this have none). When you notice a route is no longer available, highlight it and press `u`: a prompt offers the time now, so Enter is enough, or type when you saw it go: `3:45pm`, `15:45` or `4pm` (on the date it was posted), or a date and time (`11/2 3:45pm`, `2026-11-02 15:45`). A time before the route was posted is refused. A gone route:
+Every route has a **Posted** time (`postedAt` in the saved set), the moment it was posted. It is a required field: the form fills it in with the time you leave Pay, and a route that has none (a set saved before it was kept) is flagged by the `∅` alert, "missing required info: Posted" (`RequirePosted` in `route.go`). Times are saved in UTC and shown in your local time.
 
-The table has a **Posted** column after Pay (`11/2 3:45p`, blank for a route saved before the time was kept). It is one of the `s`/`S` sorts, newest first (`Posted▼`); the three newest get the ¹ ² ³ marks, a route with no time gets none and is left out of the typical value, and no alert compares times.
+The table has a **Posted** column after Pay (`11/2 3:45p`). It is one of the `s`/`S` sorts, newest first (`Posted▼`); the three newest get the ¹ ² ³ marks, a route with no time gets none and is left out of the typical value, and no other alert compares times.
+
+A route is **closed** when it is no longer available (`closedAt`). Two things close one:
+
+- **The day ending.** Every route closes by itself at 23:59:59 local time on the day it was posted, so only today's routes are open. This is worked out when a set is opened or added to, and once a minute while picr runs, so it happens at midnight. It is not counted as an unsaved edit (it comes out the same every time), and it is written to the file the next time the set is saved. The notes say `auto-closed`.
+- **You.** Highlight a route and press `u`: a prompt offers the time now, so Enter is enough, or type when you saw it go: `3:45pm`, `15:45` or `4pm` (on the date it was posted), or a date and time (`11/2 3:45pm`, `2026-11-02 15:45`). A time before the route was posted is refused. The notes say `closed 3:45pm` (with the date if it is not the day it was posted).
+
+A closed route:
 
 - sinks to the bottom whatever the sort, and every column but the alerts and Net/hr is dim, so what made it good or bad is still visible;
-- says `gone 3:45pm` in its notes (with the date if it is not the day it was posted), and the working under the form says when it was posted and went;
-- is left out of the typical values and the top-three marks.
+- is left out of the typical values and the top-three marks;
+- and the working under the form says when it was posted and closed.
 
-`u` on a gone route makes it available again. Editing a route keeps both times.
+`u` on a closed route reopens it, and it is marked `reopened`, so the day ending does not close it again. Editing a route keeps its times. A route with no posted time has no day to end and is never closed automatically.
 
 ## The command palette
 
@@ -116,7 +123,7 @@ Under the form's legend, "How the net pay is worked out" shows the numbers behin
 
 ## Dim columns
 
-The columns that matter least are drawn dim: **Rte/hr** (net per hour *without* the travel, for comparing with the Net/hr beside it, which counts it) and **$/hr**, both in whole dollars. **Pay** is shown in full and as a reversed block (`$57.00`), because the exact amount is how you recognise a route in the Roadie app (it is dim, like the rest of the row, once a route is gone); **$/del** is in whole dollars and not dim. Miles are also whole numbers. The typical-values row sits under the values, not under their rank marks. Rte/hr has no sort of its own.
+The columns that matter least are drawn dim: **Rte/hr** (net per hour *without* the travel, for comparing with the Net/hr beside it, which counts it) and **$/hr**, both in whole dollars. **Pay** is shown in full and as a reversed block (`$57.00`), because the exact amount is how you recognise a route in the Roadie app (it is dim, like the rest of the row, once a route is closed); **$/del** is in whole dollars and not dim. Miles are also whole numbers. The typical-values row sits under the values, not under their rank marks. Rte/hr has no sort of its own.
 
 ## Table markers
 
@@ -157,6 +164,7 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 | `☍` (red) | details that cannot be true | the heaviest item is more than the total weight. It is the same barbell as the heavy flag but always red, since something has to change; a row can show both |
 | `↻` | origin and destination are the same | `Sterling, VA` and `Sterling Virginia` count as the same place |
 | `?` | missing info | a top-3 route has no fit or no heaviest item |
+| `∅` | missing required info | a required field has no value: today only Posted, for a route saved before it was kept (yellow) |
 
 Every alert is yellow unless `LevelFor` in `warnings.go` gives it a reason to be gold (pay far above the others: too much money to be true, so check it) or red: net pay under $10 an hour (the `$`, which includes losing money), a heaviest item over 100 lb (`RedHeavyLb`), travel that leaves under half the pay (`⇢`), and weights that cannot be true (the red `☍`). A new alert is yellow without an entry. In the selected row the symbols are just bold. Every threshold above is a variable at the top of `warnings.go`.
 
