@@ -28,7 +28,7 @@ Pay, miles, time and deliveries are required. Tab moves between fields; Enter mo
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery), `f` filter, `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `c` clear all, `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
 
@@ -73,16 +73,38 @@ Routes are shown start first, but the destination matters more, so the start is 
 
 A delivery count over 8 (`ManyDeliveries` in `route.go`) is shown in yellow, the same warning colour as a tight fit; in the selected row it is just bold.
 
-The `F` column shows the fit: a green `E` (easy), a yellow `T` (tight) or an orange `N` (does not fit; those routes always rank last). It is blank when you left fit empty.
-
 A gray superscript `¹`, `²` or `³` after a value gives that route's rank among the three best in that column (`TopRoutesMarked` in `route.go`): biggest first, except fewest miles, shortest time and fewest deliveries. The marks stay put as you change the ranking, so you can see each column's leaders while sorting by something else. A route that doesn't fit is never ranked.
 
+Two columns sit side by side between Route and Net/hr, each only as wide as it needs to be (and gone when empty):
 
-The `⇶H` column holds a mark per trait: `⇶` (three right arrows, `MultiPickupMark` in `tui.go`) for a multi-pickup route and `H` for a heavy one (heaviest item 50 lb or more). `H` and the "heavy" note turn red when the heaviest item is over 100 lb; that limit is `RedHeavyLb` in `route.go`.
+- **`F⇶`**: the fit as a letter, a green `E` (easy), a yellow `T` (tight) or an orange `N` (does not fit; those routes always rank last), then `⇶` (three right arrows, `MultiPickupMark` in `tui.go`) for a multi-pickup route.
+- **`⚠`**: the alerts below.
+
+## Alerts
+
+Alerts are things to review, not errors: the route is still counted. Each has a symbol in the `⚠` column and a line under the table that explains it, in row order (by the lowest row the line is about). The symbols:
+
+| Symbol | Meaning | Raised when |
+|---|---|---|
+| `☍` | heavy item | the heaviest item is 50 lb or more (`HeavyLb`) |
+| `⧉` | possible duplicate | 3 of pay, miles, time and deliveries match (`DuplicateMatches`), with a $0.50 delta on pay and 5 minutes on time |
+| `↯` | implausible speed | miles ÷ time is over 65 mph or under 5 mph |
+| `$⇣` | loses money | net pay is negative on your chosen basis |
+| `⧖` | too few minutes per delivery | under 4 minutes each |
+| `☈` | fit contradicts the load | an easy fit or a multi-pickup route with an item over 100 lb, or more deliveries than a Prius v holds (`MaxItemsInCar`, 60) |
+| `$⇡` | pay far above the others | $/hr or $/mile over 2x the median, with at least 4 routes |
+| `↻` | start and end are the same | `Sterling, VA` and `Sterling Virginia` count as the same place |
+| `?` | missing info | a top-3 route has no fit or no heaviest item |
+
+Every alert is yellow unless `LevelFor` in `warnings.go` gives it a reason to be red: losing money (`$⇣`) and a heaviest item over 100 lb (`RedHeavyLb`). A new alert is yellow without an entry. In the selected row the symbols are just bold. Every threshold above is a variable at the top of `warnings.go`.
+
+A row shows at most 4 cells of symbols (`MaxAlertCells`). More than that shows what fits in three cells and a `…`; the lines under the table always have everything. Only the first 6 lines are listed; `v` lists them all.
+
+`D` shows only the routes that may be duplicates of another (combined with the time filter). The demo set `picr/testdata/alerts-demo.json` has an example of every alert, some on the same route; copy it into the saved-sets folder and open it with `o`.
 
 ## Filters
 
-`f` asks for the longest route time to show, in the same format as the Time field (`1h:30m`, `5 39`, `90m`). Only routes strictly shorter than that are listed; the rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set.
+`f` asks for the longest route time to show, in the same format as the Time field (`1h:30m`, `5 39`, `90m`). Only routes strictly shorter than that are listed; the rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set. `D` is a second filter: only the routes that may be duplicates of another (see Alerts).
 
 ## Saved sets
 
