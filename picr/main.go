@@ -4,6 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -17,8 +19,18 @@ func main() {
 		// An error leaves storeDir empty, which disables saving with a message in the TUI.
 		storeDir, _ = DefaultStoreDir()
 	}
-	if _, err := tea.NewProgram(newModel(Store{Dir: storeDir})).Run(); err != nil {
+	m := newModel(Store{Dir: storeDir})
+	exe, _ := os.Executable()
+	m.noCtrlP = devInVSCode(os.Getenv("TERM_PROGRAM"), exe)
+	if _, err := tea.NewProgram(m).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// devInVSCode is true when picr was started with go run from VS Code's terminal,
+// which keeps Ctrl+P for its own file picker: the palette is then only on ":".
+// A go run binary is built under a temporary go-build directory.
+func devInVSCode(termProgram, exe string) bool {
+	return termProgram == "vscode" && strings.Contains(filepath.ToSlash(exe), "/go-build")
 }

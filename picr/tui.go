@@ -124,6 +124,7 @@ type model struct {
 	nameInput     textinput.Model
 	paletteInput  textinput.Model
 	paletteSel    int
+	noCtrlP       bool // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
 	paletteReturn mode // mode to go back to when the palette closes
 	filterInput   textinput.Model
 	openNames     []string
@@ -325,7 +326,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key.String() == "ctrl+c" {
 		return m, tea.Quit
 	}
-	if key.String() == "ctrl+p" && (m.mode == modeForm || m.mode == modeCommand) {
+	if key.String() == "ctrl+p" && !m.noCtrlP && (m.mode == modeForm || m.mode == modeCommand) {
 		return m, m.beginPalette()
 	}
 	switch m.mode {
@@ -1005,6 +1006,14 @@ const (
 )
 
 // footer is two lines: the prompt or hotkeys, then more hotkeys.
+// paletteKeys names the keys that open the command palette in command mode.
+func (m model) paletteKeys() string {
+	if m.noCtrlP {
+		return ":"
+	}
+	return ": or Ctrl+P"
+}
+
 func (m model) footer() string {
 	two := func(a, b string) string { return dimStyle.Render(a) + "\n" + dimStyle.Render(b) }
 	switch m.mode {
@@ -1017,8 +1026,12 @@ func (m model) footer() string {
 	case modeCosts:
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+R defaults  Esc cancel")
 	case modeCommand:
-		return two("↑↓ select  e edit  d delete  a add  s/S sort  f filter  : or Ctrl+P all commands",
+		return two("↑↓ select  e edit  d delete  a add  s/S sort  f filter  "+m.paletteKeys()+" all commands",
 			"g costs  x basis  r route  w save  W save as  o open  N new  ? help  q quit")
+	}
+	if m.noCtrlP {
+		return two("Tab/↓ next field  Shift+Tab/↑ back  Enter add (once past Deliveries)",
+			"Esc commands, then : for the command palette  ? help  Ctrl+C quit")
 	}
 	return two("Tab/↓ next field  Shift+Tab/↑ back  Enter add (once past Deliveries)",
 		"Esc commands  Ctrl+P command palette  ? help  Ctrl+C quit")
@@ -1385,8 +1398,8 @@ Esc switches to command mode (a or Enter goes back to the form):
   A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-unseenWidth) + ` and a ⁺ and digit: how many
   alerts are left out (see them all below). Red alerts come first, so one is always shown
   ↑ ↓    move the highlight; the form at the top shows that route's details
-  :      the command palette (also Ctrl+P, in the form too): type part of a command's
-         name, ↑ ↓ to choose, Enter to run it. Every command here is in it
+  :      the command palette (also Ctrl+P, in the form too, except under go run in VS Code, which keeps
+         it): type part of a command's name, ↑ ↓ to choose, Enter to run it. Every command here is in it
   b      hide or show the "How the net pay is worked out" lines (also hidden on a short terminal)
   v      list every alert description under the table (otherwise the first few and
          those about the selected row, which are set in bold)

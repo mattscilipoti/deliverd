@@ -120,3 +120,37 @@ func TestEveryPaletteCommandIsAKeyCommandsKnow(t *testing.T) {
 		}
 	}
 }
+
+func TestDevModeInVSCodeLeavesCtrlPToVSCode(t *testing.T) {
+	for _, c := range []struct {
+		term, exe string
+		want      bool
+	}{
+		{"vscode", "/tmp/go-build123/b001/exe/picr", true},
+		{"vscode", "/home/me/bin/picr", false},
+		{"xterm", "/tmp/go-build123/b001/exe/picr", false},
+		{"", "", false},
+	} {
+		if got := devInVSCode(c.term, c.exe); got != c.want {
+			t.Errorf("devInVSCode(%q, %q) = %v, want %v", c.term, c.exe, got, c.want)
+		}
+	}
+	m := newModel(Store{})
+	m.noCtrlP = true
+	m.mode = modeForm
+	if m = ctrl(m, tea.KeyCtrlP); m.mode == modePalette {
+		t.Error("Ctrl+P should do nothing with noCtrlP")
+	}
+	m.enterCommandMode()
+	if m = typeInto(m, ":"); m.mode != modePalette {
+		t.Error(": should still open the palette")
+	}
+	m = press(m, tea.KeyEsc)
+	if f := m.footer(); strings.Contains(f, "Ctrl+P") || !strings.Contains(f, ": all commands") {
+		t.Errorf("the footer should offer only the colon:\n%s", f)
+	}
+	m.mode = modeForm
+	if f := m.footer(); strings.Contains(f, "Ctrl+P") || !strings.Contains(f, "then : for the command palette") {
+		t.Errorf("the form footer should say how to reach the palette:\n%s", f)
+	}
+}
