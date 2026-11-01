@@ -141,8 +141,8 @@ func TestTravelFilledFromHomeThenFromHere(t *testing.T) {
 	m.travel = ft
 	m.settings.HomeCity, m.settings.HomeZip = "Glen Burnie, MD", "21061"
 	m.routes = []Route{
-		{Pay: 40, Miles: 20, Duration: time.Hour, Deliveries: 2, Start: "Baltimore, MD", End: "York, PA"},
-		{Pay: 40, Miles: 20, Duration: time.Hour, Deliveries: 2, Start: "Baltimore, MD", TravelMiles: 3}, // typed: left alone
+		{Pay: 40, Miles: 20, Duration: time.Hour, Deliveries: 2, Origin: "Baltimore, MD", Destination: "York, PA"},
+		{Pay: 40, Miles: 20, Duration: time.Hour, Deliveries: 2, Origin: "Baltimore, MD", TravelMiles: 3}, // typed: left alone
 	}
 	m = run(m, m.estimateTravel())
 	if r := m.routes[0]; r.TravelMiles != 10 || r.TravelTime != 10*time.Minute || r.TravelFrom != "Glen Burnie, MD 21061" {
@@ -185,7 +185,7 @@ func TestTravelFailureIsReportedOnceAndLeavesRouteAlone(t *testing.T) {
 	m := newModel(Store{})
 	m.travel = ft
 	m.settings.HomeCity = "Glen Burnie, MD"
-	m.routes = []Route{{Pay: 40, Miles: 20, Duration: time.Hour, Deliveries: 2, Start: "Baltimore, MD"}}
+	m.routes = []Route{{Pay: 40, Miles: 20, Duration: time.Hour, Deliveries: 2, Origin: "Baltimore, MD"}}
 	m = run(m, m.estimateTravel())
 	if m.routes[0].TravelMiles != 0 || !strings.Contains(m.status, "Travel to Baltimore") {
 		t.Errorf("route = %+v, status = %q", m.routes[0], m.status)
@@ -289,7 +289,7 @@ func TestTravelRateLimitedRetriesLater(t *testing.T) {
 	m := newModel(Store{})
 	m.settings.HomeCity = "Glen Burnie, MD"
 	m.travel = rateLimitedTravel{until: time.Now().Add(time.Minute)}
-	m.routes = []Route{{Pay: 40, Miles: 20, Duration: time.Hour, Deliveries: 2, Start: "Baltimore, MD"}}
+	m.routes = []Route{{Pay: 40, Miles: 20, Duration: time.Hour, Deliveries: 2, Origin: "Baltimore, MD"}}
 	cmd := m.estimateTravel()
 	msg := cmd().(travelMsg)
 	retry := m.applyTravel(msg)

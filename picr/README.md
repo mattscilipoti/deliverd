@@ -25,12 +25,12 @@ Press `?` for the key list and field formats. The help is cut to the terminal's 
 | Deliveries | whole number, 1 or more |
 | Fit | optional: `easy`, `tight` or `no` (does not fit), or just `e` / `t` / `n` |
 | Multi-pickup | optional: `y` or `n` |
-| Start, End | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so |
+| Origin, Destination | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so |
 | Items | optional; how many items there are (more than the deliveries if some stops have several) |
 | Heaviest lb | optional; flagged as heavy from 50 lb |
 | Total lb | optional; the weight of everything |
 | Max dim in | optional; the longest side of the largest item, in inches |
-| Travel mi, Travel time | optional; the extra miles and time to get to the start (and back, if you count it), on top of the route's own. Time is entered like the Time field |
+| Travel mi, Travel time | optional; the extra miles and time to get to the origin (and back, if you count it), on top of the route's own. Time is entered like the Time field |
 
 The form is two columns of seven fields, filled down the first and then down the second (Tab goes in that order), with a hint in each empty field. Labels are dim, joined to their values by dim dot leaders. A small dim ring (˚) after a label marks a required field, and a dim legend under the form names the four. Pay, miles, time and deliveries are required. **Net and Net/hr count the travel**: the cost covers the route's miles plus the travel miles, and the net is spread over the route's time plus the travel time. The $/hr, $/mile and $/delivery columns stay the route's own. Tab moves between fields; Enter moves on, and adds the route once you are past Deliveries.
 
@@ -42,7 +42,7 @@ In the form, `?` in an empty field (or `F1`) opens help.
 
 ## Net pay and costs
 
-Each route shows **Net Pay** (pay minus the cost of driving its miles, travel to the start included) and **Net/hr** (spread over the route's time plus the travel time). `g` opens the costs screen to set the vehicle's mpg, the gas price per gallon, the IRS mileage rate and a wear allowance. `x` cycles what net pay subtracts, in this order:
+Each route shows **Net Pay** (pay minus the cost of driving its miles, travel to the origin included) and **Net/hr** (spread over the route's time plus the travel time). `g` opens the costs screen to set the vehicle's mpg, the gas price per gallon, the IRS mileage rate and a wear allowance. `x` cycles what net pay subtracts, in this order:
 
 1. **Estimate** (the default): gas plus wear. Wear is a per-mile allowance for maintenance, repairs, tires and a hybrid battery reserve. It leaves out insurance and registration (the same whichever route you take) and depreciation.
 2. **IRS rate**: miles × the IRS business rate. The rate already includes fuel, so gas is not added on top. This is the figure for a standard mileage deduction; it is not an estimate of what the car costs you.
@@ -64,7 +64,7 @@ The gas price and IRS rate change, so update them on the costs screen. picr does
 
 ## The Route column
 
-Routes are shown start first, but the destination matters more, so the start is dim and short and the destination keeps the room. Spaces are removed so more fits. `r` switches between two layouts:
+Routes are shown origin first, but the destination matters more, so the origin is dim and short and the destination keeps the room. Spaces are removed so more fits. `r` switches between two layouts:
 
 | Layout | Example (Sterling, VA to Fort George G. Meade, MD) |
 |---|---|
@@ -72,14 +72,14 @@ Routes are shown start first, but the destination matters more, so the start is 
 | no spaces | `Sterling,VA→FortGeorgeG.Meade` |
 
 - Your **home state** is left out, at either end; any other state is shown as a two-letter code after a comma. Set the home state on the costs screen (`g`); it defaults to `MD`. Full state names (`Virginia`) and `D.C.` are converted, so `Sterling, Virginia` and `Sterling VA` both give `VA`.
-- The start's initials are one letter per word (`Glen Burnie` is `GB`), up to 8 cells with the state and arrow.
+- The origin's initials are one letter per word (`Glen Burnie` is `GB`), up to 8 cells with the state and arrow.
 - A destination too long for the column is cut at the city, and an ellipsis takes the place of the comma so its state is kept: `DullesInternationalA…VA`. With no state to show (your home state, or none given) it just ends in an ellipsis.
-- A route with only a start shows `S,VA→`, one with only a destination shows `→FortMeade`, and one with neither shows `Route N`.
+- A route with only an origin shows `S,VA→`, one with only a destination shows `→FortMeade`, and one with neither shows `Route N`.
 - The home state can't be read from the terminal, so it is a setting rather than detected.
 
 ## The selected route
 
-In command mode the form at the top, the same one that adds and edits a route, shows the highlighted route: every field is filled in with its values (pay, miles, time, deliveries, fit, pickups, start, end and the optional details) and follows the highlight as you go up and down the table. It is only a display; `e` edits that route in the form, and `a`, `i` or Enter goes back to the blank form for a new route.
+In command mode the form at the top, the same one that adds and edits a route, shows the highlighted route: every field is filled in with its values (pay, miles, time, deliveries, fit, pickups, origin, destination and the optional details) and follows the highlight as you go up and down the table. It is only a display; `e` edits that route in the form, and `a`, `i` or Enter goes back to the blank form for a new route.
 
 ## The highlighted row
 
@@ -134,7 +134,7 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 | `⇅` | outside the norm | a route is far above or below the rest in miles, time or deliveries: more than 1.5 middle-half widths beyond the middle half (`DeviationFence` in `norm.go`), with at least 4 routes (`DeviationMinRoutes`). The money columns are left to the two `$` alerts. The line names the columns with their value and the typical (median) one |
 | `⇢` | travel eats the pay | the travel leaves less than 70% (`TravelWarnKept`) of the route's hourly pay or pay per mile: yellow under 70%, **red under 50%** (`TravelBadKept`). A 60-minute route with 40 minutes of travel keeps 60% |
 | `☍` (red) | details that cannot be true | the heaviest item is more than the total weight. It is the same barbell as the heavy flag but always red, since something has to change; a row can show both |
-| `↻` | start and end are the same | `Sterling, VA` and `Sterling Virginia` count as the same place |
+| `↻` | origin and destination are the same | `Sterling, VA` and `Sterling Virginia` count as the same place |
 | `?` | missing info | a top-3 route has no fit or no heaviest item |
 
 Every alert is yellow unless `LevelFor` in `warnings.go` gives it a reason to be gold (pay far above the others: too much money to be true, so check it) or red: net pay under $10 an hour (the `$`, which includes losing money), a heaviest item over 100 lb (`RedHeavyLb`), travel that leaves under half the pay (`⇢`), and weights that cannot be true (the red `☍`). A new alert is yellow without an entry. In the selected row the symbols are just bold. Every threshold above is a variable at the top of `warnings.go`.

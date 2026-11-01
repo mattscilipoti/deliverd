@@ -33,8 +33,8 @@ func (m *model) saveTo(name string) error {
 		return err
 	}
 	for i := range m.routes {
-		m.routes[i].Start = WithHomeState(m.routes[i].Start, m.settings.HomeState)
-		m.routes[i].End = WithHomeState(m.routes[i].End, m.settings.HomeState)
+		m.routes[i].Origin = WithHomeState(m.routes[i].Origin, m.settings.HomeState)
+		m.routes[i].Destination = WithHomeState(m.routes[i].Destination, m.settings.HomeState)
 	}
 	if err := m.store.Save(name, m.routes); err != nil {
 		return fmt.Errorf("couldn't save %q: %w", name, err)

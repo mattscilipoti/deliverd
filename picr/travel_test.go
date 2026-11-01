@@ -4,6 +4,7 @@ package main
 
 import (
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -78,7 +79,7 @@ func TestSavedSetsWithBadOptionalValuesAreRejected(t *testing.T) {
 }
 
 func TestTheOptionalDetailsSurviveSavingAndOldSetsStillLoad(t *testing.T) {
-	want := Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4, Fit: FitTight, Start: "A", End: "B",
+	want := Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4, Fit: FitTight, Origin: "A", Destination: "B",
 		Items: 12, HeaviestLb: 45, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelTime: 65 * time.Minute}
 	s := Store{Dir: filepath.Join(t.TempDir(), "sets")}
 	if err := s.Save("trip", []Route{want}); err != nil {
@@ -107,5 +108,43 @@ func TestTheOptionalDetailsSurviveSavingAndOldSetsStillLoad(t *testing.T) {
 	old.Items = 7
 	if got := old.ItemCount(); got != 7 {
 		t.Errorf("ItemCount with a count given is that count, got %d", got)
+	}
+}
+
+func TestSetsWithTheOldStartAndEndKeysLoadAndAreSavedWithTheNewOnes(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"name":"old","routes":[
+	  {"pay":40,"miles":20,"duration":3600000000000,"deliveries":2,"start":"Bowie, MD","end":"Reston, VA"},
+	  {"pay":40,"miles":20,"duration":3600000000000,"deliveries":2,"start":"Old, MD","origin":"New, MD","destination":"Dest, MD","end":"Older, MD"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "old.json"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := Store{Dir: dir}
+	routes, err := st.Load("old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if routes[0].Origin != "Bowie, MD" || routes[0].Destination != "Reston, VA" {
+		t.Errorf("old keys: %+v", routes[0])
+	}
+	if routes[1].Origin != "New, MD" || routes[1].Destination != "Dest, MD" {
+		t.Errorf("the new keys should win over the old ones: %+v", routes[1])
+	}
+	if err := st.Save("old", routes); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "old.json"))
+	for _, want := range []string{`"origin": "Bowie, MD"`, `"destination": "Reston, VA"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("saved file is missing %s:\n%s", want, data)
+		}
+	}
+	for _, gone := range []string{`"start"`, `"end"`} {
+		if strings.Contains(string(data), gone) {
+			t.Errorf("saved file still has %s:\n%s", gone, data)
+		}
+	}
+	if again, err := st.Load("old"); err != nil || again[0] != routes[0] {
+		t.Errorf("reload = %+v, %v", again, err)
 	}
 }

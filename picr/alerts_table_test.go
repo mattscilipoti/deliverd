@@ -80,7 +80,7 @@ func TestRowAlignmentWithTheAlertColumnAndManyRoutes(t *testing.T) {
 	m.settings = Settings{}
 	for i := 0; i < 12; i++ { // two digits; the first two are a pair
 		r := dup(100+float64(i)*20, 5+float64(i), time.Duration(60+i*7)*time.Minute, 1+i%3)
-		r.Start, r.End = "A", "B"
+		r.Origin, r.Destination = "A", "B"
 		m.routes = append(m.routes, r)
 	}
 	m.routes[1] = m.routes[0]
@@ -304,7 +304,7 @@ func TestTheTableCutsAFullRowAndTheLinesHaveTheRest(t *testing.T) {
 	m.settings = DefaultSettings()
 	r := clean(dup(4, 90, 15*time.Minute, 14)) // speed, loses money, pace, plus the next two
 	r.Fit, r.HeaviestLb, r.MultiPickup = FitEasy, 150, true
-	r.Start, r.End = "Arlington, VA", "Arlington Virginia"
+	r.Origin, r.Destination = "Arlington, VA", "Arlington Virginia"
 	m.routes = []Route{r}
 	m.alertsAll = true
 	table := m.table()
@@ -389,7 +389,7 @@ func TestFitAndPickupColumnGrowsAndShrinks(t *testing.T) {
 		m.routes = routes
 		return tableLines(m.table())[2]
 	}
-	bare := func() Route { r := dup(40, 12.3, 70*time.Minute, 3); r.Start, r.End = "A", "B"; return r }
+	bare := func() Route { r := dup(40, 12.3, 70*time.Minute, 3); r.Origin, r.Destination = "A", "B"; return r }
 	withFit, withPickup := bare(), bare()
 	withFit.Fit = FitEasy
 	withPickup.MultiPickup = true

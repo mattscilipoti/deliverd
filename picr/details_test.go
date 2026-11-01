@@ -14,13 +14,13 @@ import (
 	"github.com/muesli/termenv"
 )
 
-func TestTheOptionalFieldsFollowTheEndInTheRequestedOrder(t *testing.T) {
+func TestTheOptionalFieldsFollowTheDestinationInTheRequestedOrder(t *testing.T) {
 	// Items, then Heaviest lb straight after it, then the rest.
 	order := []struct {
 		field int
 		label string
 	}{
-		{fEnd, "End"}, {fItems, "Items"}, {fHeaviest, "Heaviest lb"}, {fTotalLb, "Total lb"},
+		{fDestination, "Destination"}, {fItems, "Items"}, {fHeaviest, "Heaviest lb"}, {fTotalLb, "Total lb"},
 		{fMaxDim, "Max dim in"}, {fTravelMiles, "Travel mi"}, {fTravelTime, "Travel time"},
 	}
 	for i, o := range order {
@@ -99,7 +99,7 @@ func TestBadOptionalFieldsAreRejectedWithAMessage(t *testing.T) {
 }
 
 func TestTheOptionalFieldsRoundTripThroughTheFormAndASavedSet(t *testing.T) {
-	want := Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4, Fit: FitTight, Start: "A, VA", End: "B, MD",
+	want := Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4, Fit: FitTight, Origin: "A, VA", Destination: "B, MD",
 		Items: 12, HeaviestLb: 45, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelTime: 65 * time.Minute}
 	m := newModel(Store{})
 	m.loadForm(want)
@@ -357,7 +357,7 @@ func TestTheFormTakesTheNewFieldsAndAddsTheRoute(t *testing.T) {
 // netRoute is a one-hour, ten-mile route netting about netPerHour an hour on the default costs.
 func netRoute(netPerHour float64) Route {
 	s := DefaultSettings()
-	return Route{Pay: netPerHour + s.Cost(10), Miles: 10, Duration: time.Hour, Deliveries: 2, Start: "A", End: "B", Fit: FitEasy, HeaviestLb: 5}
+	return Route{Pay: netPerHour + s.Cost(10), Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "A", Destination: "B", Fit: FitEasy, HeaviestLb: 5}
 }
 
 func lowNetWarning(r Route, s Settings) (Warning, bool) {
@@ -459,7 +459,7 @@ func TestTheNetPerHourThresholdsAreVariables(t *testing.T) {
 func routeNetting(netPerHour, miles float64, mins int) Route {
 	s := DefaultSettings()
 	d := time.Duration(mins) * time.Minute
-	return Route{Pay: netPerHour*d.Hours() + s.Cost(miles), Miles: miles, Duration: d, Deliveries: 2, Start: "A", End: "B", Fit: FitEasy, HeaviestLb: 5}
+	return Route{Pay: netPerHour*d.Hours() + s.Cost(miles), Miles: miles, Duration: d, Deliveries: 2, Origin: "A", Destination: "B", Fit: FitEasy, HeaviestLb: 5}
 }
 
 func TestTheNetPerHourCellIsColouredWithTheSymbol(t *testing.T) {

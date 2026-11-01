@@ -107,7 +107,7 @@ func TestStoreRoundTrip(t *testing.T) {
 	if names, err := s.List(); err != nil || names != nil {
 		t.Fatalf("missing dir: %v, %v", names, err)
 	}
-	want := []Route{{Pay: 45.5, Miles: 12, Duration: 75 * time.Minute, Deliveries: 3, Fit: FitTight, MultiPickup: true, Start: "X", HeaviestLb: 70}}
+	want := []Route{{Pay: 45.5, Miles: 12, Duration: 75 * time.Minute, Deliveries: 3, Fit: FitTight, MultiPickup: true, Origin: "X", HeaviestLb: 70}}
 	if err := s.Save("friday", want); err != nil {
 		t.Fatal(err)
 	}
@@ -1092,12 +1092,12 @@ func TestMultiPickupMarkIsOneCellAndAligned(t *testing.T) {
 
 func TestRouteModesFitTheirWidthAndAlign(t *testing.T) {
 	cases := []Route{
-		{Start: "Bethesda Metro Center Garage", End: "Dulles International Airport"},
-		{Start: "A", End: "B"},
-		{Start: "Only a start that is quite long indeed"},
-		{End: "Only an end that is quite long indeed"},
+		{Origin: "Bethesda Metro Center Garage", Destination: "Dulles International Airport"},
+		{Origin: "A", Destination: "B"},
+		{Origin: "Only a start that is quite long indeed"},
+		{Destination: "Only an end that is quite long indeed"},
 		{},
-		{Start: "東京駅の北口", End: "羽田空港第三ターミナル"}, // double-width characters
+		{Origin: "東京駅の北口", Destination: "羽田空港第三ターミナル"}, // double-width characters
 	}
 	for rm := routeMode(0); rm < numRouteModes; rm++ {
 		m := newModel(Store{})
@@ -1140,12 +1140,12 @@ func TestStartLabel(t *testing.T) {
 		{"Fort Meade, D.C.", "MD", "FM,DC→"},
 		{"  ", "MD", "?→"},
 	} {
-		got := StartLabel(c.start, c.home)
+		got := OriginLabel(c.start, c.home)
 		if got != c.want {
-			t.Errorf("StartLabel(%q, %q) = %q, want %q", c.start, c.home, got, c.want)
+			t.Errorf("OriginLabel(%q, %q) = %q, want %q", c.start, c.home, got, c.want)
 		}
-		if runewidth.StringWidth(got) > maxStartCells {
-			t.Errorf("%q is %d cells, over %d", got, runewidth.StringWidth(got), maxStartCells)
+		if runewidth.StringWidth(got) > maxOriginCells {
+			t.Errorf("%q is %d cells, over %d", got, runewidth.StringWidth(got), maxOriginCells)
 		}
 	}
 }
@@ -1239,7 +1239,7 @@ func TestInitialsLayoutIsTheDefault(t *testing.T) {
 	if m := newModel(Store{}); m.routeMode != routeInitials {
 		t.Errorf("default layout = %v, want initials", m.routeMode)
 	}
-	segs := routeSegments(Route{Start: "Sterling, VA", End: "Fort George G. Meade, MD"}, 1, routeInitials, "MD")
+	segs := routeSegments(Route{Origin: "Sterling, VA", Destination: "Fort George G. Meade, MD"}, 1, routeInitials, "MD")
 	if len(segs) != 2 || segs[0].text != "S,VA→" || !segs[0].dim || segs[1].text != "FortGeorgeG.Meade" || segs[1].dim {
 		t.Fatalf("segments = %+v: want S,VA→ then FortGeorgeG.Meade (no spaces, no home state, punctuation kept)", segs)
 	}
@@ -1249,32 +1249,32 @@ func TestInitialsLayoutRules(t *testing.T) {
 	seg := func(r Route, rm routeMode, home string) []segment { return routeSegments(r, 1, rm, home) }
 
 	// The home state is dropped at either end; any other state is a two-letter code.
-	got := seg(Route{Start: "Glen Burnie, Maryland", End: "Rockville, Virginia"}, routeInitials, "MD")
+	got := seg(Route{Origin: "Glen Burnie, Maryland", Destination: "Rockville, Virginia"}, routeInitials, "MD")
 	if got[0].text != "GB→" || got[1].text != "Rockville,VA" {
 		t.Errorf("home MD: %+v", got)
 	}
-	if got := seg(Route{Start: "Glen Burnie, MD", End: "Rockville, MD"}, routeInitials, "VA"); got[0].text != "GB,MD→" || got[1].text != "Rockville,MD" {
+	if got := seg(Route{Origin: "Glen Burnie, MD", Destination: "Rockville, MD"}, routeInitials, "VA"); got[0].text != "GB,MD→" || got[1].text != "Rockville,MD" {
 		t.Errorf("home VA: %+v", got)
 	}
-	if got := seg(Route{Start: "Glen Burnie, MD", End: "Rockville, MD"}, routeInitials, ""); got[0].text != "GB,MD→" || got[1].text != "Rockville,MD" {
+	if got := seg(Route{Origin: "Glen Burnie, MD", Destination: "Rockville, MD"}, routeInitials, ""); got[0].text != "GB,MD→" || got[1].text != "Rockville,MD" {
 		t.Errorf("no home state shows every state: %+v", got)
 	}
 	// No spaces anywhere in the places, and nothing between the arrow and the destination.
-	for _, sg := range seg(Route{Start: "Mount Rainier", End: "Dulles International Airport"}, routeInitials, "MD") {
+	for _, sg := range seg(Route{Origin: "Mount Rainier", Destination: "Dulles International Airport"}, routeInitials, "MD") {
 		if strings.Contains(sg.text, " ") {
 			t.Errorf("segment %q has a space", sg.text)
 		}
 	}
 	// A long destination is clipped, never the start, and the row fits the column.
-	long := seg(Route{Start: "Sterling, VA", End: "Dulles International Airport, Virginia"}, routeInitials, "MD")
+	long := seg(Route{Origin: "Sterling, VA", Destination: "Dulles International Airport, Virginia"}, routeInitials, "MD")
 	if long[0].text != "S,VA→" || !strings.HasSuffix(long[1].text, "…VA") || segmentsWidth(long) > routeInitials.Width() {
 		t.Errorf("long: %+v (%d cells)", long, segmentsWidth(long))
 	}
 	// A route with one end, or neither.
-	if got := seg(Route{Start: "Sterling, VA"}, routeInitials, "MD"); len(got) != 1 || got[0].text != "S,VA→" || !got[0].dim {
+	if got := seg(Route{Origin: "Sterling, VA"}, routeInitials, "MD"); len(got) != 1 || got[0].text != "S,VA→" || !got[0].dim {
 		t.Errorf("start only: %+v", got)
 	}
-	if got := seg(Route{End: "Fort Meade, Maryland"}, routeInitials, "MD"); len(got) != 1 || got[0].text != "→FortMeade" {
+	if got := seg(Route{Destination: "Fort Meade, Maryland"}, routeInitials, "MD"); len(got) != 1 || got[0].text != "→FortMeade" {
 		t.Errorf("end only: %+v", got)
 	}
 	if got := seg(Route{}, routeInitials, "MD"); got[0].text != "Route 1" {
@@ -1283,7 +1283,7 @@ func TestInitialsLayoutRules(t *testing.T) {
 }
 
 func TestSpacelessLayoutKeepsTheWholeStart(t *testing.T) {
-	segs := routeSegments(Route{Start: "Sterling, VA", End: "Fort George G. Meade, MD"}, 1, routeSpaceless, "MD")
+	segs := routeSegments(Route{Origin: "Sterling, VA", Destination: "Fort George G. Meade, MD"}, 1, routeSpaceless, "MD")
 	if len(segs) != 2 || segs[0].text != "Sterling,VA→" || !segs[0].dim || segs[1].text != "FortGeorgeG.Meade" || segs[1].dim {
 		t.Fatalf("segments = %+v", segs)
 	}
@@ -1291,13 +1291,13 @@ func TestSpacelessLayoutKeepsTheWholeStart(t *testing.T) {
 		t.Errorf("%d cells, over the %d-cell column", segmentsWidth(segs), routeSpaceless.Width())
 	}
 	// Same rules as the initials layout for the home state.
-	if got := routeSegments(Route{Start: "Glen Burnie, MD", End: "Bowie, Maryland"}, 1, routeSpaceless, "MD"); got[0].text != "GlenBurnie→" || got[1].text != "Bowie" {
+	if got := routeSegments(Route{Origin: "Glen Burnie, MD", Destination: "Bowie, Maryland"}, 1, routeSpaceless, "MD"); got[0].text != "GlenBurnie→" || got[1].text != "Bowie" {
 		t.Errorf("home MD: %+v", got)
 	}
-	if got := routeSegments(Route{Start: "Glen Burnie, MD", End: "Bowie, Maryland"}, 1, routeSpaceless, "VA"); got[0].text != "GlenBurnie,MD→" || got[1].text != "Bowie,MD" {
+	if got := routeSegments(Route{Origin: "Glen Burnie, MD", Destination: "Bowie, Maryland"}, 1, routeSpaceless, "VA"); got[0].text != "GlenBurnie,MD→" || got[1].text != "Bowie,MD" {
 		t.Errorf("home VA: %+v", got)
 	}
-	long := routeSegments(Route{Start: "Home", End: "A Very Long Destination Name Indeed, Virginia"}, 1, routeSpaceless, "MD")
+	long := routeSegments(Route{Origin: "Home", Destination: "A Very Long Destination Name Indeed, Virginia"}, 1, routeSpaceless, "MD")
 	if long[0].text != "Home→" || segmentsWidth(long) > routeSpaceless.Width() || !strings.HasSuffix(long[1].text, "…VA") {
 		t.Errorf("long: %+v", long)
 	}
@@ -1311,8 +1311,8 @@ func TestStartIsFaintAndDestinationIsNot(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	m.routes = []Route{
-		{Pay: 90, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "Sterling, VA", End: "Dulles"},
-		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 1, Start: "Sterling, VA", End: "Dulles"}, // not the top row, so no bold green
+		{Pay: 90, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "Sterling, VA", Destination: "Dulles"},
+		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 1, Origin: "Sterling, VA", Destination: "Dulles"}, // not the top row, so no bold green
 	}
 	for _, rm := range []routeMode{routeInitials, routeSpaceless} {
 		m.routeMode = rm
@@ -1375,8 +1375,8 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	m.routes = []Route{
-		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "Sterling, VA", End: "Fort Meade", Fit: FitEasy},
-		{Pay: 40, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "Bowie", End: "Largo", Fit: FitTight},
+		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "Sterling, VA", Destination: "Fort Meade", Fit: FitEasy},
+		{Pay: 40, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "Bowie", Destination: "Largo", Fit: FitTight},
 	}
 	longest := segmentsWidth(routeSegments(m.routes[0], 1, routeInitials, "MD")) // "S,VA→FortMeade"
 	fitCol := rankWidth(2) + longest + routeGap
@@ -1396,7 +1396,7 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 	}
 	// Short routes alone: the column shrinks further, but not below the "Route" header (with the
 	// typical-values row off, since its label is wider).
-	m.routes = []Route{{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "A", End: "B", Fit: FitEasy}}
+	m.routes = []Route{{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "A", Destination: "B", Fit: FitEasy}}
 	m.norm = normOff
 	rows = tableTop(m.table())
 	if got := []rune(rows[2])[rankWidth(1)+len("Route")+routeGap]; got != 'F' {
@@ -1433,9 +1433,9 @@ func TestManyDeliveriesAreYellowExceptWhenSelected(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	m.routes = []Route{
-		{Pay: 90, Miles: 5, Duration: time.Hour, Deliveries: 9, Start: "A", End: "B"}, // top row
-		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 8, Start: "A", End: "B"},
-		{Pay: 30, Miles: 9, Duration: time.Hour, Deliveries: 12, Start: "A", End: "B"},
+		{Pay: 90, Miles: 5, Duration: time.Hour, Deliveries: 9, Origin: "A", Destination: "B"}, // top row
+		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 8, Origin: "A", Destination: "B"},
+		{Pay: 30, Miles: 9, Duration: time.Hour, Deliveries: 12, Origin: "A", Destination: "B"},
 	}
 	// The yellow digit(s) of the Del column, padded to the column, then a reset.
 	yellow := func(row, digits string) bool { return strings.Contains(row, "\x1b[1;33m"+digits+"\x1b[0m") }
@@ -1461,8 +1461,8 @@ func TestDeliveryColumnStillAlignsWithItsHeader(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	m.routes = []Route{
-		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 12, Start: "A", End: "B"},
-		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 3, Start: "A", End: "B"},
+		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 12, Origin: "A", Destination: "B"},
+		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 3, Origin: "A", Destination: "B"},
 	}
 	rows := tableLines(m.table())
 	head := lipgloss.Width(strings.TrimSuffix(rows[2], "Notes"))

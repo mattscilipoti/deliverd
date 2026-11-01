@@ -19,8 +19,8 @@ func formView(m model) string {
 func TestTheFormShowsTheHighlightedRoute(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
 	m.routes = []Route{
-		{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2, Start: "Bowie", End: "Largo", Items: 3, HeaviestLb: 41, TravelMiles: 7},
-		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2, Start: "Towson", End: "Laurel"},
+		{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie", Destination: "Largo", Items: 3, HeaviestLb: 41, TravelMiles: 7},
+		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Towson", Destination: "Laurel"},
 	}
 	m.enterCommandMode()
 	top := formView(m)
@@ -37,7 +37,7 @@ func TestTheFormShowsTheHighlightedRoute(t *testing.T) {
 
 func TestTheFormStaysBlankForANewRoute(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
-	m.routes = []Route{{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2, Start: "Bowie"}}
+	m.routes = []Route{{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie"}}
 	m.enterCommandMode()
 	m = typeInto(m, "a")
 	if m.mode != modeForm {
@@ -102,7 +102,7 @@ func TestTheTableHasItsHeadersAndAPaddingLine(t *testing.T) {
 	if !strings.Contains(m.table(), "\nAlerts:\n") {
 		t.Errorf("the alerts should have a header:\n%s", m.table())
 	}
-	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitEasy, HeaviestLb: 5, TotalLb: 20, Items: 4, Start: "Bowie", End: "Largo"}}
+	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitEasy, HeaviestLb: 5, TotalLb: 20, Items: 4, Origin: "Bowie", Destination: "Largo"}}
 	m.settings = Settings{}
 	if strings.Contains(m.table(), "Alerts:") {
 		t.Errorf("no alerts, so no header:\n%s", m.table())
@@ -129,18 +129,18 @@ func TestWithHomeStateAddsItOnlyWhereThereIsNone(t *testing.T) {
 func TestTheHomeStateIsAddedOnEntryAndSavedWithTheSet(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
 	m.settings.HomeState = "MD"
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Start: "Bowie", End: "Reston, VA"})
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie", Destination: "Reston, VA"})
 	m.submit()
-	if len(m.routes) != 1 || m.routes[0].Start != "Bowie, MD" || m.routes[0].End != "Reston, VA" {
+	if len(m.routes) != 1 || m.routes[0].Origin != "Bowie, MD" || m.routes[0].Destination != "Reston, VA" {
 		t.Fatalf("routes = %+v, err %v", m.routes, m.err)
 	}
 	// A set opened from before the home state was added gets it when saved.
-	m.routes[0].Start = "Bowie"
+	m.routes[0].Origin = "Bowie"
 	if err := m.saveTo("monday"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := m.store.Load("monday")
-	if err != nil || got[0].Start != "Bowie, MD" || m.routes[0].Start != "Bowie, MD" {
+	if err != nil || got[0].Origin != "Bowie, MD" || m.routes[0].Origin != "Bowie, MD" {
 		t.Errorf("saved %+v, screen %+v, err %v", got, m.routes, err)
 	}
 }
@@ -149,7 +149,7 @@ func TestTheStartAndEndHintsNameTheHomeState(t *testing.T) {
 	m := newModel(Store{})
 	m.settings.HomeState = "MD"
 	if v := m.formView(); strings.Count(v, "city, ST (else MD)") != 2 {
-		t.Errorf("start and end should both hint at the home state:\n%s", v)
+		t.Errorf("origin and destination should both hint at the home state:\n%s", v)
 	}
 }
 

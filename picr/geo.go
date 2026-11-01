@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-// Road miles to a start come from OpenStreetMap data: Nominatim turns a place
+// Road miles to an origin come from OpenStreetMap data: Nominatim turns a place
 // into a point, and OSRM drives between two points. Both are free public
 // services with a policy of about one request a second, a real User-Agent and
 // light use, so every answer is cached on disk and requests are spaced out.

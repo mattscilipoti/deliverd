@@ -61,9 +61,9 @@ func TestNormTextIsTheMedianByDefault(t *testing.T) {
 
 func normRoutes() []Route {
 	return []Route{
-		{Pay: 30, Miles: 10, Duration: 60 * time.Minute, Deliveries: 1, Start: "A", End: "B", Fit: FitEasy},
-		{Pay: 60, Miles: 20, Duration: 90 * time.Minute, Deliveries: 2, Start: "A", End: "B", Fit: FitEasy},
-		{Pay: 90, Miles: 30, Duration: 120 * time.Minute, Deliveries: 6, Start: "A", End: "B", Fit: FitEasy},
+		{Pay: 30, Miles: 10, Duration: 60 * time.Minute, Deliveries: 1, Origin: "A", Destination: "B", Fit: FitEasy},
+		{Pay: 60, Miles: 20, Duration: 90 * time.Minute, Deliveries: 2, Origin: "A", Destination: "B", Fit: FitEasy},
+		{Pay: 90, Miles: 30, Duration: 120 * time.Minute, Deliveries: 6, Origin: "A", Destination: "B", Fit: FitEasy},
 	}
 }
 
@@ -130,7 +130,7 @@ func TestTheMedianIgnoresAnOddRouteWhereTheMeanDoesNot(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	for _, pay := range []float64{40, 42, 44, 46, 48, 50, 2000} { // one wild value
-		m.routes = append(m.routes, Route{Pay: pay, Miles: 10, Duration: time.Hour, Deliveries: 2, Start: "A", End: "B", Fit: FitEasy})
+		m.routes = append(m.routes, Route{Pay: pay, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "A", Destination: "B", Fit: FitEasy})
 	}
 	row := tableTop(m.table())[2]
 	if !strings.Contains(row, "$46.00") { // the median pay
@@ -253,7 +253,7 @@ func TestSideSaysWhichValuesAreFarFromTheMiddleHalf(t *testing.T) {
 func devRoutes() []Route {
 	var rs []Route
 	for _, miles := range []float64{10, 10.5, 11, 11.5, 12, 12.5, 400, 0.5} {
-		rs = append(rs, Route{Pay: 40, Miles: miles, Duration: time.Hour, Deliveries: 2, Start: "A", End: "B", Fit: FitEasy})
+		rs = append(rs, Route{Pay: 40, Miles: miles, Duration: time.Hour, Deliveries: 2, Origin: "A", Destination: "B", Fit: FitEasy})
 	}
 	return rs
 }

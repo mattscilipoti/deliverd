@@ -21,7 +21,7 @@ import (
 // clean gives a route its fit and heaviest item so it draws no "missing info" alert.
 
 func clean(r Route) Route {
-	r.Fit, r.HeaviestLb, r.Start, r.End = FitEasy, 20, "A", "B"
+	r.Fit, r.HeaviestLb, r.Origin, r.Destination = FitEasy, 20, "A", "B"
 	return r
 }
 
@@ -193,15 +193,15 @@ func TestEachCheckFiresAndStaysQuietOtherwise(t *testing.T) {
 			return r
 		}(), AlertFit, false},
 		{"easy fit, 80 lb", func() Route { r := clean(dup(48, 14, 90*time.Minute, 4)); r.HeaviestLb = 80; return r }(), AlertFit, false},
-		{"same start and end", func() Route { r := ok; r.Start, r.End = "Sterling, VA", "Sterling Virginia"; return r }(), AlertLoop, true},
-		{"different start and end", ok, AlertLoop, false},
-		{"no start or end", func() Route { r := ok; r.Start, r.End = "", ""; return r }(), AlertLoop, false},
+		{"same origin and destination", func() Route { r := ok; r.Origin, r.Destination = "Sterling, VA", "Sterling Virginia"; return r }(), AlertLoop, true},
+		{"different origin and destination", ok, AlertLoop, false},
+		{"no start or end", func() Route { r := ok; r.Origin, r.Destination = "", ""; return r }(), AlertLoop, false},
 	}
 	for _, c := range cases {
 		// Alone, then among three ordinary routes (so the outlier median has company, and nothing else interferes).
 		peers := []Route{clean(dup(48, 14, 90*time.Minute, 4)), clean(dup(36, 11, 60*time.Minute, 3)), clean(dup(42, 9, 75*time.Minute, 5))}
 		for i := range peers {
-			peers[i].End = fmt.Sprint("peer", i)
+			peers[i].Destination = fmt.Sprint("peer", i)
 		}
 		got := anyRow(kindsOf(append([]Route{c.route}, peers...), s), c.kind)
 		if got != c.expect {
@@ -266,7 +266,7 @@ func TestMissingInfoOnlyOnTopRoutes(t *testing.T) {
 func TestSeveralAlertsOnOneRowShowInKindOrder(t *testing.T) {
 	r := clean(dup(4, 90, 15*time.Minute, 14)) // 360 mph, loses money, 1 min per delivery
 	r.Fit, r.HeaviestLb, r.MultiPickup = FitEasy, 150, true
-	r.Start, r.End = "Arlington, VA", "Arlington Virginia"
+	r.Origin, r.Destination = "Arlington, VA", "Arlington Virginia"
 	ks := kindsOf([]Route{r}, DefaultSettings())[1]
 	want := []AlertKind{AlertHeavy, AlertSpeed, AlertLowNet, AlertPace, AlertMany, AlertFit, AlertLoop}
 	if len(ks) != len(want) {
@@ -409,11 +409,11 @@ func TestAlertsDemoSet(t *testing.T) {
 	order := Ranked(routes, SortNetPerHour, Filter{}, s)
 	rows := RowAlerts(Warnings(routes, order, s))
 
-	// The alerts raised on each route, by "start > end". The duplicate pair shares one
+	// The alerts raised on each route, by "origin > destination". The duplicate pair shares one
 	// name, so its two rows' alerts are gathered together.
 	got := map[string][]AlertKind{}
 	for p, i := range order {
-		key := routes[i].Start + " > " + routes[i].End
+		key := routes[i].Origin + " > " + routes[i].Destination
 		got[key] = append(got[key], rows[p+1]...)
 	}
 	want := map[string][]AlertKind{
@@ -725,7 +725,7 @@ func TestOutsideTheNormLeavesTheMoneyColumnsToTheDollarAlerts(t *testing.T) {
 	// Pay all over the place, everything else alike: ⇅ says nothing, because money has its own symbols.
 	var routes []Route
 	for _, pay := range []float64{40, 42, 44, 46, 48, 50, 900, 1} {
-		routes = append(routes, Route{Pay: pay, Miles: 10, Duration: time.Hour, Deliveries: 2, Start: "A", End: "B", Fit: FitEasy, HeaviestLb: 5})
+		routes = append(routes, Route{Pay: pay, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "A", Destination: "B", Fit: FitEasy, HeaviestLb: 5})
 	}
 	kinds := kindsOf(routes, s)
 	if anyRow(kinds, AlertDeviation) {

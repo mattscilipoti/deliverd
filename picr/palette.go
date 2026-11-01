@@ -36,7 +36,7 @@ var paletteCommands = []paletteCommand{
 	{"Net pay basis: next (estimate, IRS rate, gas only)", "x", false},
 	{"Edit the costs (mpg, gas, IRS rate, wear, home)", "g", false},
 	{"Fetch this week's gas price from the EIA", "p", false},
-	{"I'm at the highlighted route's end: measure travel from there", "l", true},
+	{"I'm at the highlighted route's destination: measure travel from there", "l", true},
 	{"I'm home: measure travel from home", "L", false},
 	{"Save the set", "w", false},
 	{"Save the set as…", "W", false},

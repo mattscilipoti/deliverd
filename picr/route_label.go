@@ -1,4 +1,4 @@
-// Short labels for a route's start and end (initials, home state left out) and how the Route
+// Short labels for a route's origin and destination (initials, home state left out) and how the Route
 // column fits them into a width.
 
 package main
@@ -11,13 +11,13 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-// routeMode is how the Route column is laid out. The start is the less
-// important end, so it is dim and short; the destination gets the room first.
+// routeMode is how the Route column is laid out. The origin is the less
+// important of the two, so it is dim and short; the destination gets the room first.
 // The r key switches between the two.
 type routeMode int
 
 const (
-	routeInitials  routeMode = iota // "S,VA→FortGeorgeG.Meade": the start's initials, then the end without spaces
+	routeInitials  routeMode = iota // "S,VA→FortGeorgeG.Meade": the origin's initials, then the destination without spaces
 	routeSpaceless                  // "Sterling,VA→FortGeorgeG.Meade": both places without spaces
 	numRouteModes
 )
@@ -31,12 +31,12 @@ func (rm routeMode) Width() int {
 	return [...]int{24, 32}[rm]
 }
 
-// DefaultHomeState is the state left out of a start's initials label. A
+// DefaultHomeState is the state left out of an origin's initials label. A
 // terminal can't tell where it is, so the home state is a setting (costs screen).
 const DefaultHomeState = "MD"
 
-// maxStartCells caps the start's label ("BMCG,VA→"), so the destination keeps the room.
-const maxStartCells = 8
+// maxOriginCells caps the origin's label ("BMCG,VA→"), so the destination keeps the room.
+const maxOriginCells = 8
 
 // segment is a piece of the route text; dim pieces are drawn faint.
 type segment struct {
@@ -54,10 +54,10 @@ func clip(s string, w int) string {
 // abbrev is the first w cells of s with no ellipsis, for a deliberate short form.
 func abbrev(s string, w int) string { return runewidth.Truncate(s, w, "") }
 
-// StartLabel is a start's first initials, then its state if that isn't home,
+// OriginLabel is an origin's first initials, then its state if that isn't home,
 // then an arrow, with no spaces: "Glen Burnie, MD" is "GB→" at home in MD, and
 // "Sterling, VA" is "S,VA→". States are always the two-letter code.
-func StartLabel(start, home string) string {
+func OriginLabel(start, home string) string {
 	place, state := splitState(start)
 	var initials string
 	for _, w := range strings.FieldsFunc(place, func(r rune) bool { return unicode.IsSpace(r) || r == '-' || r == ',' }) {
@@ -75,7 +75,7 @@ func StartLabel(start, home string) string {
 	if state != "" && !strings.EqualFold(state, home) {
 		suffix = "," + state
 	}
-	return abbrev(initials, maxStartCells-runewidth.StringWidth(suffix)-1) + suffix + "→"
+	return abbrev(initials, maxOriginCells-runewidth.StringWidth(suffix)-1) + suffix + "→"
 }
 
 // compact is a place without spaces and with its state as ",ST" unless that is
@@ -116,14 +116,14 @@ func compactClipped(s, home string, w int) string {
 // lose their spaces and their home state; other states are two-letter codes.
 func routeSegments(r Route, n int, rm routeMode, home string) []segment {
 	w := rm.Width()
-	start, end := strings.TrimSpace(r.Start), strings.TrimSpace(r.End)
+	start, end := strings.TrimSpace(r.Origin), strings.TrimSpace(r.Destination)
 	if start == "" && end == "" {
 		return []segment{{fmt.Sprintf("Route %d", n), false}}
 	}
 	if start == "" {
 		return []segment{{"→" + compactClipped(end, home, w-1), false}}
 	}
-	label := StartLabel(start, home)
+	label := OriginLabel(start, home)
 	if rm == routeSpaceless {
 		label = compact(start, home) + "→"
 	}

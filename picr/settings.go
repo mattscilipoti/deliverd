@@ -95,7 +95,7 @@ type Settings struct {
 	GasPerGal   float64   `json:"gasPerGal"`          // USD
 	IRSPerMile  float64   `json:"irsPerMile"`         // USD
 	WearPerMile float64   `json:"wearPerMile"`        // USD: maintenance, repairs, tires, battery
-	HomeState   string    `json:"homeState"`          // two letters; the state left out of a start's initials
+	HomeState   string    `json:"homeState"`          // two letters; the state left out of an origin's initials
 	HomeCity    string    `json:"homeCity,omitempty"` // "Glen Burnie, MD": where the first trip of a day starts from
 	HomeZip     string    `json:"homeZip,omitempty"`  // five digits; the smaller of the city and the ZIP is used
 	Basis       CostBasis `json:"basis"`

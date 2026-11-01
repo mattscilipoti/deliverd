@@ -72,7 +72,7 @@ const (
 	AlertDeviation                     // far above or below the rest of the routes in some column
 	AlertTravel                        // travel takes a big share of the hourly or per-mile pay
 	AlertInconsistent                  // details that cannot all be true (the heaviest item outweighs the total)
-	AlertLoop                          // start and end are the same place
+	AlertLoop                          // origin and destination are the same place
 	AlertMissing                       // a top route with no fit or heaviest item
 	numAlertKinds
 )
@@ -90,7 +90,7 @@ func (k AlertKind) Symbol() string {
 
 func (k AlertKind) String() string {
 	return [...]string{"heavy item", "possible duplicate", "implausible speed", "low net pay", "too few minutes per delivery", "many deliveries",
-		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "start and end are the same", "missing info on a top route"}[k]
+		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "origin and destination are the same", "missing info on a top route"}[k]
 }
 
 // An AlertLevel is how an alert is drawn. Every alert is yellow (worth a look)
@@ -410,8 +410,8 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if parts := deviations(cols, stats, r); len(parts) > 0 {
 			add(AlertDeviation, p, "is outside the norm: "+strings.Join(parts, ", ")+".")
 		}
-		if samePlace(r.Start, r.End) {
-			add(AlertLoop, p, fmt.Sprintf("starts and ends at %s: a round trip?", displayPlace(r.Start)))
+		if samePlace(r.Origin, r.Destination) {
+			add(AlertLoop, p, fmt.Sprintf("starts and ends at %s: a round trip?", displayPlace(r.Origin)))
 		}
 		if top[p] {
 			var missing []string

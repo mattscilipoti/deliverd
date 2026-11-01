@@ -40,8 +40,8 @@ const (
 	fDeliveries
 	fFit
 	fPickups
-	fStart
-	fEnd
+	fOrigin
+	fDestination
 	fItems
 	fHeaviest
 	fTotalLb
@@ -99,7 +99,7 @@ func (m *model) setPrompts() {
 }
 
 var fieldLabels = [numFields]string{
-	"Pay $", "Miles", "Time", "Deliveries", "Fit", "Multi-pickup", "Start", "End",
+	"Pay $", "Miles", "Time", "Deliveries", "Fit", "Multi-pickup", "Origin", "Destination",
 	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel time",
 }
 
@@ -163,13 +163,13 @@ type model struct {
 	hideBreakdown bool // the net pay working is collapsed to its title (b)
 
 	gas        GasPrices       // looks up the weekly gas price; nil turns that off
-	travel     Travel          // looks up road miles to a start; nil turns that off
-	here       string          // where you are, as the end of the last route taken; "" is home
+	travel     Travel          // looks up road miles to an origin; nil turns that off
+	here       string          // where you are, as the destination of the last route taken; "" is home
 	homeKey    string          // the home city and ZIP last looked up on the costs screen
 	homeRes    Resolution      // what they looked up as
 	homeReport bool            // report the home lookup on the status line when it lands
 	homeBusy   bool            // the lookup is still out
-	asked      map[string]bool // travel lookups sent (in flight, done or failed), by origin and start
+	asked      map[string]bool // travel lookups sent (in flight, done or failed), by where from and origin
 }
 
 func routesKey(routes []Route) string { return fmt.Sprint(routes) }
@@ -275,7 +275,7 @@ func (m model) parseForm() (Route, error) {
 	if r.MultiPickup, err = ParseBool(v(fPickups), "multi-pickup"); err != nil {
 		return r, err
 	}
-	r.Start, r.End = WithHomeState(v(fStart), m.settings.HomeState), WithHomeState(v(fEnd), m.settings.HomeState)
+	r.Origin, r.Destination = WithHomeState(v(fOrigin), m.settings.HomeState), WithHomeState(v(fDestination), m.settings.HomeState)
 	if v(fItems) != "" {
 		n, err := strconv.Atoi(v(fItems))
 		if err != nil || n < 1 {
@@ -315,8 +315,8 @@ func (m *model) loadForm(r Route) {
 	set(fDeliveries, strconv.Itoa(r.Deliveries))
 	set(fFit, r.Fit.String())
 	set(fPickups, map[bool]string{true: "y", false: ""}[r.MultiPickup])
-	set(fStart, r.Start)
-	set(fEnd, r.End)
+	set(fOrigin, r.Origin)
+	set(fDestination, r.Destination)
 	// The optional ones are blank when not given.
 	opt := func(field int, f float64) {
 		set(field, "")
@@ -346,10 +346,10 @@ func (m *model) submit() {
 	}
 	m.err = nil
 	if m.editing >= 0 {
-		if old := m.routes[m.editing]; old.TravelFrom != "" && r.Start == old.Start && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime {
+		if old := m.routes[m.editing]; old.TravelFrom != "" && r.Origin == old.Origin && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime {
 			r.TravelFrom = old.TravelFrom // still the looked-up number
-		} else if old.TravelFrom != "" && r.Start != old.Start && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime {
-			r.TravelMiles, r.TravelTime = 0, 0 // the old start's number; look it up again
+		} else if old.TravelFrom != "" && r.Origin != old.Origin && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime {
+			r.TravelMiles, r.TravelTime = 0, 0 // the old origin's number; look it up again
 		}
 		m.routes[m.editing] = r
 		m.status = "updated"
@@ -567,7 +567,7 @@ func (m model) formView() string {
 		// The width counts the prompt for a placeholder but not for a value, so allow for both.
 		ins[i].Width = 13 + 1 + 20
 		ins[i].Placeholder = strings.TrimSuffix(ins[i].Placeholder, " (optional)")
-		if (i == fStart || i == fEnd) && m.settings.HomeState != "" {
+		if (i == fOrigin || i == fDestination) && m.settings.HomeState != "" {
 			ins[i].Placeholder = "city, ST (else " + m.settings.HomeState + ")"
 		}
 	}
@@ -943,11 +943,11 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "l":
 		if len(order) > 0 {
-			if end := m.routes[order[m.sel]].End; end != "" {
+			if end := m.routes[order[m.sel]].Destination; end != "" {
 				m.setHere(end)
 				m.status = info("You are at " + end + ": travel is measured from there (L for home)")
 			} else {
-				m.err = errors.New("that route has no end to be at")
+				m.err = errors.New("that route has no destination to be at")
 			}
 		}
 	case "L":
@@ -1516,9 +1516,9 @@ The rest is optional and shows up as notes when you compare.
   Items          how many (optional); Heaviest lb comes next, flagged heavy from 50 lb
   Total lb       the weight of everything (optional)
   Max dim in     the longest side of the largest item, inches (optional)
-  Travel mi/time getting to the start, on top of the route (optional). Left blank, it is looked
+  Travel mi/time getting to the origin, on top of the route (optional). Left blank, it is looked
                  up as road miles on OpenStreetMap from home (set on the costs screen, g) or from where
-                 you are (l, in command mode, takes the highlighted route's end; L goes home). A looked-up
+                 you are (l, in command mode, takes the highlighted route's destination; L goes home). A looked-up
                  number shows as ~12mi in the notes; type one to replace it.
 
 Net is pay minus the driving cost for the route's miles and its travel miles, and Net/hr
@@ -1537,7 +1537,7 @@ Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
   s, S   change the ranking forward or back, in the order of the table's columns: net $/hr (the
-         start), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
+         first), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
          An arrow marks the ranked column: ▼ biggest first, ▲ smallest first
          (miles, time and deliveries put the fewest or shortest first)
   Two columns sit side by side between Route and Net/hr, each only as wide as it needs:
@@ -1556,7 +1556,7 @@ Esc switches to command mode (a or Enter goes back to the form):
     ⇅ outside the norm: far above or below the rest in miles, time or deliveries
     ☍ (red) details that cannot be true: the heaviest item outweighs the total
     ⋮ many deliveries (over ` + fmt.Sprint(ManyDeliveries) + `)    ⇢ travel leaves under ` + fmt.Sprintf("%.0f%%", TravelWarnKept*100) + ` of the pay (red under ` + fmt.Sprintf("%.0f%%", TravelBadKept*100) + `)
-    ↻ start and end are the same     ? a top route with no fit or heaviest item
+    ↻ origin and destination are the same     ? a top route with no fit or heaviest item
   A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-unseenWidth) + ` and a ⁺ and digit: how many
   alerts are left out (see them all below). Red alerts come first, so one is always shown
   ↑ ↓    move the highlight; the form at the top shows that route's details
@@ -1572,7 +1572,7 @@ Esc switches to command mode (a or Enter goes back to the form):
   ¹ ² ³  a gray superscript after a value ranks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes in that column
          (fewest or shortest for miles, time, deliveries), whatever the ranking
          is. A route that doesn't fit is never ranked.
-  r      switch the Route column between the start as initials (S,VA→FortGeorgeG.Meade)
+  r      switch the Route column between the origin as initials (S,VA→FortGeorgeG.Meade)
          and both places in full without spaces (Sterling,VA→FortGeorgeG.Meade).
          Your home state (the g screen) is left out; any other state is two letters
   g      costs: vehicle mpg, gas price, the IRS mileage rate and a wear allowance

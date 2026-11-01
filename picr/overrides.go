@@ -138,6 +138,6 @@ func markSetByHand(old, next *Settings, now time.Time) {
 // Home state, home city and home ZIP, in that order.
 var homePurposes = [3]string{
 	"fills in bare starts, short labels, EIA gas region",
-	"origin for road miles; sent to OpenStreetMap",
-	"origin for road miles; looked up offline",
+	"where travel starts; sent to OpenStreetMap",
+	"where travel starts; looked up offline",
 }

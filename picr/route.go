@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -71,8 +72,8 @@ type Route struct {
 	Deliveries  int           `json:"deliveries"`
 	Fit         Fit           `json:"fit,omitempty"`
 	MultiPickup bool          `json:"multiPickup,omitempty"`
-	Start       string        `json:"start,omitempty"`
-	End         string        `json:"end,omitempty"`
+	Origin      string        `json:"origin,omitempty"` // older sets call these "start" and "end": see UnmarshalJSON
+	Destination string        `json:"destination,omitempty"`
 	// Optional details; zero means not given.
 	Items       int           `json:"items,omitempty"`       // how many items, which can be more than the deliveries
 	HeaviestLb  float64       `json:"heaviestLb,omitempty"`  // the heaviest one
@@ -81,8 +82,30 @@ type Route struct {
 	TravelMiles float64       `json:"travelMiles,omitempty"` // getting there (and back, if you count it) on top of Miles
 	TravelTime  time.Duration `json:"travelTime,omitempty"`  // the same, in time, on top of Duration
 	// TravelFrom is set when the two travel numbers were looked up (road miles from
-	// this place to Start) rather than typed; they are then redone if the place changes.
+	// this place to Origin) rather than typed; they are then redone if the place changes.
 	TravelFrom string `json:"travelFrom,omitempty"`
+}
+
+// UnmarshalJSON reads a route, taking the origin and destination from the keys "start" and "end"
+// that saved sets used to have when "origin" and "destination" are not there. Saving always writes
+// the new keys, so a set is converted the next time it is saved. Once no old sets are left, delete this.
+func (r *Route) UnmarshalJSON(data []byte) error {
+	type plain Route // no methods, so decoding it does not come back here
+	old := struct {
+		*plain
+		Start string `json:"start"`
+		End   string `json:"end"`
+	}{plain: (*plain)(r)}
+	if err := json.Unmarshal(data, &old); err != nil {
+		return err
+	}
+	if r.Origin == "" {
+		r.Origin = old.Start
+	}
+	if r.Destination == "" {
+		r.Destination = old.End
+	}
+	return nil
 }
 
 // TotalMiles and TotalTime count the travel to the start as well as the route itself;

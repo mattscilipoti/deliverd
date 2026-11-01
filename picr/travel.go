@@ -1,4 +1,4 @@
-// Wires the geo lookup into the TUI: picks the origin (home or where you are), fills blank travel
+// Wires the geo lookup into the TUI: picks where you travel from (home or where you are), fills blank travel
 // miles and time in the background, and shows the home lookup on the costs screen and, once the
 // costs are saved, on the status line.
 
@@ -20,16 +20,16 @@ const travelTimeout = 30 * time.Second
 // retryMsg wakes the model once a service's wait is over, so it asks again.
 type retryMsg struct{}
 
-// travelMsg is one finished lookup of the drive from origin to a start.
+// travelMsg is one finished lookup of the drive from where you are to a route's origin.
 type travelMsg struct {
-	origin, start string
-	leg           Leg
-	err           error
+	from, to string
+	leg      Leg
+	err      error
 }
 
-// origin is where the next trip starts from: the end of the route taken last
+// travelFrom is where the next trip starts from: the destination of the route taken last
 // (here), or else home. ok is false when neither is known.
-func (m model) origin() (pl Place, ok bool) {
+func (m model) travelFrom() (pl Place, ok bool) {
 	if m.here != "" {
 		return Place{City: m.here}, true
 	}
@@ -38,71 +38,71 @@ func (m model) origin() (pl Place, ok bool) {
 }
 
 // travelKey names a lookup so one is never sent twice at once.
-func travelKey(origin, start string) string { return origin + " > " + start }
+func travelKey(from, to string) string { return from + " > " + to }
 
 // wantsTravel is true for a route whose travel is blank, or was looked up from
-// somewhere other than origin; a route with travel typed in is left alone.
-func wantsTravel(r Route, origin string) bool {
-	if r.Start == "" {
+// somewhere other than where you are now; a route with travel typed in is left alone.
+func wantsTravel(r Route, from string) bool {
+	if r.Origin == "" {
 		return false
 	}
 	if r.TravelFrom != "" {
-		return r.TravelFrom != origin
+		return r.TravelFrom != from
 	}
 	return r.TravelMiles == 0 && r.TravelTime == 0
 }
 
-// estimateTravel starts a lookup for each start that needs one. It is called
+// estimateTravel starts a lookup for each origin that needs one. It is called
 // after every key, so it must be cheap and must not repeat a lookup in flight
 // or one that already failed.
 func (m *model) estimateTravel() tea.Cmd {
 	if m.travel == nil {
 		return nil
 	}
-	from, ok := m.origin()
+	from, ok := m.travelFrom()
 	if !ok {
 		return nil
 	}
-	origin := from.String()
+	here := from.String()
 	var cmds []tea.Cmd
 	for _, r := range m.routes {
-		key := travelKey(origin, r.Start)
-		if !wantsTravel(r, origin) || m.asked[key] {
+		key := travelKey(here, r.Origin)
+		if !wantsTravel(r, here) || m.asked[key] {
 			continue
 		}
 		m.asked[key] = true
-		start, travel := r.Start, m.travel
+		to, travel := r.Origin, m.travel
 		cmds = append(cmds, func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), travelTimeout)
 			defer cancel()
-			leg, err := travel.Drive(ctx, from, Place{City: start})
-			return travelMsg{origin: origin, start: start, leg: leg, err: err}
+			leg, err := travel.Drive(ctx, from, Place{City: to})
+			return travelMsg{from: here, to: to, leg: leg, err: err}
 		})
 	}
 	return tea.Batch(cmds...)
 }
 
 // applyTravel files a finished lookup into the routes that wanted it, unless
-// the origin has moved on since it was sent.
+// where you are has moved on since it was sent.
 func (m *model) applyTravel(msg travelMsg) tea.Cmd {
-	if cur, ok := m.origin(); !ok || cur.String() != msg.origin {
+	if cur, ok := m.travelFrom(); !ok || cur.String() != msg.from {
 		return nil
 	}
 	if msg.err != nil {
-		m.status = info(fmt.Sprintf("Travel to %s: %v", msg.start, msg.err))
+		m.status = info(fmt.Sprintf("Travel to %s: %v", msg.to, msg.err))
 		var rl *RateLimitedError
 		if errors.As(msg.err, &rl) {
-			delete(m.asked, travelKey(msg.origin, msg.start)) // ask again when the wait is over
+			delete(m.asked, travelKey(msg.from, msg.to)) // ask again when the wait is over
 			return tea.Tick(time.Until(rl.Until)+time.Second, func(time.Time) tea.Msg { return retryMsg{} })
 		}
 		return nil
 	}
 	for i, r := range m.routes {
-		if r.Start == msg.start && wantsTravel(r, msg.origin) {
-			m.routes[i].TravelMiles, m.routes[i].TravelTime, m.routes[i].TravelFrom = msg.leg.Miles, msg.leg.Time, msg.origin
+		if r.Origin == msg.to && wantsTravel(r, msg.from) {
+			m.routes[i].TravelMiles, m.routes[i].TravelTime, m.routes[i].TravelFrom = msg.leg.Miles, msg.leg.Time, msg.from
 		}
 	}
-	m.status = info(fmt.Sprintf("Travel to %s: %.1f mi from %s", msg.start, msg.leg.Miles, msg.origin))
+	m.status = info(fmt.Sprintf("Travel to %s: %.1f mi from %s", msg.to, msg.leg.Miles, msg.from))
 	return nil
 }
 
