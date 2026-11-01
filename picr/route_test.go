@@ -709,7 +709,7 @@ func TestHeaderColumnsAndSortArrow(t *testing.T) {
 	header := func() string { return tableLines(m.table())[2] }
 
 	h := header()
-	order := []string{"Net/hr", "$/hr", "Pay", "Net ", "Miles", "Time", "Del", "$/mi", "$/del"}
+	order := []string{"Net/hr", "Rte/hr", "$/hr", "Net Pay", "Pay ", "Miles", "Time", "Del", "$/mi", "$/del"}
 	last := -1
 	for _, c := range order {
 		i := strings.Index(h, c)
@@ -731,7 +731,7 @@ func TestHeaderColumnsAndSortArrow(t *testing.T) {
 func TestSortCycleFollowsColumns(t *testing.T) {
 	m := newModel(Store{})
 	m = press(m, tea.KeyEsc)
-	want := []SortKey{SortNetPerHour, SortPerHour, SortPay, SortNet, SortMiles, SortDuration,
+	want := []SortKey{SortNetPerHour, SortPerHour, SortNet, SortPay, SortMiles, SortDuration,
 		SortDeliveries, SortPerMile, SortPerDelivery, SortNetPerHour}
 	if m.sort != want[0] {
 		t.Fatalf("starts on %v", m.sort)
@@ -756,7 +756,7 @@ func TestNetPerHourFollowedByPerHour(t *testing.T) {
 			dollars = append(dollars, strings.TrimRight(f, "¹²³⁴⁵⁶⁷⁸⁹"))
 		}
 	}
-	if len(dollars) < 4 || dollars[0] != money(m.settings.NetPerHour(m.routes[0])) || dollars[1] != "$26" || dollars[2] != "$30" || dollars[3] != "$60" {
+	if len(dollars) < 5 || dollars[0] != money(m.settings.NetPerHour(m.routes[0])) || dollars[1] != "$26" || dollars[2] != "$30" || dollars[4] != "$60" {
 		t.Errorf("dollar columns = %v, want net/hr, $/hr, pay", dollars)
 	}
 }

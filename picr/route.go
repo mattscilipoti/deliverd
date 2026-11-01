@@ -228,8 +228,8 @@ type SortKey int
 const (
 	SortNetPerHour SortKey = iota
 	SortPerHour
-	SortPay
 	SortNet
+	SortPay
 	SortMiles
 	SortDuration
 	SortDeliveries
@@ -242,7 +242,7 @@ const (
 const DefaultSort = SortNetPerHour
 
 func (k SortKey) String() string {
-	return [...]string{"net $/hr", "$/hr", "total pay", "net pay",
+	return [...]string{"net $/hr", "$/hr", "net pay", "total pay",
 		"miles (fewest first)", "duration (shortest first)", "deliveries (fewest first)",
 		"$/mile", "$/delivery"}[k]
 }
