@@ -28,7 +28,7 @@ Press `?` for the key list and field formats.
 | Max dim in | optional; the longest side of the largest item, in inches |
 | Travel mi, Travel time | optional; the extra miles and time to get to the start (and back, if you count it), on top of the route's own. Time is entered like the Time field |
 
-The form is two columns of seven fields, filled down the first and then down the second (Tab goes in that order), with a hint in each empty field. Labels are dim, joined to their values by dim dot leaders. A small dim ring (˚) after a label marks a required field, and a legend under the form says so. Pay, miles, time and deliveries are required. **Net and Net/hr count the travel**: the cost covers the route's miles plus the travel miles, and the net is spread over the route's time plus the travel time. The $/hr, $/mile and $/delivery columns stay the route's own. Tab moves between fields; Enter moves on, and adds the route once you are past Deliveries.
+The form is two columns of seven fields, filled down the first and then down the second (Tab goes in that order), with a hint in each empty field. Labels are dim, joined to their values by dim dot leaders. A small dim ring (˚) after a label marks a required field, and a dim legend under the form names the four. Pay, miles, time and deliveries are required. **Net and Net/hr count the travel**: the cost covers the route's miles plus the travel miles, and the net is spread over the route's time plus the travel time. The $/hr, $/mile and $/delivery columns stay the route's own. Tab moves between fields; Enter moves on, and adds the route once you are past Deliveries.
 
 ## Keys
 

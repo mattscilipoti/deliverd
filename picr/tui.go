@@ -843,7 +843,7 @@ func (m model) View() string {
 		return b.String()
 	}
 	b.WriteString(m.formView())
-	b.WriteString(dimStyle.Render("  "+RequiredMark+" required") + "\n")
+	b.WriteString(dimStyle.Render("  Pay, Miles, Time and Deliveries are required ("+RequiredMark+"); the rest are optional") + "\n")
 	switch {
 	case m.err != nil:
 		b.WriteString("\n" + badStyle.Render(m.err.Error()) + "\n")
