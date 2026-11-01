@@ -335,6 +335,8 @@ type Explainer interface {
 func (g *Geo) Explain(ctx context.Context, pl Place) Resolution {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, travelTimeout)
+	defer cancel()
 	g.load()
 	res := g.resolve(ctx, pl)
 	g.save()
@@ -374,6 +376,8 @@ func (r Resolution) point() (Point, error) {
 func (g *Geo) Drive(ctx context.Context, from, to Place) (Leg, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, travelTimeout) // from when it has its turn, not from when it asked
+	defer cancel()
 	g.load()
 	key := strings.ToLower(from.String() + " > " + to.String())
 	if l, ok := g.Legs[key]; ok {

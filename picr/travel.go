@@ -14,8 +14,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// travelTimeout bounds one lookup: two geocodes and a route, spaced a second apart.
-const travelTimeout = 30 * time.Second
+// travelTimeout bounds one lookup once it has its turn: two geocodes and a route, spaced a
+// second apart. Lookups queue behind each other, so the clock must not run while one waits.
+var travelTimeout = 30 * time.Second
 
 // retryMsg wakes the model once a service's wait is over, so it asks again.
 type retryMsg struct{}
@@ -71,36 +72,71 @@ func (m *model) estimateTravel() tea.Cmd {
 			continue
 		}
 		m.asked[key] = true
+		m.travelBusy++
 		to, travel := r.Origin, m.travel
 		cmds = append(cmds, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), travelTimeout)
-			defer cancel()
-			leg, err := travel.Drive(ctx, from, Place{City: to})
+			leg, err := travel.Drive(context.Background(), from, Place{City: to}) // Drive times itself, from its turn
 			return travelMsg{from: here, to: to, leg: leg, err: err}
 		})
 	}
 	return tea.Batch(cmds...)
 }
 
+// travelRetries is how many times a lookup that timed out is tried again before it is given up on.
+var travelRetries = 3
+
+// travelRetryAfter is the pause before a timed-out lookup is tried again.
+var travelRetryAfter = 20 * time.Second
+
+// travelErr says a lookup's error in words, "timed out" for a deadline.
+func travelErr(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timed out"
+	}
+	return err.Error()
+}
+
 // applyTravel files a finished lookup into the routes that wanted it, unless
-// where you are has moved on since it was sent.
+// where you are has moved on since it was sent. A lookup that timed out or was
+// refused is tried again later; the rest are counted in the batch for finishTravel.
 func (m *model) applyTravel(msg travelMsg) tea.Cmd {
+	m.travelBusy = max(m.travelBusy-1, 0)
 	if cur, ok := m.travelFrom(); !ok || cur.String() != msg.from {
 		return nil
 	}
+	key := travelKey(msg.from, msg.to)
 	if msg.err != nil {
-		m.status = info(fmt.Sprintf("Travel to %s: %v", msg.to, msg.err))
 		var rl *RateLimitedError
-		if errors.As(msg.err, &rl) {
-			delete(m.asked, travelKey(msg.from, msg.to)) // ask again when the wait is over
+		switch {
+		case errors.As(msg.err, &rl):
+			m.status = info(fmt.Sprintf("Travel to %s: %v", msg.to, msg.err))
+			delete(m.asked, key) // ask again when the wait is over
+			m.travelWaiting++
 			return tea.Tick(time.Until(rl.Until)+time.Second, func(time.Time) tea.Msg { return retryMsg{} })
+		case errors.Is(msg.err, context.DeadlineExceeded) && m.travelTries[key] < travelRetries:
+			m.travelTries[key]++
+			m.status = info(fmt.Sprintf("Travel to %s timed out; trying again (%d of %d)", msg.to, m.travelTries[key], travelRetries))
+			delete(m.asked, key)
+			m.travelWaiting++
+			return tea.Tick(travelRetryAfter, func(time.Time) tea.Msg { return retryMsg{} })
 		}
+		m.status = info(fmt.Sprintf("Travel to %s: %s", msg.to, travelErr(msg.err)))
+		m.batch.failed = append(m.batch.failed, fmt.Sprintf("%s (%s)", msg.to, travelErr(msg.err)))
 		return nil
 	}
+	m.batch.found++
 	for i, r := range m.routes {
 		if r.Origin == msg.to && wantsTravel(r, msg.from) {
 			m.routes[i].TravelMiles, m.routes[i].TravelTime, m.routes[i].TravelFrom = msg.leg.Miles, msg.leg.Time, msg.from
+			m.batch.filled++
+			if m.batch.sets == nil {
+				m.batch.sets = map[string]bool{}
+			}
+			m.batch.sets[r.Set] = true // "" when not viewing all the sets
 		}
+	}
+	if m.viewAll {
+		m.savedKey = routesKey(m.routes) // a lookup is not something you did: quitting shouldn't ask about it
 	}
 	m.status = info(fmt.Sprintf("Travel to %s: %.1f mi from %s", msg.to, msg.leg.Miles, msg.from))
 	return nil
@@ -150,9 +186,7 @@ func (m *model) startHomeLookup(pl Place) tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), travelTimeout)
-		defer cancel()
-		return homeMsg{key: key, res: ex.Explain(ctx, pl)}
+		return homeMsg{key: key, res: ex.Explain(context.Background(), pl)} // Explain times itself, from its turn
 	}
 }
 

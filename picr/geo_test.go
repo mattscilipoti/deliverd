@@ -191,7 +191,7 @@ func TestTravelFailureIsReportedOnceAndLeavesRouteAlone(t *testing.T) {
 	m.settings.HomeCity = "Glen Burnie, MD"
 	m.routes = []Route{{Pay: 40, Miles: 20, Duration: time.Hour, Deliveries: 2, Origin: "Baltimore, MD"}}
 	m = run(m, m.estimateTravel())
-	if m.routes[0].TravelMiles != 0 || !strings.Contains(m.status, "Travel to Baltimore") {
+	if m.routes[0].TravelMiles != 0 || !strings.Contains(m.status, "couldn't find 1: Baltimore") {
 		t.Errorf("route = %+v, status = %q", m.routes[0], m.status)
 	}
 	if cmd := m.estimateTravel(); cmd != nil || len(ft.calls) != 1 {

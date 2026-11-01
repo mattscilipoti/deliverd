@@ -180,6 +180,8 @@ Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is ins
 
 Blank travel miles are looked up as road miles on OpenStreetMap (Nominatim for places, OSRM for the drive), from home or from where you are (`l` / `L`). Answers are cached in `.geo.json` beside the saved sets, and requests are spaced and backed off to respect the services' limits.
 
+Lookups queue one behind another (about three seconds each for a new place), so each one's 30-second limit starts when it gets its turn, not when it was asked; one that still times out is tried again after 20 seconds, up to 3 times, before it is given up on. When every lookup is finished a summary goes on the status line: how many places were looked up, how many routes were filled in and in which sets, and which places couldn't be found and why. If that travel can be kept in a file, it asks whether to save it (`y`): into the open set, or, when all the sets are shown together (`O`), into each set that got some, changing nothing else in the files. The question waits for the command mode so it never interrupts typing in the form, and lookups made while all the sets are shown never count as unsaved changes.
+
 Home can be a city, a ZIP, or both; the smaller area is used (shown on the costs screen, `g`, and summarised on the status line after saving; each result says whether it was found offline, from the Census table or the cache, or needed the network). ZIPs are looked up **offline** from the Census Bureau's 2025 ZCTA Gazetteer (`data/zcta.csv.gz`, 33,791 ZIPs with centre and land area). To refresh it, download the new Gazetteer ZCTA file and run `python3 -I data/build_zcta.py <file>.txt data/zcta.csv.gz`. A ZIP missing from the table falls back to Nominatim.
 
 ## Gas price from the EIA

@@ -154,7 +154,12 @@ type model struct {
 	goneInput     textinput.Model
 	goneRoute     int // the route (index into routes) being marked gone
 	paletteSel    int
-	viewAll       bool         // every saved set is shown together, read-only
+	viewAll       bool // every saved set is shown together, read-only
+	travelBusy    int  // travel lookups in flight
+	travelWaiting int  // retries of lookups that timed out or were refused, not yet sent again
+	travelTries   map[string]int
+	batch         travelBatch  // what the lookups since the last summary found
+	offer         *travelOffer // a question about saving what they found, waiting for the command mode
 	stash         *routesStash // the routes to come back to from viewAll
 	noCtrlP       bool         // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
 	paletteReturn mode         // mode to go back to when the palette closes
@@ -186,7 +191,7 @@ func routesKey(routes []Route) string { return fmt.Sprint(routes) }
 func (m model) dirty() bool { return routesKey(m.routes) != m.savedKey }
 
 func newModel(store Store) model {
-	m := model{store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}}
+	m := model{store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}, travelTries: map[string]int{}}
 	m.nameInput = textinput.New()
 	m.nameInput.Prompt = "Name: "
 	m.nameInput.CharLimit = 60
@@ -437,14 +442,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if tm, ok := msg.(travelMsg); ok {
 		retry := m.applyTravel(tm)
-		return m, tea.Batch(retry, m.estimateTravel())
+		more := m.estimateTravel()
+		m.finishTravel()
+		return m, tea.Batch(retry, more)
 	}
 	if _, ok := msg.(retryMsg); ok {
-		return m, m.estimateTravel()
+		m.travelWaiting = max(m.travelWaiting-1, 0)
+		more := m.estimateTravel()
+		m.finishTravel()
+		return m, more
 	}
 	next, cmd := m.update(msg)
 	if nm, ok := next.(model); ok {
-		return nm, tea.Batch(cmd, nm.estimateTravel(), nm.lookupHome())
+		more := nm.estimateTravel()
+		nm.askTravelSave()
+		return nm, tea.Batch(cmd, more, nm.lookupHome())
 	}
 	return next, cmd
 }
