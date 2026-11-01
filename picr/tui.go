@@ -54,7 +54,8 @@ const fieldRequired = fDeliveries + 1
 // Unicode has no superscript asterisk, so this small high ring stands in.
 const RequiredMark = "˚"
 
-// setPrompts gives each field its label, padded to 13 cells, with a dim mark for a required one.
+// setPrompts gives each field its label, padded to 13 cells: the label dim, then
+// the ring if the field is required, then dim dot leaders out to the value.
 func (m *model) setPrompts() {
 	for i := range m.inputs {
 		label, mark := fieldLabels[i], ""
@@ -63,7 +64,11 @@ func (m *model) setPrompts() {
 			mark = dimStyle.Render(RequiredMark)
 			used += runewidth.StringWidth(RequiredMark)
 		}
-		m.inputs[i].Prompt = label + mark + strings.Repeat(" ", 13-used)
+		pad := strings.Repeat(" ", 13-used)
+		if 13-used >= 2 {
+			pad = " " + dimStyle.Render(strings.Repeat("·", 13-used-1))
+		}
+		m.inputs[i].Prompt = dimStyle.Render(label) + mark + pad
 	}
 }
 
