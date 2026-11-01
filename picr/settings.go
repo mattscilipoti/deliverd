@@ -88,6 +88,12 @@ type Settings struct {
 	HomeCity    string    `json:"homeCity,omitempty"` // "Glen Burnie, MD": where the first trip of a day starts from
 	HomeZip     string    `json:"homeZip,omitempty"`  // five digits; the smaller of the city and the ZIP is used
 	Basis       CostBasis `json:"basis"`
+	// GasSource says where the gas price came from when it was fetched ("EIA Central Atlantic (PADD 1B),
+	// week of 2026-10-26"), and GasFetched when. GasManual is set when the price was typed on the
+	// costs screen, so the weekly refresh leaves it alone.
+	GasSource  string    `json:"gasSource,omitempty"`
+	GasFetched time.Time `json:"gasFetched,omitzero"`
+	GasManual  bool      `json:"gasManual,omitempty"`
 	// UpdatedAt is when the numbers were last saved on the costs screen. The
 	// zero value means unknown.
 	UpdatedAt time.Time `json:"updatedAt"`

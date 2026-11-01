@@ -24,6 +24,7 @@ func main() {
 	}
 	m := newModel(Store{Dir: storeDir})
 	m.travel = NewGeo(storeDir)
+	m.gas = NewEIA()
 	exe, _ := os.Executable()
 	m.noCtrlP = devInVSCode(os.Getenv("TERM_PROGRAM"), exe)
 	if _, err := tea.NewProgram(m).Run(); err != nil {

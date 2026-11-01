@@ -166,3 +166,11 @@ Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is ins
 Blank travel miles are looked up as road miles on OpenStreetMap (Nominatim for places, OSRM for the drive), from home or from where you are (`l` / `L`). Answers are cached in `.geo.json` beside the saved sets, and requests are spaced and backed off to respect the services' limits.
 
 Home can be a city, a ZIP, or both; the smaller area is used (shown on the costs screen, `g`, and summarised on the status line after saving; each result says whether it was found offline, from the Census table or the cache, or needed the network). ZIPs are looked up **offline** from the Census Bureau's 2025 ZCTA Gazetteer (`data/zcta.csv.gz`, 33,791 ZIPs with centre and land area). To refresh it, download the new Gazetteer ZCTA file and run `python3 -I data/build_zcta.py <file>.txt data/zcta.csv.gz`. A ZIP missing from the table falls back to Nominatim.
+
+## Gas price from the EIA
+
+`p` (or the palette's "Fetch this week's gas price") sets the gas price to the US Energy Information Administration's latest weekly regular-gasoline average for your home state's region (Maryland is PADD 1B, the Central Atlantic; a state with no regional price gets the national average). With a key set, picr also refreshes it at startup once a week. A price you type on the costs screen is kept: only `p` replaces it.
+
+It needs a free API key: register at <https://www.eia.gov/opendata/register.php> (the key is emailed), then set it in the environment before running picr: `export EIA_API_KEY=...`. The key is only ever sent to api.eia.gov and is removed from any error message. The client is in `eia.go`.
+
+The price is data from the U.S. Energy Information Administration (EIA), and picr names it wherever it shows it. picr is not endorsed or approved by the EIA, and it does not use the EIA logo, which is trademarked.

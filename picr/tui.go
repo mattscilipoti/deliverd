@@ -162,6 +162,7 @@ type model struct {
 	height        int  // the terminal height, once known
 	hideBreakdown bool // the net pay working is collapsed to its title (b)
 
+	gas        GasPrices       // looks up the weekly gas price; nil turns that off
 	travel     Travel          // looks up road miles to a start; nil turns that off
 	here       string          // where you are, as the end of the last route taken; "" is home
 	homeKey    string          // the home city and ZIP last looked up on the costs screen
@@ -230,7 +231,7 @@ func newCostInputs() []textinput.Model {
 	return in
 }
 
-func (m model) Init() tea.Cmd { return textinput.Blink }
+func (m model) Init() tea.Cmd { return tea.Batch(textinput.Blink, m.autoGas()) }
 
 func (m *model) setFocus(i int) tea.Cmd {
 	m.inputs[m.focus].Blur()
@@ -362,6 +363,10 @@ func (m *model) submit() {
 
 // Update handles msg, then starts any travel lookups the change made necessary.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if gm, ok := msg.(gasMsg); ok {
+		m.applyGas(gm)
+		return m, nil
+	}
 	if hm, ok := msg.(homeMsg); ok {
 		if hm.key == m.homeKey {
 			m.homeRes, m.homeBusy = hm.res, false
@@ -754,6 +759,9 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.err = err
 			return m, nil
 		}
+		if next.GasPerGal != m.settings.GasPerGal {
+			next.GasManual, next.GasSource = true, "" // typed by hand: the weekly refresh keeps off it
+		}
 		next.UpdatedAt = m.now()
 		if err := m.store.SaveSettings(next); err != nil {
 			m.err = fmt.Errorf("couldn't save costs: %w", err)
@@ -781,6 +789,9 @@ func (m model) costsView() string {
 		b.WriteString(in.View() + "\n")
 	}
 	b.WriteString(m.homeView())
+	if m.settings.GasSource != "" {
+		b.WriteString(dimStyle.Render("Gas price: "+m.settings.GasSource+", fetched "+m.settings.GasFetched.Format("2006-01-02")+". Source: "+eiaCredit+".") + "\n")
+	}
 	if m.err != nil {
 		b.WriteString("\n" + badStyle.Render(m.err.Error()) + "\n")
 	} else {
@@ -891,6 +902,13 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.status = "Net pay uses the " + m.settings.Basis.String()
 		if err := m.store.SaveSettings(m.settings); err != nil {
 			m.err = err
+		}
+	case "p":
+		if m.gas == nil {
+			m.status = info("Gas price lookup is off")
+		} else {
+			m.status = info("Looking up this week's gas price…")
+			return m, fetchGas(m.gas, m.settings.HomeState, false)
 		}
 	case "l":
 		if len(order) > 0 {
