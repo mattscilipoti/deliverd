@@ -42,6 +42,7 @@ var paletteCommands = []paletteCommand{
 	{"Save the set", "w", false},
 	{"Save the set as…", "W", false},
 	{"Open a saved set", "o", false},
+	{"Show all the saved sets together, read-only (again to go back)", "O", false},
 	{"New session (clear the routes, no set open)", "N", false},
 	{"Help", "?", false},
 	{"Quit", "q", false},

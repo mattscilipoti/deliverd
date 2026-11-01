@@ -154,8 +154,10 @@ type model struct {
 	goneInput     textinput.Model
 	goneRoute     int // the route (index into routes) being marked gone
 	paletteSel    int
-	noCtrlP       bool // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
-	paletteReturn mode // mode to go back to when the palette closes
+	viewAll       bool         // every saved set is shown together, read-only
+	stash         *routesStash // the routes to come back to from viewAll
+	noCtrlP       bool         // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
+	paletteReturn mode         // mode to go back to when the palette closes
 	filterInput   textinput.Model
 	openNames     []string
 	openSel       int
@@ -375,6 +377,10 @@ func (m *model) loadForm(r Route) {
 }
 
 func (m *model) submit() {
+	if m.viewAll {
+		m.err = errors.New("read-only while all the sets are shown: O goes back to your routes")
+		return
+	}
 	r, err := m.parseForm()
 	if err != nil {
 		m.err = err
@@ -922,6 +928,13 @@ func (m model) costsView() string {
 }
 
 func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.viewAll {
+		switch key.String() {
+		case "a", "i", "enter", "e", "d", "u", "w", "W", "N", "o":
+			m.status = "Read-only while all the sets are shown. O goes back to your routes."
+			return m, nil
+		}
+	}
 	order := Ranked(m.routes, m.sort, m.filter, m.settings)
 	switch key.String() {
 	case "up", "k":
@@ -954,6 +967,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.status = "deleted"
 		}
+	case "O":
+		return m.toggleViewAll()
 	case ":":
 		return m, m.beginPalette()
 	case "u":
@@ -1086,6 +1101,9 @@ func notes(r Route) []note {
 	}
 	if r.Fit == FitTight {
 		n = append(n, note{text: "tight"})
+	}
+	if r.Set != "" {
+		n = append(n, note{text: "in " + r.Set})
 	}
 	if r.MultiPickup {
 		n = append(n, note{text: "multi-pickup"})
@@ -1295,7 +1313,9 @@ func (m model) footer() string {
 // setLine says which saved set is open and whether it has unsaved changes.
 func (m model) setLine() string {
 	name := m.setName
-	if name == "" {
+	if m.viewAll {
+		name = "all saved sets together, read-only (O to go back)"
+	} else if name == "" {
 		name = "unsaved routes"
 	}
 	if m.dirty() && len(m.routes) > 0 {
@@ -1683,6 +1703,9 @@ Esc switches to command mode (a or Enter goes back to the form):
          time (11/2 3:45pm). It sinks to the bottom, dim apart from its alerts and
          Net/hr, and u again makes it available. Routes get the date and time they
          were added automatically
+  O      show every saved set together in the table, each route noting its set. It is
+         read-only: add, edit, delete, mark gone, save, open and new are refused
+         until O goes back to the routes you had
   b      hide or show the "How the net pay is worked out" lines (also hidden on a short terminal)
   v      list every alert description under the table (otherwise the first few and
          those about the selected row, which are set in bold)

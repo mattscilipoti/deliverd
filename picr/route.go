@@ -87,6 +87,8 @@ type Route struct {
 	TravelFrom string `json:"travelFrom,omitempty"`
 	// Created is when the route was added; zero for routes saved before it was kept.
 	Created time.Time `json:"created,omitzero"`
+	// Set is the saved set a route came from, filled in when all the sets are shown together; never saved.
+	Set string `json:"-"`
 	// GoneAt is when the route was noticed to be no longer available (taken, closed); zero while it still is.
 	GoneAt time.Time `json:"goneAt,omitzero"`
 }
