@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -84,7 +85,14 @@ type Route struct {
 	// TravelFrom is set when the two travel numbers were looked up (road miles from
 	// this place to Origin) rather than typed; they are then redone if the place changes.
 	TravelFrom string `json:"travelFrom,omitempty"`
+	// Created is when the route was added; zero for routes saved before it was kept.
+	Created time.Time `json:"created,omitzero"`
+	// GoneAt is when the route was noticed to be no longer available (taken, closed); zero while it still is.
+	GoneAt time.Time `json:"goneAt,omitzero"`
 }
+
+// Gone reports that the route is no longer available.
+func (r Route) Gone() bool { return !r.GoneAt.IsZero() }
 
 // UnmarshalJSON reads a route, taking the origin and destination from the keys "start" and "end"
 // that saved sets used to have when "origin" and "destination" are not there. Saving always writes
@@ -338,7 +346,7 @@ func TopBy(routes []Route, k SortKey, f Filter, s Settings) map[int]int {
 		if len(top) >= min(TopRoutesMarked, 9) {
 			break
 		}
-		if routes[i].Fit != FitNo {
+		if routes[i].Fit != FitNo && !routes[i].Gone() {
 			top[i] = len(top) + 1
 		}
 	}
@@ -419,6 +427,8 @@ func Ranked(routes []Route, k SortKey, f Filter, s Settings) []int {
 			idx[j], idx[j-1] = idx[j-1], idx[j]
 		}
 	}
+	// Routes that are gone sink to the bottom, each group keeping its order.
+	sort.SliceStable(idx, func(a, b int) bool { return !routes[idx[a]].Gone() && routes[idx[b]].Gone() })
 	return idx
 }
 

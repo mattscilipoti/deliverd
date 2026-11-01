@@ -122,6 +122,7 @@ const (
 	modeConfirm             // waiting for y/n
 	modeHelp                // showing the ? screen
 	modePalette             // choosing a command by name
+	modeGone                // typing when a route stopped being available
 )
 
 type model struct {
@@ -149,6 +150,8 @@ type model struct {
 	savedKey      string // routesKey of the routes as last saved or opened
 	nameInput     textinput.Model
 	paletteInput  textinput.Model
+	goneInput     textinput.Model
+	goneRoute     int // the route (index into routes) being marked gone
 	paletteSel    int
 	noCtrlP       bool // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
 	paletteReturn mode // mode to go back to when the palette closes
@@ -194,6 +197,10 @@ func newModel(store Store) model {
 		m.status = "ignoring the periodic dates: " + err.Error()
 	}
 	m.paletteInput = newPaletteInput()
+	m.goneInput = textinput.New()
+	m.goneInput.Prompt = "Gone at: "
+	m.goneInput.CharLimit = 30
+	m.goneInput.Width = 30
 	m.filterInput = textinput.New()
 	m.filterInput.Prompt = "Show routes shorter than: "
 	m.filterInput.Placeholder = "1h:30m, 5 39 or 90m (blank clears)"
@@ -367,9 +374,11 @@ func (m *model) submit() {
 		} else if old.TravelFrom != "" && r.Origin != old.Origin && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime {
 			r.TravelMiles, r.TravelTime = 0, 0 // the old origin's number; look it up again
 		}
+		r.Created, r.GoneAt = m.routes[m.editing].Created, m.routes[m.editing].GoneAt
 		m.routes[m.editing] = r
 		m.status = "updated"
 	} else {
+		r.Created = m.now()
 		m.routes = append(m.routes, r)
 		m.status = "added"
 	}
@@ -433,6 +442,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m.mode {
 	case modePalette:
 		return m.updatePalette(key)
+	case modeGone:
+		return m.updateGone(key)
 	case modeHelp:
 		if top, scrolled := m.scrollHelp(key.String()); scrolled {
 			m.helpTop = top
@@ -652,6 +663,7 @@ func (m *model) enterCommandMode() {
 	m.inputs[m.focus].Blur()
 	m.nameInput.Blur()
 	m.filterInput.Blur()
+	m.goneInput.Blur()
 }
 
 func (m *model) enterFormMode() tea.Cmd {
@@ -666,6 +678,7 @@ func (m *model) askConfirm(prompt string, action func(*model) tea.Cmd) {
 	m.inputs[m.focus].Blur()
 	m.nameInput.Blur()
 	m.filterInput.Blur()
+	m.goneInput.Blur()
 }
 
 func (m model) updateConfirm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -923,6 +936,10 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case ":":
 		return m, m.beginPalette()
+	case "u":
+		if len(order) > 0 {
+			return m.toggleGone(order[m.sel])
+		}
 	case "b":
 		m.hideBreakdown = !m.hideBreakdown
 	case "N":
@@ -1041,6 +1058,9 @@ type note struct {
 // notes lists the things that make a route harder than its pay suggests.
 func notes(r Route) []note {
 	var n []note
+	if r.Gone() {
+		n = append(n, note{text: "gone " + FormatWhen(r.GoneAt, r.Created)})
+	}
 	if r.Fit == FitNo {
 		n = append(n, note{text: "doesn't fit"})
 	}
@@ -1234,6 +1254,8 @@ func (m model) footer() string {
 		return warnStyle.Render(m.confirmPrompt) + "\n" + dimStyle.Render("y yes  any other key cancels")
 	case modeSave:
 		return m.nameInput.View() + "\n" + dimStyle.Render("Enter save  Esc cancel")
+	case modeGone:
+		return m.goneInput.View() + "\n" + dimStyle.Render("Enter mark gone  Esc cancel  (a time is on the day it was posted, or add a date: 11/2 3:45pm)")
 	case modeFilter:
 		return m.filterInput.View() + "\n" + dimStyle.Render("Enter apply  Esc cancel")
 	case modeCosts:
@@ -1331,9 +1353,16 @@ func (m model) tableIn(room int) string {
 	}
 	stats := make([]colStats, len(cols))
 	for ci, c := range cols {
-		vals := make([]float64, len(order))
-		for p, i := range order {
-			vals[p] = c.num(m.routes[i])
+		var vals []float64 // of the routes still available, unless none are
+		for _, i := range order {
+			if !m.routes[i].Gone() {
+				vals = append(vals, c.num(m.routes[i]))
+			}
+		}
+		if vals == nil {
+			for _, i := range order {
+				vals = append(vals, c.num(m.routes[i]))
+			}
 		}
 		stats[ci] = statsOf(vals)
 	}
@@ -1386,7 +1415,10 @@ func (m model) tableIn(room int) string {
 			tie = "*"
 		}
 		base := lipgloss.NewStyle()
+		gone := r.Gone() // dim every column but the alerts and Net/hr
 		switch {
+		case gone:
+			base = lipgloss.NewStyle().Faint(true)
 		case r.Fit == FitNo:
 			base = badStyle
 		case rank == 0:
@@ -1474,7 +1506,10 @@ func (m model) tableIn(room int) string {
 			lv, coloured := AlertLevel(0), false
 			if c.key == SortNetPerHour {
 				lv, coloured = MoneyCellLevel(rowKinds[rank+1], r, m.settings)
-			} else if c.level != nil {
+				if gone {
+					cell = renderAs(lipgloss.NewStyle(), text) // Net/hr stays as bright as the alerts
+				}
+			} else if c.level != nil && !gone {
 				lv, coloured = c.level(r)
 			}
 			if coloured {
@@ -1619,6 +1654,11 @@ Esc switches to command mode (a or Enter goes back to the form):
   ↑ ↓    move the highlight; the form at the top shows that route's details
   :      the command palette (also Ctrl+P, in the form too, except under go run in VS Code, which keeps
          it): type part of a command's name, ↑ ↓ to choose, Enter to run it. Every command here is in it
+  u      mark the highlighted route gone (taken or closed) and say when: Enter takes
+         now, or type a time (3:45pm, 15:45; on the day it was posted) or a date and
+         time (11/2 3:45pm). It sinks to the bottom, dim apart from its alerts and
+         Net/hr, and u again makes it available. Routes get the date and time they
+         were added automatically
   b      hide or show the "How the net pay is worked out" lines (also hidden on a short terminal)
   v      list every alert description under the table (otherwise the first few and
          those about the selected row, which are set in bold)
