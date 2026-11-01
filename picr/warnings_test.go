@@ -175,8 +175,8 @@ func TestEachCheckFiresAndStaysQuietOtherwise(t *testing.T) {
 		{"too fast", clean(dup(48, 60, 20*time.Minute, 2)), AlertSpeed, true},
 		{"too slow", clean(dup(48, 2, 3*time.Hour, 2)), AlertSpeed, true},
 		{"plausible speed", ok, AlertSpeed, false},
-		{"loses money", clean(dup(5, 30, 90*time.Minute, 2)), AlertLoss, true},
-		{"makes money", ok, AlertLoss, false},
+		{"loses money", clean(dup(5, 30, 90*time.Minute, 2)), AlertLowNet, true},
+		{"makes money", ok, AlertLowNet, false},
 		{"12 deliveries in 30 minutes", clean(dup(48, 14, 30*time.Minute, 12)), AlertPace, true},
 		{"3 deliveries in 30 minutes", clean(dup(48, 9, 30*time.Minute, 3)), AlertPace, false},
 		{"easy fit, 150 lb", func() Route { r := clean(dup(48, 14, 90*time.Minute, 4)); r.HeaviestLb = 150; return r }(), AlertFit, true},
@@ -266,7 +266,7 @@ func TestSeveralAlertsOnOneRowShowInKindOrder(t *testing.T) {
 	r.Fit, r.HeaviestLb, r.MultiPickup = FitEasy, 150, true
 	r.Start, r.End = "Arlington, VA", "Arlington Virginia"
 	ks := kindsOf([]Route{r}, DefaultSettings())[1]
-	want := []AlertKind{AlertHeavy, AlertSpeed, AlertLoss, AlertPace, AlertFit, AlertLoop}
+	want := []AlertKind{AlertHeavy, AlertSpeed, AlertLowNet, AlertPace, AlertMany, AlertFit, AlertLoop}
 	if len(ks) != len(want) {
 		t.Fatalf("kinds = %v, want %v", ks, want)
 	}
@@ -275,49 +275,50 @@ func TestSeveralAlertsOnOneRowShowInKindOrder(t *testing.T) {
 			t.Errorf("kinds = %v, want %v", ks, want)
 		}
 	}
-	if got := AlertSymbols(ks); got != "☍↯$⇣⧖☈↻" {
+	if got := AlertSymbols(ks); got != "☍↯$⧖⋮☈↻" {
 		t.Errorf("symbols = %q", got)
 	}
 }
 
-func TestAlertSymbolsAreDistinctAndTheMoneyOnesAreADollarAndAnArrow(t *testing.T) {
+func TestAlertSymbolsAreOneCellAndOnlyTheTwoPairsShareOne(t *testing.T) {
+	weight := func(k AlertKind) bool { return k == AlertHeavy || k == AlertInconsistent }
+	money := func(k AlertKind) bool { return k == AlertLowNet || k == AlertOutlier }
 	seen := map[string]AlertKind{}
 	for k := AlertKind(0); k < numAlertKinds; k++ {
 		sym := k.Symbol()
-		if other, dupSym := seen[sym]; dupSym {
+		// The weight alerts share the barbell and the money alerts share the $, told apart by colour;
+		// every other kind has a symbol of its own.
+		if other, dupSym := seen[sym]; dupSym && !(weight(k) && weight(other)) && !(money(k) && money(other)) {
 			t.Errorf("%v and %v share the symbol %q", k, other, sym)
 		}
 		seen[sym] = k
 		if k.String() == "" {
 			t.Errorf("%v has no name", k)
 		}
-		money := k == AlertLoss || k == AlertOutlier
-		if money {
-			// A dollar sign and an arrow: two cells.
-			if len([]rune(sym)) != 2 || !strings.HasPrefix(sym, "$") || runewidth.StringWidth(sym) != 2 {
-				t.Errorf("%v: %q should be a $ and an arrow, two cells", k, sym)
-			}
-			// The dashed arrows are narrow under East Asian width rules too, unlike plain ↑ and ↓.
-			ea := runewidth.NewCondition()
-			ea.EastAsianWidth = true
-			if ea.StringWidth(sym) != 2 {
-				t.Errorf("%v: %q is %d cells under East Asian width rules, want 2", k, sym, ea.StringWidth(sym))
-			}
-			continue
-		}
-		// The rest are one cell wide even under East Asian width rules.
+		// All one cell wide, even under East Asian width rules.
 		eastAsian := runewidth.NewCondition()
 		eastAsian.EastAsianWidth = true
 		if lipgloss.Width(sym) != 1 || runewidth.StringWidth(sym) != 1 || eastAsian.StringWidth(sym) != 1 {
 			t.Errorf("%v: %q should be one cell wide everywhere", k, sym)
 		}
 	}
-	if AlertLoss.Symbol() != "$⇣" || AlertOutlier.Symbol() != "$⇡" { // dashed arrows
-		t.Errorf("losing money should be $⇣ and pay that looks too good $⇡, got %q and %q", AlertLoss.Symbol(), AlertOutlier.Symbol())
+	if AlertLowNet.Symbol() != "$" || AlertOutlier.Symbol() != "$" {
+		t.Errorf("both money alerts are a plain $, got %q and %q", AlertLowNet.Symbol(), AlertOutlier.Symbol())
+	}
+	// What tells them apart is the colour, and it is never the same: low net pay is yellow or red,
+	// pay far above the others is gold.
+	s := DefaultSettings()
+	for name, r := range map[string]Route{"plain": {}, "poor": dup(70, 40, 5*time.Hour, 3), "losing": dup(5, 30, 90*time.Minute, 2)} {
+		if LevelFor(AlertOutlier, r, s) != LevelCheck || LevelFor(AlertLowNet, r, s) == LevelCheck {
+			t.Errorf("%s: pay far above should be gold, low net pay never", name)
+		}
 	}
 }
 
-func TestAlertsColumnIsCappedAtFourCells(t *testing.T) {
+func TestAlertsColumnIsCappedAtFiveCells(t *testing.T) {
+	if MaxAlertCells != 5 {
+		t.Fatalf("MaxAlertCells = %d, want 5", MaxAlertCells)
+	}
 	texts := func(bs []Badge) string {
 		out := ""
 		for _, b := range bs {
@@ -325,27 +326,34 @@ func TestAlertsColumnIsCappedAtFourCells(t *testing.T) {
 		}
 		return out
 	}
+	ds := DefaultSettings()
+	losing := dup(5, 30, 90*time.Minute, 2) // nets far under $10 an hour: $ is red
 	for _, c := range []struct {
 		name  string
 		route Route
 		kinds []AlertKind
+		s     Settings
 		want  string
 	}{
-		{"nothing", Route{}, nil, ""},
-		{"one", Route{}, []AlertKind{AlertDuplicate}, "⧉"},
-		{"exactly four cells", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace}, "☍⧉↯⧖"},
-		{"five cells is cut to three and an ellipsis", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace, AlertLoop}, "☍⧉↯…"},
-		{"heavy plus lots", Route{HeaviestLb: 120}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertLoss, AlertPace, AlertFit, AlertLoop}, "☍⧉↯…"},
-		{"both money alerts fit exactly", Route{}, []AlertKind{AlertLoss, AlertOutlier}, "$⇣$⇡"},
-		{"money plus one", Route{}, []AlertKind{AlertLoss, AlertPace}, "$⇣⧖"},
-		{"money plus two", Route{}, []AlertKind{AlertLoss, AlertPace, AlertFit}, "$⇣⧖☈"},
-		{"money plus three is cut before it would overflow", Route{}, []AlertKind{AlertLoss, AlertPace, AlertFit, AlertLoop}, "$⇣⧖…"},
-		{"heavy, money and one", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertLoss, AlertPace}, "☍$⇣⧖"},
-		{"heavy and both money alerts", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertLoss, AlertOutlier}, "☍$⇣…"},
-		{"a two-cell symbol never straddles the cut", Route{}, []AlertKind{AlertDuplicate, AlertSpeed, AlertLoss, AlertPace}, "⧉↯…"},
-		{"a kind is not repeated", Route{}, []AlertKind{AlertFit, AlertFit}, "☈"},
+		{"nothing", Route{}, nil, Settings{}, ""},
+		{"one", Route{}, []AlertKind{AlertDuplicate}, Settings{}, "⧉"},
+		{"four cells", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace}, Settings{}, "☍⧉↯⧖"},
+		{"five cells fit exactly", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace, AlertLoop}, Settings{}, "☍⧉↯⧖↻"},
+		{"six cells: three symbols and a count of the 3 left out", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace, AlertMany, AlertLoop}, Settings{}, "☍⧉↯⁺³"},
+		{"heavy plus lots: 4 left out", Route{HeaviestLb: 120}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertLowNet, AlertPace, AlertFit, AlertLoop}, Settings{}, "☍⧉↯⁺⁴"},
+		{"both money alerts fit", Route{}, []AlertKind{AlertLowNet, AlertOutlier}, Settings{}, "$$"},
+		{"money plus one", Route{}, []AlertKind{AlertLowNet, AlertPace}, Settings{}, "$⧖"},
+		{"money plus three fits in five", Route{}, []AlertKind{AlertLowNet, AlertPace, AlertFit, AlertLoop}, Settings{}, "$⧖☈↻"},
+		{"money plus four still fits in five", Route{}, []AlertKind{AlertLowNet, AlertPace, AlertFit, AlertLoop, AlertMany}, Settings{}, "$⧖☈↻⋮"},
+		{"money plus five is cut to three symbols and a count", Route{}, []AlertKind{AlertLowNet, AlertPace, AlertFit, AlertLoop, AlertMany, AlertDuplicate}, Settings{}, "$⧖☈⁺³"},
+		{"heavy, both money alerts fit in five", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertLowNet, AlertOutlier}, Settings{}, "☍$$"},
+		{"the money $ is one cell like the rest", Route{}, []AlertKind{AlertDuplicate, AlertSpeed, AlertLowNet, AlertPace, AlertLoop}, Settings{}, "⧉↯$⧖↻"},
+		{"a kind is not repeated", Route{}, []AlertKind{AlertFit, AlertFit}, Settings{}, "☈"},
+		// Red goes first, so a red alert is shown however far down the kind order it is.
+		{"red first, then the kind order", losing, []AlertKind{AlertDuplicate, AlertSpeed, AlertLowNet, AlertPace, AlertFit}, ds, "$⧉↯⧖☈"},
+		{"red first even when the row is cut", losing, []AlertKind{AlertDuplicate, AlertSpeed, AlertPace, AlertMany, AlertFit, AlertLowNet}, ds, "$⧉↯⁺³"},
 	} {
-		got := RowBadges(c.route, c.kinds)
+		got := RowBadges(c.route, c.kinds, c.s)
 		if texts(got) != c.want {
 			t.Errorf("%s: badges %q, want %q", c.name, texts(got), c.want)
 		}
@@ -353,21 +361,42 @@ func TestAlertsColumnIsCappedAtFourCells(t *testing.T) {
 			t.Errorf("%s: %d cells, over the %d cap", c.name, BadgesWidth(got), MaxAlertCells)
 		}
 	}
-	// The heavy barbell is red only over the limit; the ellipsis is a warning colour.
-	if bs := RowBadges(Route{HeaviestLb: 120}, []AlertKind{AlertHeavy}); bs[0].Level != LevelBad {
+	// The heavy barbell is red only over the limit and goes first when it is.
+	if bs := RowBadges(Route{HeaviestLb: 120}, []AlertKind{AlertHeavy}, Settings{}); bs[0].Level != LevelBad {
 		t.Error("a 120 lb barbell should be red")
 	}
-	if bs := RowBadges(Route{HeaviestLb: 60}, []AlertKind{AlertHeavy}); bs[0].Level != LevelReview {
+	if bs := RowBadges(Route{HeaviestLb: 60}, []AlertKind{AlertHeavy}, Settings{}); bs[0].Level != LevelReview {
 		t.Error("a 60 lb barbell should be yellow")
 	}
-	if bs := RowBadges(Route{}, []AlertKind{AlertDuplicate, AlertSpeed, AlertPace, AlertFit, AlertLoop}); bs[len(bs)-1].Level != LevelReview || bs[len(bs)-1].Text != "…" {
-		t.Errorf("the last cell of a cut row should be a yellow ellipsis: %+v", bs)
+	// The count is not an alert: it is gray (Dim), and counts the alerts left out.
+	if bs := RowBadges(Route{}, []AlertKind{AlertDuplicate, AlertSpeed, AlertPace, AlertMany, AlertFit, AlertLoop}, Settings{}); !bs[len(bs)-1].Dim || bs[len(bs)-1].Text != "⁺³" {
+		t.Errorf("the last badge of a cut row should be a gray count of the 3 left out: %+v", bs)
+	}
+	if bs := RowBadges(Route{}, []AlertKind{AlertDuplicate, AlertSpeed, AlertPace}, Settings{}); bs[len(bs)-1].Dim {
+		t.Errorf("a row that fits has no count: %+v", bs)
 	}
 }
 
-// The demo set (testdata/alerts-demo.json) has at least one route for every alert
-
-// kind, and some with several. The test keeps it honest as the checks change.
+func TestARedAlertIsAlwaysShownWhateverElseIsCut(t *testing.T) {
+	s := DefaultSettings()
+	losing := dup(5, 30, 90*time.Minute, 2)
+	// Every other kind, in every position: a red $ is still the first thing shown.
+	for _, others := range [][]AlertKind{
+		{AlertDuplicate, AlertSpeed, AlertPace, AlertMany, AlertFit, AlertOutlier, AlertDeviation, AlertTravel, AlertLoop, AlertMissing},
+		{AlertMissing, AlertLoop, AlertTravel, AlertDeviation, AlertOutlier, AlertFit, AlertMany, AlertPace, AlertSpeed, AlertDuplicate},
+	} {
+		for pos := 0; pos <= len(others); pos++ {
+			kinds := append(append(append([]AlertKind{}, others[:pos]...), AlertLowNet), others[pos:]...)
+			bs := RowBadges(losing, kinds, s)
+			if bs[0].Text != "$" || bs[0].Level != LevelBad {
+				t.Errorf("$ at position %d of %d: badges start with %+v", pos, len(kinds), bs[0])
+			}
+			if BadgesWidth(bs) > MaxAlertCells {
+				t.Errorf("%d cells, over the cap", BadgesWidth(bs))
+			}
+		}
+	}
+}
 
 func TestAlertsDemoSet(t *testing.T) {
 	routes, err := (Store{Dir: "testdata"}).Load("alerts-demo")
@@ -386,16 +415,21 @@ func TestAlertsDemoSet(t *testing.T) {
 		got[key] = append(got[key], rows[p+1]...)
 	}
 	want := map[string][]AlertKind{
-		"Odenton, MD > Fort Meade":                  {AlertPace, AlertOutlier},
-		"Rockville, MD > Frederick Fairgrounds":     {AlertOutlier, AlertMissing},
+		"Odenton, MD > Fort Meade":                  {AlertPace, AlertMany, AlertOutlier, AlertDeviation},
+		"Rockville, MD > Frederick Fairgrounds":     {AlertOutlier, AlertMissing}, // its pay is far off, which is $'s job and not ⇅'s
 		"Hanover, MD > BWI Airport":                 {AlertHeavy, AlertFit},
 		"Pasadena, MD > Severna Park":               {AlertHeavy, AlertFit},
 		"Sterling, VA > Dulles Airport":             {AlertDuplicate, AlertDuplicate}, // both halves of the pair
 		"Sterling, VA > Sterling Virginia":          {AlertLoop},
-		"Elkridge, MD > Hunt Valley Warehouse":      {AlertFit}, // 75 deliveries: more than a Prius v holds
-		"Frederick, MD > Gaithersburg":              {AlertSpeed, AlertLoss},
-		"Arlington, VA > Arlington Virginia":        {AlertHeavy, AlertSpeed, AlertLoss, AlertPace, AlertFit, AlertLoop},
-		"Glen Burnie, MD > Annapolis Mall":          nil, // the ordinary routes draw nothing
+		"Elkridge, MD > Hunt Valley Warehouse":      {AlertMany, AlertFit, AlertDeviation}, // 75 deliveries: a lot of stops, more than a Prius v holds, and far from the rest
+		"Frederick, MD > Gaithersburg":              {AlertSpeed, AlertLowNet, AlertDeviation},
+		"Arlington, VA > Arlington Virginia":        {AlertHeavy, AlertSpeed, AlertLowNet, AlertPace, AlertMany, AlertFit, AlertDeviation, AlertLoop},
+		"Bowie, MD > Camp Springs":                  {AlertTravel},                          // travel keeps 41% of the pay per mile: red
+		"Laurel, MD > Savage Mill":                  {AlertTravel},                          // 64%: yellow
+		"Waldorf, MD > Charlotte Hall":              {AlertLowNet, AlertDeviation},          // about $13.50 an hour: under the $14 minimum, over the $10 red line; and 2.5 hours is long
+		"Severn, MD > Glen Burnie Mall":             {AlertHeavy, AlertInconsistent},        // a 60 lb item but 40 lb in all
+		"Annapolis, MD > Wholesale Club":            {AlertHeavy, AlertFit, AlertDeviation}, // 70 items, 800 lb, a 100 in item; and 3 hours is far from the typical route
+		"Glen Burnie, MD > Annapolis Mall":          nil,                                    // the ordinary routes draw nothing
 		"Silver Spring, MD > Rockville Town Center": nil,
 		"Bowie, MD > Largo Town Center":             nil,
 		"Columbia, MD > Ellicott City":              {AlertHeavy}, // 60 lb: flagged, nothing to review
@@ -446,9 +480,15 @@ func TestAlertLinesAreInRowOrder(t *testing.T) {
 		if prev.Ranks[0] > cur.Ranks[0] {
 			t.Errorf("line %d (row %d) comes after line %d (row %d):\n%s\n%s", i+1, cur.Ranks[0], i, prev.Ranks[0], prev.Text, cur.Text)
 		}
-		// On the same row, the kind decides.
-		if prev.Ranks[0] == cur.Ranks[0] && prev.Kind > cur.Kind {
-			t.Errorf("on row %d, %v comes before %v", cur.Ranks[0], prev.Kind, cur.Kind)
+		// On the same row the red ones come first, and the kind decides after that.
+		if prev.Ranks[0] == cur.Ranks[0] {
+			prevRed, curRed := prev.Level == LevelBad, cur.Level == LevelBad
+			if !prevRed && curRed {
+				t.Errorf("on row %d, the %v line comes before the red %v one", cur.Ranks[0], prev.Kind, cur.Kind)
+			}
+			if prevRed == curRed && prev.Kind > cur.Kind { // gold keeps its place with the yellow ones
+				t.Errorf("on row %d, %v comes before %v", cur.Ranks[0], prev.Kind, cur.Kind)
+			}
 		}
 	}
 }
@@ -465,9 +505,15 @@ func TestADuplicatePairSortsByItsLowerRow(t *testing.T) {
 	order := Ranked(routes, SortNetPerHour, Filter{}, s)
 	ws := Warnings(routes, order, s)
 	var got []string
+	var kept []Warning
 	for _, w := range ws {
+		if w.Kind == AlertDeviation { // these four routes also differ a lot; this test is about the other lines
+			continue
+		}
+		kept = append(kept, w)
 		got = append(got, fmt.Sprintf("%v@%v", w.Kind, w.Ranks))
 	}
+	ws = kept
 	// Kind order would put the duplicate first; row order puts it between the two speed lines.
 	if len(ws) != 3 || ws[0].Kind != AlertSpeed || ws[1].Kind != AlertDuplicate || ws[2].Kind != AlertSpeed {
 		t.Fatalf("warnings = %v, want speed, then the duplicate pair, then speed", got)
@@ -489,10 +535,10 @@ func TestHeavyIsABarbellOneCellWide(t *testing.T) {
 	if AlertHeavy.Symbol() != HeavyMark {
 		t.Errorf("the heavy flag should be the barbell, got %q", AlertHeavy.Symbol())
 	}
-	// Only the heavy flag uses it: the fit contradiction has its own symbol.
+	// The weight alerts use it: the heavy flag, and the weights that cannot be true. Nothing else does.
 	for k := AlertKind(0); k < numAlertKinds; k++ {
-		if (k.Symbol() == HeavyMark) != (k == AlertHeavy) {
-			t.Errorf("%v has the symbol %q: only the heavy flag should be the barbell", k, k.Symbol())
+		if want := k == AlertHeavy || k == AlertInconsistent; (k.Symbol() == HeavyMark) != want {
+			t.Errorf("%v has the symbol %q: only the two weight alerts should be the barbell", k, k.Symbol())
 		}
 	}
 	if AlertFit.Symbol() != "\u2608" {
@@ -504,29 +550,68 @@ func TestHeavyIsABarbellOneCellWide(t *testing.T) {
 }
 
 func TestLevelForIsYellowUnlessThereIsAReasonToBeRed(t *testing.T) {
-	plain, light, heavy, veryHeavy := Route{}, Route{HeaviestLb: 20}, Route{HeaviestLb: 60}, Route{HeaviestLb: 140}
+	s := DefaultSettings()
+	pays := func(netPerHour float64) Route { // a one-hour, ten-mile route netting about this much an hour
+		r := Route{Miles: 10, Duration: time.Hour, Deliveries: 2}
+		r.Pay = netPerHour + s.Cost(10)
+		return r
+	}
+	routes := map[string]Route{
+		"plain": pays(40), "light": func() Route { r := pays(40); r.HeaviestLb = 20; return r }(),
+		"heavy": func() Route { r := pays(40); r.HeaviestLb = 60; return r }(), "very heavy": func() Route { r := pays(40); r.HeaviestLb = 140; return r }(),
+		"poor ($12/hr)": pays(12), "bad ($5/hr)": pays(5), "losing": pays(-20),
+		"travel fine":   func() Route { r := pays(40); r.TravelTime = 10 * time.Minute; return r }(),
+		"travel yellow": func() Route { r := pays(40); r.TravelTime = 40 * time.Minute; return r }(),
+		"travel red":    func() Route { r := pays(40); r.TravelTime = 70 * time.Minute; return r }(),
+	}
 	for k := AlertKind(0); k < numAlertKinds; k++ {
-		for name, r := range map[string]Route{"no weight": plain, "light": light, "heavy": heavy, "very heavy": veryHeavy} {
+		for name, r := range routes {
 			want := LevelReview // the default for every kind, including any added later
-			if k == AlertLoss || (k == AlertHeavy && r.VeryHeavy()) {
-				want = LevelBad // the two exceptions
+			switch {
+			case k == AlertLowNet && s.NetPerHour(r) < NetPerHourBad:
+				want = LevelBad
+			case k == AlertHeavy && r.VeryHeavy():
+				want = LevelBad
+			case k == AlertTravel && r.TravelKept() < TravelBadKept:
+				want = LevelBad
+			case k == AlertInconsistent:
+				want = LevelBad // details that cannot be true
+			case k == AlertOutlier:
+				want = LevelCheck // pay that looks too good: gold
 			}
-			if got := LevelFor(k, r); got != want {
+			if got := LevelFor(k, r, s); got != want {
 				t.Errorf("%v on a %s route: level %v, want %v", k, name, got, want)
 			}
 		}
 	}
-	// The reds are exactly these, and badges and warnings both get their colour from it.
-	if LevelFor(AlertLoss, plain) != LevelBad || LevelFor(AlertHeavy, heavy) != LevelReview || LevelFor(AlertHeavy, veryHeavy) != LevelBad {
-		t.Error("losing money and a heaviest item over the limit are red; a 60 lb item is yellow")
+	// The red cases, spelled out: under $10 an hour (so losing money too), a heaviest item over
+	// 100 lb, and travel that leaves under half the pay. A $12 hour and a 60 lb item are yellow.
+	for name, c := range map[string]struct {
+		k    AlertKind
+		r    string
+		want AlertLevel
+	}{
+		"losing money is red":                 {AlertLowNet, "losing", LevelBad},
+		"$5 an hour is red":                   {AlertLowNet, "bad ($5/hr)", LevelBad},
+		"$12 an hour is yellow":               {AlertLowNet, "poor ($12/hr)", LevelReview},
+		"a 140 lb item is red":                {AlertHeavy, "very heavy", LevelBad},
+		"a 60 lb item is yellow":              {AlertHeavy, "heavy", LevelReview},
+		"travel under half is red":            {AlertTravel, "travel red", LevelBad},
+		"travel under 70% is yellow":          {AlertTravel, "travel yellow", LevelReview},
+		"weights that cannot be true are red": {AlertInconsistent, "plain", LevelBad},
+		"pay far above the others is gold":    {AlertOutlier, "plain", LevelCheck},
+	} {
+		if got := LevelFor(c.k, routes[c.r], s); got != c.want {
+			t.Errorf("%s: level %v, want %v", name, got, c.want)
+		}
 	}
-	routes := []Route{clean(dup(5, 30, 90*time.Minute, 2)), veryHeavy}
-	routes[1].Pay, routes[1].Miles, routes[1].Duration, routes[1].Deliveries = 48, 14, 90*time.Minute, 4
-	s := DefaultSettings()
-	for _, w := range Warnings(routes, Ranked(routes, SortNetPerHour, Filter{}, s), s) {
-		r := routes[Ranked(routes, SortNetPerHour, Filter{}, s)[w.Ranks[0]-1]]
-		if w.Level != LevelFor(w.Kind, r) {
-			t.Errorf("the %v warning for row %d has level %v, but LevelFor says %v", w.Kind, w.Ranks[0], w.Level, LevelFor(w.Kind, r))
+	// A warning carries the same level LevelFor gives.
+	list := []Route{routes["losing"], routes["very heavy"], routes["travel red"], routes["plain"], routes["plain"], routes["plain"]}
+	order := Ranked(list, SortNetPerHour, Filter{}, s)
+	for _, w := range Warnings(list, order, s) {
+		r := list[order[w.Ranks[0]-1]]
+		if w.Kind != AlertDuplicate && w.Level != LevelFor(w.Kind, r, s) {
+			t.Errorf("the %v warning for row %d has level %v, but LevelFor says %v", w.Kind, w.Ranks[0], w.Level, LevelFor(w.Kind, r, s))
 		}
 	}
 }
@@ -557,7 +642,12 @@ func TestTooManyItemsIsAFitContradiction(t *testing.T) {
 		}
 	}
 	// The line says what and why.
-	ws := Warnings(many(75, FitEasy), []int{0}, s)
+	var ws []Warning
+	for _, w := range Warnings(many(75, FitEasy), []int{0}, s) {
+		if w.Kind == AlertFit { // 75 deliveries also raises the many-deliveries alert
+			ws = append(ws, w)
+		}
+	}
 	if len(ws) != 1 || ws[0].Kind != AlertFit || !strings.Contains(ws[0].Text, "75 deliveries") || !strings.Contains(ws[0].Text, fmt.Sprint(MaxItemsInCar)) {
 		t.Errorf("warnings = %+v", ws)
 	}
@@ -597,5 +687,133 @@ func TestRankedDuplicatesOnly(t *testing.T) {
 	}
 	if got := (Filter{}).String(); got != "none" {
 		t.Errorf("String = %q", got)
+	}
+}
+
+func TestOutsideTheNormAlert(t *testing.T) {
+	s := Settings{}
+	routes := devRoutes() // miles 10-12.5, then 400 and 0.5; everything else alike
+	order := Ranked(routes, SortNetPerHour, Filter{}, s)
+	var devs []Warning
+	for _, w := range Warnings(routes, order, s) {
+		if w.Kind == AlertDeviation {
+			devs = append(devs, w)
+		}
+	}
+	if len(devs) != 2 {
+		t.Fatalf("want the 400-mile and the 0.5-mile routes, got %+v", devs)
+	}
+	typical := fmt.Sprintf("(typical %.1f)", 11.25) // the median of the eight mileages
+	for i, want := range []string{"Miles 400.0 " + typical, "Miles 0.5 " + typical} {
+		w := devs[i]
+		if w.Level != LevelReview {
+			t.Errorf("the alert should be yellow like the rest, got level %v", w.Level)
+		}
+		if !strings.Contains(w.Text, "is outside the norm: "+want+".") {
+			t.Errorf("line %d should be exactly the one column, with its typical value: %q (want %q)", i, w.Text, want)
+		}
+	}
+	if AlertDeviation.Symbol() != "⇅" {
+		t.Errorf("symbol = %q, want ⇅", AlertDeviation.Symbol())
+	}
+}
+
+func TestOutsideTheNormLeavesTheMoneyColumnsToTheDollarAlerts(t *testing.T) {
+	s := Settings{}
+	// Pay all over the place, everything else alike: ⇅ says nothing, because money has its own symbols.
+	var routes []Route
+	for _, pay := range []float64{40, 42, 44, 46, 48, 50, 900, 1} {
+		routes = append(routes, Route{Pay: pay, Miles: 10, Duration: time.Hour, Deliveries: 2, Start: "A", End: "B", Fit: FitEasy, HeaviestLb: 5})
+	}
+	kinds := kindsOf(routes, s)
+	if anyRow(kinds, AlertDeviation) {
+		t.Error("a pay far from the rest is for $ and $, not ⇅")
+	}
+	if !anyRow(kinds, AlertOutlier) {
+		t.Error("the $900 route should still get the pay-far-above alert")
+	}
+	if !anyRow(kinds, AlertLowNet) {
+		t.Error("the $1 route should get the low-net alert")
+	}
+	// And the columns named are only miles, time and deliveries.
+	var names []string
+	for _, c := range tableColumns(s) {
+		if !c.money {
+			names = append(names, c.name)
+		}
+	}
+	if strings.Join(names, ",") != "Miles,Time,Del" {
+		t.Errorf("non-money columns = %v", names)
+	}
+}
+
+func TestOutsideTheNormNeedsEnoughRoutesAndSomeSpread(t *testing.T) {
+	s := Settings{}
+	has := func(routes []Route) bool { return anyRow(kindsOf(routes, s), AlertDeviation) }
+	if has(devRoutes()[:3]) {
+		t.Error("three routes are too few to say what is normal")
+	}
+	var alike []Route
+	for i := 0; i < 8; i++ {
+		alike = append(alike, clean(dup(40, 10, time.Hour, 2)))
+	}
+	if has(alike) {
+		t.Error("routes that are all alike have nothing outside the norm")
+	}
+	if !has(devRoutes()) {
+		t.Fatal("expected the $900 route to be outside the norm")
+	}
+	old, oldMin := DeviationFence, DeviationMinRoutes
+	defer func() { DeviationFence, DeviationMinRoutes = old, oldMin }()
+	DeviationFence = 1e9
+	if has(devRoutes()) {
+		t.Error("the fence is a variable: a huge one flags nothing")
+	}
+	DeviationFence = old
+	DeviationMinRoutes = 20
+	if has(devRoutes()) {
+		t.Error("the minimum is a variable: 8 routes are too few if 20 are needed")
+	}
+}
+
+func TestOutsideTheNormNamesTheMostExtremeColumnsFirst(t *testing.T) {
+	s := Settings{}
+	var routes []Route
+	for i := 0; i < 6; i++ { // peers: about 10-14 miles and 60-70 minutes
+		routes = append(routes, clean(dup(40+float64(i), 10+float64(i)*0.8, time.Duration(60+i*2)*time.Minute, 3)))
+	}
+	routes = append(routes, clean(dup(42, 180, 95*time.Minute, 3))) // miles hugely off, time a little off
+	var line string
+	for _, w := range Warnings(routes, Ranked(routes, SortNetPerHour, Filter{}, s), s) {
+		if w.Kind == AlertDeviation {
+			line = w.Text
+		}
+	}
+	mi, ti := strings.Index(line, "Miles"), strings.Index(line, "Time")
+	if mi < 0 || ti < 0 || mi > ti {
+		t.Errorf("Miles (the more extreme) should come before Time: %q", line)
+	}
+	if strings.Contains(line, "Net") || strings.Contains(line, "Pay") || strings.Contains(line, "$") {
+		t.Errorf("no money columns in this line: %q", line)
+	}
+}
+
+func TestOutsideTheNormIsAlertsColumnMaterial(t *testing.T) {
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = devRoutes()
+	m.alertsAll = true // these sample routes are also duplicates of each other, which would fill the capped list
+	table := m.table()
+	if !strings.Contains(table, "\n⇅ #7 is outside the norm") {
+		t.Errorf("the line under the table should start with ⇅:\n%s", table)
+	}
+	// The alert doesn't depend on the typical-values row: hiding it leaves the alert.
+	m.norm = normOff
+	if !strings.Contains(m.table(), "\n⇅ #7 is outside the norm") {
+		t.Error("hiding the typical-values row must not hide the alert")
+	}
+	// And a bare mark in the cells is gone: the columns hold only values.
+	if strings.Contains(m.table(), "ꜛ") || strings.Contains(m.table(), "ꜜ") {
+		t.Errorf("the superscript arrows are replaced by the alert:\n%s", m.table())
 	}
 }

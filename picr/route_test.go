@@ -665,7 +665,7 @@ func TestFreshDefaultsDoNotWarn(t *testing.T) {
 func TestNetPerHourColumnComesBeforePay(t *testing.T) {
 	m := newModel(Store{})
 	m.routes = []Route{{Pay: 60, Miles: 30, Duration: time.Hour, Deliveries: 1}}
-	header := strings.Split(m.table(), "\n")[2]
+	header := tableLines(m.table())[2]
 	if strings.Index(header, "Net/hr") > strings.Index(header, "Pay") || strings.Count(header, "Net/hr") != 1 {
 		t.Errorf("header = %q, want Net/hr once, before Pay", header)
 	}
@@ -706,7 +706,7 @@ func TestDescribeAgainstIRS(t *testing.T) {
 func TestHeaderColumnsAndSortArrow(t *testing.T) {
 	m := newModel(Store{})
 	m.routes = []Route{{Pay: 60, Miles: 30, Duration: time.Hour, Deliveries: 1}}
-	header := func() string { return strings.Split(m.table(), "\n")[2] }
+	header := func() string { return tableLines(m.table())[2] }
 
 	h := header()
 	order := []string{"Net/hr", "$/hr", "Pay", "Net ", "Miles", "Time", "Del", "$/mi", "$/del"}
@@ -747,7 +747,7 @@ func TestSortCycleFollowsColumns(t *testing.T) {
 func TestNetPerHourFollowedByPerHour(t *testing.T) {
 	m := newModel(Store{})
 	m.routes = []Route{{Pay: 60, Miles: 30, Duration: 2 * time.Hour, Deliveries: 1}}
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	fields := strings.Fields(rows[3])
 	// # Route(2 words) ... use the dollar columns: net/hr, $/hr, pay.
 	var dollars []string
@@ -785,7 +785,7 @@ func rankMarks(table string) map[string]string {
 	label := regexp.MustCompile(`Route \d+`)
 	mark := regexp.MustCompile(`^[^$]*?-?\$\d+\.\d\d([¹²³⁴⁵⁶⁷⁸⁹]?)`)
 	out := map[string]string{}
-	for _, l := range strings.Split(table, "\n")[3:] {
+	for _, l := range tableLines(table)[3:] {
 		if lab := label.FindString(l); lab != "" {
 			// The first dollar value after the label is the Net/hr column.
 			if m := mark.FindStringSubmatch(l); m != nil && m[1] != "" {
@@ -921,7 +921,7 @@ func TestSortedColumnHeaderStillHasItsArrow(t *testing.T) {
 	m := newModel(Store{})
 	m.routes = []Route{{Pay: 60, Miles: 30, Duration: time.Hour, Deliveries: 1}}
 	m.sort = SortPerDelivery
-	if h := strings.Split(m.table(), "\n")[2]; !strings.Contains(h, "$/del▼") || strings.Count(h, "▼")+strings.Count(h, "▲") != 1 {
+	if h := tableLines(m.table())[2]; !strings.Contains(h, "$/del▼") || strings.Count(h, "▼")+strings.Count(h, "▲") != 1 {
 		t.Errorf("header = %q", h)
 	}
 }
@@ -942,7 +942,7 @@ func TestSelectedRowRanksAreNotGrayBlocks(t *testing.T) {
 		t.Fatal("ranks should be gray when no row is selected")
 	}
 	m = press(m, tea.KeyEsc) // command mode selects row 0
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	var selected, other string
 	for _, l := range rows {
 		switch {
@@ -1004,7 +1004,7 @@ func TestFitColumnSitsBetweenRouteAndMH(t *testing.T) {
 		{Pay: 30, Miles: 9, Duration: time.Hour, Deliveries: 1},
 		{Pay: 99, Miles: 9, Duration: time.Hour, Deliveries: 1, Fit: FitNo},
 	}
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	fit := rankWidth(4) + len("Route 1") + routeGap // the rank column, the Route column ("Route N" is the longest here), the gap
 	head := []rune(rows[2])
 	if head[fit] != 'F' || head[fit+1] != []rune(MultiPickupMark)[0] {
@@ -1037,7 +1037,7 @@ func TestFitLettersKeepTheirColoursExceptWhenSelected(t *testing.T) {
 	const yellow, orange = "1;33m", "38;5;208" // colour 3 is emitted as the basic code 33
 	rows := func() (string, string) {
 		var a, b string
-		for _, l := range strings.Split(m.table(), "\n") {
+		for _, l := range tableLines(m.table()) {
 			if strings.Contains(l, "Route 1") {
 				a = l
 			}
@@ -1071,7 +1071,7 @@ func TestMultiPickupMarkIsOneCellAndAligned(t *testing.T) {
 		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1},
 		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 1, MultiPickup: true},
 	}
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	head := strings.TrimSuffix(rows[2], "Notes")
 	multi, _, _ := strings.Cut(rows[4], "multi-pickup")
 	if !strings.Contains(multi, MultiPickupMark) || lipgloss.Width(multi) != lipgloss.Width(head) {
@@ -1099,7 +1099,7 @@ func TestRouteModesFitTheirWidthAndAlign(t *testing.T) {
 				t.Errorf("%v: case %d is %d cells, over the %d-cell column", rm, i, w, rm.Width())
 			}
 		}
-		rows := strings.Split(m.table(), "\n")
+		rows := tableLines(m.table())
 		head := lipgloss.Width(strings.TrimSuffix(rows[2], "Notes"))
 		for _, row := range rows[3 : 3+len(cases)] {
 			if w := lipgloss.Width(row); w != head {
@@ -1305,7 +1305,7 @@ func TestStartIsFaintAndDestinationIsNot(t *testing.T) {
 	}
 	for _, rm := range []routeMode{routeInitials, routeSpaceless} {
 		m.routeMode = rm
-		second := strings.Split(m.table(), "\n")[4]
+		second := tableLines(m.table())[4]
 		if !strings.Contains(second, "\x1b[2m") {
 			t.Errorf("%v: the start should be faint: %q", rm, second)
 		}
@@ -1369,7 +1369,7 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 	}
 	longest := segmentsWidth(routeSegments(m.routes[0], 1, routeInitials, "MD")) // "S,VA→FortMeade"
 	fitCol := rankWidth(2) + longest + routeGap
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	if got := []rune(rows[2])[fitCol]; got != 'F' {
 		t.Errorf("F should be at %d, %q: %q", fitCol, string(got), rows[2])
 	}
@@ -1383,11 +1383,20 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 	if string(longRow[fitCol-routeGap:fitCol]) != strings.Repeat(" ", routeGap) || longRow[fitCol-routeGap-1] == ' ' {
 		t.Errorf("gap after the longest route: %q", string(longRow[:fitCol+1]))
 	}
-	// Short routes alone: the column shrinks further, but not below the "Route" header.
+	// Short routes alone: the column shrinks further, but not below the "Route" header (with the
+	// typical-values row off, since its label is wider).
 	m.routes = []Route{{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "A", End: "B", Fit: FitEasy}}
+	m.norm = normOff
 	rows = strings.Split(m.table(), "\n")
 	if got := []rune(rows[2])[rankWidth(1)+len("Route")+routeGap]; got != 'F' {
 		t.Errorf("with short routes F should follow the Route header: %q", rows[2])
+	}
+	// With the typical-values row on, its label ("median") is wider than the heading, so the
+	// Route column is at least that wide.
+	m.norm = normMedian
+	lines := strings.Split(m.table(), "\n")
+	if got := []rune(lines[3])[rankWidth(1)+len("median")+routeGap]; got != 'F' {
+		t.Errorf("with the row on, F should follow the label's width: %q", lines[3])
 	}
 }
 
@@ -1419,7 +1428,7 @@ func TestManyDeliveriesAreYellowExceptWhenSelected(t *testing.T) {
 	}
 	// The yellow digit(s) of the Del column, padded to the column, then a reset.
 	yellow := func(row, digits string) bool { return strings.Contains(row, "\x1b[1;33m"+digits+"\x1b[0m") }
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	if !yellow(rows[3], "9") || !yellow(rows[5], "12") {
 		t.Errorf("9 and 12 deliveries should be yellow:\n%q\n%q", rows[3], rows[5])
 	}
@@ -1428,7 +1437,7 @@ func TestManyDeliveriesAreYellowExceptWhenSelected(t *testing.T) {
 	}
 	// The selected row can't be coloured (reversed it is a block): no yellow there.
 	m = press(m, tea.KeyEsc) // selects row 1
-	rows = strings.Split(m.table(), "\n")
+	rows = tableLines(m.table())
 	if yellow(rows[3], "9") {
 		t.Errorf("the selected row must not use the yellow: %q", rows[3])
 	}
@@ -1444,7 +1453,7 @@ func TestDeliveryColumnStillAlignsWithItsHeader(t *testing.T) {
 		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 12, Start: "A", End: "B"},
 		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 3, Start: "A", End: "B"},
 	}
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	head := lipgloss.Width(strings.TrimSuffix(rows[2], "Notes"))
 	for _, row := range rows[3:5] {
 		if w := lipgloss.Width(row); w != head {

@@ -37,21 +37,40 @@ var (
 	// is about half): 12x12x8 in cartons, 63; 14x10x10, 72; 16x12x12, 30; 12x9x6, over 150.
 	// 60 suits medium cartons; much smaller parcels would allow more.
 	MaxItemsInCar = 60
+	// MaxCargoLb is the most a Prius v can carry with a driver: the 915 lb limit on the door
+	// plaque less a 175 lb driver (the numbers deliverd uses).
+	MaxCargoLb = 740.0
+	// MaxLengthIn is the longest item the cargo area takes, seats down (deliverd's estimate; 38 in with the seats up).
+	MaxLengthIn = 89.0
+
+	// NetPerHourWarn and NetPerHourBad are the net pay per hour (travel included) below which a
+	// route is worth a second look (yellow) and is poor (red). Both colour the $ and the Net/hr cell.
+	NetPerHourWarn = 14.0
+	NetPerHourBad  = 10.0
+
+	// TravelWarnKept and TravelBadKept are the shares of the hourly (or per-mile) pay that must
+	// be left once travel is counted. Below the first is yellow, below the second red.
+	TravelWarnKept = 0.70
+	TravelBadKept  = 0.50
 )
 
 // AlertKind says what a warning is about; each has its own symbol.
 type AlertKind int
 
 const (
-	AlertHeavy     AlertKind = iota // the heaviest item is HeavyLb or more (red over RedHeavyLb)
-	AlertDuplicate                  // may be a duplicate of another route
-	AlertSpeed                      // miles and time imply an implausible speed
-	AlertLoss                       // net pay is negative
-	AlertPace                       // too few minutes per delivery
-	AlertFit                        // fit or multi-pickup contradicts a very heavy item
-	AlertOutlier                    // pay far above the other routes
-	AlertLoop                       // start and end are the same place
-	AlertMissing                    // a top route with no fit or heaviest item
+	AlertHeavy        AlertKind = iota // the heaviest item is HeavyLb or more (red over RedHeavyLb)
+	AlertDuplicate                     // may be a duplicate of another route
+	AlertSpeed                         // miles and time imply an implausible speed
+	AlertLowNet                        // net pay per hour is under NetPerHourWarn (negative included)
+	AlertPace                          // too few minutes per delivery
+	AlertMany                          // more deliveries than ManyDeliveries
+	AlertFit                           // fit or multi-pickup contradicts a very heavy item
+	AlertOutlier                       // pay far above the other routes
+	AlertDeviation                     // far above or below the rest of the routes in some column
+	AlertTravel                        // travel takes a big share of the hourly or per-mile pay
+	AlertInconsistent                  // details that cannot all be true (the heaviest item outweighs the total)
+	AlertLoop                          // start and end are the same place
+	AlertMissing                       // a top route with no fit or heaviest item
 	numAlertKinds
 )
 
@@ -59,39 +78,76 @@ const (
 // multi-pickup route) with a very heavy item, or more deliveries than a Prius v holds.
 const FitMark = "☈"
 
-// Symbol is the symbol shown for the kind: one cell, except the two about
-// money, which are a $ and a dashed arrow (down and red for losing money, up
-// and yellow for pay that looks too good), two cells.
+// Symbol is the one-cell symbol shown for the kind. Some kinds share one and are told apart by
+// colour: the two weight alerts are both the barbell, and the two money alerts are both a $
+// (yellow or red for low net pay, gold for pay far above the others).
 func (k AlertKind) Symbol() string {
-	return [...]string{HeavyMark, "⧉", "↯", "$⇣", "⧖", FitMark, "$⇡", "↻", "?"}[k]
+	return [...]string{HeavyMark, "⧉", "↯", "$", "⧖", "⋮", FitMark, "$", "⇅", "⇢", HeavyMark, "↻", "?"}[k]
 }
 
 func (k AlertKind) String() string {
-	return [...]string{"heavy item", "possible duplicate", "implausible speed", "loses money", "too few minutes per delivery",
-		"fit contradicts the load", "pay far above the others", "start and end are the same", "missing info on a top route"}[k]
+	return [...]string{"heavy item", "possible duplicate", "implausible speed", "low net pay", "too few minutes per delivery", "many deliveries",
+		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "start and end are the same", "missing info on a top route"}[k]
 }
 
 // An AlertLevel is how an alert is drawn. Every alert is yellow (worth a look)
-// unless LevelFor gives it a reason to be red.
+// unless LevelFor gives it a reason to be red, or gold for pay that looks too good.
 type AlertLevel int
 
 const (
 	LevelReview AlertLevel = iota // yellow, the default
 	LevelBad                      // red: money is being lost, or something is over a limit
+	LevelCheck                    // gold: too much money to be true, so check it (pay far above the others)
 )
 
 // LevelFor is the only place that decides an alert's colour; the table, the
 // lines under it and the tests all ask it. Yellow is the default, so a new
-// alert kind needs no entry here. The exceptions are red: losing money, and a
-// heaviest item over RedHeavyLb (the barbell is yellow from HeavyLb up to that).
-func LevelFor(k AlertKind, r Route) AlertLevel {
+// alert kind needs no entry here. The exceptions are red: net pay under NetPerHourBad an hour
+// (which includes losing money), a heaviest item over RedHeavyLb (the barbell is yellow from HeavyLb up to that),
+// and travel that leaves less than TravelBadKept of the pay.
+func LevelFor(k AlertKind, r Route, s Settings) AlertLevel {
 	switch {
-	case k == AlertLoss:
+	case k == AlertLowNet && s.NetPerHour(r) < NetPerHourBad:
 		return LevelBad
 	case k == AlertHeavy && r.VeryHeavy():
 		return LevelBad
+	case k == AlertTravel && r.TravelKept() < TravelBadKept:
+		return LevelBad
+	case k == AlertInconsistent:
+		return LevelBad // the numbers cannot all be true, so something has to change
+	case k == AlertOutlier:
+		return LevelCheck // pay far above the others: probably a typo, so check it
 	}
 	return LevelReview
+}
+
+func hasKind(kinds []AlertKind, want AlertKind) bool {
+	for _, k := range kinds {
+		if k == want {
+			return true
+		}
+	}
+	return false
+}
+
+// MoneyCellLevel is the colour the Net/hr cell takes from the money alerts on its row, so the cell
+// and the $ always agree: the alert's own colour, with red winning if there is a red one, and
+// otherwise low net pay (yellow) before pay far above the others (gold). ok is false when the row
+// has neither.
+func MoneyCellLevel(kinds []AlertKind, r Route, s Settings) (level AlertLevel, ok bool) {
+	for _, k := range []AlertKind{AlertLowNet, AlertOutlier} {
+		if !hasKind(kinds, k) {
+			continue
+		}
+		lv := LevelFor(k, r, s)
+		if lv == LevelBad {
+			return lv, true
+		}
+		if !ok {
+			level, ok = lv, true
+		}
+	}
+	return level, ok
 }
 
 // A Warning is something to review, not an error: the route is still used.
@@ -189,16 +245,73 @@ func samePlace(a, b string) bool {
 	return ca != "" && ca == cb
 }
 
+// lowNetText says what the route nets per hour: whether it loses money or just pays little.
+func lowNetText(r Route, s Settings) string {
+	nph := s.NetPerHour(r)
+	if net := s.Net(r); net < 0 {
+		return fmt.Sprintf("loses money: net %s, %s/hr, on the %s basis.", money(net), money(nph), s.Basis)
+	}
+	return fmt.Sprintf("nets only %s/hr on the %s basis, under the %s/hr minimum.", money(nph), s.Basis, money(NetPerHourWarn))
+}
+
+// travelText says how much of the pay the travel leaves, for whichever of time and
+// distance is below TravelWarnKept.
+func travelText(r Route) string {
+	var parts []string
+	if r.TravelTime > 0 {
+		if kept := float64(r.Duration) / float64(r.TotalTime()); kept < TravelWarnKept {
+			parts = append(parts, fmt.Sprintf("%s of travel on a %s route leaves %.0f%% of the hourly pay",
+				FormatDuration(r.TravelTime), FormatDuration(r.Duration), kept*100))
+		}
+	}
+	if r.TravelMiles > 0 {
+		if kept := r.Miles / r.TotalMiles(); kept < TravelWarnKept {
+			parts = append(parts, fmt.Sprintf("%.1f mi of travel on a %.1f mi route leaves %.0f%% of the pay per mile",
+				r.TravelMiles, r.Miles, kept*100))
+		}
+	}
+	return "has travel that eats the pay: " + strings.Join(parts, "; ") + "."
+}
+
+// deviations names the columns where route r is far above or below the rest, most extreme
+// first (the money columns are left out: the two $ alerts speak for them), each with its value and
+// the typical (median) one: "Miles 45.0 (typical 15.5)". That leaves miles, time and deliveries.
+func deviations(cols []column, stats []colStats, r Route) []string {
+	type hit struct {
+		text  string
+		score float64
+	}
+	var hits []hit
+	for ci, c := range cols {
+		v := c.num(r)
+		if c.money || stats[ci].side(v) == 0 {
+			continue
+		}
+		// How many middle-half widths from the median; a column with no spread counts by the value alone.
+		width := math.Max(stats[ci].q3-stats[ci].q1, 1e-9)
+		hits = append(hits, hit{
+			text:  fmt.Sprintf("%s %s (typical %s)", c.name, c.format(v), c.format(stats[ci].median)),
+			score: math.Abs(v-stats[ci].median) / width,
+		})
+	}
+	sort.SliceStable(hits, func(a, b int) bool { return hits[a].score > hits[b].score })
+	out := make([]string, len(hits))
+	for i, h := range hits {
+		out[i] = h.text
+	}
+	return out
+}
+
 // maxWarningLines caps how many warnings are listed under the table.
 const maxWarningLines = 6
 
 // Warnings are the things worth a second look in the displayed routes (order:
 // indexes into routes, best first), in row order: a line sorts by the lowest
-// row it is about, so a duplicate pair "#4 and #6" sorts as 4.
+// row it is about, so a duplicate pair "#4 and #6" sorts as 4; within a row, red first.
 func Warnings(routes []Route, order []int, s Settings) []Warning {
 	out := Duplicates(routes, order)
 	add := func(k AlertKind, pos int, text string) {
-		out = append(out, Warning{Kind: k, Ranks: []int{pos + 1}, Text: fmt.Sprintf("#%d %s", pos+1, text), Level: LevelFor(k, routes[order[pos]])})
+		out = append(out, Warning{Kind: k, Ranks: []int{pos + 1}, Text: fmt.Sprintf("#%d %s", pos+1, text), Level: LevelFor(k, routes[order[pos]], s)})
 	}
 
 	perHour, perMile := make([]float64, len(order)), make([]float64, len(order))
@@ -206,6 +319,17 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		perHour[p], perMile[p] = routes[i].PerHour(), routes[i].PerMile()
 	}
 	medHour, medMile := median(perHour), median(perMile)
+
+	// Each column's typical values over the routes shown, for the outside-the-norm check.
+	cols := tableColumns(s)
+	stats := make([]colStats, len(cols))
+	for ci, c := range cols {
+		vals := make([]float64, len(order))
+		for p, i := range order {
+			vals[p] = c.num(routes[i])
+		}
+		stats[ci] = statsOf(vals)
+	}
 
 	// The top routes by net $/hr among those shown (never one that doesn't fit).
 	top := map[int]bool{}
@@ -234,8 +358,8 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if mph := r.Miles / r.Duration.Hours(); mph > MaxPlausibleMph || mph < MinPlausibleMph {
 			add(AlertSpeed, p, fmt.Sprintf("covers %.1f mi in %s, %.0f mph: check the miles or the time.", r.Miles, FormatDuration(r.Duration), mph))
 		}
-		if net := s.Net(r); net < 0 {
-			add(AlertLoss, p, fmt.Sprintf("loses money: net %s on the %s basis.", money(net), s.Basis))
+		if nph := s.NetPerHour(r); nph < NetPerHourWarn {
+			add(AlertLowNet, p, lowNetText(r, s))
 		}
 		if per := r.Duration.Minutes() / float64(r.Deliveries); per < MinMinutesPerDelivery {
 			add(AlertPace, p, fmt.Sprintf("has %d deliveries in %s, %.1f min each: check the time or the count.", r.Deliveries, FormatDuration(r.Duration), per))
@@ -243,8 +367,27 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if r.VeryHeavy() && r.Fit == FitEasy {
 			add(AlertFit, p, fmt.Sprintf("is marked an easy fit but its heaviest item is %g lb.", r.HeaviestLb))
 		}
-		if r.Deliveries > MaxItemsInCar && r.Fit != FitNo {
-			add(AlertFit, p, fmt.Sprintf("has %d deliveries, so at least that many items: more than the roughly %d boxed items a Prius v holds.", r.Deliveries, MaxItemsInCar))
+		if r.Deliveries > ManyDeliveries {
+			add(AlertMany, p, fmt.Sprintf("has %d deliveries, more than %d: a lot of stops to get through.", r.Deliveries, ManyDeliveries))
+		}
+		if r.ItemCount() > MaxItemsInCar && r.Fit != FitNo {
+			if r.Items > 0 {
+				add(AlertFit, p, fmt.Sprintf("has %d items, more than the roughly %d boxed items a Prius v holds.", r.Items, MaxItemsInCar))
+			} else {
+				add(AlertFit, p, fmt.Sprintf("has %d deliveries, so at least that many items: more than the roughly %d boxed items a Prius v holds.", r.Deliveries, MaxItemsInCar))
+			}
+		}
+		if r.TotalLb > MaxCargoLb && r.Fit != FitNo {
+			add(AlertFit, p, fmt.Sprintf("weighs %g lb in all, more than the roughly %g lb a Prius v carries with a driver.", r.TotalLb, MaxCargoLb))
+		}
+		if r.MaxDimIn > MaxLengthIn && r.Fit != FitNo {
+			add(AlertFit, p, fmt.Sprintf("has an item %g in long, more than the roughly %g in a Prius v takes with the seats down.", r.MaxDimIn, MaxLengthIn))
+		}
+		if r.HeaviestLb > 0 && r.TotalLb > 0 && r.HeaviestLb > r.TotalLb {
+			add(AlertInconsistent, p, fmt.Sprintf("has a heaviest item of %g lb but only %g lb in all: one of the two is wrong.", r.HeaviestLb, r.TotalLb))
+		}
+		if kept := r.TravelKept(); kept < TravelWarnKept {
+			add(AlertTravel, p, travelText(r))
 		}
 		if r.VeryHeavy() && r.MultiPickup {
 			add(AlertFit, p, fmt.Sprintf("is a multi-pickup route with a %g lb item.", r.HeaviestLb))
@@ -260,6 +403,9 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 			if len(why) > 0 {
 				add(AlertOutlier, p, "pays far above the others ("+strings.Join(why, ", ")+"): check the pay, miles or time.")
 			}
+		}
+		if parts := deviations(cols, stats, r); len(parts) > 0 {
+			add(AlertDeviation, p, "is outside the norm: "+strings.Join(parts, ", ")+".")
 		}
 		if samePlace(r.Start, r.End) {
 			add(AlertLoop, p, fmt.Sprintf("starts and ends at %s: a round trip?", displayPlace(r.Start)))
@@ -277,10 +423,14 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 			}
 		}
 	}
-	// In row order, by the lowest row a line is about; the kind breaks a tie.
+	// In row order, by the lowest row a line is about. Within a row the red ones come first, as
+	// they do in the alerts column, and the kind breaks the rest.
 	sort.SliceStable(out, func(a, b int) bool {
 		if ra, rb := out[a].Ranks[0], out[b].Ranks[0]; ra != rb {
 			return ra < rb
+		}
+		if ba, bb := out[a].Level == LevelBad, out[b].Level == LevelBad; ba != bb {
+			return ba
 		}
 		return out[a].Kind < out[b].Kind
 	})
@@ -324,18 +474,20 @@ func AlertSymbols(kinds []AlertKind) string {
 }
 
 // MaxAlertCells is the most cells the alerts column takes. A row with more
-// shows as many whole symbols as fit in one cell less, then an ellipsis; the
-// lines under the table (v for all) have the rest.
-const MaxAlertCells = 4
+// shows as many whole symbols as fit beside a two-cell count (⁺ and a digit), then
+// that count of the ones left out; the lines under the table (v for all) have them all.
+const MaxAlertCells = 5
 
-// HeavyMark is U+260D, which looks like a barbell: a route whose heaviest item
-// is HeavyLb or more (yellow, or red over RedHeavyLb).
+// HeavyMark is U+260D, which looks like a barbell, for every weight issue: a route whose
+// heaviest item is HeavyLb or more (yellow, or red over RedHeavyLb), and a heaviest item that
+// outweighs the total (always red, since that cannot be true). Both can be on one row.
 const HeavyMark = "☍"
 
 // A Badge is part of a row's alerts column: a symbol, which may be two cells.
 type Badge struct {
 	Text  string
 	Level AlertLevel
+	Dim   bool // the count of alerts left out, drawn gray rather than as an alert
 }
 
 func (b Badge) Width() int { return runewidth.StringWidth(b.Text) }
@@ -349,10 +501,12 @@ func BadgesWidth(bs []Badge) int {
 	return n
 }
 
-// RowBadges is what a route shows in the alerts column: one symbol for each of
-// its kinds (the heavy flag first), cut to MaxAlertCells with a trailing ellipsis.
-// Colours come from LevelFor.
-func RowBadges(r Route, kinds []AlertKind) []Badge {
+// RowBadges is what a route shows in the alerts column: one symbol for each of its
+// kinds, the red ones first and then the rest in kind order (the heavy flag first among
+// them), so that if the row is cut a red one is still shown. When they don't fit in
+// MaxAlertCells, as many whole symbols as fit beside a two-cell count are kept, followed by
+// the count of those left out. Colours come from LevelFor.
+func RowBadges(r Route, kinds []AlertKind, s Settings) []Badge {
 	var out []Badge
 	seen := map[AlertKind]bool{}
 	for _, k := range kinds {
@@ -360,13 +514,28 @@ func RowBadges(r Route, kinds []AlertKind) []Badge {
 			continue
 		}
 		seen[k] = true
-		out = append(out, Badge{Text: k.Symbol(), Level: LevelFor(k, r)})
+		out = append(out, Badge{Text: k.Symbol(), Level: LevelFor(k, r, s)})
 	}
+	// Red first; the sort is stable, so each group keeps its kind order.
+	sort.SliceStable(out, func(a, b int) bool { return out[a].Level == LevelBad && out[b].Level != LevelBad })
 	if BadgesWidth(out) <= MaxAlertCells {
 		return out
 	}
-	for len(out) > 0 && BadgesWidth(out) > MaxAlertCells-1 {
-		out = out[:len(out)-1]
+	kept := out
+	for len(kept) > 0 && BadgesWidth(kept) > MaxAlertCells-unseenWidth {
+		kept = kept[:len(kept)-1]
 	}
-	return append(out, Badge{Text: "…", Level: LevelReview})
+	return append(kept, Badge{Text: unseenMark(len(out) - len(kept)), Dim: true})
+}
+
+// unseenWidth is the cells the count of left-out alerts takes: ⁺ and a digit.
+const unseenWidth = 2
+
+// unseenMark is the count of alerts left out of a row, as a superscript plus and digit: ⁺3.
+// Ten or more is ⁺⁺.
+func unseenMark(n int) string {
+	if n > 9 {
+		return "⁺⁺"
+	}
+	return "⁺" + Superscript(n)
 }

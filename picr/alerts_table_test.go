@@ -80,7 +80,7 @@ func TestRowAlignmentWithTheAlertColumnAndManyRoutes(t *testing.T) {
 		m.routes = append(m.routes, r)
 	}
 	m.routes[1] = m.routes[0]
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	col := lipgloss.Width(rows[2][:strings.Index(rows[2], "Route")])
 	if col != rankWidth(12) {
 		t.Errorf("Route should start at cell %d, header puts it at %d", rankWidth(12), col)
@@ -120,7 +120,7 @@ func TestRowsWithAnAlertShowItsSymbolInTheAlertColumn(t *testing.T) {
 		clean(dup(40.2, 12.3, 70*time.Minute, 3)), // the pair
 		clean(dup(90, 3, 20*time.Minute, 1)),      // on its own
 	}
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	head := []rune(rows[2])
 	alertCol := -1
 	for i, r := range head {
@@ -224,29 +224,34 @@ func TestDuplicatesOnlyCombinesWithTheTimeFilterAndSurvivesEditingIt(t *testing.
 	}
 }
 
-func TestMoneyAlertsAreRedWhenLosingAndYellowWhenTooGood(t *testing.T) {
-	loss := RowBadges(Route{}, []AlertKind{AlertLoss})
-	good := RowBadges(Route{}, []AlertKind{AlertOutlier})
-	if len(loss) != 1 || loss[0].Text != "$⇣" || loss[0].Level != LevelBad {
-		t.Errorf("losing money should be a red $⇣: %+v", loss)
+func TestTheTwoMoneyAlertsAreBothADollarToldApartByColour(t *testing.T) {
+	ds := DefaultSettings()
+	loss := RowBadges(dup(5, 30, 90*time.Minute, 2), []AlertKind{AlertLowNet}, ds) // nets far under $10 an hour
+	poor := RowBadges(dup(70, 40, 5*time.Hour, 3), []AlertKind{AlertLowNet}, ds)   // about $12 an hour
+	good := RowBadges(Route{}, []AlertKind{AlertOutlier}, ds)
+	if len(loss) != 1 || loss[0].Text != "$" || loss[0].Level != LevelBad {
+		t.Errorf("losing money should be a red $: %+v", loss)
 	}
-	if len(good) != 1 || good[0].Text != "$⇡" || good[0].Level != LevelReview {
-		t.Errorf("pay that looks too good should be a yellow $⇡: %+v", good)
+	if len(poor) != 1 || poor[0].Text != "$" || poor[0].Level != LevelReview {
+		t.Errorf("$12 an hour is under the minimum but not under the red line: a yellow $, got %+v", poor)
 	}
-	// Both on one row: both shown, four cells.
-	both := RowBadges(Route{}, []AlertKind{AlertLoss, AlertOutlier})
-	if BadgesWidth(both) != 4 || both[0].Text+both[1].Text != "$⇣$⇡" {
+	if len(good) != 1 || good[0].Text != "$" || good[0].Level != LevelCheck {
+		t.Errorf("pay that looks too good should be a gold $: %+v", good)
+	}
+	// Both on one row: two dollar signs, one cell each, in their own colours.
+	both := RowBadges(Route{}, []AlertKind{AlertLowNet, AlertOutlier}, ds)
+	if BadgesWidth(both) != 2 || both[0].Text+both[1].Text != "$$" {
 		t.Errorf("both = %+v", both)
 	}
-	// The lines under the table start with the same symbols.
+	// The lines under the table start with the same symbol.
 	m := newModel(Store{})
 	m.settings = DefaultSettings()
 	m.routes = []Route{
 		clean(dup(30, 10, time.Hour, 3)), clean(dup(32, 10, time.Hour, 3)), clean(dup(35, 12, 70*time.Minute, 4)),
 		clean(dup(90, 8, 15*time.Minute, 4)), // huge $/hr, but net is positive
 	}
-	if table := m.table(); !strings.Contains(table, "$⇡ #1 pays far above the others") {
-		t.Errorf("the pay-above-others line should start with $⇡:\n%s", table)
+	if table := m.table(); !strings.Contains(table, "\n$ #1 pays far above the others") {
+		t.Errorf("the pay-above-others line should start with $:\n%s", table)
 	}
 }
 
@@ -262,8 +267,8 @@ func TestMoneyAlertColoursOnTheRow(t *testing.T) {
 		clean(dup(30, 10, time.Hour, 3)), clean(dup(32, 10, time.Hour, 3)), clean(dup(35, 12, 70*time.Minute, 4)),
 		clean(dup(5, 30, 90*time.Minute, 2)), // loses money
 	}
-	red, yellow := "\x1b[1;31m$⇣\x1b[0m", "\x1b[1;33m$⇡\x1b[0m"
-	rows := strings.Split(m.table(), "\n")
+	red, yellow, gold := "\x1b[1;31m$\x1b[0m", "\x1b[1;33m$\x1b[0m", "\x1b[1;38;5;178m$\x1b[0m"
+	rows := tableLines(m.table())
 	var goodRow, losingRow string
 	for _, r := range rows[3:8] {
 		if strings.Contains(r, "$90.00") {
@@ -273,19 +278,19 @@ func TestMoneyAlertColoursOnTheRow(t *testing.T) {
 			losingRow = r
 		}
 	}
-	if !strings.Contains(goodRow, yellow) || strings.Contains(goodRow, red) {
-		t.Errorf("the too-good route should have a yellow $⇡: %q", goodRow)
+	if !strings.Contains(goodRow, gold) || strings.Contains(goodRow, red) || strings.Contains(goodRow, yellow) {
+		t.Errorf("the too-good route should have a gold $: %q", goodRow)
 	}
-	if !strings.Contains(losingRow, red) || strings.Contains(losingRow, yellow) {
-		t.Errorf("the losing route should have a red $⇣: %q", losingRow)
+	if !strings.Contains(losingRow, red) || strings.Contains(losingRow, yellow) || strings.Contains(losingRow, gold) {
+		t.Errorf("the losing route should have a red $: %q", losingRow)
 	}
 	// The selected row (the first) can't be coloured, since reversed it is a block: the symbol is just bold.
 	m = press(m, tea.KeyEsc)
-	first := strings.Split(m.table(), "\n")[3]
-	if strings.Contains(first, yellow) || strings.Contains(first, red) {
+	first := tableLines(m.table())[3]
+	if strings.Contains(first, yellow) || strings.Contains(first, red) || strings.Contains(first, gold) {
 		t.Errorf("the selected row's money symbol must not be coloured: %q", first)
 	}
-	if !strings.Contains(first, "$⇡") {
+	if !strings.Contains(first, "$") {
 		t.Errorf("the selected row still shows its money symbol: %q", first)
 	}
 }
@@ -299,7 +304,7 @@ func TestTheTableCutsAFullRowAndTheLinesHaveTheRest(t *testing.T) {
 	m.routes = []Route{r}
 	m.alertsAll = true
 	table := m.table()
-	rows := strings.Split(table, "\n")
+	rows := tableLines(table)
 	col := -1
 	for i, c := range []rune(rows[2]) {
 		if string(c) == alertHeader {
@@ -309,11 +314,12 @@ func TestTheTableCutsAFullRowAndTheLinesHaveTheRest(t *testing.T) {
 	if col < 0 {
 		t.Fatalf("no alerts column: %q", rows[2])
 	}
-	if got := string([]rune(rows[3])[col : col+3]); got != "☍↯…" {
-		t.Errorf("alerts cell = %q, want what fits in three cells and an ellipsis", got)
+	// The two red alerts (the 150 lb barbell and $) come first, then the first yellow one; four are left out.
+	if got := string([]rune(rows[3])[col : col+5]); got != "☍$↯⁺⁴" {
+		t.Errorf("alerts cell = %q, want the two red symbols, one more and a count of the 4 left out", got)
 	}
 	// Nothing was lost: every alert has its line under the table.
-	for _, sym := range []string{"☍", "↯", "$⇣", "⧖", "☈", "↻"} {
+	for _, sym := range []string{"☍", "↯", "$", "⧖", "☈", "↻"} {
 		if !strings.Contains(table, "\n"+sym+" #1 ") {
 			t.Errorf("the line for %s is missing:\n%s", sym, table)
 		}
@@ -356,7 +362,7 @@ func TestFitPickupAndAlertColumnsSitSideBySideBetweenRouteAndNetHr(t *testing.T)
 	r2 := clean(dup(40.2, 12.3, 70*time.Minute, 3))
 	r2.MultiPickup = true
 	m.routes = []Route{r1, r2}
-	h := strings.Split(m.table(), "\n")[2]
+	h := tableLines(m.table())[2]
 	order := []string{"Route", "F" + MultiPickupMark, alertHeader, "Net/hr"}
 	last := -1
 	for _, c := range order {
@@ -377,7 +383,7 @@ func TestFitAndPickupColumnGrowsAndShrinks(t *testing.T) {
 		m := newModel(Store{})
 		m.settings = Settings{}
 		m.routes = routes
-		return strings.Split(m.table(), "\n")[2]
+		return tableLines(m.table())[2]
 	}
 	bare := func() Route { r := dup(40, 12.3, 70*time.Minute, 3); r.Start, r.End = "A", "B"; return r }
 	withFit, withPickup := bare(), bare()
@@ -417,7 +423,7 @@ func TestHeavyJoinsTheAlertsAndIsRedOverTheLimit(t *testing.T) {
 	light.HeaviestLb, mid.HeaviestLb, heavy.HeaviestLb = 20, 60, 120
 	heavy.Fit = FitTight // not "easy", so a 120 lb item draws no fit-contradiction alert of its own
 	m.routes = []Route{light, mid, heavy}
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	if !strings.Contains(rows[2], alertHeader) {
 		t.Fatalf("a heavy item alone should open the alert column: %q", rows[2])
 	}
@@ -434,7 +440,7 @@ func TestHeavyJoinsTheAlertsAndIsRedOverTheLimit(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
-	rows = strings.Split(m.table(), "\n")
+	rows = tableLines(m.table())
 	red := 0
 	for _, row := range rows[3:6] {
 		if strings.Contains(row, "\x1b[1;31m"+HeavyMark+"\x1b[0m") {
@@ -451,7 +457,7 @@ func TestAlertColumnGrowsAndShrinksWithTheAlerts(t *testing.T) {
 		m := newModel(Store{})
 		m.settings = DefaultSettings()
 		m.routes = routes
-		return strings.Split(m.table(), "\n")[2]
+		return tableLines(m.table())[2]
 	}
 	quiet := []Route{clean(dup(48, 14, 90*time.Minute, 4)), clean(dup(36, 11, 60*time.Minute, 3))}
 	one := []Route{clean(dup(40, 12.3, 70*time.Minute, 3)), clean(dup(40.2, 12.3, 70*time.Minute, 3))}
@@ -476,12 +482,12 @@ func TestSelectedRowAlertsAreBoldNotYellow(t *testing.T) {
 		clean(dup(40.2, 12.3, 70*time.Minute, 3)),
 	}
 	yellowDup := "\x1b[1;33m" + AlertDuplicate.Symbol() + "\x1b[0m"
-	rows := strings.Split(m.table(), "\n")
+	rows := tableLines(m.table())
 	if !strings.Contains(rows[3], yellowDup) || !strings.Contains(rows[4], yellowDup) {
 		t.Fatalf("both rows should show a yellow symbol:\n%q\n%q", rows[3], rows[4])
 	}
 	m = press(m, tea.KeyEsc) // selects the first row
-	rows = strings.Split(m.table(), "\n")
+	rows = tableLines(m.table())
 	if strings.Contains(rows[3], yellowDup) || !strings.Contains(rows[3], AlertDuplicate.Symbol()) {
 		t.Errorf("the selected row keeps its symbol but not the colour: %q", rows[3])
 	}
@@ -533,6 +539,7 @@ func TestTheCappedListShowsTheTopRowsFirst(t *testing.T) {
 		for k := AlertKind(0); k < numAlertKinds; k++ {
 			if strings.HasPrefix(l, k.Symbol()+" #") {
 				lines = append(lines, l)
+				break // two kinds can share a symbol: count the line once
 			}
 		}
 	}
@@ -550,9 +557,9 @@ func TestTheCappedListShowsTheTopRowsFirst(t *testing.T) {
 }
 
 func TestHeavyIsYellowUntilOverTheLimitAndTheFitContradictionIsYellow(t *testing.T) {
-	plain := RowBadges(Route{HeaviestLb: 60}, []AlertKind{AlertHeavy})[0]
-	red := RowBadges(Route{HeaviestLb: 120}, []AlertKind{AlertHeavy})[0]
-	fit := RowBadges(Route{HeaviestLb: 20}, []AlertKind{AlertFit})[0]
+	plain := RowBadges(Route{HeaviestLb: 60}, []AlertKind{AlertHeavy}, Settings{})[0]
+	red := RowBadges(Route{HeaviestLb: 120}, []AlertKind{AlertHeavy}, Settings{})[0]
+	fit := RowBadges(Route{HeaviestLb: 20}, []AlertKind{AlertFit}, Settings{})[0]
 	if plain.Text != HeavyMark || plain.Level != LevelReview {
 		t.Errorf("a 60 lb heavy flag should be a yellow barbell: %+v", plain)
 	}
@@ -563,7 +570,7 @@ func TestHeavyIsYellowUntilOverTheLimitAndTheFitContradictionIsYellow(t *testing
 		t.Errorf("the fit contradiction should be a yellow ☈: %+v", fit)
 	}
 	// A very heavy easy-fit route has the flag and the alert: a red barbell, then a yellow ☈.
-	both := RowBadges(Route{HeaviestLb: 140}, []AlertKind{AlertHeavy, AlertFit})
+	both := RowBadges(Route{HeaviestLb: 140}, []AlertKind{AlertHeavy, AlertFit}, Settings{})
 	if len(both) != 2 || both[0].Text != HeavyMark || both[0].Level != LevelBad || both[1].Text != "☈" || both[1].Level != LevelReview {
 		t.Errorf("both = %+v, want a red barbell then a yellow ☈", both)
 	}
@@ -585,7 +592,7 @@ func TestHeavyIsYellowUntilOverTheLimitAndTheFitContradictionIsYellow(t *testing
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
-	row := strings.Split(m.table(), "\n")[3]
+	row := tableLines(m.table())[3]
 	if want := "\x1b[1;31m" + HeavyMark + "\x1b[0m" + "\x1b[1;33m☈\x1b[0m"; !strings.Contains(row, want) {
 		t.Errorf("the row should show a red barbell then a yellow ☈: %q", row)
 	}
@@ -593,7 +600,7 @@ func TestHeavyIsYellowUntilOverTheLimitAndTheFitContradictionIsYellow(t *testing
 
 func TestEverySymbolInTheAlertsColumnHasALine(t *testing.T) {
 	// The column is built only from the warnings, so a route's own fields add no symbol of their own.
-	if bs := RowBadges(Route{HeaviestLb: 200, MultiPickup: true, Fit: FitEasy}, nil); len(bs) != 0 {
+	if bs := RowBadges(Route{HeaviestLb: 200, MultiPickup: true, Fit: FitEasy}, nil, Settings{}); len(bs) != 0 {
 		t.Errorf("a heavy route with no warnings shows %+v: every symbol must come from a warning with a line", bs)
 	}
 
@@ -656,8 +663,8 @@ func TestListingSymbolsAreColouredAndTheTextIsDefault(t *testing.T) {
 	m.routes = []Route{
 		heavy, mid,
 		clean(dup(42, 9, 75*time.Minute, 5)),
-		clean(dup(90, 8, 15*time.Minute, 4)), // pays far above the others: $⇡
-		clean(dup(5, 30, 90*time.Minute, 2)), // loses money: $⇣
+		clean(dup(90, 8, 15*time.Minute, 4)), // pays far above the others: $
+		clean(dup(5, 30, 90*time.Minute, 2)), // loses money: $
 	}
 	m.alertsAll = true
 
@@ -676,10 +683,10 @@ func TestListingSymbolsAreColouredAndTheTextIsDefault(t *testing.T) {
 		t.Fatalf("no listing line with %q and %q:\n%s", sym, text, table)
 		return ""
 	}
-	red, yellow := "\x1b[1;31m", "\x1b[1;33m"
+	red, yellow, gold := "\x1b[1;31m", "\x1b[1;33m", "\x1b[1;38;5;178m"
 	for name, c := range map[string]struct{ sym, text string }{
-		"losing money is red":               {red + "$⇣", "loses money"},
-		"too-good pay is yellow":            {yellow + "$⇡", "pays far above"},
+		"losing money is red":               {red + "$", "loses money"},
+		"too-good pay is gold":              {gold + "$", "pays far above"},
 		"a very heavy item is red":          {red + HeavyMark, "140 lb heaviest item"},
 		"a heavy item is yellow, not plain": {yellow + HeavyMark, "60 lb heaviest item"},
 	} {
@@ -694,8 +701,8 @@ func TestListingSymbolsAreColouredAndTheTextIsDefault(t *testing.T) {
 	}
 
 	// The table's own cells use the same colours.
-	rows := strings.Join(strings.Split(table, "\n")[3:8], "\n")
-	for _, want := range []string{red + "$⇣" + reset, yellow + "$⇡" + reset, red + HeavyMark + reset, yellow + HeavyMark + reset} {
+	rows := strings.Join(tableLines(table)[3:8], "\n")
+	for _, want := range []string{red + "$" + reset, gold + "$" + reset, red + HeavyMark + reset, yellow + HeavyMark + reset} {
 		if !strings.Contains(rows, want) {
 			t.Errorf("the table rows should use %q", want)
 		}
@@ -707,7 +714,7 @@ func TestListingSymbolsAreColouredAndTheTextIsDefault(t *testing.T) {
 		m.routes = append(m.routes, clean(dup(60, 12.3, 70*time.Minute, 3)))
 	}
 	more := ""
-	for _, l := range strings.Split(m.table(), "\n") {
+	for _, l := range tableLines(m.table()) {
 		if strings.Contains(l, "more to review") {
 			more = l
 		}
@@ -724,11 +731,176 @@ func TestTheFitContradictionIsFixedAtU2608(t *testing.T) {
 	if FitMark != "☈" || AlertFit.Symbol() != "☈" {
 		t.Fatalf("the fit contradiction should be U+2608 (☈): %q / %q", FitMark, AlertFit.Symbol())
 	}
-	// The temporary cycling key is gone: t does nothing now.
+	// Whatever the t key is trying, it is not this: the fit contradiction stays put.
 	m := newModel(Store{})
 	m = press(m, tea.KeyEsc)
-	after := typeInto(m, "t")
-	if after.status != "" || AlertFit.Symbol() != "☈" {
-		t.Errorf("t should do nothing: status %q, symbol %q", after.status, AlertFit.Symbol())
+	m = typeInto(m, "t")
+	if AlertFit.Symbol() != "☈" {
+		t.Errorf("t must not change the fit symbol, got %q", AlertFit.Symbol())
+	}
+}
+
+// tableLines splits a rendered table into lines, without the typical-values row that sits
+// above the column headings, so a test can index the headings and the routes as before.
+func tableLines(table string) []string {
+	lines := strings.Split(table, "\n")
+	for i, l := range lines {
+		if strings.Contains(l, "Route") && strings.Contains(l, "Net/hr") && i >= 3 && !strings.Contains(lines[i-1], "Net = ") {
+			return append(lines[:i-1:i-1], lines[i:]...)
+		}
+	}
+	return lines
+}
+
+// boldText is how a highlighted listing line's text starts: bold only, no colour.
+const boldText = "\x1b[1m #"
+
+func demoModel(t *testing.T) model {
+	t.Helper()
+	routes, err := (Store{Dir: "testdata"}).Load("alerts-demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(Store{})
+	m.routes = routes
+	return m
+}
+
+func TestTheSelectedRowsAlertLinesAreSetInBold(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	m := demoModel(t)
+	m.alertsAll = true
+	// Typing a form: no row is selected, so nothing is highlighted.
+	if strings.Contains(m.table(), boldText) {
+		t.Errorf("no row is selected, but a line is bold:\n%s", m.table())
+	}
+
+	m = press(m, tea.KeyEsc) // row 1 selected
+	listing := func() []string {
+		var out []string
+		for _, l := range strings.Split(m.table(), "\n") {
+			if strings.Contains(l, " #") && (strings.Contains(l, "\x1b[0m #") || strings.Contains(l, boldText)) {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	boldFor := func() map[string]bool { // by the "#N" the line starts with
+		got := map[string]bool{}
+		for _, l := range listing() {
+			rest := l[strings.Index(l, "#")+1:]
+			n := rest[:strings.IndexAny(rest, " \x1b")]
+			got[n] = got[n] || strings.Contains(l, boldText+n)
+		}
+		return got
+	}
+	bold := boldFor()
+	if !bold["1"] || bold["2"] || bold["3"] || bold["4"] {
+		t.Errorf("with row 1 selected only its lines should be bold: %v", bold)
+	}
+
+	// Move the highlight to row 3: its lines become bold and row 1's stop.
+	m = typeInto(m, "j")
+	m = typeInto(m, "j")
+	bold = boldFor()
+	if !bold["3"] || bold["1"] || bold["2"] {
+		t.Errorf("with row 3 selected: %v", bold)
+	}
+
+	// A duplicate pair is about both its rows: the same line is bold on either one.
+	pairLine := func() string {
+		for _, l := range listing() {
+			if strings.Contains(l, "may be duplicates") {
+				return l
+			}
+		}
+		return ""
+	}
+	m.sel = 3 // row 4
+	if l := pairLine(); !strings.Contains(l, boldText+"4 and #6") {
+		t.Errorf("selecting row 4 should highlight the duplicate line: %q", l)
+	}
+	m.sel = 5 // row 6
+	if l := pairLine(); !strings.Contains(l, boldText+"4 and #6") {
+		t.Errorf("selecting row 6 should highlight the same duplicate line: %q", l)
+	}
+	m.sel = 6 // row 7 has no alerts
+	if bold := boldFor(); len(bold) > 0 {
+		for n, b := range bold {
+			if b {
+				t.Errorf("row 7 has no alerts, but the line about #%s is bold", n)
+			}
+		}
+	}
+
+	// The symbol keeps its own colour; only the text is bold.
+	m.sel = 0
+	for _, l := range listing() {
+		if strings.Contains(l, boldText+"1 ") && !strings.Contains(l, "\x1b[1;33m") && !strings.Contains(l, "\x1b[1;31m") && !strings.Contains(l, "\x1b[1;38;5;178m") {
+			t.Errorf("a highlighted line should still start with its coloured symbol: %q", l)
+		}
+	}
+}
+
+func TestSelectingARowBringsItsHiddenAlertLinesIntoTheCappedList(t *testing.T) {
+	m := demoModel(t)
+	total := len(Warnings(m.routes, Ranked(m.routes, m.sort, m.filter, m.settings), m.settings))
+	if total <= maxWarningLines+2 {
+		t.Fatalf("the demo set should have more than %d warnings, has %d", maxWarningLines+2, total)
+	}
+	listed := func(table string) int {
+		n := 0
+		for _, l := range strings.Split(table, "\n") {
+			if strings.Contains(l, " #") && !strings.Contains(l, "more to review") {
+				for k := AlertKind(0); k < numAlertKinds; k++ {
+					if strings.HasPrefix(l, k.Symbol()+" #") {
+						n++
+						break
+					}
+				}
+			}
+		}
+		return n
+	}
+	// With nothing selected: the first six, then a count.
+	if got := listed(m.table()); got != maxWarningLines {
+		t.Fatalf("%d lines listed with no selection, want %d", got, maxWarningLines)
+	}
+	plain := m.table()
+	if strings.Contains(plain, "\n"+HeavyMark+" #5 ") {
+		t.Fatalf("row 5's lines should be hidden by the cap to begin with:\n%s", plain)
+	}
+
+	// Select row 5 (Severna Park: a heavy item, and a multi-pickup route with it).
+	m = press(m, tea.KeyEsc)
+	for i := 0; i < 4; i++ {
+		m = typeInto(m, "j")
+	}
+	table := m.table()
+	for _, want := range []string{"\n" + HeavyMark + " #5 has a 130 lb heaviest item", "\n☈ #5 is a multi-pickup route"} {
+		if !strings.Contains(table, want) {
+			t.Errorf("selecting row 5 should show %q even though the cap hides it:\n%s", want, table)
+		}
+	}
+	if got := listed(table); got != maxWarningLines+2 {
+		t.Errorf("%d lines listed, want the first %d plus row 5's two", got, maxWarningLines)
+	}
+	// The count of the rest drops by the two now shown.
+	want := fmt.Sprintf("…and %d more to review", total-maxWarningLines-2)
+	if !strings.Contains(table, want) {
+		t.Errorf("the summary should say %q:\n%s", want, table)
+	}
+	// Moving back to row 1 returns to the plain list.
+	m.sel = 0
+	if got := listed(m.table()); got != maxWarningLines {
+		t.Errorf("%d lines listed after returning to row 1, want %d", got, maxWarningLines)
+	}
+	// With everything listed, nothing is added or summarised.
+	m.alertsAll = true
+	if got := listed(m.table()); got != total || strings.Contains(m.table(), "more to review") {
+		t.Errorf("v should list all %d lines, listed %d", total, got)
 	}
 }
