@@ -749,14 +749,14 @@ func TestNetPerHourFollowedByPerHour(t *testing.T) {
 	m.routes = []Route{{Pay: 60, Miles: 30, Duration: 2 * time.Hour, Deliveries: 1}}
 	rows := tableLines(m.table())
 	fields := strings.Fields(rows[3])
-	// # Route(2 words) ... use the dollar columns: net/hr, $/hr, pay.
+	// # Route(2 words) ... use the dollar columns: net/hr, no-travel net/hr, $/hr, pay.
 	var dollars []string
 	for _, f := range fields {
 		if strings.HasPrefix(f, "$") || strings.HasPrefix(f, "-$") {
 			dollars = append(dollars, strings.TrimRight(f, "¹²³⁴⁵⁶⁷⁸⁹"))
 		}
 	}
-	if len(dollars) < 3 || dollars[0] != money(m.settings.NetPerHour(m.routes[0])) || dollars[1] != "$30.00" || dollars[2] != "$60.00" {
+	if len(dollars) < 4 || dollars[0] != money(m.settings.NetPerHour(m.routes[0])) || dollars[1] != "$26" || dollars[2] != "$30" || dollars[3] != "$60" {
 		t.Errorf("dollar columns = %v, want net/hr, $/hr, pay", dollars)
 	}
 }
@@ -903,7 +903,7 @@ func TestEveryColumnRanksItsOwnTopThree(t *testing.T) {
 		return ""
 	}
 	// Route 3 has the fewest miles, Route 5 the shortest time and fewest deliveries.
-	if !strings.Contains(row("Route 3"), "3.0¹") {
+	if !strings.Contains(row("Route 3"), "3¹") {
 		t.Errorf("Route 3 should rank 1st by miles: %q", row("Route 3"))
 	}
 	if r5 := row("Route 5"); !strings.Contains(r5, "1h:00m¹") || !strings.Contains(r5, "1¹") {

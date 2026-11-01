@@ -78,7 +78,7 @@ func TestTheTypicalValuesRowSitsAboveTheHeadings(t *testing.T) {
 		t.Errorf("the row should be labelled median: %q", norm)
 	}
 	// Medians of the three routes, in the columns' own formats.
-	for _, want := range []string{"$60.00", "20.0", "1h:30m", "3"} {
+	for _, want := range []string{"$60.00", "20", "1h:30m", "3"} {
 		if !strings.Contains(norm, want) {
 			t.Errorf("the median row should contain %q: %q", want, norm)
 		}
@@ -96,13 +96,13 @@ func TestTypicalValuesAreRightAlignedUnderTheirHeadings(t *testing.T) {
 	m.routes = normRoutes()
 	lines := strings.Split(m.table(), "\n")
 	norm, head := lines[2], lines[3]
-	// For each column the mean's right edge should be one cell short of the heading's
-	// (the heading's last cell is the rank-mark cell the values leave free).
+	// For each column the mean's right edge should be two cells short of the heading's: one for the
+	// rank-mark cell the heading ends in, and one because the typical value sits under the values.
 	end := func(row, text string) int { return lipgloss.Width(row[:strings.Index(row, text)+len(text)]) }
-	for _, c := range []struct{ heading, mean string }{{"Pay", "$60.00"}, {"Miles", "20.0"}, {"Time", "1h:30m"}} {
+	for _, c := range []struct{ heading, mean string }{{"Pay", "$60"}, {"Miles", "20"}, {"Time", "1h:30m"}} {
 		hEnd := end(head, c.heading)
 		nEnd := end(norm, c.mean)
-		if hEnd != nEnd {
+		if hEnd-1 != nEnd {
 			t.Errorf("%s: the heading ends at cell %d but its mean ends at %d:\n%s\n%s", c.heading, hEnd, nEnd, head, norm)
 		}
 	}
@@ -119,7 +119,7 @@ func TestTheNormFollowsTheCostBasisAndTheRoutesShown(t *testing.T) {
 	// A filter changes which routes are used: under 100 minutes keeps the first two, median (30+60)/2.
 	m.filter = Filter{MaxDuration: 100 * time.Minute}
 	row := strings.Split(m.table(), "\n")[2]
-	if !strings.Contains(row, "$45.00") || strings.Contains(row, "$60.00") {
+	if !strings.Contains(row, "$45 ") || strings.Contains(row, "$60 ") {
 		t.Errorf("only the routes shown should count: %q", row)
 	}
 }

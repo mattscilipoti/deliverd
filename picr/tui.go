@@ -868,7 +868,7 @@ func (m model) table() string {
 	fpW := b2i(anyFit) + b2i(anyPickup)
 	affected := TiebreakAffected(m.routes, order, m.sort, m.settings)
 	// Every column ranks its own top routes, best in that column first.
-	tops := make([]map[int]int, numSortKeys)
+	tops := make([]map[int]int, numSortKeys+1) // the last, for columns with no sort, stays nil
 	for k := SortKey(0); k < numSortKeys; k++ {
 		tops[k] = TopBy(m.routes, k, m.filter, m.settings)
 	}
@@ -914,7 +914,13 @@ func (m model) table() string {
 			line += spaces(b2i(fpW > 0) + alertW)
 		}
 		for ci, c := range cols {
-			line += " " + padLeft(normText(m.norm, stats[ci], c.format, c.w+1), c.w+1)
+			// Under the value, not its rank mark; a range too wide for that takes the mark's cell too.
+			text := normText(m.norm, stats[ci], c.format, c.w+1)
+			if runewidth.StringWidth(text) > c.w {
+				line += " " + padLeft(text, c.w+1)
+			} else {
+				line += " " + padLeft(text, c.w) + " "
+			}
 		}
 		b.WriteString(dimStyle.Render(line) + "\n")
 	}
@@ -1039,6 +1045,9 @@ func (m model) table() string {
 				} else {
 					cell = renderAs(lv.style(), text)
 				}
+			}
+			if c.small && !selected {
+				cell = renderAs(dimStyle, text)
 			}
 			line += pad + cell
 			line += rankMark(tops[c.key][i])

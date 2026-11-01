@@ -703,8 +703,8 @@ func TestOutsideTheNormAlert(t *testing.T) {
 	if len(devs) != 2 {
 		t.Fatalf("want the 400-mile and the 0.5-mile routes, got %+v", devs)
 	}
-	typical := fmt.Sprintf("(typical %.1f)", 11.25) // the median of the eight mileages
-	for i, want := range []string{"Miles 400.0 " + typical, "Miles 0.5 " + typical} {
+	typical := fmt.Sprintf("(typical %.0f)", 11.25) // the median of the eight mileages
+	for i, want := range []string{"Miles 400 " + typical, "Miles 0 " + typical} {
 		w := devs[i]
 		if w.Level != LevelReview {
 			t.Errorf("the alert should be yellow like the rest, got level %v", w.Level)

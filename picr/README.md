@@ -32,13 +32,13 @@ Pay, miles, time and deliveries are required. **Net and Net/hr count the travel*
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, pay, net pay, miles, time, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
 
 ## Net pay and costs
 
-Each route shows **Net** (pay minus the cost of driving its miles, travel to the start included) and **Net/hr** (spread over the route's time plus the travel time). `g` opens the costs screen to set the vehicle's mpg, the gas price per gallon, the IRS mileage rate and a wear allowance. `x` cycles what net pay subtracts, in this order:
+Each route shows **Net Pay** (pay minus the cost of driving its miles, travel to the start included) and **Net/hr** (spread over the route's time plus the travel time). `g` opens the costs screen to set the vehicle's mpg, the gas price per gallon, the IRS mileage rate and a wear allowance. `x` cycles what net pay subtracts, in this order:
 
 1. **Estimate** (the default): gas plus wear. Wear is a per-mile allowance for maintenance, repairs, tires and a hybrid battery reserve. It leaves out insurance and registration (the same whichever route you take) and depreciation.
 2. **IRS rate**: miles × the IRS business rate. The rate already includes fuel, so gas is not added on top. This is the figure for a standard mileage deduction; it is not an estimate of what the car costs you.
@@ -76,6 +76,10 @@ Routes are shown start first, but the destination matters more, so the start is 
 ## The selected route
 
 In command mode the form at the top, the same one that adds and edits a route, shows the highlighted route: every field is filled in with its values (pay, miles, time, deliveries, fit, pickups, start, end and the optional details) and follows the highlight as you go up and down the table. It is only a display; `e` edits that route in the form, and `a`, `i` or Enter goes back to the blank form for a new route.
+
+## Dim columns
+
+The columns that matter least are drawn dim, in whole dollars: **noTrv** (net per hour *without* the travel, for comparing with the Net/hr beside it, which counts it), **$/hr** and **Pay**. Miles are also whole numbers. The typical-values row sits under the values, not under their rank marks. The selected row shows them in bold like the rest, since a dim colour would be a block when reversed. noTrv has no sort of its own.
 
 ## Table markers
 

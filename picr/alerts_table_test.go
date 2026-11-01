@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -271,10 +272,10 @@ func TestMoneyAlertColoursOnTheRow(t *testing.T) {
 	rows := tableLines(m.table())
 	var goodRow, losingRow string
 	for _, r := range rows[3:8] {
-		if strings.Contains(r, "$90.00") {
+		if strings.Contains(plainText(r), "$90") {
 			goodRow = r
 		}
-		if strings.Contains(r, "$5.00") {
+		if strings.Contains(plainText(r), "$5 ") {
 			losingRow = r
 		}
 	}
@@ -909,4 +910,9 @@ func TestSelectingARowBringsItsHiddenAlertLinesIntoTheCappedList(t *testing.T) {
 	if got := listed(m.table()); got != total || strings.Contains(m.table(), "more to review") {
 		t.Errorf("v should list all %d lines, listed %d", total, got)
 	}
+}
+
+// plainText drops the colour codes from a rendered line.
+func plainText(s string) string {
+	return regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(s, "")
 }

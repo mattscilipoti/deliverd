@@ -20,6 +20,20 @@ type column struct {
 	money bool
 	// level colours the value: yellow or red, with ok false for none. nil for no colour.
 	level func(Route) (AlertLevel, bool)
+	// small columns are diminished: dim, and in whole dollars.
+	small bool
+}
+
+// noKey is the key of a column with no sort of its own.
+const noKey = numSortKeys
+
+// smallMoney is a dollar value in whole dollars, for the columns that matter
+// less; the table draws them dim.
+func smallMoney(f float64) string {
+	if f < 0 && math.Round(-f) > 0 {
+		return fmt.Sprintf("-$%.0f", -f)
+	}
+	return fmt.Sprintf("$%.0f", math.Abs(f))
 }
 
 // count formats a delivery count: whole numbers as they are, an average with a decimal.
@@ -34,16 +48,18 @@ func count(f float64) string {
 // through them); s supplies the costs behind net pay.
 func tableColumns(s Settings) []column {
 	manyLevel := func(r Route) (AlertLevel, bool) { return LevelReview, r.Many() }
-	return []column{
-		{"Net/hr", SortNetPerHour, 7, s.NetPerHour, money, true, nil}, // coloured from the row's money alerts (MoneyCellLevel)
-		{"$/hr", SortPerHour, 8, Route.PerHour, money, true, nil},
-		{"Pay", SortPay, 9, func(r Route) float64 { return r.Pay }, money, true, nil},
-		{"Net", SortNet, 9, s.Net, money, true, nil},
-		{"Miles", SortMiles, 6, func(r Route) float64 { return r.Miles }, func(f float64) string { return fmt.Sprintf("%.1f", f) }, false, nil},
-		{"Time", SortDuration, 8, func(r Route) float64 { return r.Duration.Hours() },
-			func(f float64) string { return FormatDuration(time.Duration(f * float64(time.Hour))) }, false, nil},
-		{"Del", SortDeliveries, 4, func(r Route) float64 { return float64(r.Deliveries) }, count, false, manyLevel},
-		{"$/mi", SortPerMile, 7, Route.PerMile, money, true, nil},
-		{"$/del", SortPerDelivery, 7, Route.PerDelivery, money, true, nil},
+	cols := []column{
+		{name: "Net/hr", key: SortNetPerHour, w: 7, num: s.NetPerHour, format: money, money: true}, // coloured from the row's money alerts (MoneyCellLevel)
+		{name: "noTrv", key: noKey, w: 5, num: func(r Route) float64 { return (r.Pay - s.Cost(r.Miles)) / r.Duration.Hours() }, format: smallMoney, money: true, small: true},
+		{name: "$/hr", key: SortPerHour, w: 5, num: Route.PerHour, format: smallMoney, money: true, small: true},
+		{name: "Pay", key: SortPay, w: 5, num: func(r Route) float64 { return r.Pay }, format: smallMoney, money: true, small: true},
+		{name: "Net Pay", key: SortNet, w: 9, num: s.Net, format: money, money: true},
+		{name: "Miles", key: SortMiles, w: 4, num: func(r Route) float64 { return r.Miles }, format: func(f float64) string { return fmt.Sprintf("%.0f", f) }},
+		{name: "Time", key: SortDuration, w: 8, num: func(r Route) float64 { return r.Duration.Hours() },
+			format: func(f float64) string { return FormatDuration(time.Duration(f * float64(time.Hour))) }},
+		{name: "Del", key: SortDeliveries, w: 4, num: func(r Route) float64 { return float64(r.Deliveries) }, format: count, level: manyLevel},
+		{name: "$/mi", key: SortPerMile, w: 7, num: Route.PerMile, format: money, money: true},
+		{name: "$/del", key: SortPerDelivery, w: 7, num: Route.PerDelivery, format: money, money: true},
 	}
+	return cols
 }
