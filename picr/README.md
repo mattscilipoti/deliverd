@@ -79,7 +79,7 @@ In command mode the form at the top, the same one that adds and edits a route, s
 
 ## Dim columns
 
-The columns that matter least are drawn dim, in whole dollars: **noTrv** (net per hour *without* the travel, for comparing with the Net/hr beside it, which counts it), **$/hr** and **Pay**. Miles are also whole numbers. The typical-values row sits under the values, not under their rank marks. The selected row shows them in bold like the rest, since a dim colour would be a block when reversed. noTrv has no sort of its own.
+The columns that matter least are drawn dim, in whole dollars: **Rte/hr** (net per hour *without* the travel, for comparing with the Net/hr beside it, which counts it), **$/hr** and **Pay**. Miles are also whole numbers. The typical-values row sits under the values, not under their rank marks. The selected row shows them in bold like the rest, since a dim colour would be a block when reversed. Rte/hr has no sort of its own.
 
 ## Table markers
 

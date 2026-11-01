@@ -50,7 +50,7 @@ func tableColumns(s Settings) []column {
 	manyLevel := func(r Route) (AlertLevel, bool) { return LevelReview, r.Many() }
 	cols := []column{
 		{name: "Net/hr", key: SortNetPerHour, w: 7, num: s.NetPerHour, format: money, money: true}, // coloured from the row's money alerts (MoneyCellLevel)
-		{name: "noTrv", key: noKey, w: 5, num: func(r Route) float64 { return (r.Pay - s.Cost(r.Miles)) / r.Duration.Hours() }, format: smallMoney, money: true, small: true},
+		{name: "Rte/hr", key: noKey, w: 5, num: func(r Route) float64 { return (r.Pay - s.Cost(r.Miles)) / r.Duration.Hours() }, format: smallMoney, money: true, small: true},
 		{name: "$/hr", key: SortPerHour, w: 5, num: Route.PerHour, format: smallMoney, money: true, small: true},
 		{name: "Pay", key: SortPay, w: 5, num: func(r Route) float64 { return r.Pay }, format: smallMoney, money: true, small: true},
 		{name: "Net Pay", key: SortNet, w: 9, num: s.Net, format: money, money: true},
