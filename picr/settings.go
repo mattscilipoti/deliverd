@@ -88,9 +88,11 @@ type Settings struct {
 	HomeCity    string    `json:"homeCity,omitempty"` // "Glen Burnie, MD": where the first trip of a day starts from
 	HomeZip     string    `json:"homeZip,omitempty"`  // five digits; the smaller of the city and the ZIP is used
 	Basis       CostBasis `json:"basis"`
-	// GasSource says where the gas price came from when it was fetched ("EIA Central Atlantic (PADD 1B),
-	// week of 2026-10-26"), and GasFetched when. GasManual is set when the price was typed on the
-	// costs screen, so the weekly refresh leaves it alone.
+	// The last gas price fetched from the EIA, kept even when you type your own price so the two can
+	// be compared: GasRef is the price, GasSource says what it was ("EIA PADD 1B, week of
+	// 2026-10-26") and GasFetched when. GasManual is set when GasPerGal is your own, so the weekly
+	// refresh updates the reference but leaves your price alone.
+	GasRef     float64   `json:"gasRef,omitempty"`
 	GasSource  string    `json:"gasSource,omitempty"`
 	GasFetched time.Time `json:"gasFetched,omitzero"`
 	GasManual  bool      `json:"gasManual,omitempty"`
@@ -206,6 +208,9 @@ func (s Store) LoadSettings() (Settings, error) {
 	}
 	if set.HomeState == "" {
 		set.HomeState = DefaultHomeState // saved before the home state was a setting
+	}
+	if set.GasSource != "" && set.GasRef == 0 && !set.GasManual {
+		set.GasRef = set.GasPerGal // saved before the reference was kept: the price was the EIA's
 	}
 	var probe struct {
 		Wear *float64 `json:"wearPerMile"`

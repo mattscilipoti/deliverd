@@ -116,9 +116,13 @@ func TestAutoGasRunsOnlyWithAKeyAndAStalePrice(t *testing.T) {
 	if m.autoGas() == nil {
 		t.Error("did not refresh a price fetched eight days ago")
 	}
-	m.settings.GasManual = true
-	if m.autoGas() != nil {
-		t.Error("overwrote a price you typed")
+	m.settings.GasManual, m.settings.GasPerGal = true, 4.55
+	if m.autoGas() == nil {
+		t.Error("did not refresh the comparison price for a price you typed")
+	}
+	m.applyGas(gasMsg{price: g.price, auto: true})
+	if m.settings.GasPerGal != 4.55 || m.settings.GasRef != 3.15 || !m.settings.GasManual {
+		t.Errorf("settings = %+v; the weekly refresh should update only the reference", m.settings)
 	}
 	g.key, m.settings.GasManual = false, false
 	if m.autoGas() != nil {
@@ -160,17 +164,27 @@ func TestAFailedWeeklyRefreshIsQuietButPSaysWhy(t *testing.T) {
 	}
 }
 
-func TestTypingAGasPriceOnTheCostsScreenStopsTheWeeklyRefresh(t *testing.T) {
+func TestTypingAGasPriceOnTheCostsScreenKeepsTheEIAPriceBesideIt(t *testing.T) {
 	m := gasModel(t, &fakeGas{key: true})
-	m.settings.GasSource, m.settings.GasFetched = "EIA National, week of 2026-10-26", m.now()
+	m.settings.GasSource, m.settings.GasFetched, m.settings.GasRef = "EIA National, week of 2026-10-26", m.now(), 3.5
+	m.settings.GasPerGal = 3.5
 	m.mode = modeCommand
 	m = typeInto(m, "g")
 	m.costInputs[1].SetValue("3.99")
 	for i := 0; i < 7; i++ {
 		m = press(m, tea.KeyEnter)
 	}
-	if m.err != nil || m.settings.GasPerGal != 3.99 || !m.settings.GasManual || m.settings.GasSource != "" {
-		t.Errorf("err=%v settings=%+v; want a manual price with no EIA source", m.err, m.settings)
+	if m.err != nil || m.settings.GasPerGal != 3.99 || !m.settings.GasManual || m.settings.GasRef != 3.5 || m.settings.GasSource == "" {
+		t.Errorf("err=%v settings=%+v; want a manual price with the EIA price kept", m.err, m.settings)
+	}
+	// Typing the EIA's own price again goes back to following it.
+	m = typeInto(m, "g")
+	m.costInputs[1].SetValue("3.5")
+	for i := 0; i < 7; i++ {
+		m = press(m, tea.KeyEnter)
+	}
+	if m.settings.GasManual {
+		t.Error("a price equal to the EIA's should follow the EIA again")
 	}
 }
 
@@ -181,5 +195,46 @@ func TestTitleAreaKeepsPaddUpperCase(t *testing.T) {
 		if got := titleArea(in); got != want {
 			t.Errorf("titleArea(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestTheCostsScreenComparesAnOverrideWithTheNumberItReplaced(t *testing.T) {
+	m := gasModel(t, &fakeGas{})
+	m.settings.GasRef, m.settings.GasPerGal = 4.25, 4.25
+	m.mode = modeCommand
+	m = typeInto(m, "g")
+	if strings.Contains(m.View(), "yours") {
+		t.Errorf("a note with nothing overridden:\n%s", m.View())
+	}
+	m.costInputs[1].SetValue("4.55")
+	m.costInputs[3].SetValue("0.15")
+	m.costInputs[0].SetValue("45")
+	v := plainText(m.View())
+	for _, want := range []string{"EIA $4.25: yours +$0.30 (+7.1%)", "default $0.180: yours -$0.030 (-16.7%)", "default 41 mpg: yours +4 mpg (+9.8%)"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("costs screen is missing %q:\n%s", want, v)
+		}
+	}
+	m.costInputs[1].SetValue("abc")
+	if strings.Contains(plainText(m.View()), "EIA $4.25") {
+		t.Error("a note for a price that isn't a number")
+	}
+	m.settings.GasRef = 0
+	m.costInputs[1].SetValue("4.59")
+	if v := plainText(m.View()); !strings.Contains(v, "default $4.09: yours +$0.50 (+12.2%)") {
+		t.Errorf("without an EIA price the default is the reference:\n%s", v)
+	}
+}
+
+func TestSettingsSavedBeforeTheReferenceWasKeptTreatTheirPriceAsTheEIAs(t *testing.T) {
+	dir := t.TempDir()
+	st := Store{Dir: dir}
+	set := DefaultSettings()
+	set.GasPerGal, set.GasSource = 4.25, "EIA PADD 1B, week of 2026-10-26"
+	if err := st.SaveSettings(set); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.LoadSettings(); got.GasRef != 4.25 {
+		t.Errorf("GasRef = %v, want 4.25", got.GasRef)
 	}
 }

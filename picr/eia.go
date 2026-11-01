@@ -178,10 +178,9 @@ func fetchGas(g GasPrices, state string, auto bool) tea.Cmd {
 	}
 }
 
-// autoGas is the weekly refresh at startup: only with a key, only for a price you haven't
-// typed in yourself, and only when the last one is over a week old.
+// autoGas is the weekly refresh at startup: only with a key, // refreshed even when you typed your own price (that only updates the comparison), and only when the last one is over a week old.
 func (m model) autoGas() tea.Cmd {
-	if m.gas == nil || !m.gas.HasKey() || m.settings.GasManual {
+	if m.gas == nil || !m.gas.HasKey() {
 		return nil
 	}
 	if !m.settings.GasFetched.IsZero() && m.now().Sub(m.settings.GasFetched) < gasRefresh {
@@ -190,7 +189,8 @@ func (m model) autoGas() tea.Cmd {
 	return fetchGas(m.gas, m.settings.HomeState, true)
 }
 
-// applyGas files a finished price into the settings and saves them.
+// applyGas files a finished price into the settings and saves them. The price is always kept as
+// the reference; it becomes the gas price too unless the weekly refresh finds you've typed your own.
 func (m *model) applyGas(msg gasMsg) {
 	if msg.err != nil {
 		if !msg.auto { // a failed weekly refresh is not worth interrupting for
@@ -198,10 +198,17 @@ func (m *model) applyGas(msg gasMsg) {
 		}
 		return
 	}
-	m.settings.GasPerGal = msg.price.Dollars
-	m.settings.GasSource = fmt.Sprintf("EIA %s, week of %s", msg.price.Area, msg.price.Period)
-	m.settings.GasFetched, m.settings.GasManual = m.now(), false
-	m.status = info(fmt.Sprintf("Gas $%.2f/gal: %s", msg.price.Dollars, m.settings.GasSource))
+	s := &m.settings
+	s.GasRef = msg.price.Dollars
+	s.GasSource = fmt.Sprintf("EIA %s, week of %s", msg.price.Area, msg.price.Period)
+	s.GasFetched = m.now()
+	switch {
+	case msg.auto && s.GasManual:
+		// keep your price; the comparison on the costs screen is what changed
+	default:
+		s.GasPerGal, s.GasManual = msg.price.Dollars, false
+		m.status = info(fmt.Sprintf("Gas $%.2f/gal: %s", msg.price.Dollars, s.GasSource))
+	}
 	if err := m.store.SaveSettings(m.settings); err != nil {
 		m.err = fmt.Errorf("couldn't save the gas price: %w", err)
 	}

@@ -169,8 +169,12 @@ Home can be a city, a ZIP, or both; the smaller area is used (shown on the costs
 
 ## Gas price from the EIA
 
-`p` (or the palette's "Fetch this week's gas price") sets the gas price to the US Energy Information Administration's latest weekly regular-gasoline average for your home state's region (Maryland is PADD 1B, the Central Atlantic; a state with no regional price gets the national average). With a key set, picr also refreshes it at startup once a week. A price you type on the costs screen is kept: only `p` replaces it.
+`p` (or the palette's "Fetch this week's gas price") sets the gas price to the US Energy Information Administration's latest weekly regular-gasoline average for your home state's region (Maryland is PADD 1B, the Central Atlantic; a state with no regional price gets the national average). With a key set, picr also refreshes it at startup once a week. A price you type on the costs screen is kept: only `p` replaces it, and the EIA price stays beside yours for comparison.
 
 It needs a free API key: register at <https://www.eia.gov/opendata/register.php> (the key is emailed), then set it in the environment before running picr: `export EIA_API_KEY=...`. The key is only ever sent to api.eia.gov and is removed from any error message. The client is in `eia.go`.
 
 The price is data from the U.S. Energy Information Administration (EIA), and picr names it wherever it shows it. picr is not endorsed or approved by the EIA, and it does not use the EIA logo, which is trademarked.
+
+## Seeing what you overrode
+
+On the costs screen, a cost you have changed gets a yellow note beside it with the number it replaced and how far yours is from it, in dollars and percent: `EIA $4.25: yours +$0.30 (+7.1%)`. The reference is the EIA price for gas (the default if none was fetched) and the default for mpg, the IRS rate and wear. It updates as you type and disappears when you match the reference. The code is in `overrides.go`.

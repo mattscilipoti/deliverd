@@ -760,7 +760,8 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if next.GasPerGal != m.settings.GasPerGal {
-			next.GasManual, next.GasSource = true, "" // typed by hand: the weekly refresh keeps off it
+			// Typed by hand: the weekly refresh keeps off it, unless it is the EIA's price again.
+			next.GasManual = next.GasRef == 0 || next.GasPerGal != next.GasRef
 		}
 		next.UpdatedAt = m.now()
 		if err := m.store.SaveSettings(next); err != nil {
@@ -785,8 +786,13 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m model) costsView() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("Costs") + "\n\n")
-	for _, in := range m.costInputs {
-		b.WriteString(in.View() + "\n")
+	notes := m.overrideNotes()
+	for i, in := range m.costInputs {
+		b.WriteString(in.View())
+		if i < len(notes) && notes[i] != "" {
+			b.WriteString("  " + warnStyle.Render(notes[i]))
+		}
+		b.WriteString("\n")
 	}
 	b.WriteString(m.homeView())
 	if m.settings.GasSource != "" {
