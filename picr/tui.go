@@ -14,14 +14,14 @@ import (
 )
 
 var (
-	titleStyle = lipgloss.NewStyle().Bold(true)
-	dimStyle   = lipgloss.NewStyle().Faint(true)
-	okStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)
-	badStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true)
-	warnStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	manyStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Bold(true) // yellow: a count over ManyDeliveries
-	rankStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))          // gray: the net $/hr rank
-	selStyle   = lipgloss.NewStyle().Reverse(true)
+	titleStyle  = lipgloss.NewStyle().Bold(true)
+	dimStyle    = lipgloss.NewStyle().Faint(true)
+	okStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)
+	badStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true)
+	warnStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	reviewStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Bold(true) // yellow: worth a look (an alert, a count over ManyDeliveries)
+	rankStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))          // gray: the net $/hr rank
+	selStyle    = lipgloss.NewStyle().Reverse(true)
 
 	fitEasyStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)   // green
 	fitTightStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Bold(true)   // yellow
@@ -71,6 +71,7 @@ type model struct {
 	sort       SortKey
 	filter     Filter
 	settings   Settings
+	alertsAll  bool              // list every alert description under the table, not just the first few (a prototype)
 	routeMode  routeMode         // the Route column layout (a prototype)
 	now        func() time.Time  // the clock; tests replace it
 	costInputs []textinput.Model // mpg, gas $/gal, IRS $/mile, wear $/mile, home state
@@ -353,7 +354,8 @@ func (m model) updateFilter(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.enterCommandMode()
 		return m, nil
 	case "enter":
-		f := Filter{}
+		f := m.filter // keeps the duplicates-only switch
+		f.MaxDuration = 0
 		if strings.TrimSpace(m.filterInput.Value()) != "" {
 			d, err := ParseDuration(m.filterInput.Value())
 			if err != nil {
@@ -511,11 +513,26 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = modeFilter
 		m.err = nil
 		m.filterInput.SetValue("")
-		if m.filter.Active() {
+		if m.filter.MaxDuration > 0 {
 			m.filterInput.SetValue(FormatDuration(m.filter.MaxDuration))
 		}
 		m.filterInput.CursorEnd()
 		return m, m.filterInput.Focus()
+	case "v":
+		m.alertsAll = !m.alertsAll
+		if m.alertsAll {
+			m.status = "Showing every alert description (v for the first few)"
+		} else {
+			m.status = fmt.Sprintf("Showing the first %d alert descriptions (v for all)", maxWarningLines)
+		}
+	case "D":
+		m.filter.DuplicatesOnly = !m.filter.DuplicatesOnly
+		m.sel = 0
+		if m.filter.DuplicatesOnly {
+			m.status = "Showing only possible duplicates (D for all routes)"
+		} else {
+			m.status = "Showing all routes"
+		}
 	case "g":
 		m.beginCosts()
 		return m, m.costInputs[m.costFocus].Focus()
@@ -592,19 +609,41 @@ func flags(r Route) string {
 // MultiPickupMark is the symbol for a route with several pickups: three right arrows.
 const MultiPickupMark = "⇶"
 
-// indicators are the multi-pickup mark and the H (heavy) letter; H is red when very heavy.
-func indicators(r Route) (m, h note) {
-	m, h = note{text: " "}, note{text: " "}
-	if r.MultiPickup {
-		m.text = MultiPickupMark
+// rankDigits is how many digits the largest rank has.
+func rankDigits(rows int) int { return len(strconv.Itoa(max(rows, 1))) }
+
+// rankWidth is the rank column: the digits, a cell for the * tie marker, then
+// two spaces before the Route column.
+func rankWidth(rows int) int { return rankDigits(rows) + 1 + 2 }
+
+func rankHeader(rows int) string { return fmt.Sprintf("%-*s  ", rankDigits(rows)+1, "#") }
+
+// alertHeader is the alerts column's heading.
+const alertHeader = "⚠"
+
+// style is how a level is drawn: yellow to review, red when it is wrong or over a limit.
+func (l AlertLevel) style() lipgloss.Style {
+	if l == LevelBad {
+		return badStyle
 	}
-	if r.Heavy() {
-		h = note{"H", r.VeryHeavy()}
-	}
-	return m, h
+	return reviewStyle
 }
 
-// routeGap is the number of spaces between the longest route and the F column.
+func padRight(s string, w int) string {
+	if n := runewidth.StringWidth(s); n < w {
+		return s + strings.Repeat(" ", w-n)
+	}
+	return s
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// routeGap is the number of spaces between the longest route and the next column.
 const routeGap = 1
 
 // fitStyle is the colour of a fit letter.
@@ -673,11 +712,11 @@ func (m model) footer() string {
 	case modeCosts:
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+R defaults  Esc cancel")
 	case modeCommand:
-		return two("↑↓ select  e edit  d delete  a add route  s/S sort  f filter  g costs  x net basis  r route layout",
-			"w save  W save as  o open  c clear  ? help  q quit")
+		return two("↑↓ select  e edit  d delete  a add  s/S sort  f filter  D dups  v all alerts",
+			"g costs  x basis  r route  w save  W save as  o open  c clear  ? help  q quit")
 	}
 	return two("Tab/↓ next field  Shift+Tab/↑ back  Enter add (once past Deliveries)",
-		"Esc commands (sort, filter, save, open)  ? help  Ctrl+C quit")
+		"Esc commands (sort, filter, alerts, save, open)  ? help  Ctrl+C quit")
 }
 
 // setLine says which saved set is open and whether it has unsaved changes.
@@ -700,10 +739,25 @@ func (m model) table() string {
 		return dimStyle.Render("No routes yet. Enter one above to compare.") + "\n"
 	}
 	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	if len(order) == 0 && m.filter.DuplicatesOnly {
+		return warnStyle.Render("No possible duplicates among the routes shown. Press D to show all routes.") + "\n"
+	}
 	if len(order) == 0 {
 		return warnStyle.Render(fmt.Sprintf("All %d routes are hidden by the filter (%s). Press f to change it.",
 			len(m.routes), m.filter)) + "\n"
 	}
+	ws := Warnings(m.routes, order, m.settings)
+	rowKinds := RowAlerts(ws) // displayed position (from 1) to that row's alert kinds
+	// Two columns sit between Route and Net/hr, each as wide as its busiest row (and gone if empty):
+	//   fit and multi-pickup: the fit letter, then the pickup mark
+	//   alerts: the barbell for a heavy item, then the alert symbols
+	anyFit, anyPickup, alertW := false, false, 0
+	for p, i := range order {
+		anyFit = anyFit || m.routes[i].Fit != FitUnknown
+		anyPickup = anyPickup || m.routes[i].MultiPickup
+		alertW = max(alertW, BadgesWidth(RowBadges(m.routes[i], rowKinds[p+1])))
+	}
+	fpW := b2i(anyFit) + b2i(anyPickup)
 	affected := TiebreakAffected(m.routes, order, m.sort, m.settings)
 	// Every column ranks its own top routes, best in that column first.
 	tops := make([]map[int]int, numSortKeys)
@@ -748,16 +802,22 @@ func (m model) table() string {
 	for _, i := range order {
 		routeW = max(routeW, segmentsWidth(routeSegments(m.routes[i], i+1, m.routeMode, m.settings.HomeState)))
 	}
-	head := fmt.Sprintf("%-3s %-*s%s%s %-2s", "#", routeW, "Route", strings.Repeat(" ", routeGap), "F", MultiPickupMark+"H")
+	head := fmt.Sprintf("%s%-*s", rankHeader(len(order)), routeW, "Route") + strings.Repeat(" ", routeGap)
+	if fpW > 0 {
+		head += padRight(strings.Repeat("F", b2i(anyFit))+strings.Repeat(MultiPickupMark, b2i(anyPickup)), fpW)
+	}
+	if alertW > 0 {
+		head += strings.Repeat(" ", b2i(fpW > 0)) + padRight(alertHeader, alertW)
+	}
 	for _, c := range cols {
 		head += fmt.Sprintf(" %*s", c.w+1, h(c.name, c.key))
 	}
 	b.WriteString(dimStyle.Render(head+"  Notes") + "\n")
 	for rank, i := range order {
 		r := m.routes[i]
-		num := strconv.Itoa(rank + 1)
+		tie := " "
 		if affected[i] {
-			num += "*"
+			tie = "*"
 		}
 		base := lipgloss.NewStyle()
 		switch {
@@ -790,17 +850,6 @@ func (m model) table() string {
 			}
 			return renderAs(rankStyle, Superscript(n))
 		}
-		// Like the ranks, a fit letter in the selected row can't be coloured (reversed it
-		// is a colour block), so there it takes the row's own colours in bold.
-		fit := render(" ", false)
-		if letter := r.Fit.Letter(); letter != " " {
-			if selected {
-				fit = renderAs(base.Bold(true), letter)
-			} else {
-				fit = renderAs(fitStyle(r.Fit), letter)
-			}
-		}
-		mi, hi := indicators(r)
 		segs := routeSegments(r, i+1, m.routeMode, m.settings.HomeState)
 		route := ""
 		for _, sg := range segs {
@@ -811,8 +860,47 @@ func (m model) table() string {
 			}
 		}
 		route += render(strings.Repeat(" ", routeW-segmentsWidth(segs)), false)
-		line := render(fmt.Sprintf("%-3s ", num), false) + route + render(strings.Repeat(" ", routeGap), false) + fit + render(" ", false) +
-			render(mi.text, mi.red) + render(hi.text, hi.red)
+		// Fit and pickup: a fit letter in its colour, then the pickup mark. In the selected row
+		// a colour would be a block when reversed, so there the letter is just bold.
+		fp := ""
+		if anyFit {
+			letter := r.Fit.Letter()
+			switch {
+			case letter == " ":
+				fp += render(" ", false)
+			case selected:
+				fp += renderAs(base.Bold(true), letter)
+			default:
+				fp += renderAs(fitStyle(r.Fit), letter)
+			}
+		}
+		if anyPickup {
+			if r.MultiPickup {
+				fp += render(MultiPickupMark, false)
+			} else {
+				fp += render(" ", false)
+			}
+		}
+		// Alerts: each symbol in its level's colour (LevelFor); in the selected row a colour
+		// would be a block when reversed, so there they are just bold.
+		alertCells, alertN := "", 0
+		for _, bd := range RowBadges(r, rowKinds[rank+1]) {
+			if selected {
+				alertCells += renderAs(base.Bold(true), bd.Text)
+			} else {
+				alertCells += renderAs(bd.Level.style(), bd.Text)
+			}
+			alertN += bd.Width()
+		}
+		alertCells += render(strings.Repeat(" ", alertW-alertN), false)
+
+		line := render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)+"  ", false) + route + render(strings.Repeat(" ", routeGap), false)
+		if fpW > 0 {
+			line += fp
+		}
+		if alertW > 0 {
+			line += render(strings.Repeat(" ", b2i(fpW > 0)), false) + alertCells
+		}
 		for _, c := range cols {
 			text := c.val(r)
 			pad := render(strings.Repeat(" ", 1+c.w-runewidth.StringWidth(text)), false)
@@ -821,7 +909,7 @@ func (m model) table() string {
 				// Reversed, a colour becomes a block, so the selected row's warning is just bold.
 				line += pad + renderAs(base.Bold(true), text)
 			case c.warn != nil && c.warn(r):
-				line += pad + renderAs(manyStyle, text)
+				line += pad + renderAs(reviewStyle, text)
 			default:
 				line += pad + render(text, false)
 			}
@@ -838,6 +926,22 @@ func (m model) table() string {
 	}
 	if len(affected) > 0 {
 		b.WriteString(dimStyle.Render(fmt.Sprintf("* within $%.2f of another route, so the shorter time ranks first", TieTolerance)) + "\n")
+	}
+	b.WriteString(alertLines(ws, m.alertsAll))
+	return b.String()
+}
+
+// alertLines lists the warnings under the table: each starts with its symbol in the
+// colour it has in the table, and the text is in the default colour. Unless all is
+// set, only the first maxWarningLines are listed, then a count of the rest.
+func alertLines(ws []Warning, all bool) string {
+	var b strings.Builder
+	for i, w := range ws {
+		if i == maxWarningLines && !all {
+			b.WriteString(reviewStyle.Render(alertHeader) + fmt.Sprintf(" …and %d more to review (v shows all)\n", len(ws)-maxWarningLines))
+			break
+		}
+		b.WriteString(w.Level.style().Render(w.Kind.Symbol()) + " " + w.Text + "\n")
 	}
 	return b.String()
 }
@@ -869,8 +973,22 @@ Esc switches to command mode (a or Enter goes back to the form):
          start), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
          An arrow marks the ranked column: ▼ biggest first, ▲ smallest first
          (miles, time and deliveries put the fewest or shortest first)
+  Two columns sit side by side between Route and Net/hr, each only as wide as it needs:
+    F⇶  the fit letter (E T N) and ⇶ for a multi-pickup route
+    ⚠   ☍ for a heavy item, then a symbol for each thing to review (yellow, red when it is wrong
+      or over a limit: losing money, a heaviest item over 100 lb);
+      every symbol has a line below
+  The alerts are things to review, not errors; the route is still counted. Each also has a
+  line under the table, in row order (by the lowest row it is about):
+    ⧉ may be a duplicate (3 of pay, miles, time, deliveries match)
+    $⇣ loses money (red)       $⇡ pay far above the others (yellow)
+    ↯ implausible speed        ⧖ too few minutes per delivery
+    ☈ fit contradicts a heavy item, or more deliveries than a Prius v holds (` + fmt.Sprint(MaxItemsInCar) + `)
+    ↻ start and end are the same     ? a top route with no fit or heaviest item
+  A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-1) + ` and an …
+  v      list every alert description under the table (otherwise the first few)
+  D      show only the routes that may be duplicates (a toggle; f keeps the time filter)
   Del    turns yellow over ` + fmt.Sprint(ManyDeliveries) + ` deliveries
-  E T N  the fit: green easy, yellow tight, orange does not fit (those rank last)
   ¹ ² ³  a gray superscript after a value ranks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes in that column
          (fewest or shortest for miles, time, deliveries), whatever the ranking
          is. A route that doesn't fit is never ranked.

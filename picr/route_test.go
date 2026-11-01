@@ -385,7 +385,7 @@ func TestVeryHeavyIsRed(t *testing.T) {
 	}
 }
 
-func TestNotesAndIndicators(t *testing.T) {
+func TestNotes(t *testing.T) {
 	r := Route{MultiPickup: true, HeaviestLb: 120}
 	var redNotes int
 	for _, n := range notes(r) {
@@ -398,18 +398,6 @@ func TestNotesAndIndicators(t *testing.T) {
 	}
 	if redNotes != 1 {
 		t.Errorf("red notes = %d, want 1", redNotes)
-	}
-	mi, hi := indicators(r)
-	if mi.text != MultiPickupMark || mi.red || hi.text != "H" || !hi.red {
-		t.Errorf("indicators = %+v %+v", mi, hi)
-	}
-	mi, hi = indicators(Route{HeaviestLb: 60})
-	if mi.text != " " || hi.text != "H" || hi.red {
-		t.Errorf("60 lb, no pickups: %+v %+v", mi, hi)
-	}
-	mi, hi = indicators(Route{HeaviestLb: 20})
-	if mi.text != " " || hi.text != " " {
-		t.Errorf("light route: %+v %+v", mi, hi)
 	}
 }
 
@@ -1017,15 +1005,20 @@ func TestFitColumnSitsBetweenRouteAndMH(t *testing.T) {
 		{Pay: 99, Miles: 9, Duration: time.Hour, Deliveries: 1, Fit: FitNo},
 	}
 	rows := strings.Split(m.table(), "\n")
-	fit := 4 + len("Route 1") + routeGap // the rank column, the Route column ("Route N" is the longest here), the gap
+	fit := rankWidth(4) + len("Route 1") + routeGap // the rank column, the Route column ("Route N" is the longest here), the gap
 	head := []rune(rows[2])
-	if head[fit] != 'F' || string(head[fit+2:fit+4]) != "⇶H" {
-		t.Fatalf("header = %q: want F at %d and ⇶H at %d", rows[2], fit, fit+2)
+	if head[fit] != 'F' || head[fit+1] != []rune(MultiPickupMark)[0] {
+		t.Fatalf("header = %q: want F at %d and %s at %d", rows[2], fit, MultiPickupMark, fit+1)
 	}
-	// Rows are ranked: easy, tight, unknown, then does-not-fit last.
+	// Rows are ranked: easy, tight (and multi-pickup), unknown, then does-not-fit last.
 	for i, want := range []rune{'E', 'T', ' ', 'N'} {
 		if got := []rune(rows[3+i])[fit]; got != want {
 			t.Errorf("row %d: fit letter %q, want %q: %q", i+1, got, want, rows[3+i])
+		}
+	}
+	for i, want := range []bool{false, true, false, false} {
+		if got := []rune(rows[3+i])[fit+1] == []rune(MultiPickupMark)[0]; got != want {
+			t.Errorf("row %d: pickup mark = %v, want %v: %q", i+1, got, want, rows[3+i])
 		}
 	}
 }
@@ -1375,7 +1368,7 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 		{Pay: 40, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "Bowie", End: "Largo", Fit: FitTight},
 	}
 	longest := segmentsWidth(routeSegments(m.routes[0], 1, routeInitials, "MD")) // "S,VA→FortMeade"
-	fitCol := 4 + longest + routeGap
+	fitCol := rankWidth(2) + longest + routeGap
 	rows := strings.Split(m.table(), "\n")
 	if got := []rune(rows[2])[fitCol]; got != 'F' {
 		t.Errorf("F should be at %d, %q: %q", fitCol, string(got), rows[2])
@@ -1391,9 +1384,9 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 		t.Errorf("gap after the longest route: %q", string(longRow[:fitCol+1]))
 	}
 	// Short routes alone: the column shrinks further, but not below the "Route" header.
-	m.routes = []Route{{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "A", End: "B"}}
+	m.routes = []Route{{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "A", End: "B", Fit: FitEasy}}
 	rows = strings.Split(m.table(), "\n")
-	if got := []rune(rows[2])[4+len("Route")+routeGap]; got != 'F' {
+	if got := []rune(rows[2])[rankWidth(1)+len("Route")+routeGap]; got != 'F' {
 		t.Errorf("with short routes F should follow the Route header: %q", rows[2])
 	}
 }
