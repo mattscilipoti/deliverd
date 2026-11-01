@@ -75,3 +75,13 @@ func TestNewStartsASessionWithNoSetOpen(t *testing.T) {
 		t.Error("y should clear")
 	}
 }
+
+func TestRequiredFieldsAreMarked(t *testing.T) {
+	m := newModel(Store{})
+	for i := range m.inputs {
+		has := strings.Contains(plainText(m.inputs[i].Prompt), RequiredMark)
+		if want := i < fieldRequired; has != want {
+			t.Errorf("%s: marked = %v, want %v (prompt %q)", fieldLabels[i], has, want, m.inputs[i].Prompt)
+		}
+	}
+}

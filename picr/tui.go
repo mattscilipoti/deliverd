@@ -50,6 +50,23 @@ const (
 
 const fieldRequired = fDeliveries + 1
 
+// RequiredMark follows the label of a field that must be filled in, dimmed.
+// Unicode has no superscript asterisk, so this small high ring stands in.
+const RequiredMark = "˚"
+
+// setPrompts gives each field its label, padded to 13 cells, with a dim mark for a required one.
+func (m *model) setPrompts() {
+	for i := range m.inputs {
+		label, mark := fieldLabels[i], ""
+		used := runewidth.StringWidth(label)
+		if i < fieldRequired {
+			mark = dimStyle.Render(RequiredMark)
+			used += runewidth.StringWidth(RequiredMark)
+		}
+		m.inputs[i].Prompt = label + mark + strings.Repeat(" ", 13-used)
+	}
+}
+
 var fieldLabels = [numFields]string{
 	"Pay $", "Miles", "Time", "Deliveries", "Fit", "Multi-pickup", "Start", "End",
 	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel time",
@@ -130,12 +147,12 @@ func newModel(store Store) model {
 	m.filterInput.Width = 36
 	for i := range m.inputs {
 		t := textinput.New()
-		t.Prompt = fmt.Sprintf("%-13s", fieldLabels[i])
 		t.Placeholder = fieldHints[i]
 		t.CharLimit = 40
 		t.Width = 40
 		m.inputs[i] = t
 	}
+	m.setPrompts()
 	m.inputs[fPay].Focus()
 	return m
 }
@@ -378,6 +395,41 @@ func (m model) formInputs() []textinput.Model {
 	shown.inputs = append([]textinput.Model(nil), m.inputs...)
 	shown.loadForm(m.routes[order[m.sel]])
 	return shown.inputs
+}
+
+// The form is in two columns of seven fields: the fields run down the first,
+// then down the second, which is the order Tab steps through them. Each column
+// is formCellWidth wide, with room for a field's hint.
+var formColumns = []int{7, 7}
+
+const formCellWidth = 52
+
+// formView lays the fields out in columns side by side.
+func (m model) formView() string {
+	ins := append([]textinput.Model(nil), m.formInputs()...)
+	for i := range ins {
+		// The width counts the prompt for a placeholder but not for a value, so allow for both.
+		ins[i].Width = 13 + 1 + 20
+		ins[i].Placeholder = strings.TrimSuffix(ins[i].Placeholder, " (optional)")
+	}
+	rows := 0
+	for _, n := range formColumns {
+		rows = max(rows, n)
+	}
+	var b strings.Builder
+	for r := 0; r < rows; r++ {
+		line, first := "", 0
+		for _, n := range formColumns {
+			cell := ""
+			if r < n {
+				cell = ins[first+r].View()
+			}
+			line += cell + strings.Repeat(" ", max(0, formCellWidth-lipgloss.Width(cell)))
+			first += n
+		}
+		b.WriteString(strings.TrimRight(line, " ") + "\n")
+	}
+	return b.String()
 }
 
 func (m *model) enterCommandMode() {
@@ -785,12 +837,8 @@ func (m model) View() string {
 		b.WriteString("\n" + m.footer() + "\n")
 		return b.String()
 	}
-	for i, in := range m.formInputs() {
-		b.WriteString(in.View() + "\n")
-		if i == fDeliveries {
-			b.WriteString(dimStyle.Render("  optional:") + "\n")
-		}
-	}
+	b.WriteString(m.formView())
+	b.WriteString(dimStyle.Render("  "+RequiredMark+" required") + "\n")
 	switch {
 	case m.err != nil:
 		b.WriteString("\n" + badStyle.Render(m.err.Error()) + "\n")
