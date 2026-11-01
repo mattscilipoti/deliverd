@@ -61,3 +61,14 @@ func FormatWhen(t, ref time.Time) string {
 	}
 	return t.Format("2006-01-02 3:04pm")
 }
+
+// whenInput is a moment as the Posted field shows and ParseWhen reads it; blank for none.
+func whenInput(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format("2006-01-02 3:04pm")
+}
+
+// DefaultFit is what the Fit field starts as for a new route; clear it to leave the fit unknown.
+const DefaultFit = "easy"

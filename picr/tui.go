@@ -38,6 +38,7 @@ const (
 	fMiles
 	fDuration
 	fDeliveries
+	fPosted
 	fFit
 	fPickups
 	fOrigin
@@ -99,12 +100,12 @@ func (m *model) setPrompts() {
 }
 
 var fieldLabels = [numFields]string{
-	"Pay $", "Miles", "Time", "Deliveries", "Fit", "Multi-pickup", "Origin", "Destination",
+	"Pay $", "Miles", "Time", "Deliveries", "Posted", "Fit", "Multi-pickup", "Origin", "Destination",
 	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel time",
 }
 
 var fieldHints = [numFields]string{
-	"", "", "1h:30m, 5 39 or 90m", "", "easy, tight or no (optional)", "y or n (optional)",
+	"", "", "1h:30m, 5 39 or 90m", "", "blank is now", "easy, tight or no (optional)", "y or n (optional)",
 	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
 	"longest side, inches (optional)", "getting there (optional)", "1h:30m, 5 39 or 90m (optional)",
@@ -214,6 +215,7 @@ func newModel(store Store) model {
 		m.inputs[i] = t
 	}
 	m.setPrompts()
+	m.inputs[fFit].SetValue(DefaultFit)
 	m.inputs[fPay].Focus()
 	return m
 }
@@ -267,6 +269,7 @@ func (m *model) clearForm() {
 		m.inputs[i].Reset()
 	}
 	m.editing = -1
+	m.inputs[fFit].SetValue(DefaultFit)
 	m.setFocus(fPay)
 }
 
@@ -292,6 +295,11 @@ func (m model) parseForm() (Route, error) {
 		return r, errors.New("deliveries must be a whole number, 1 or more")
 	}
 	r.Deliveries = n
+	if v(fPosted) != "" {
+		if r.Created, err = ParseWhen(v(fPosted), m.now()); err != nil {
+			return r, fmt.Errorf("posted: %w", err)
+		}
+	}
 	if r.Fit, err = ParseFit(v(fFit)); err != nil {
 		return r, err
 	}
@@ -336,6 +344,7 @@ func (m *model) loadForm(r Route) {
 	set(fMiles, trim(r.Miles))
 	set(fDuration, FormatDuration(r.Duration))
 	set(fDeliveries, strconv.Itoa(r.Deliveries))
+	set(fPosted, whenInput(r.Created))
 	set(fFit, r.Fit.String())
 	set(fPickups, map[bool]string{true: "y", false: ""}[r.MultiPickup])
 	set(fOrigin, r.Origin)
@@ -374,11 +383,18 @@ func (m *model) submit() {
 		} else if old.TravelFrom != "" && r.Origin != old.Origin && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime {
 			r.TravelMiles, r.TravelTime = 0, 0 // the old origin's number; look it up again
 		}
-		r.Created, r.GoneAt = m.routes[m.editing].Created, m.routes[m.editing].GoneAt
+		old := m.routes[m.editing]
+		switch {
+		case r.Created.IsZero() || r.Created.Equal(old.Created.Truncate(time.Minute)):
+			r.Created = old.Created // blank or unchanged: keep it, seconds and all
+		}
+		r.GoneAt = old.GoneAt
 		m.routes[m.editing] = r
 		m.status = "updated"
 	} else {
-		r.Created = m.now()
+		if r.Created.IsZero() {
+			r.Created = m.now()
+		}
 		m.routes = append(m.routes, r)
 		m.status = "added"
 	}
@@ -587,7 +603,7 @@ func (m model) formInputs() []textinput.Model {
 // The form is in two columns of seven fields: the fields run down the first,
 // then down the second, which is the order Tab steps through them. Each column
 // is formCellWidth wide, with room for a field's hint.
-var formColumns = []int{7, 7}
+var formColumns = []int{8, 7}
 
 const formCellWidth = 52
 
@@ -1603,7 +1619,8 @@ func helpText(dir string) string {
 The rest is optional and shows up as notes when you compare.
 
   Time           1h:30m, 1h30m, 1:30, 5 39 (5h39m), 90m or just 45
-  Fit            easy, tight or no / does not fit (e / t / n)
+  Posted         when it was added (blank is now); type 1:45pm or 11/1 9am to change it
+  Fit            easy, tight or no / does not fit (e / t / n); starts as easy, clear for unknown
   Multi-pickup   y or n
   Items          how many (optional); Heaviest lb comes next, flagged heavy from 50 lb
   Total lb       the weight of everything (optional)

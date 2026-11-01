@@ -195,3 +195,88 @@ func TestTheBreakdownSaysWhenItWasPostedAndGone(t *testing.T) {
 		t.Errorf("headline = %q", h)
 	}
 }
+
+func TestPostedIsAFormFieldJustAfterDeliveries(t *testing.T) {
+	if fPosted != fDeliveries+1 {
+		t.Fatalf("Posted is field %d, Deliveries %d", fPosted, fDeliveries)
+	}
+	if fieldLabels[fPosted] != "Posted" || fPosted < fieldRequired {
+		t.Errorf("Posted is optional and labelled %q", fieldLabels[fPosted])
+	}
+	m := newModel(Store{})
+	if v := plainText(m.formView()); strings.Index(v, "Deliveries") > strings.Index(v, "Posted") || strings.Index(v, "Posted") > strings.Index(v, "Fit") {
+		t.Errorf("Posted should sit between Deliveries and Fit:\n%s", v)
+	}
+	// Tab from Deliveries lands on it.
+	m = m.withFocus(fDeliveries)
+	if m = press(m, tea.KeyTab); m.focus != fPosted {
+		t.Errorf("focus = %d", m.focus)
+	}
+}
+
+func (m model) withFocus(i int) model { m.setFocus(i); return m }
+
+func TestThePostedFieldShowsAndChangesWhenARouteWasAdded(t *testing.T) {
+	m := newModel(Store{})
+	m.now = func() time.Time { return posted.Add(5 * time.Hour) }
+	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Created: posted.Add(30 * time.Second)}}
+	m.enterCommandMode()
+	if v := plainText(m.formView()); !strings.Contains(v, "2026-11-02 2:10pm") {
+		t.Errorf("the highlighted route's posted time should show:\n%s", v)
+	}
+	// Edit: leaving it alone keeps the exact time, seconds and all; a new one replaces it.
+	m.editing = 0
+	m.loadForm(m.routes[0])
+	m.submit()
+	if !m.routes[0].Created.Equal(posted.Add(30 * time.Second)) {
+		t.Errorf("an unchanged Posted should keep the exact time: %v", m.routes[0].Created)
+	}
+	m.editing = 0
+	m.loadForm(m.routes[0])
+	m.inputs[fPosted].SetValue("1:45pm") // the day of "now"
+	m.submit()
+	if want := time.Date(2026, 11, 2, 13, 45, 0, 0, time.Local); !m.routes[0].Created.Equal(want) {
+		t.Errorf("Created = %v, want %v", m.routes[0].Created, want)
+	}
+	// A new route: typed, else now.
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.inputs[fPosted].SetValue("11/1 9am")
+	m.submit()
+	m.loadForm(Route{Pay: 41, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.submit()
+	if got := m.routes[1].Created; !got.Equal(time.Date(2026, 11, 1, 9, 0, 0, 0, time.Local)) {
+		t.Errorf("typed Posted = %v", got)
+	}
+	if got := m.routes[2].Created; !got.Equal(m.now()) {
+		t.Errorf("blank Posted should be now: %v", got)
+	}
+	m.loadForm(Route{Pay: 42, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.inputs[fPosted].SetValue("lunchtime")
+	m.submit()
+	if m.err == nil || !strings.Contains(m.err.Error(), "posted:") || len(m.routes) != 3 {
+		t.Errorf("a bad time should be refused and named: %v", m.err)
+	}
+}
+
+func TestFitStartsAsEasyForANewRouteAndCanBeCleared(t *testing.T) {
+	m := newModel(Store{})
+	if m.inputs[fFit].Value() != "easy" {
+		t.Errorf("a new form's fit = %q", m.inputs[fFit].Value())
+	}
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.inputs[fFit].SetValue("tight")
+	m.submit()
+	if m.inputs[fFit].Value() != "easy" {
+		t.Errorf("after adding, the form starts over with easy: %q", m.inputs[fFit].Value())
+	}
+	m.loadForm(Route{Pay: 41, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.inputs[fFit].SetValue("")
+	m.submit()
+	if m.routes[0].Fit != FitTight || m.routes[1].Fit != FitUnknown {
+		t.Errorf("fits = %v, %v", m.routes[0].Fit, m.routes[1].Fit)
+	}
+	m.loadForm(Route{Pay: 43, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitUnknown})
+	if m.inputs[fFit].Value() != "" {
+		t.Error("editing a route with no fit shouldn't invent one")
+	}
+}
