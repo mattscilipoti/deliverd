@@ -13,7 +13,7 @@ import (
 
 func formView(m model) string {
 	v := m.View()
-	return v[:strings.Index(v, "Routes: ranked by")]
+	return v[:strings.Index(v, "Routes (")]
 }
 
 func TestTheFormShowsTheHighlightedRoute(t *testing.T) {
@@ -93,7 +93,7 @@ func TestTheTableHasItsHeadersAndAPaddingLine(t *testing.T) {
 	m := newModel(Store{})
 	m.routes = []Route{{Pay: 4, Miles: 30, Duration: time.Hour, Deliveries: 1}} // loses money, so there is an alert
 	lines := strings.Split(m.table(), "\n")
-	if lines[0] != titleStyle.Render("Routes: ranked by net $/hr") {
+	if lines[0] != titleStyle.Render("Routes (unsaved:0 files,1 route): ranked by net $/hr") {
 		t.Errorf("title = %q", lines[0])
 	}
 	if !strings.Contains(lines[1], "Net = ") || lines[2] != "" || !strings.Contains(lines[3], "median") {

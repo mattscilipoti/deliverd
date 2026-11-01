@@ -159,3 +159,30 @@ func TestOpeningFromAnEmptyStoreSaysSo(t *testing.T) {
 		t.Errorf("mode %v, status %q", m.mode, m.status)
 	}
 }
+
+func TestTheRoutesHeaderSaysWhatIsOpenAndHowMuchOfIt(t *testing.T) {
+	m := openModel(t)
+	title := func() string { return plainText(strings.Split(m.table(), "\n")[0]) }
+	if got := title(); got != "Routes (unsaved:0 files,0 routes): ranked by net $/hr" && !strings.Contains(m.table(), "No routes yet") {
+		t.Errorf("empty = %q", got)
+	}
+	m.routes = oneRoute(50)
+	if got := title(); got != "Routes (unsaved:0 files,1 route): ranked by net $/hr" {
+		t.Errorf("unsaved = %q", got)
+	}
+	m.openSet("demo/a")
+	if got := title(); got != "Routes (demo/a:1 file,1 route): ranked by net $/hr" {
+		t.Errorf("one set = %q", got)
+	}
+	m = typeInto(m, "O")
+	if got := title(); got != "Routes (all saved sets:2 files,2 routes): ranked by net $/hr" {
+		t.Errorf("all = %q", got)
+	}
+	m = typeInto(m, "O")
+	m.openMarked = map[string]bool{"demo/a": true, "demo/b": true, "monday": true}
+	next, _ := m.showSets(m.markedSets(), "3 selected sets")
+	m = next.(model)
+	if got := title(); got != "Routes (3 selected sets:3 files,3 routes): ranked by net $/hr" {
+		t.Errorf("selection = %q", got)
+	}
+}

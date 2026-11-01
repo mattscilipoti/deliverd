@@ -106,7 +106,7 @@ In command mode the selected row is underlined and keeps all its colours (fit, a
 
 ## The table's headers
 
-The table is titled "Routes: ranked by …" (the sort), with a blank line before the typical-values row. That row and the column headings are reversed as one band, the headings in bold, running the full width of the table. The alert descriptions below it have their own "Alerts:" header, shown only when there are alerts.
+The table is titled "Routes (testdata:3 files,21 routes): ranked by …": what is open (the set's name, `unsaved`, or what is shown together, such as `all saved sets` or `2 selected sets`), how many files that is and how many routes are in it, then the sort. It counts every route, including those a filter hides, with a blank line before the typical-values row. That row and the column headings are reversed as one band, the headings in bold, running the full width of the table. The alert descriptions below it have their own "Alerts:" header, shown only when there are alerts.
 
 ## How the net pay is worked out
 

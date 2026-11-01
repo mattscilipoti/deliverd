@@ -1350,6 +1350,23 @@ func (m model) setLine() string {
 	return name
 }
 
+// shown says what the table holds: the name of the set, or of what is shown together, the number of
+// files and the number of routes, as in "testdata:3 files,21 routes".
+func (m model) shown() string {
+	name, files := m.setName, 1
+	switch {
+	case m.viewAll:
+		sets := map[string]bool{}
+		for _, r := range m.routes {
+			sets[r.Set] = true
+		}
+		name, files = m.viewLabel, len(sets)
+	case name == "":
+		name, files = "unsaved", 0
+	}
+	return fmt.Sprintf("%s:%d %s,%d %s", name, files, plural(files, "file", "files"), len(m.routes), plural(len(m.routes), "route", "routes"))
+}
+
 // table is the whole table, whatever the terminal's height.
 func (m model) table() string { return m.tableIn(0) }
 
@@ -1388,7 +1405,7 @@ func (m model) tableIn(room int) string {
 	}
 	cols := tableColumns(m.settings)
 	var b strings.Builder
-	title := fmt.Sprintf("Routes: ranked by %s", m.sort)
+	title := fmt.Sprintf("Routes (%s): ranked by %s", m.shown(), m.sort)
 	if hidden := len(m.routes) - len(order); hidden > 0 {
 		title += fmt.Sprintf(" (%d hidden by filter)", hidden)
 	}
