@@ -136,9 +136,11 @@ func (s Settings) Cost(miles float64) float64 {
 	return s.IRSCost(miles)
 }
 
-func (s Settings) Net(r Route) float64 { return r.Pay - s.Cost(r.Miles) }
+// Net is the pay less the cost of every mile driven, the route's and the travel to it.
+func (s Settings) Net(r Route) float64 { return r.Pay - s.Cost(r.TotalMiles()) }
 
-func (s Settings) NetPerHour(r Route) float64 { return s.Net(r) / r.Duration.Hours() }
+// NetPerHour spreads the net pay over the route's time and the travel time.
+func (s Settings) NetPerHour(r Route) float64 { return s.Net(r) / r.TotalTime().Hours() }
 
 // StaleWarning returns a warning when the costs were last saved more than
 // CostsStaleMonths before now, or have no date; otherwise "".
@@ -157,13 +159,13 @@ func (s Settings) StaleWarning(now time.Time) string {
 func (s Settings) Describe() string {
 	switch s.Basis {
 	case BasisGas:
-		return fmt.Sprintf("Net = pay - gas ($%.2f/gal at %g mpg = $%.3f/mi) (against IRS $%.3f/mi)",
+		return fmt.Sprintf("Net = pay - gas ($%.2f/gal at %g mpg = $%.3f/mi) (against IRS $%.3f/mi), travel included",
 			s.GasPerGal, s.MPG, s.GasCost(1), s.IRSPerMile)
 	case BasisEstimate:
-		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi (against IRS $%.3f/mi)",
+		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi (against IRS $%.3f/mi), travel included",
 			s.GasCost(1), s.WearPerMile, s.Cost(1), s.IRSPerMile)
 	}
-	return fmt.Sprintf("Net = pay - IRS rate ($%.3f/mi)", s.IRSPerMile)
+	return fmt.Sprintf("Net = pay - IRS rate ($%.3f/mi), travel included", s.IRSPerMile)
 }
 
 // settingsFile starts with a dot so List never offers it as a saved set.

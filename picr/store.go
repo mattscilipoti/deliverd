@@ -100,8 +100,12 @@ func (s Store) Load(name string) ([]Route, error) {
 	for i, r := range ss.Routes {
 		bad := math.IsNaN(r.Pay) || math.IsNaN(r.Miles) || math.IsNaN(r.HeaviestLb) ||
 			r.Pay < 0 || r.Miles <= 0 || r.Duration <= 0 || r.Deliveries < 1 || r.HeaviestLb < 0
+		for _, f := range []float64{r.TotalLb, r.MaxDimIn, r.TravelMiles} {
+			bad = bad || math.IsNaN(f) || math.IsInf(f, 0) || f < 0
+		}
+		bad = bad || r.Items < 0 || r.TravelTime < 0
 		if bad {
-			return nil, fmt.Errorf("%s: route #%d has an invalid pay, miles, time, deliveries or weight", name, i+1)
+			return nil, fmt.Errorf("%s: route #%d has an invalid pay, miles, time, deliveries, weight, size or travel", name, i+1)
 		}
 	}
 	return ss.Routes, nil

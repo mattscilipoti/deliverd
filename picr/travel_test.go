@@ -1,0 +1,109 @@
+package main
+
+import (
+	"math"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNetIncludesTheTravel(t *testing.T) {
+	s := Settings{MPG: 10, GasPerGal: 3, Basis: BasisGas} // $0.30 a mile
+	r := Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4}
+	if got := s.Net(r); math.Abs(got-(60-14*0.30)) > 1e-9 {
+		t.Errorf("without travel Net = %v", got)
+	}
+	r.TravelMiles, r.TravelTime = 20, 50*time.Minute
+	if got := s.Net(r); math.Abs(got-(60-34*0.30)) > 1e-9 { // 34 miles driven in all
+		t.Errorf("Net = %v, want pay less 34 miles of cost = %v", got, 60-34*0.30)
+	}
+	if got, want := s.NetPerHour(r), (60-34*0.30)/(125.0/60); math.Abs(got-want) > 1e-9 { // 125 minutes in all
+		t.Errorf("NetPerHour = %v, want %v", got, want)
+	}
+	// The route's own columns are not changed by travel.
+	if r.PerHour() != 60/(75.0/60) || r.PerMile() != 60.0/14 {
+		t.Errorf("$/hr and $/mile should stay the route's own: %v %v", r.PerHour(), r.PerMile())
+	}
+	// Every basis counts the extra miles; the table says so.
+	for _, b := range []CostBasis{BasisIRS, BasisGas, BasisEstimate} {
+		s := DefaultSettings()
+		s.Basis = b
+		with, without := s.Net(r), s.Net(Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4})
+		if with >= without {
+			t.Errorf("%v: travel should lower the net (%v vs %v)", b, with, without)
+		}
+		if !strings.Contains(s.Describe(), "travel included") {
+			t.Errorf("%v: the description should say travel is included: %q", b, s.Describe())
+		}
+	}
+}
+
+func TestTravelKept(t *testing.T) {
+	for name, c := range map[string]struct {
+		r    Route
+		want float64
+	}{
+		"no travel":         {Route{Miles: 10, Duration: time.Hour}, 1},
+		"time only":         {Route{Miles: 10, Duration: 60 * time.Minute, TravelTime: 40 * time.Minute}, 0.6},
+		"distance only":     {Route{Miles: 14, Duration: time.Hour, TravelMiles: 20}, 14.0 / 34},
+		"the lower of both": {Route{Miles: 14, Duration: 75 * time.Minute, TravelMiles: 20, TravelTime: 50 * time.Minute}, 14.0 / 34},
+		"time is lower":     {Route{Miles: 20, Duration: 60 * time.Minute, TravelMiles: 2, TravelTime: 60 * time.Minute}, 0.5},
+	} {
+		if got := c.r.TravelKept(); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("%s: kept %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestSavedSetsWithBadOptionalValuesAreRejected(t *testing.T) {
+	good := Route{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1}
+	for name, r := range map[string]Route{
+		"negative items":        {Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, Items: -1},
+		"negative total weight": {Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, TotalLb: -1},
+		"negative travel":       {Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, TravelMiles: -2},
+		"negative travel time":  {Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, TravelTime: -time.Minute},
+	} {
+		s := Store{Dir: t.TempDir()}
+		// Save does not validate, so the file can hold bad values: Load must refuse them.
+		if err := s.Save("x", []Route{good, r}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Load("x"); err == nil {
+			t.Errorf("%s should be rejected on load", name)
+		}
+	}
+}
+
+func TestTheOptionalDetailsSurviveSavingAndOldSetsStillLoad(t *testing.T) {
+	want := Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4, Fit: FitTight, Start: "A", End: "B",
+		Items: 12, HeaviestLb: 45, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelTime: 65 * time.Minute}
+	s := Store{Dir: filepath.Join(t.TempDir(), "sets")}
+	if err := s.Save("trip", []Route{want}); err != nil {
+		t.Fatal(err)
+	}
+	if back, err := s.Load("trip"); err != nil || len(back) != 1 || back[0] != want {
+		t.Errorf("round trip: %+v, %v", back, err)
+	}
+	// A route saved before these fields existed has none of them, and loads as it was.
+	old := Route{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 2}
+	if err := s.Save("old", []Route{old}); err != nil {
+		t.Fatal(err)
+	}
+	back, err := s.Load("old")
+	if err != nil || back[0] != old || back[0].TotalMiles() != 9 || back[0].TotalTime() != time.Hour || back[0].TravelKept() != 1 {
+		t.Errorf("a route without details: %+v, %v", back, err)
+	}
+	// Without travel, net pay is what it was.
+	set := DefaultSettings()
+	if set.Net(old) != old.Pay-set.Cost(old.Miles) || set.NetPerHour(old) != set.Net(old)/old.Duration.Hours() {
+		t.Error("with no travel Net and Net/hr are unchanged")
+	}
+	if got := old.ItemCount(); got != 2 {
+		t.Errorf("ItemCount with no count given is the deliveries, got %d", got)
+	}
+	old.Items = 7
+	if got := old.ItemCount(); got != 7 {
+		t.Errorf("ItemCount with a count given is that count, got %d", got)
+	}
+}

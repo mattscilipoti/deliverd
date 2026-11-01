@@ -70,7 +70,41 @@ type Route struct {
 	MultiPickup bool          `json:"multiPickup,omitempty"`
 	Start       string        `json:"start,omitempty"`
 	End         string        `json:"end,omitempty"`
-	HeaviestLb  float64       `json:"heaviestLb,omitempty"` // 0 when unknown
+	// Optional details; zero means not given.
+	Items       int           `json:"items,omitempty"`       // how many items, which can be more than the deliveries
+	HeaviestLb  float64       `json:"heaviestLb,omitempty"`  // the heaviest one
+	TotalLb     float64       `json:"totalLb,omitempty"`     // all of them
+	MaxDimIn    float64       `json:"maxDimIn,omitempty"`    // the longest side of the largest one, inches
+	TravelMiles float64       `json:"travelMiles,omitempty"` // getting there (and back, if you count it) on top of Miles
+	TravelTime  time.Duration `json:"travelTime,omitempty"`  // the same, in time, on top of Duration
+}
+
+// TotalMiles and TotalTime count the travel to the start as well as the route itself;
+// net pay uses them, while the $/hr, $/mile and $/delivery columns stay the route's own.
+func (r Route) TotalMiles() float64      { return r.Miles + r.TravelMiles }
+func (r Route) TotalTime() time.Duration { return r.Duration + r.TravelTime }
+
+// ItemCount is how many items there are: the count given, or else the deliveries,
+// which are at least one item each.
+func (r Route) ItemCount() int {
+	if r.Items > 0 {
+		return r.Items
+	}
+	return r.Deliveries
+}
+
+// TravelKept is the share, from 0 to 1, of the route's pay per hour or per mile that
+// is left once the travel is counted, whichever of the two is lower: a 60-minute route
+// with 40 minutes of travel keeps 60/100 = 60% of its hourly pay. 1 means no travel.
+func (r Route) TravelKept() float64 {
+	kept := 1.0
+	if r.TravelTime > 0 {
+		kept = math.Min(kept, float64(r.Duration)/float64(r.TotalTime()))
+	}
+	if r.TravelMiles > 0 {
+		kept = math.Min(kept, r.Miles/r.TotalMiles())
+	}
+	return kept
 }
 
 func (r Route) PerHour() float64     { return r.Pay / r.Duration.Hours() }
