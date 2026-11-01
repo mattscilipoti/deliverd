@@ -281,35 +281,39 @@ func TestFitStartsAsEasyForANewRouteAndCanBeCleared(t *testing.T) {
 	}
 }
 
-func TestANewFormStartsWithTheTimeItWasOpenedAndRefreshesWhileUntouched(t *testing.T) {
+func TestPostedIsFilledInWhenTheFirstFieldIsLeft(t *testing.T) {
 	clock := posted
 	m := newModel(Store{})
 	m.now = func() time.Time { return clock }
-	m.clearForm()
-	if got := m.inputs[fPosted].Value(); got != "2026-11-02 2:10pm" {
-		t.Fatalf("a new form's Posted = %q", got)
+	if m.inputs[fPosted].Value() != "" || !strings.Contains(plainText(m.formView()), "3:45pm or 11/2 3pm") {
+		t.Fatalf("before Pay is saved, Posted is blank with the formats as a hint:\n%s", plainText(m.formView()))
 	}
-	// Adding the route saves what the field read, and the next form starts with the time then.
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
-	m.inputs[fPosted].SetValue(whenInput(clock))
-	m.submit()
-	if !m.routes[0].Created.Equal(clock) {
-		t.Errorf("saved Created = %v", m.routes[0].Created)
+	m = typeInto(m, "$57")
+	clock = clock.Add(3 * time.Minute)
+	m = press(m, tea.KeyEnter) // leaving Pay
+	if got := m.inputs[fPosted].Value(); got != "2026-11-02 2:13pm" {
+		t.Errorf("Posted = %q, want the time Pay was saved", got)
 	}
-	clock = clock.Add(20 * time.Minute)
-	m.clearForm()
-	m.enterCommandMode()
-	clock = clock.Add(10 * time.Minute)
-	m.enterFormMode()
-	if got := m.inputs[fPosted].Value(); got != "2026-11-02 2:40pm" {
-		t.Errorf("an untouched Posted should be brought up to date on returning to the form: %q", got)
-	}
-	// A time you typed is left alone.
-	m.inputs[fPosted].SetValue("2:15pm")
-	m.enterCommandMode()
+	// Going on, or back to Pay and away again, leaves a set time alone.
 	clock = clock.Add(time.Hour)
-	m.enterFormMode()
-	if got := m.inputs[fPosted].Value(); got != "2:15pm" {
-		t.Errorf("a typed Posted must not be overwritten: %q", got)
+	m = press(m, tea.KeyShiftTab)
+	m = press(m, tea.KeyTab)
+	if got := m.inputs[fPosted].Value(); got != "2026-11-02 2:13pm" {
+		t.Errorf("Posted changed to %q", got)
+	}
+	// So does a time that was typed before leaving, and an edit never stamps.
+	n := newModel(Store{})
+	n.now = func() time.Time { return clock }
+	n.inputs[fPosted].SetValue("1:00pm")
+	n = n.withFocus(fMiles)
+	if n.inputs[fPosted].Value() != "1:00pm" {
+		t.Error("a typed time must stay")
+	}
+	e := newModel(Store{})
+	e.now = func() time.Time { return clock }
+	e.editing = 0
+	e = e.withFocus(fMiles)
+	if e.inputs[fPosted].Value() != "" {
+		t.Error("editing a route must not stamp Posted")
 	}
 }
