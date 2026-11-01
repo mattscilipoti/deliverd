@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -57,6 +58,7 @@ func tableColumns(s Settings) []column {
 		{name: "$/hr", key: SortPerHour, w: 5, num: Route.PerHour, format: smallMoney, money: true, small: true},
 		{name: "Net Pay", key: SortNet, w: 9, num: s.Net, format: money, money: true},
 		{name: "Pay", key: SortPay, w: 7, num: func(r Route) float64 { return r.Pay }, format: money, money: true},
+		{name: "Posted", key: SortPosted, w: 12, num: postedNum, format: postedText, money: true}, // newest first; no alert compares times
 		{name: "Miles", key: SortMiles, w: 4, num: func(r Route) float64 { return r.Miles }, format: func(f float64) string { return fmt.Sprintf("%.0f", f) }},
 		{name: "Time", key: SortDuration, w: 8, num: func(r Route) float64 { return r.Duration.Hours() },
 			format: func(f float64) string { return FormatDuration(time.Duration(f * float64(time.Hour))) }},
@@ -65,4 +67,21 @@ func tableColumns(s Settings) []column {
 		{name: "$/del", key: SortPerDelivery, w: 5, num: Route.PerDelivery, format: smallMoney, money: true},
 	}
 	return cols
+}
+
+// postedNum is when a route was posted as seconds, 0 for a route saved before the time was kept.
+func postedNum(r Route) float64 {
+	if r.Created.IsZero() {
+		return 0
+	}
+	return float64(r.Created.Unix())
+}
+
+// postedText is a moment from postedNum as "11/2 3:45p": short, since the table is wide; blank for none.
+func postedText(f float64) string {
+	if f == 0 {
+		return ""
+	}
+	t := time.Unix(int64(f), 0)
+	return t.Format("1/2 3:04") + strings.ToLower(t.Format("PM"))[:1]
 }

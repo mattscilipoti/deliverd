@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -340,5 +341,59 @@ func TestPayIsAReversedBlockExceptInAGoneRow(t *testing.T) {
 	}
 	if strings.Contains(rows[2], "\x1b[7m$30.00") {
 		t.Errorf("a gone route's Pay stays dim, not reversed: %q", rows[2])
+	}
+}
+
+func TestPostedIsAColumnAfterPayAndASortNewestFirst(t *testing.T) {
+	cols := tableColumns(DefaultSettings())
+	var names []string
+	for _, c := range cols {
+		names = append(names, c.name)
+	}
+	pay, posted := -1, -1
+	for i, n := range names {
+		if n == "Pay" {
+			pay = i
+		}
+		if n == "Posted" {
+			posted = i
+		}
+	}
+	if posted != pay+1 {
+		t.Errorf("Posted should follow Pay: %v", names)
+	}
+
+	m := newModel(Store{})
+	m.settings = DefaultSettings()
+	at := func(h int) time.Time { return time.Date(2026, 11, 2, h, 5, 0, 0, time.Local) }
+	m.routes = []Route{
+		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "A, MD", Created: at(9)},
+		{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "B, MD", Created: at(15)},
+		{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "C, MD"}, // no time
+		{Pay: 60, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "D, MD", Created: at(12)},
+	}
+	m.sort = SortPosted
+	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	if got := fmt.Sprint(order); got != "[1 3 0 2]" {
+		t.Errorf("newest first, unknown last: %v", order)
+	}
+	top := TopBy(m.routes, SortPosted, m.filter, m.settings)
+	if top[1] != 1 || top[3] != 2 || top[0] != 3 || len(top) != 3 {
+		t.Errorf("the three newest are ranked, the unknown one is not: %v", top)
+	}
+	table := plainText(m.table())
+	for _, want := range []string{"Posted▼", "11/2 3:05p", "11/2 12:05p", "11/2 9:05a"} {
+		if !strings.Contains(table, want) {
+			t.Errorf("the table should contain %q:\n%s", want, table)
+		}
+	}
+	// The median skips the route with no time, and no alert compares times.
+	if row := tableTop(m.table())[2]; !strings.Contains(plainText(row), "11/2 12:05p") {
+		t.Errorf("median row = %q", plainText(row))
+	}
+	for _, w := range Warnings(m.routes, order, m.settings) {
+		if strings.Contains(w.Text, "Posted") {
+			t.Errorf("an alert about the time: %q", w.Text)
+		}
 	}
 }

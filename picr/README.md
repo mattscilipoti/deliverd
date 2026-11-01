@@ -23,6 +23,8 @@ Press `?` for the key list and field formats. The help is cut to the terminal's 
 
 Every route gets the date and time it was added (`created` in the saved set; routes saved before this have none). When you notice a route is no longer available, highlight it and press `u`: a prompt offers the time now, so Enter is enough, or type when you saw it go: `3:45pm`, `15:45` or `4pm` (on the date it was posted), or a date and time (`11/2 3:45pm`, `2026-11-02 15:45`). A time before the route was posted is refused. A gone route:
 
+The table has a **Posted** column after Pay (`11/2 3:45p`, blank for a route saved before the time was kept). It is one of the `s`/`S` sorts, newest first (`Posted▼`); the three newest get the ¹ ² ³ marks, a route with no time gets none and is left out of the typical value, and no alert compares times.
+
 - sinks to the bottom whatever the sort, and every column but the alerts and Net/hr is dim, so what made it good or bad is still visible;
 - says `gone 3:45pm` in its notes (with the date if it is not the day it was posted), and the working under the form says when it was posted and went;
 - is left out of the typical values and the top-three marks.
@@ -55,7 +57,7 @@ The form is two columns of seven fields, filled down the first and then down the
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, net pay, pay, miles, time, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, net pay, pay, posted (newest first), miles, time, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
 

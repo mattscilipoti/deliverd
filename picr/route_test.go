@@ -422,8 +422,8 @@ func TestNewSortKeys(t *testing.T) {
 			t.Errorf("%v: the $ tiebreak should not apply", k)
 		}
 	}
-	if numSortKeys != 9 || SortDeliveries.String() == "" {
-		t.Error("expected nine sort keys")
+	if numSortKeys != 10 || SortDeliveries.String() == "" {
+		t.Error("expected ten sort keys")
 	}
 }
 
@@ -743,7 +743,7 @@ func TestHeaderColumnsAndSortArrow(t *testing.T) {
 func TestSortCycleFollowsColumns(t *testing.T) {
 	m := newModel(Store{})
 	m = press(m, tea.KeyEsc)
-	want := []SortKey{SortNetPerHour, SortPerHour, SortNet, SortPay, SortMiles, SortDuration,
+	want := []SortKey{SortNetPerHour, SortPerHour, SortNet, SortPay, SortPosted, SortMiles, SortDuration,
 		SortDeliveries, SortPerMile, SortPerDelivery, SortNetPerHour}
 	if m.sort != want[0] {
 		t.Fatalf("starts on %v", m.sort)

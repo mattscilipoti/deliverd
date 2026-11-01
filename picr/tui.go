@@ -1430,15 +1430,17 @@ func (m model) tableIn(room int) string {
 	}
 	stats := make([]colStats, len(cols))
 	for ci, c := range cols {
-		var vals []float64 // of the routes still available, unless none are
+		var vals []float64 // of the routes still available, unless none are; a time that is unknown is left out
 		for _, i := range order {
-			if !m.routes[i].Gone() {
-				vals = append(vals, c.num(m.routes[i]))
+			if v := c.num(m.routes[i]); !m.routes[i].Gone() && (c.key != SortPosted || v != 0) {
+				vals = append(vals, v)
 			}
 		}
 		if vals == nil {
 			for _, i := range order {
-				vals = append(vals, c.num(m.routes[i]))
+				if v := c.num(m.routes[i]); c.key != SortPosted || v != 0 {
+					vals = append(vals, v)
+				}
 			}
 		}
 		stats[ci] = statsOf(vals)

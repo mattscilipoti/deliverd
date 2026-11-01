@@ -269,6 +269,7 @@ const (
 	SortPerHour
 	SortNet
 	SortPay
+	SortPosted
 	SortMiles
 	SortDuration
 	SortDeliveries
@@ -281,14 +282,14 @@ const (
 const DefaultSort = SortNetPerHour
 
 func (k SortKey) String() string {
-	return [...]string{"net $/hr", "$/hr", "net pay", "total pay",
+	return [...]string{"net $/hr", "$/hr", "net pay", "total pay", "posted (newest first)",
 		"miles (fewest first)", "duration (shortest first)", "deliveries (fewest first)",
 		"$/mile", "$/delivery"}[k]
 }
 
 // Arrow marks k's table column: ▼ when the biggest value is first, ▲ when the smallest is.
 func (k SortKey) Arrow() string {
-	if k.money() {
+	if k.money() || k == SortPosted {
 		return "▼"
 	}
 	return "▲"
@@ -297,7 +298,7 @@ func (k SortKey) Arrow() string {
 // money reports whether k ranks by dollars, so TieTolerance applies.
 func (k SortKey) money() bool {
 	switch k {
-	case SortMiles, SortDuration, SortDeliveries:
+	case SortMiles, SortDuration, SortDeliveries, SortPosted:
 		return false
 	}
 	return true
@@ -313,6 +314,8 @@ func (k SortKey) value(r Route, s Settings) float64 {
 		return r.PerDelivery()
 	case SortPay:
 		return r.Pay
+	case SortPosted:
+		return float64(r.Created.Unix()) // routes with no time sort last
 	case SortNet:
 		return s.Net(r)
 	case SortNetPerHour:
@@ -347,6 +350,9 @@ func TopBy(routes []Route, k SortKey, f Filter, s Settings) map[int]int {
 	for _, i := range Ranked(routes, k, f, s) {
 		if len(top) >= min(TopRoutesMarked, 9) {
 			break
+		}
+		if k == SortPosted && routes[i].Created.IsZero() {
+			continue // no time, no rank
 		}
 		if routes[i].Fit != FitNo && !routes[i].Gone() {
 			top[i] = len(top) + 1
