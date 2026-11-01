@@ -1,0 +1,60 @@
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+// breakdownRows is how many lines breakdownLines always gives, so the table below
+// doesn't move as the highlight changes or the basis does.
+const breakdownRows = 8
+
+// breakdownLines shows how a route's pay becomes its net pay and net per hour:
+// the miles and time with the travel added, what each mile costs on the chosen
+// basis, and the two divisions. The first line is the headline; the rest are
+// label, working and amount columns.
+func breakdownLines(r Route, s Settings) []string {
+	total := r.TotalMiles()
+	row := func(label, working, amount string) string {
+		return fmt.Sprintf("  %-9s %s %9s", label, padRight(working, 40), amount)
+	}
+	loss := func(f float64) string { return "-" + money(f) }
+
+	lines := []string{fmt.Sprintf("From %s/hr paid to %s/hr net", money(r.PerHour()), money(s.NetPerHour(r)))}
+	lines = append(lines,
+		row("Pay", fmt.Sprintf("%s for %s", money(r.Pay), FormatDuration(r.Duration)), money(r.Pay)),
+		row("Driven", fmt.Sprintf("%.1f mi route + %.1f mi travel = %.1f mi", r.Miles, r.TravelMiles, total), ""),
+		row("Time", fmt.Sprintf("%s route + %s travel = %s", FormatDuration(r.Duration), FormatDuration(r.TravelTime), FormatDuration(r.TotalTime())), ""),
+	)
+	switch s.Basis {
+	case BasisIRS:
+		lines = append(lines,
+			row("IRS rate", fmt.Sprintf("%.1f mi × $%.3f/mi", total, s.IRSPerMile), loss(s.IRSCost(total))),
+			row("", "(fuel and wear are inside the IRS rate)", ""),
+		)
+	case BasisGas:
+		lines = append(lines,
+			row("Gas", fmt.Sprintf("%.1f mi ÷ %g mpg × $%.4f/gal", total, s.MPG, s.GasPerGal), loss(s.GasCost(total))),
+			row("", "(wear is not counted on this basis)", ""),
+		)
+	default:
+		lines = append(lines,
+			row("Gas", fmt.Sprintf("%.1f mi ÷ %g mpg × $%.4f/gal", total, s.MPG, s.GasPerGal), loss(s.GasCost(total))),
+			row("Wear", fmt.Sprintf("%.1f mi × $%.3f/mi", total, s.WearPerMile), loss(total*s.WearPerMile)),
+		)
+	}
+	lines = append(lines,
+		row("Net pay", fmt.Sprintf("%s - %s", money(r.Pay), money(s.Cost(total))), money(s.Net(r))),
+		row("Net/hr", fmt.Sprintf("%s ÷ %s", money(s.Net(r)), fmt.Sprintf("%s (%.2f h)", FormatDuration(r.TotalTime()), r.TotalTime().Hours())), money(s.NetPerHour(r))),
+	)
+	return lines
+}
+
+// breakdownTitle heads the lines.
+const breakdownTitle = "How the net pay is worked out"
+
+func init() {
+	if len(breakdownLines(Route{Duration: time.Hour}, Settings{})) != breakdownRows {
+		panic("breakdownRows is out of step with breakdownLines")
+	}
+}

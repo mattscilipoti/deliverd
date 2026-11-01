@@ -1,0 +1,57 @@
+package main
+
+import (
+	tea "github.com/charmbracelet/bubbletea"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestTheBreakdownAddsUpOnEveryBasis(t *testing.T) {
+	r := Route{Pay: 20, Miles: 10, Duration: time.Hour, Deliveries: 2, TravelMiles: 5, TravelTime: 20 * time.Minute}
+	for _, basis := range []CostBasis{BasisEstimate, BasisIRS, BasisGas} {
+		s := DefaultSettings()
+		s.Basis = basis
+		lines := breakdownLines(r, s)
+		if len(lines) != breakdownRows {
+			t.Errorf("%v: %d lines, want a constant %d", basis, len(lines), breakdownRows)
+		}
+		all := strings.Join(lines, "\n")
+		for _, want := range []string{
+			"From $20.00/hr paid to " + money(s.NetPerHour(r)) + "/hr net",
+			"10.0 mi route + 5.0 mi travel = 15.0 mi", // the travel is in the miles
+			"1h:00m route + 20m travel = 1h:20m",      // and in the time
+			money(s.Net(r)),
+			money(s.Cost(15)),
+		} {
+			if !strings.Contains(all, want) {
+				t.Errorf("%v: the breakdown should contain %q:\n%s", basis, want, all)
+			}
+		}
+	}
+}
+
+func TestTheBreakdownFollowsTheHighlightAndTheTypedRoute(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{
+		{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2},
+		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2},
+	}
+	m.enterCommandMode()
+	if v := m.View(); !strings.Contains(v, breakdownTitle) || !strings.Contains(v, "From $90.00/hr") {
+		t.Errorf("the best route's breakdown should be shown:\n%s", v)
+	}
+	m = press(m, tea.KeyDown)
+	if v := m.View(); !strings.Contains(v, "From $30.00/hr") || strings.Contains(v, "From $90.00/hr") {
+		t.Errorf("the breakdown should follow the highlight")
+	}
+	// In the form it shows what is typed so far, once it is a route.
+	f := newModel(Store{})
+	if v := f.View(); strings.Contains(v, "From $") {
+		t.Errorf("an empty form has no breakdown")
+	}
+	f.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	if v := f.View(); !strings.Contains(v, "From $40.00/hr") {
+		t.Errorf("a complete form should show its breakdown:\n%s", v)
+	}
+}

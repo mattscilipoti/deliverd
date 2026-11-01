@@ -440,6 +440,35 @@ func (m model) formView() string {
 	return b.String()
 }
 
+// breakdownView shows how the net pay and net per hour of the highlighted route
+// (or of the route as far as it is typed) are worked out. It keeps its height
+// when there is no route, so the screen doesn't jump.
+func (m model) breakdownView() string {
+	var r Route
+	ok := false
+	if m.mode == modeCommand {
+		if order := Ranked(m.routes, m.sort, m.filter, m.settings); m.sel >= 0 && m.sel < len(order) {
+			r, ok = m.routes[order[m.sel]], true
+		}
+	} else if pr, err := m.parseForm(); err == nil {
+		r, ok = pr, true
+	}
+	var b strings.Builder
+	b.WriteString("\n" + titleStyle.Render(breakdownTitle) + "\n")
+	if !ok {
+		b.WriteString(strings.Repeat("\n", breakdownRows))
+		return b.String()
+	}
+	for i, l := range breakdownLines(r, m.settings) {
+		if i == 0 || i >= breakdownRows-2 {
+			b.WriteString(l + "\n")
+		} else {
+			b.WriteString(dimStyle.Render(l) + "\n")
+		}
+	}
+	return b.String()
+}
+
 func (m *model) enterCommandMode() {
 	m.mode = modeCommand
 	m.inputs[m.focus].Blur()
@@ -847,6 +876,7 @@ func (m model) View() string {
 	}
 	b.WriteString(m.formView())
 	b.WriteString(dimStyle.Render("  Pay, Miles, Time and Deliveries are required ("+RequiredMark+"); the rest are optional") + "\n")
+	b.WriteString(m.breakdownView())
 	switch {
 	case m.err != nil:
 		b.WriteString("\n" + badStyle.Render(m.err.Error()) + "\n")
