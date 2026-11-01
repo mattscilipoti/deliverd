@@ -9,18 +9,30 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 func main() {
 	dir := flag.String("dir", "", "directory for saved sets (default: user config dir)")
+	fill := flag.Bool("fill-posted", false, "give routes with no Posted time the day in their set's file name, then exit")
+	write := flag.Bool("write", false, "with -fill-posted, change the files (otherwise only report)")
 	flag.Parse()
 
 	storeDir := *dir
 	if storeDir == "" {
 		// An error leaves storeDir empty, which disables saving with a message in the TUI.
 		storeDir, _ = DefaultStoreDir()
+	}
+	if *fill {
+		fills, err := FillPosted(Store{Dir: storeDir}, time.Now(), *write)
+		reportFill(os.Stdout, fills, *write)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	m := newModel(Store{Dir: storeDir})
 	m.periodicOn = true
