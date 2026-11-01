@@ -235,6 +235,21 @@ func (s Store) LoadSettings() (Settings, error) {
 		// Saved before the estimate basis existed: adopt it and its default.
 		set.WearPerMile, set.Basis = DefaultWearPerMile, BasisEstimate
 	}
+	// Saved before the dates of hand-set costs were kept: call them the date of the last save.
+	for _, c := range []struct {
+		at       *time.Time
+		set, ref float64
+	}{
+		{&set.MPGSetAt, set.MPG, DefaultMPG}, {&set.IRSSetAt, set.IRSPerMile, DefaultIRSPerMile},
+		{&set.WearSetAt, set.WearPerMile, DefaultWearPerMile},
+	} {
+		if c.at.IsZero() && c.set != c.ref {
+			*c.at = set.UpdatedAt
+		}
+	}
+	if set.GasManual && set.GasSetAt.IsZero() {
+		set.GasSetAt = set.UpdatedAt
+	}
 	if err := set.Validate(); err != nil {
 		return DefaultSettings(), fmt.Errorf("%s: %w", settingsFile, err)
 	}

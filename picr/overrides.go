@@ -1,5 +1,5 @@
 // Where the costs came from: each number on the costs screen has one line beside it in a fixed
-// shape, "User (date), EPA 41 (date), Δ +4 (+9.8%)": when you set the number by hand, the source's
+// shape, "User 26-10-31, EPA 41 26-11-01, Δ +4 (+9.8%)": when you set the number by hand, the source's
 // number and the date it was retrieved, and how far yours is from it in units and percent. The
 // supporting detail (fueleconomy.gov and so on) is in the sources block lower on the screen.
 
@@ -13,9 +13,9 @@ import (
 	"time"
 )
 
-// shortDate is yymmdd (261101): the lines beside the costs must fit 80 columns, and some of the
+// shortDate is yy-mm-dd (26-11-01): the lines beside the costs must fit 80 columns, and some of the
 // numbers are revised yearly, so the year matters.
-const shortDate = "060102"
+const shortDate = "06-01-02"
 
 const dateFmt = "2006-01-02"
 
@@ -56,7 +56,7 @@ type costSpec struct {
 	deltaFmt      func(float64) string // an amount without a sign, for the difference
 }
 
-// line builds "User (date), SRC ref (date), Δ diff (pct)". Parts that don't apply are left out.
+// line builds "User date, SRC ref date, Δ diff (pct)". Parts that don't apply are left out.
 func (c costSpec) line(now time.Time) costNote {
 	v, err := strconv.ParseFloat(strings.TrimSpace(c.valueText), 64)
 	var parts []string
@@ -71,9 +71,9 @@ func (c costSpec) line(now time.Time) costNote {
 		if date == "" {
 			date = now.Format(shortDate)
 		}
-		parts = append(parts, "User ("+date+")")
+		parts = append(parts, "User "+date)
 	}
-	parts = append(parts, c.label+" "+c.format(c.ref)+" ("+c.refDate+")")
+	parts = append(parts, c.label+" "+c.format(c.ref)+" "+c.refDate)
 	differs := false
 	if err == nil && !math.IsNaN(v) {
 		var d string
@@ -132,4 +132,12 @@ func markSetByHand(old, next *Settings, now time.Time) {
 	stamp(old.GasPerGal, next.GasPerGal, gasRef, &next.GasSetAt)
 	stamp(old.IRSPerMile, next.IRSPerMile, DefaultIRSPerMile, &next.IRSSetAt)
 	stamp(old.WearPerMile, next.WearPerMile, DefaultWearPerMile, &next.WearSetAt)
+}
+
+// homePurposes say, beside the home fields, what each is used for and what leaves your computer.
+// Home state, home city and home ZIP, in that order.
+var homePurposes = [3]string{
+	"fills in bare starts, short labels, EIA gas region",
+	"origin for road miles; sent to OpenStreetMap",
+	"origin for road miles; looked up offline",
 }

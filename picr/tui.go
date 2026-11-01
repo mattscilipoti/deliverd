@@ -215,7 +215,7 @@ func newCostInputs() []textinput.Model {
 		t.CharLimit = 10
 		t.Width = 8
 		if l == "Home city" {
-			t.CharLimit, t.Width = 40, 30 // "Glen Burnie, MD"
+			t.CharLimit, t.Width = 40, 22 // "Glen Burnie, MD"
 			t.Placeholder = "city, state (optional)"
 		}
 		if l == "Home ZIP" {
@@ -224,7 +224,7 @@ func newCostInputs() []textinput.Model {
 		}
 		if l == "Home state" {
 			t.CharLimit = 20 // "District of Columbia"
-			t.Width = 20
+			t.Width = 14
 		}
 		in[i] = t
 	}
@@ -751,6 +751,12 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			next.HomeState = code
 		}
 		next.HomeCity = strings.TrimSpace(m.costInputs[5].Value())
+		stateFilled := false
+		if next.HomeState == "" && next.HomeCity != "" { // the city says it: no need to type the state twice
+			if _, st := splitState(next.HomeCity); st != "" {
+				next.HomeState, stateFilled = st, true
+			}
+		}
 		if next.HomeCity != "" {
 			next.HomeCity = WithHomeState(next.HomeCity, next.HomeState)
 		}
@@ -773,6 +779,9 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.settings, m.err = next, nil
 		m.costInputs[m.costFocus].Blur()
 		m.status = "Costs persisted"
+		if stateFilled {
+			m.status += "  " + info("Home state set to "+next.HomeState+" from the city")
+		}
 		m.enterCommandMode()
 		if !homeChanged {
 			return m, nil // the home, and so everything looked up from it, is as it was
@@ -794,7 +803,14 @@ func (m model) costsView() string {
 	notes := m.costNotes()
 	for i, in := range m.costInputs {
 		b.WriteString(in.View())
-		if i < len(notes) { // the home fields have none
+		if i >= len(notes) { // the home fields: what each is used for, and what is shared
+			pad := 0 // line the three notes up
+			for _, h := range m.costInputs[len(notes):] {
+				pad = max(pad, lipgloss.Width(h.View()))
+			}
+			b.WriteString(strings.Repeat(" ", pad-lipgloss.Width(in.View())) + " " + dimStyle.Render(homePurposes[i-len(notes)]))
+		}
+		if i < len(notes) {
 			style := dimStyle
 			if notes[i].differs {
 				style = warnStyle
