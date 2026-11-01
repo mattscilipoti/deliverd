@@ -81,6 +81,10 @@ In command mode the form at the top, the same one that adds and edits a route, s
 
 In command mode the selected row is underlined and keeps all its colours (fit, alerts, Net/hr, ranks); its rank number is a reversed block. The dim columns stay dim.
 
+## The table's headers
+
+The table is titled "Routes: ranked by …" (the sort), with a blank line before the typical-values row. That row and the column headings are reversed as one band, the headings in bold, running the full width of the table. The alert descriptions below it have their own "Alerts:" header, shown only when there are alerts.
+
 ## Dim columns
 
 The columns that matter least are drawn dim, in whole dollars: **Rte/hr** (net per hour *without* the travel, for comparing with the Net/hr beside it, which counts it), **$/hr** and **Pay**. Miles are also whole numbers. The typical-values row sits under the values, not under their rank marks. Rte/hr has no sort of its own.

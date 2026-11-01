@@ -10,7 +10,7 @@ import (
 
 func formView(m model) string {
 	v := m.View()
-	return v[:strings.Index(v, "Ranked by")]
+	return v[:strings.Index(v, "Routes: ranked by")]
 }
 
 func TestTheFormShowsTheHighlightedRoute(t *testing.T) {
@@ -83,5 +83,25 @@ func TestRequiredFieldsAreMarked(t *testing.T) {
 		if want := i < fieldRequired; has != want {
 			t.Errorf("%s: marked = %v, want %v (prompt %q)", fieldLabels[i], has, want, m.inputs[i].Prompt)
 		}
+	}
+}
+
+func TestTheTableHasItsHeadersAndAPaddingLine(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{{Pay: 4, Miles: 30, Duration: time.Hour, Deliveries: 1}} // loses money, so there is an alert
+	lines := strings.Split(m.table(), "\n")
+	if lines[0] != titleStyle.Render("Routes: ranked by net $/hr") {
+		t.Errorf("title = %q", lines[0])
+	}
+	if !strings.Contains(lines[1], "Net = ") || lines[2] != "" || !strings.Contains(lines[3], "median") {
+		t.Errorf("a blank line should sit between the description and the typical values:\n%s", m.table())
+	}
+	if !strings.Contains(m.table(), "\nAlerts:\n") {
+		t.Errorf("the alerts should have a header:\n%s", m.table())
+	}
+	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitEasy, HeaviestLb: 5, TotalLb: 20, Items: 4, Start: "Bowie", End: "Largo"}}
+	m.settings = Settings{}
+	if strings.Contains(m.table(), "Alerts:") {
+		t.Errorf("no alerts, so no header:\n%s", m.table())
 	}
 }

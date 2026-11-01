@@ -69,7 +69,7 @@ func TestTheTypicalValuesRowSitsAboveTheHeadings(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	m.routes = normRoutes()
-	lines := strings.Split(m.table(), "\n")
+	lines := tableTop(m.table())
 	if !strings.Contains(lines[1], "Net = ") || !strings.Contains(lines[3], "Route") || !strings.Contains(lines[3], "Net/hr") {
 		t.Fatalf("expected the description, then the typical-values row, then the headings:\n%s", m.table())
 	}
@@ -83,8 +83,8 @@ func TestTheTypicalValuesRowSitsAboveTheHeadings(t *testing.T) {
 			t.Errorf("the median row should contain %q: %q", want, norm)
 		}
 	}
-	// No notes or ranks in it, and it is exactly as wide as the headings (up to Notes).
-	head := strings.TrimRight(strings.TrimSuffix(lines[3], "Notes"), " ") // the last heading cell ends where the last value does
+	// No notes or ranks in it, and it is exactly as wide as the headings (Notes included), so the two make one band.
+	head := lines[3]
 	if lipgloss.Width(norm) != lipgloss.Width(head) {
 		t.Errorf("the row is %d cells, the headings %d:\n%s\n%s", lipgloss.Width(norm), lipgloss.Width(head), norm, lines[3])
 	}
@@ -94,7 +94,7 @@ func TestTypicalValuesAreRightAlignedUnderTheirHeadings(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	m.routes = normRoutes()
-	lines := strings.Split(m.table(), "\n")
+	lines := tableTop(m.table())
 	norm, head := lines[2], lines[3]
 	// For each column the mean's right edge should be two cells short of the heading's: one for the
 	// rank-mark cell the heading ends in, and one because the typical value sits under the values.
@@ -113,12 +113,12 @@ func TestTheNormFollowsTheCostBasisAndTheRoutesShown(t *testing.T) {
 	m.settings = Settings{MPG: 10, GasPerGal: 3, Basis: BasisGas} // $0.30/mile
 	m.routes = normRoutes()
 	// Net = pay - 0.30 x miles: 27, 54, 81 -> median 54.
-	if !strings.Contains(strings.Split(m.table(), "\n")[2], "$54.00") {
-		t.Errorf("the Net median should be $54.00 on the gas basis:\n%s", strings.Split(m.table(), "\n")[2])
+	if !strings.Contains(tableTop(m.table())[2], "$54.00") {
+		t.Errorf("the Net median should be $54.00 on the gas basis:\n%s", tableTop(m.table())[2])
 	}
 	// A filter changes which routes are used: under 100 minutes keeps the first two, median (30+60)/2.
 	m.filter = Filter{MaxDuration: 100 * time.Minute}
-	row := strings.Split(m.table(), "\n")[2]
+	row := tableTop(m.table())[2]
 	if !strings.Contains(row, "$45 ") || strings.Contains(row, "$60 ") {
 		t.Errorf("only the routes shown should count: %q", row)
 	}
@@ -130,12 +130,12 @@ func TestTheMedianIgnoresAnOddRouteWhereTheMeanDoesNot(t *testing.T) {
 	for _, pay := range []float64{40, 42, 44, 46, 48, 50, 2000} { // one wild value
 		m.routes = append(m.routes, Route{Pay: pay, Miles: 10, Duration: time.Hour, Deliveries: 2, Start: "A", End: "B", Fit: FitEasy})
 	}
-	row := strings.Split(m.table(), "\n")[2]
+	row := tableTop(m.table())[2]
 	if !strings.Contains(row, "$46.00") { // the median pay
 		t.Errorf("the median pay should be $46.00, ignoring the $2000 route: %q", row)
 	}
 	m.norm = normMean
-	if row := strings.Split(m.table(), "\n")[2]; strings.Contains(row, "$46.00") || !strings.Contains(row, "$324.29") {
+	if row := tableTop(m.table())[2]; strings.Contains(row, "$46.00") || !strings.Contains(row, "$324.29") {
 		t.Errorf("the mean is dragged to $324.29 by the same route: %q", row)
 	}
 }
@@ -145,7 +145,7 @@ func TestMiddleHalfViewShowsTheRangeWhereItFits(t *testing.T) {
 	m.settings = Settings{}
 	m.routes = normRoutes()
 	m.norm = normMiddle
-	row := strings.Split(m.table(), "\n")[2]
+	row := tableTop(m.table())[2]
 	if !strings.HasPrefix(strings.TrimSpace(row), "mid 50%") {
 		t.Errorf("the row should be labelled mid 50%%: %q", row)
 	}
@@ -160,8 +160,8 @@ func TestMiddleHalfViewShowsTheRangeWhereItFits(t *testing.T) {
 	if strings.Contains(row, "15.0–25.0") {
 		t.Errorf("a range wider than its column must not be shown: %q", row)
 	}
-	lines := strings.Split(m.table(), "\n")
-	if lipgloss.Width(lines[2]) != lipgloss.Width(strings.TrimRight(strings.TrimSuffix(lines[3], "Notes"), " ")) {
+	lines := tableTop(m.table())
+	if lipgloss.Width(lines[2]) != lipgloss.Width(lines[3]) {
 		t.Errorf("the row is the wrong width:\n%s\n%s", lines[2], lines[3])
 	}
 }
@@ -214,8 +214,8 @@ func TestTheTypicalValuesRowLinesUpWhateverTheLayout(t *testing.T) {
 			m := newModel(Store{})
 			m.routes = routes
 			m.norm, m.routeMode = view, mode
-			lines := strings.Split(m.table(), "\n")
-			if w, h := lipgloss.Width(lines[2]), lipgloss.Width(strings.TrimRight(strings.TrimSuffix(lines[3], "Notes"), " ")); w != h {
+			lines := tableTop(m.table())
+			if w, h := lipgloss.Width(lines[2]), lipgloss.Width(lines[3]); w != h {
 				t.Errorf("%v / %v: the row is %d cells, the headings %d:\n%s\n%s", view, mode, w, h, lines[2], lines[3])
 			}
 		}
@@ -254,4 +254,15 @@ func devRoutes() []Route {
 		rs = append(rs, Route{Pay: 40, Miles: miles, Duration: time.Hour, Deliveries: 2, Start: "A", End: "B", Fit: FitEasy})
 	}
 	return rs
+}
+
+// tableTop is the table split into lines, without the blank line that pads it above the typical values.
+func tableTop(table string) []string {
+	lines := strings.Split(table, "\n")
+	for i, l := range lines {
+		if strings.Contains(l, "Net = ") && i+1 < len(lines) && lines[i+1] == "" {
+			return append(lines[:i+1:i+1], lines[i+2:]...)
+		}
+	}
+	return lines
 }

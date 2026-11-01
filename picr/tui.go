@@ -927,7 +927,7 @@ func (m model) table() string {
 	}
 	cols := tableColumns(m.settings)
 	var b strings.Builder
-	title := fmt.Sprintf("Ranked by %s", m.sort)
+	title := fmt.Sprintf("Routes: ranked by %s", m.sort)
 	if hidden := len(m.routes) - len(order); hidden > 0 {
 		title += fmt.Sprintf(" (%d hidden by filter)", hidden)
 	}
@@ -957,6 +957,7 @@ func (m model) table() string {
 		}
 		stats[ci] = statsOf(vals)
 	}
+	normLine := ""
 	if m.norm != normOff {
 		// The row of typical values sits above the headings, laid out exactly like them.
 		line := spaces(rankWidth(len(order))) + padRight(m.norm.label(), routeW) + spaces(routeGap)
@@ -975,7 +976,7 @@ func (m model) table() string {
 				line += " " + padLeft(text, c.w) + " "
 			}
 		}
-		b.WriteString(dimStyle.Render(line) + "\n")
+		normLine = line
 	}
 	head := fmt.Sprintf("%s%-*s", rankHeader(len(order)), routeW, "Route") + strings.Repeat(" ", routeGap)
 	if fpW > 0 {
@@ -987,7 +988,14 @@ func (m model) table() string {
 	for _, c := range cols {
 		head += fmt.Sprintf(" %*s", c.w+1, h(c.name, c.key))
 	}
-	b.WriteString(dimStyle.Render(head+"  Notes") + "\n")
+	head += "  Notes"
+	// A blank line above the table, then the typical values and the headings as one reversed band.
+	band := lipgloss.NewStyle().Reverse(true)
+	b.WriteString("\n")
+	if m.norm != normOff {
+		b.WriteString(band.Render(padRight(normLine, lipgloss.Width(head))) + "\n")
+	}
+	b.WriteString(band.Bold(true).Render(head) + "\n")
 	for rank, i := range order {
 		r := m.routes[i]
 		tie := " "
@@ -1110,6 +1118,9 @@ func (m model) table() string {
 	sel := 0 // the selected row's position, from 1; 0 when no row is selected
 	if m.mode == modeCommand {
 		sel = m.sel + 1
+	}
+	if len(ws) > 0 {
+		b.WriteString(titleStyle.Render("Alerts:") + "\n")
 	}
 	b.WriteString(alertLines(ws, m.alertsAll, sel))
 	return b.String()

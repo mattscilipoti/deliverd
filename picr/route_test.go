@@ -1393,14 +1393,14 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 	// typical-values row off, since its label is wider).
 	m.routes = []Route{{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Start: "A", End: "B", Fit: FitEasy}}
 	m.norm = normOff
-	rows = strings.Split(m.table(), "\n")
+	rows = tableTop(m.table())
 	if got := []rune(rows[2])[rankWidth(1)+len("Route")+routeGap]; got != 'F' {
 		t.Errorf("with short routes F should follow the Route header: %q", rows[2])
 	}
 	// With the typical-values row on, its label ("median") is wider than the heading, so the
 	// Route column is at least that wide.
 	m.norm = normMedian
-	lines := strings.Split(m.table(), "\n")
+	lines := tableTop(m.table())
 	if got := []rune(lines[3])[rankWidth(1)+len("median")+routeGap]; got != 'F' {
 		t.Errorf("with the row on, F should follow the label's width: %q", lines[3])
 	}
