@@ -705,6 +705,9 @@ func (m *model) enterCommandMode() {
 }
 
 func (m *model) enterFormMode() tea.Cmd {
+	if m.viewAll {
+		return nil // the form is only a read-out of the highlighted route while all the sets are shown
+	}
 	m.mode = modeForm
 	return m.inputs[m.focus].Focus()
 }
@@ -1252,6 +1255,8 @@ func (m model) View() string {
 		status = "\n" + styled(okStyle, m.status) + "\n"
 	case m.editing >= 0:
 		status = "\n" + warnStyle.Render("editing a route — Enter saves, Esc cancels") + "\n"
+	case m.travelProgress() != "":
+		status = "\n" + styled(okStyle, info(m.travelProgress())) + "\n"
 	default:
 		status = "\n"
 	}

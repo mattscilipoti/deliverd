@@ -10,6 +10,7 @@ import (
 
 // travelBatch is what the travel lookups since the last summary found.
 type travelBatch struct {
+	total  int             // lookups sent, retries not counted again
 	found  int             // origins looked up
 	filled int             // routes given travel
 	sets   map[string]bool // the sets those routes are in ("" outside the all-sets view)
@@ -17,6 +18,34 @@ type travelBatch struct {
 }
 
 func (b travelBatch) empty() bool { return b.found == 0 && len(b.failed) == 0 }
+
+// progressCounts is how far along the lookups are while any are under way, else "": how many
+// are done of those sent, and how many are waiting to try again.
+func (m model) progressCounts() string {
+	if m.travelBusy == 0 && m.travelWaiting == 0 {
+		return ""
+	}
+	done := m.batch.found + len(m.batch.failed)
+	s := fmt.Sprintf("%d of %d places done", done, max(m.batch.total, done+m.travelBusy+m.travelWaiting))
+	if m.travelWaiting > 0 {
+		s += fmt.Sprintf(", %d waiting to try again", m.travelWaiting)
+	}
+	return s
+}
+
+// travelProgress is the line shown while lookups are under way, whatever else was on the
+// status line, so they can be watched: "" when none are.
+func (m model) travelProgress() string {
+	c := m.progressCounts()
+	if c == "" {
+		return ""
+	}
+	s := "Looking up travel: " + c
+	if m.viewAll {
+		s += " (read-only: the table fills in as they arrive)"
+	}
+	return s
+}
 
 // travelOffer is the question about saving what the lookups found, held until the
 // command mode, so that it never interrupts typing in the form.

@@ -73,6 +73,7 @@ func (m *model) estimateTravel() tea.Cmd {
 		}
 		m.asked[key] = true
 		m.travelBusy++
+		m.batch.total++
 		to, travel := r.Origin, m.travel
 		cmds = append(cmds, func() tea.Msg {
 			leg, err := travel.Drive(context.Background(), from, Place{City: to}) // Drive times itself, from its turn
@@ -109,19 +110,21 @@ func (m *model) applyTravel(msg travelMsg) tea.Cmd {
 		var rl *RateLimitedError
 		switch {
 		case errors.As(msg.err, &rl):
-			m.status = info(fmt.Sprintf("Travel to %s: %v", msg.to, msg.err))
 			delete(m.asked, key) // ask again when the wait is over
 			m.travelWaiting++
+			m.batch.total-- // sent again later
+			m.say(fmt.Sprintf("Travel to %s: %v", msg.to, msg.err))
 			return tea.Tick(time.Until(rl.Until)+time.Second, func(time.Time) tea.Msg { return retryMsg{} })
 		case errors.Is(msg.err, context.DeadlineExceeded) && m.travelTries[key] < travelRetries:
 			m.travelTries[key]++
-			m.status = info(fmt.Sprintf("Travel to %s timed out; trying again (%d of %d)", msg.to, m.travelTries[key], travelRetries))
 			delete(m.asked, key)
 			m.travelWaiting++
+			m.batch.total--
+			m.say(fmt.Sprintf("Travel to %s timed out; trying again (%d of %d)", msg.to, m.travelTries[key], travelRetries))
 			return tea.Tick(travelRetryAfter, func(time.Time) tea.Msg { return retryMsg{} })
 		}
-		m.status = info(fmt.Sprintf("Travel to %s: %s", msg.to, travelErr(msg.err)))
 		m.batch.failed = append(m.batch.failed, fmt.Sprintf("%s (%s)", msg.to, travelErr(msg.err)))
+		m.say(fmt.Sprintf("Travel to %s: %s", msg.to, travelErr(msg.err)))
 		return nil
 	}
 	m.batch.found++
@@ -138,8 +141,16 @@ func (m *model) applyTravel(msg travelMsg) tea.Cmd {
 	if m.viewAll {
 		m.savedKey = routesKey(m.routes) // a lookup is not something you did: quitting shouldn't ask about it
 	}
-	m.status = info(fmt.Sprintf("Travel to %s: %.1f mi from %s", msg.to, msg.leg.Miles, msg.from))
+	m.say(fmt.Sprintf("Travel to %s: %.1f mi from %s", msg.to, msg.leg.Miles, msg.from))
 	return nil
+}
+
+// say puts a lookup's result on the status line, with how far along the lookups are.
+func (m *model) say(line string) {
+	m.status = info(line)
+	if c := m.progressCounts(); c != "" {
+		m.status += "  (" + c + ")"
+	}
 }
 
 // setHere says where you are now, and clears the lookups that failed from

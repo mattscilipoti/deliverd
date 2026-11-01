@@ -163,3 +163,75 @@ func TestTheSummaryDoesNotInterruptTheForm(t *testing.T) {
 }
 
 type nothing struct{}
+
+func TestTheLookupsCanBeWatchedAsTheyFinish(t *testing.T) {
+	m := viewAllModel(t)
+	m.travel = &deadlineTravel{miles: 8}
+	m.settings.HomeCity = "Glen Burnie, MD"
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("O")})
+	m = next.(model)
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok || len(batch) < 3 {
+		t.Fatalf("want a lookup command for each of the 3 origins, got %T", cmd())
+	}
+	var msgs []tea.Msg
+	for _, c := range batch {
+		if c == nil {
+			continue
+		}
+		if msg, ok := c().(travelMsg); ok {
+			msgs = append(msgs, msg)
+		}
+	}
+	if len(msgs) != 3 {
+		t.Fatalf("%d lookups", len(msgs))
+	}
+	// Before any has finished the screen says they are under way.
+	m.status = ""
+	if v := plainText(m.View()); !strings.Contains(v, "Looking up travel: 0 of 3 places done") || !strings.Contains(v, "read-only") {
+		t.Errorf("progress should show before the first answer:\n%s", v)
+	}
+	// Each answer fills its routes in at once and says how far along it is.
+	next, _ = m.Update(msgs[0])
+	m = next.(model)
+	filled := 0
+	for _, r := range m.routes {
+		if r.TravelMiles > 0 {
+			filled++
+		}
+	}
+	if filled == 0 || !strings.Contains(m.status, "(1 of 3 places done)") {
+		t.Errorf("filled %d, status %q", filled, m.status)
+	}
+	// A key press clears the status line but not the progress.
+	m = typeInto(m, "j")
+	if v := plainText(m.View()); !strings.Contains(v, "Looking up travel: 1 of 3 places done") {
+		t.Errorf("the progress line should survive a key press:\n%s", v)
+	}
+	for _, msg := range msgs[1:] {
+		next, _ = m.Update(msg)
+		m = next.(model)
+	}
+	if strings.Contains(plainText(m.View()), "Looking up travel") || !strings.Contains(m.status, "Travel lookups done") {
+		t.Errorf("when all are done the summary replaces the progress: %q", m.status)
+	}
+}
+
+func TestTheFormCannotBeEnteredWhileAllTheSetsAreShown(t *testing.T) {
+	m := viewAllModel(t)
+	m = typeInto(m, "O")
+	if cmd := m.enterFormMode(); cmd != nil || m.mode != modeCommand {
+		t.Errorf("enterFormMode must leave the command mode: mode %v", m.mode)
+	}
+	m = typeInto(m, ":")
+	m = typeInto(m, "add a route")
+	m = press(m, tea.KeyEnter)
+	if m.mode != modeCommand || !m.viewAll {
+		t.Errorf("the palette's Add a route must not open the form: mode %v", m.mode)
+	}
+	// Nor does going back leave it unable to: the form is there again.
+	m = typeInto(m, "O")
+	if m = typeInto(m, "a"); m.mode != modeForm {
+		t.Errorf("after O the form works again: mode %v", m.mode)
+	}
+}
