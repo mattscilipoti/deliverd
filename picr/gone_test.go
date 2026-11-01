@@ -317,3 +317,28 @@ func TestPostedIsFilledInWhenTheFirstFieldIsLeft(t *testing.T) {
 		t.Error("editing a route must not stamp Posted")
 	}
 }
+
+func TestPayIsAReversedBlockExceptInAGoneRow(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	m := goneModel()
+	m.routes[2].GoneAt = posted.Add(time.Hour) // the $30 one
+	m.sel = 0
+	var rows []string
+	for _, l := range tableLines(m.table()) {
+		if strings.Contains(plainText(l), "→") {
+			rows = append(rows, l)
+		}
+	}
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	if !strings.Contains(rows[1], "\x1b[7m$60.00") {
+		t.Errorf("Pay should be a reversed block: %q", rows[1])
+	}
+	if strings.Contains(rows[2], "\x1b[7m$30.00") {
+		t.Errorf("a gone route's Pay stays dim, not reversed: %q", rows[2])
+	}
+}

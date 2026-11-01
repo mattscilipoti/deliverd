@@ -1538,6 +1538,9 @@ func (m model) tableIn(room int) string {
 			if c.small {
 				cell = renderAs(dimStyle, text)
 			}
+			if c.key == SortPay && !gone {
+				cell = renderAs(lipgloss.NewStyle().Reverse(true), text) // the exact amount is how a gig is found in the Roadie app
+			}
 			line += pad + cell
 			line += rankMark(tops[c.key][i])
 		}
