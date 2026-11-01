@@ -1,3 +1,6 @@
+// Vehicle and cost Settings (mpg, gas, IRS rate, wear, home state/city/ZIP): defaults, validation,
+// net-pay maths, the stale-costs warning, and loading and saving them as .settings.json.
+
 package main
 
 import (
@@ -7,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -77,10 +81,12 @@ var CostsStaleMonths = 3
 // Settings are the vehicle and cost numbers behind net pay.
 type Settings struct {
 	MPG         float64   `json:"mpg"`
-	GasPerGal   float64   `json:"gasPerGal"`   // USD
-	IRSPerMile  float64   `json:"irsPerMile"`  // USD
-	WearPerMile float64   `json:"wearPerMile"` // USD: maintenance, repairs, tires, battery
-	HomeState   string    `json:"homeState"`   // two letters; the state left out of a start's initials
+	GasPerGal   float64   `json:"gasPerGal"`          // USD
+	IRSPerMile  float64   `json:"irsPerMile"`         // USD
+	WearPerMile float64   `json:"wearPerMile"`        // USD: maintenance, repairs, tires, battery
+	HomeState   string    `json:"homeState"`          // two letters; the state left out of a start's initials
+	HomeCity    string    `json:"homeCity,omitempty"` // "Glen Burnie, MD": where the first trip of a day starts from
+	HomeZip     string    `json:"homeZip,omitempty"`  // five digits; the smaller of the city and the ZIP is used
 	Basis       CostBasis `json:"basis"`
 	// UpdatedAt is when the numbers were last saved on the costs screen. The
 	// zero value means unknown.
@@ -109,6 +115,9 @@ func (s Settings) Validate() error {
 		if code, ok := NormalizeState(s.HomeState); !ok || code != s.HomeState {
 			return errors.New("home state must be a two-letter US state code like MD")
 		}
+	}
+	if z := s.HomeZip; z != "" && (len(z) != 5 || strings.Trim(z, "0123456789") != "") {
+		return errors.New("home ZIP must be five digits")
 	}
 	if s.Basis < BasisIRS || s.Basis > BasisEstimate {
 		return errors.New("unknown cost basis")
@@ -230,3 +239,6 @@ func (s Store) SaveSettings(set Settings) error {
 	}
 	return os.Rename(tmp.Name(), s.settingsPath())
 }
+
+// Home is where the first trip starts from; Empty if neither city nor ZIP is set.
+func (s Settings) Home() Place { return Place{City: s.HomeCity, Zip: s.HomeZip} }

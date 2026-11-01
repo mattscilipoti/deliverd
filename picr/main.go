@@ -1,3 +1,6 @@
+// Entry point: reads flags, picks the directory for saved sets, builds the model with the OSM
+// travel lookup, and runs the Bubble Tea program.
+
 package main
 
 import (
@@ -20,6 +23,7 @@ func main() {
 		storeDir, _ = DefaultStoreDir()
 	}
 	m := newModel(Store{Dir: storeDir})
+	m.travel = NewGeo(storeDir)
 	exe, _ := os.Executable()
 	m.noCtrlP = devInVSCode(os.Getenv("TERM_PROGRAM"), exe)
 	if _, err := tea.NewProgram(m).Run(); err != nil {

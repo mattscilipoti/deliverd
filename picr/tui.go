@@ -1,3 +1,6 @@
+// The Bubble Tea model: the route form, command mode, the costs, filter and help screens, key
+// handling, and drawing the table, notes and footer.
+
 package main
 
 import (
@@ -49,6 +52,29 @@ const (
 )
 
 const fieldRequired = fDeliveries + 1
+
+// InfoMark (🛈, circled information source) starts a message that is for your information rather
+// than a report on what you just did: the empty-table hint, the home lookup, travel lookups, where
+// you are. Terminals count it one cell wide but draw it two, so a space follows to give it room.
+const InfoMark = "🛈"
+
+// info marks s as such a message.
+func info(s string) string { return InfoMark + " " + s }
+
+// infoStyle draws the mark in bold bright blue, to stand out in a screen of text.
+var infoStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
+
+// styled renders s in base, with each info mark drawn in infoStyle. The text is cut at the marks
+// and drawn in pieces, because a styled mark inside a styled string would end the base colour early.
+func styled(base lipgloss.Style, s string) string {
+	parts := strings.Split(s, info(""))
+	for i := range parts {
+		if parts[i] != "" {
+			parts[i] = base.Render(parts[i])
+		}
+	}
+	return strings.Join(parts, infoStyle.Render(InfoMark+" ")+" ")
+}
 
 // RequiredMark follows the label of a field that must be filled in, dimmed.
 // Unicode has no superscript asterisk, so this small high ring stands in.
@@ -135,6 +161,14 @@ type model struct {
 	helpTop       int  // the first help line shown, when the help is taller than the terminal
 	height        int  // the terminal height, once known
 	hideBreakdown bool // the net pay working is collapsed to its title (b)
+
+	travel     Travel          // looks up road miles to a start; nil turns that off
+	here       string          // where you are, as the end of the last route taken; "" is home
+	homeKey    string          // the home city and ZIP last looked up on the costs screen
+	homeRes    Resolution      // what they looked up as
+	homeReport bool            // report the home lookup on the status line when it lands
+	homeBusy   bool            // the lookup is still out
+	asked      map[string]bool // travel lookups sent (in flight, done or failed), by origin and start
 }
 
 func routesKey(routes []Route) string { return fmt.Sprint(routes) }
@@ -143,7 +177,7 @@ func routesKey(routes []Route) string { return fmt.Sprint(routes) }
 func (m model) dirty() bool { return routesKey(m.routes) != m.savedKey }
 
 func newModel(store Store) model {
-	m := model{store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields)}
+	m := model{store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}}
 	m.nameInput = textinput.New()
 	m.nameInput.Prompt = "Name: "
 	m.nameInput.CharLimit = 60
@@ -172,13 +206,21 @@ func newModel(store Store) model {
 }
 
 func newCostInputs() []textinput.Model {
-	labels := []string{"Vehicle mpg", "Gas $/gallon", "IRS rate $/mile", "Wear $/mile", "Home state"}
+	labels := []string{"Vehicle mpg", "Gas $/gallon", "IRS rate $/mile", "Wear $/mile", "Home state", "Home city", "Home ZIP"}
 	in := make([]textinput.Model, len(labels))
 	for i, l := range labels {
 		t := textinput.New()
 		t.Prompt = fmt.Sprintf("%-16s", l)
 		t.CharLimit = 10
 		t.Width = 10
+		if l == "Home city" {
+			t.CharLimit, t.Width = 40, 30 // "Glen Burnie, MD"
+			t.Placeholder = "city, state (optional)"
+		}
+		if l == "Home ZIP" {
+			t.CharLimit, t.Width = 5, 5
+			t.Placeholder = "optional"
+		}
 		if l == "Home state" {
 			t.CharLimit = 20 // "District of Columbia"
 			t.Width = 20
@@ -303,6 +345,11 @@ func (m *model) submit() {
 	}
 	m.err = nil
 	if m.editing >= 0 {
+		if old := m.routes[m.editing]; old.TravelFrom != "" && r.Start == old.Start && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime {
+			r.TravelFrom = old.TravelFrom // still the looked-up number
+		} else if old.TravelFrom != "" && r.Start != old.Start && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime {
+			r.TravelMiles, r.TravelTime = 0, 0 // the old start's number; look it up again
+		}
 		m.routes[m.editing] = r
 		m.status = "updated"
 	} else {
@@ -313,7 +360,36 @@ func (m *model) submit() {
 	m.sel = 0
 }
 
+// Update handles msg, then starts any travel lookups the change made necessary.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if hm, ok := msg.(homeMsg); ok {
+		if hm.key == m.homeKey {
+			m.homeRes, m.homeBusy = hm.res, false
+			for _, c := range hm.res.Candidates {
+				var rl *RateLimitedError
+				if errors.As(c.Err, &rl) {
+					m.homeKey = "" // tab out of the field again to retry
+				}
+			}
+			m.reportHome()
+		}
+		return m, nil
+	}
+	if tm, ok := msg.(travelMsg); ok {
+		retry := m.applyTravel(tm)
+		return m, tea.Batch(retry, m.estimateTravel())
+	}
+	if _, ok := msg.(retryMsg); ok {
+		return m, m.estimateTravel()
+	}
+	next, cmd := m.update(msg)
+	if nm, ok := next.(model); ok {
+		return nm, tea.Batch(cmd, nm.estimateTravel(), nm.lookupHome())
+	}
+	return next, cmd
+}
+
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if ws, ok := msg.(tea.WindowSizeMsg); ok {
 		m.width, m.height = ws.Width, ws.Height
 		return m, nil
@@ -622,8 +698,10 @@ func (m *model) fillCosts(s Settings) {
 		m.costInputs[i].SetValue(strconv.FormatFloat(v, 'f', -1, 64))
 		m.costInputs[i].CursorEnd()
 	}
-	m.costInputs[4].SetValue(s.HomeState)
-	m.costInputs[4].CursorEnd()
+	for i, v := range []string{s.HomeState, s.HomeCity, s.HomeZip} {
+		m.costInputs[4+i].SetValue(v)
+		m.costInputs[4+i].CursorEnd()
+	}
 }
 
 func (m *model) focusCost(i int) tea.Cmd {
@@ -667,6 +745,11 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			next.HomeState = code
 		}
+		next.HomeCity = strings.TrimSpace(m.costInputs[5].Value())
+		if next.HomeCity != "" {
+			next.HomeCity = WithHomeState(next.HomeCity, next.HomeState)
+		}
+		next.HomeZip = strings.TrimSpace(m.costInputs[6].Value())
 		if err := next.Validate(); err != nil {
 			m.err = err
 			return m, nil
@@ -677,10 +760,14 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.settings, m.err = next, nil
+		m.asked = map[string]bool{}
 		m.costInputs[m.costFocus].Blur()
 		m.status = "Costs saved"
 		m.enterCommandMode()
-		return m, nil
+		m.homeReport = !next.Home().Empty()
+		cmd := m.startHomeLookup(next.Home())
+		m.reportHome() // at once, if this home was already looked up
+		return m, cmd
 	}
 	var cmd tea.Cmd
 	m.costInputs[m.costFocus], cmd = m.costInputs[m.costFocus].Update(key)
@@ -693,10 +780,14 @@ func (m model) costsView() string {
 	for _, in := range m.costInputs {
 		b.WriteString(in.View() + "\n")
 	}
+	b.WriteString(m.homeView())
 	if m.err != nil {
 		b.WriteString("\n" + badStyle.Render(m.err.Error()) + "\n")
 	} else {
 		b.WriteString("\n")
+	}
+	if m.travel != nil {
+		b.WriteString(dimStyle.Render("Home: the smaller of the city and the ZIP is used. Tab out of them to look them up.") + "\n")
 	}
 	b.WriteString(dimStyle.Render(costSources) + "\n")
 	b.WriteString(dimStyle.Render(fmt.Sprintf("x switches the basis (now: %s).", m.settings.Basis)) + "\n")
@@ -801,6 +892,18 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if err := m.store.SaveSettings(m.settings); err != nil {
 			m.err = err
 		}
+	case "l":
+		if len(order) > 0 {
+			if end := m.routes[order[m.sel]].End; end != "" {
+				m.setHere(end)
+				m.status = info("You are at " + end + ": travel is measured from there (L for home)")
+			} else {
+				m.err = errors.New("that route has no end to be at")
+			}
+		}
+	case "L":
+		m.setHere("")
+		m.status = info("Travel is measured from home")
 	case "w":
 		m.saveCurrent()
 	case "W":
@@ -863,7 +966,11 @@ func notes(r Route) []note {
 	if r.TravelMiles > 0 || r.TravelTime > 0 {
 		var t []string
 		if r.TravelMiles > 0 {
-			t = append(t, fmt.Sprintf("%gmi", r.TravelMiles))
+			est := ""
+			if r.TravelFrom != "" {
+				est = "~" // looked up, not typed
+			}
+			t = append(t, fmt.Sprintf("%s%gmi", est, r.TravelMiles))
 		}
 		if r.TravelTime > 0 {
 			t = append(t, FormatDuration(r.TravelTime))
@@ -966,7 +1073,7 @@ func (m model) View() string {
 	case m.err != nil:
 		status = "\n" + badStyle.Render(m.err.Error()) + "\n"
 	case m.status != "":
-		status = "\n" + okStyle.Render(m.status) + "\n"
+		status = "\n" + styled(okStyle, m.status) + "\n"
 	case m.editing >= 0:
 		status = "\n" + warnStyle.Render("editing a route — Enter saves, Esc cancels") + "\n"
 	default:
@@ -1049,6 +1156,9 @@ func (m model) setLine() string {
 	if m.filter.Active() {
 		name += "  ·  filter: " + m.filter.String()
 	}
+	if m.here != "" {
+		name += "  ·  at: " + m.here
+	}
 	return name
 }
 
@@ -1060,7 +1170,7 @@ func (m model) table() string { return m.tableIn(0) }
 // way before the rows do.
 func (m model) tableIn(room int) string {
 	if len(m.routes) == 0 {
-		return dimStyle.Render("No routes yet. Enter one above to compare.") + "\n"
+		return styled(dimStyle, info("No routes yet. Enter one above to compare.")) + "\n"
 	}
 	order := Ranked(m.routes, m.sort, m.filter, m.settings)
 	if len(order) == 0 && m.filter.DuplicatesOnly {
@@ -1357,7 +1467,10 @@ The rest is optional and shows up as notes when you compare.
   Items          how many (optional); Heaviest lb comes next, flagged heavy from 50 lb
   Total lb       the weight of everything (optional)
   Max dim in     the longest side of the largest item, inches (optional)
-  Travel mi/time getting to the start, on top of the route (optional)
+  Travel mi/time getting to the start, on top of the route (optional). Left blank, it is looked
+                 up as road miles on OpenStreetMap from home (set on the costs screen, g) or from where
+                 you are (l, in command mode, takes the highlighted route's end; L goes home). A looked-up
+                 number shows as ~12mi in the notes; type one to replace it.
 
 Net is pay minus the driving cost for the route's miles and its travel miles, and Net/hr
 spreads it over the route's time and its travel time. The IRS rate already includes

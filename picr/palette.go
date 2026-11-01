@@ -1,3 +1,6 @@
+// The command palette: the list of commands with their keys, fuzzy matching, and its input and
+// view.
+
 package main
 
 import (
@@ -31,7 +34,9 @@ var paletteCommands = []paletteCommand{
 	{"Typical values row: next view", "n", false},
 	{"Route column: next layout", "r", false},
 	{"Net pay basis: next (estimate, IRS rate, gas only)", "x", false},
-	{"Edit the costs (mpg, gas, IRS rate, wear, home state)", "g", false},
+	{"Edit the costs (mpg, gas, IRS rate, wear, home)", "g", false},
+	{"I'm at the highlighted route's end: measure travel from there", "l", true},
+	{"I'm home: measure travel from home", "L", false},
 	{"Save the set", "w", false},
 	{"Save the set as…", "W", false},
 	{"Open a saved set", "o", false},

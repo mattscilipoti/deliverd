@@ -160,3 +160,9 @@ Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is ins
 - If two routes are within $0.25 of each other on the value you rank by ($/hr, $/mile, $/delivery, total pay, net pay or net $/hr; not miles, duration or deliveries), the shorter one ranks first and both get a `*` in the `#` column. The threshold is `TieTolerance` in `route.go`.
 - Apart from that, the ranking uses only the numbers. Fit, pickups and weight are shown beside each route, not scored, so a high-paying tight route still ranks first; read the notes column.
 - Weight is in pounds, as in deliverd.
+
+## Travel miles and the home location
+
+Blank travel miles are looked up as road miles on OpenStreetMap (Nominatim for places, OSRM for the drive), from home or from where you are (`l` / `L`). Answers are cached in `.geo.json` beside the saved sets, and requests are spaced and backed off to respect the services' limits.
+
+Home can be a city, a ZIP, or both; the smaller area is used (shown on the costs screen, `g`, and summarised on the status line after saving; each result says whether it was found offline, from the Census table or the cache, or needed the network). ZIPs are looked up **offline** from the Census Bureau's 2025 ZCTA Gazetteer (`data/zcta.csv.gz`, 33,791 ZIPs with centre and land area). To refresh it, download the new Gazetteer ZCTA file and run `python3 -I data/build_zcta.py <file>.txt data/zcta.csv.gz`. A ZIP missing from the table falls back to Nominatim.

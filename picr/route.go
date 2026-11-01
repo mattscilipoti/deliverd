@@ -1,3 +1,6 @@
+// The Route type and what is computed from it: fit, $/hr, $/mile, travel totals, parsing money,
+// numbers and durations, and ranking and filtering routes by a sort key.
+
 package main
 
 import (
@@ -77,6 +80,9 @@ type Route struct {
 	MaxDimIn    float64       `json:"maxDimIn,omitempty"`    // the longest side of the largest one, inches
 	TravelMiles float64       `json:"travelMiles,omitempty"` // getting there (and back, if you count it) on top of Miles
 	TravelTime  time.Duration `json:"travelTime,omitempty"`  // the same, in time, on top of Duration
+	// TravelFrom is set when the two travel numbers were looked up (road miles from
+	// this place to Start) rather than typed; they are then redone if the place changes.
+	TravelFrom string `json:"travelFrom,omitempty"`
 }
 
 // TotalMiles and TotalTime count the travel to the start as well as the route itself;
