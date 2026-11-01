@@ -127,6 +127,8 @@ type model struct {
 	confirmPrompt string
 	confirmAction func(*model) tea.Cmd
 	helpReturn    mode // mode to go back to when help closes
+	helpTop       int  // the first help line shown, when the help is taller than the terminal
+	height        int  // the terminal height, once known
 }
 
 func routesKey(routes []Route) string { return fmt.Sprint(routes) }
@@ -306,7 +308,7 @@ func (m *model) submit() {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if ws, ok := msg.(tea.WindowSizeMsg); ok {
-		m.width = ws.Width
+		m.width, m.height = ws.Width, ws.Height
 		return m, nil
 	}
 	key, ok := msg.(tea.KeyMsg)
@@ -319,6 +321,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch m.mode {
 	case modeHelp:
+		if top, scrolled := m.scrollHelp(key.String()); scrolled {
+			m.helpTop = top
+			return m, nil
+		}
 		m.mode = m.helpReturn
 		return m, nil
 	case modeConfirm:
@@ -346,8 +352,60 @@ func (m model) updateInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// helpLines are the help text's lines; helpRoom is how many fit under the title
+// (3 lines) and above the scrolling hint (1), or 0 when the height isn't known.
+func (m model) helpLines() []string {
+	return strings.Split(strings.TrimRight(helpText(m.store.Dir), "\n"), "\n")
+}
+
+func (m model) helpRoom() int {
+	if m.height <= 0 {
+		return 0
+	}
+	return max(m.height-4, 1)
+}
+
+// scrollHelp is the first line shown after a key, and whether the key scrolled
+// (any other key closes the help).
+func (m model) scrollHelp(k string) (top int, scrolled bool) {
+	room := m.helpRoom()
+	maxTop := max(len(m.helpLines())-room, 0)
+	if room == 0 || maxTop == 0 {
+		return 0, false
+	}
+	switch k {
+	case "up", "k":
+		top = m.helpTop - 1
+	case "down", "j":
+		top = m.helpTop + 1
+	case "pgup", "b":
+		top = m.helpTop - room
+	case "pgdown", " ", "f":
+		top = m.helpTop + room
+	case "home", "g":
+		top = 0
+	case "end", "G":
+		top = maxTop
+	default:
+		return 0, false
+	}
+	return min(max(top, 0), maxTop), true
+}
+
+// helpView is the help text, scrolled when it is taller than the terminal so
+// nothing runs off the top into the scrollback.
+func (m model) helpView() string {
+	lines, room := m.helpLines(), m.helpRoom()
+	if room == 0 || len(lines) <= room {
+		return strings.Join(lines, "\n") + "\n"
+	}
+	top := min(max(m.helpTop, 0), len(lines)-room)
+	hint := fmt.Sprintf("lines %d-%d of %d: ↑ ↓ PgUp PgDn Home End scroll, any other key goes back", top+1, top+room, len(lines))
+	return strings.Join(lines[top:top+room], "\n") + "\n" + dimStyle.Render(hint) + "\n"
+}
+
 func (m *model) showHelp() {
-	m.helpReturn = m.mode
+	m.helpReturn, m.helpTop = m.mode, 0
 	m.mode = modeHelp
 }
 
@@ -864,7 +922,7 @@ func (m model) View() string {
 	b.WriteString("\n")
 	switch m.mode {
 	case modeHelp:
-		b.WriteString(helpText(m.store.Dir))
+		b.WriteString(m.helpView())
 		return b.String()
 	case modeOpen:
 		b.WriteString(m.openView())

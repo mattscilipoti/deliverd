@@ -9,7 +9,7 @@ go run .                 # from the picr directory
 go run . -dir ./sets     # keep saved sets somewhere else
 ```
 
-Press `?` for the key list and field formats.
+Press `?` for the key list and field formats. The help is cut to the terminal's height, so it never runs off the top; if it is taller, `↑` `↓` (or `k` `j`), `PgUp` `PgDn`, `Home` and `End` scroll it and any other key goes back.
 
 ## Entering a route
 

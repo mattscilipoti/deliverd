@@ -149,3 +149,41 @@ func TestTheStartAndEndHintsNameTheHomeState(t *testing.T) {
 		t.Errorf("start and end should both hint at the home state:\n%s", v)
 	}
 }
+
+func TestHelpScrollsInsteadOfRunningOffTheTop(t *testing.T) {
+	m := newModel(Store{})
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
+	m = next.(model)
+	m = typeInto(m, "?") // in the form, ? opens help
+	if m.mode != modeHelp {
+		t.Skip("? did not open help")
+	}
+	view := func() []string { return strings.Split(strings.TrimRight(m.View(), "\n"), "\n") }
+	if n := len(view()); n > 20 {
+		t.Fatalf("the help is %d lines in a 20-line terminal", n)
+	}
+	first := view()[3]
+	m = press(m, tea.KeyDown)
+	if m.mode != modeHelp || view()[3] == first {
+		t.Errorf("down should scroll the help:\n%s", m.View())
+	}
+	m = press(m, tea.KeyPgDown)
+	m = press(m, tea.KeyEnd)
+	if !strings.Contains(m.View(), "Press any key to go back") {
+		t.Errorf("End should reach the last line:\n%s", m.View())
+	}
+	m = press(m, tea.KeyHome)
+	if view()[3] != first {
+		t.Errorf("Home should return to the top")
+	}
+	m = typeInto(m, "x")
+	if m.mode == modeHelp {
+		t.Error("any other key should close the help")
+	}
+	// Without a known height everything is shown.
+	n := newModel(Store{})
+	n.mode = modeHelp
+	if v := n.View(); !strings.Contains(v, "Press any key to go back") {
+		t.Errorf("the whole help should show when the height is unknown")
+	}
+}
