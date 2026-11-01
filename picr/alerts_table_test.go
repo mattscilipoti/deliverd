@@ -275,10 +275,10 @@ func TestMoneyAlertColoursOnTheRow(t *testing.T) {
 	rows := tableLines(m.table())
 	var goodRow, losingRow string
 	for _, r := range rows[3:8] {
-		if strings.Contains(plainText(r), "$90") {
+		if strings.Contains(plainText(r), "$90.00") {
 			goodRow = r
 		}
-		if strings.Contains(plainText(r), "$5 ") {
+		if strings.Contains(plainText(r), "$5.00 ") {
 			losingRow = r
 		}
 	}

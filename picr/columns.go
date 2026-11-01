@@ -56,13 +56,13 @@ func tableColumns(s Settings) []column {
 		{name: "Rte/hr", key: noKey, w: 5, num: func(r Route) float64 { return (r.Pay - s.Cost(r.Miles)) / r.Duration.Hours() }, format: smallMoney, money: true, small: true},
 		{name: "$/hr", key: SortPerHour, w: 5, num: Route.PerHour, format: smallMoney, money: true, small: true},
 		{name: "Net Pay", key: SortNet, w: 9, num: s.Net, format: money, money: true},
-		{name: "Pay", key: SortPay, w: 5, num: func(r Route) float64 { return r.Pay }, format: smallMoney, money: true, small: true},
+		{name: "Pay", key: SortPay, w: 7, num: func(r Route) float64 { return r.Pay }, format: money, money: true, small: true},
 		{name: "Miles", key: SortMiles, w: 4, num: func(r Route) float64 { return r.Miles }, format: func(f float64) string { return fmt.Sprintf("%.0f", f) }},
 		{name: "Time", key: SortDuration, w: 8, num: func(r Route) float64 { return r.Duration.Hours() },
 			format: func(f float64) string { return FormatDuration(time.Duration(f * float64(time.Hour))) }},
 		{name: "Del", key: SortDeliveries, w: 4, num: func(r Route) float64 { return float64(r.Deliveries) }, format: count, level: manyLevel},
 		{name: "$/mi", key: SortPerMile, w: 7, num: Route.PerMile, format: money, money: true},
-		{name: "$/del", key: SortPerDelivery, w: 7, num: Route.PerDelivery, format: money, money: true},
+		{name: "$/del", key: SortPerDelivery, w: 5, num: Route.PerDelivery, format: smallMoney, money: true},
 	}
 	return cols
 }

@@ -768,8 +768,8 @@ func TestNetPerHourFollowedByPerHour(t *testing.T) {
 			dollars = append(dollars, strings.TrimRight(f, "¹²³⁴⁵⁶⁷⁸⁹"))
 		}
 	}
-	if len(dollars) < 5 || dollars[0] != money(m.settings.NetPerHour(m.routes[0])) || dollars[1] != "$26" || dollars[2] != "$30" || dollars[4] != "$60" {
-		t.Errorf("dollar columns = %v, want net/hr, $/hr, pay", dollars)
+	if len(dollars) < 5 || dollars[0] != money(m.settings.NetPerHour(m.routes[0])) || dollars[1] != "$26" || dollars[2] != "$30" || dollars[4] != "$60.00" || dollars[6] != "$60" {
+		t.Errorf("dollar columns = %v, want net/hr, no-travel, $/hr, net pay, pay in full, $/mi, $/del rounded", dollars)
 	}
 }
 

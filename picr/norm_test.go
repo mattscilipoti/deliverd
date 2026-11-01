@@ -101,7 +101,7 @@ func TestTypicalValuesAreRightAlignedUnderTheirHeadings(t *testing.T) {
 	// For each column the mean's right edge should be two cells short of the heading's: one for the
 	// rank-mark cell the heading ends in, and one because the typical value sits under the values.
 	end := func(row, text string) int { return lipgloss.Width(row[:strings.LastIndex(row, text)+len(text)]) }
-	for _, c := range []struct{ heading, mean string }{{"Pay", "$60"}, {"Miles", "20"}, {"Time", "1h:30m"}} {
+	for _, c := range []struct{ heading, mean string }{{"Pay", "$60.00"}, {"Miles", "20"}, {"Time", "1h:30m"}} {
 		hEnd := end(head, c.heading)
 		nEnd := end(norm, c.mean)
 		if hEnd-1 != nEnd {
@@ -121,7 +121,7 @@ func TestTheNormFollowsTheCostBasisAndTheRoutesShown(t *testing.T) {
 	// A filter changes which routes are used: under 100 minutes keeps the first two, median (30+60)/2.
 	m.filter = Filter{MaxDuration: 100 * time.Minute}
 	row := tableTop(m.table())[2]
-	if !strings.Contains(row, "$45 ") || strings.Contains(row, "$60 ") {
+	if !strings.Contains(row, "$45.00") || strings.Contains(row, "$60.00") {
 		t.Errorf("only the routes shown should count: %q", row)
 	}
 }

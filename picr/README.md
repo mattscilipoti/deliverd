@@ -106,7 +106,7 @@ Under the form's legend, "How the net pay is worked out" shows the numbers behin
 
 ## Dim columns
 
-The columns that matter least are drawn dim, in whole dollars: **Rte/hr** (net per hour *without* the travel, for comparing with the Net/hr beside it, which counts it), **$/hr** and **Pay**. Miles are also whole numbers. The typical-values row sits under the values, not under their rank marks. Rte/hr has no sort of its own.
+The columns that matter least are drawn dim: **Rte/hr** (net per hour *without* the travel, for comparing with the Net/hr beside it, which counts it) and **$/hr**, both in whole dollars, and **Pay**, which is shown in full (`$57.00`) because the exact amount is how you recognise a route in the Roadie app. **$/del** is in whole dollars but not dim. Miles are also whole numbers. The typical-values row sits under the values, not under their rank marks. Rte/hr has no sort of its own.
 
 ## Table markers
 
