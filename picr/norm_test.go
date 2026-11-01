@@ -166,6 +166,18 @@ func TestMiddleHalfViewShowsTheRangeWhereItFits(t *testing.T) {
 	}
 }
 
+// lineAboveTheHeadings is the line right above the column headings: the typical-values row when it is
+// on, otherwise whatever precedes it (the selected route's details, or the "Net = ..." line).
+func lineAboveTheHeadings(table string) string {
+	lines := strings.Split(table, "\n")
+	for i, l := range lines {
+		if strings.Contains(l, "Route") && strings.Contains(l, "Net/hr") && i > 0 {
+			return lines[i-1]
+		}
+	}
+	return ""
+}
+
 func TestNKeyCyclesTheTypicalValuesRow(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
@@ -179,15 +191,16 @@ func TestNKeyCyclesTheTypicalValuesRow(t *testing.T) {
 		if m.norm != want || m.status == "" {
 			t.Fatalf("n gave %v (status %q), want %v", m.norm, m.status, want)
 		}
-		lines := strings.Split(m.table(), "\n")
-		hasRow := !strings.Contains(lines[2], "Route") // the third line is the headings when the row is off
+		above := strings.TrimSpace(lineAboveTheHeadings(m.table()))
+		hasRow := strings.HasPrefix(above, "median") || strings.HasPrefix(above, "mid 50%") || strings.HasPrefix(above, "mean")
 		if hasRow != (want != normOff) {
-			t.Errorf("view %v: row present = %v:\n%s", want, hasRow, m.table())
+			t.Errorf("view %v: row present = %v, line above the headings is %q", want, hasRow, above)
 		}
 	}
+	// With the row off, nothing is between the details and the headings.
 	m.norm = normOff
-	if lines := strings.Split(m.table(), "\n"); !strings.Contains(lines[2], "Route") {
-		t.Errorf("headings expected on line 3 with the row off:\n%s", m.table())
+	if above := lineAboveTheHeadings(m.table()); strings.HasPrefix(strings.TrimSpace(above), "median") || strings.Contains(above, "Route") {
+		t.Errorf("with the row off the line above the headings is %q", above)
 	}
 }
 

@@ -81,6 +81,7 @@ type model struct {
 	filter     Filter
 	settings   Settings
 	norm       normView          // what the typical-values row shows (mean, range or off)
+	width      int               // the terminal width, once known; the details panel is cut to fit
 	alertsAll  bool              // list every alert description under the table, not just the first few (a prototype)
 	routeMode  routeMode         // the Route column layout (a prototype)
 	now        func() time.Time  // the clock; tests replace it
@@ -282,6 +283,10 @@ func (m *model) submit() {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if ws, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width = ws.Width
+		return m, nil
+	}
 	key, ok := msg.(tea.KeyMsg)
 	if !ok {
 		return m.updateInput(msg)
@@ -853,6 +858,12 @@ func (m model) table() string {
 	}
 	b.WriteString(titleStyle.Render(title) + "\n")
 	b.WriteString(dimStyle.Render(m.settings.Describe()) + "\n")
+	// As the highlight moves down the table the selected route's details appear here.
+	if m.mode == modeCommand && m.sel >= 0 && m.sel < len(order) {
+		summary, detail := selectedLines(m.routes[order[m.sel]], m.settings, m.sel+1)
+		b.WriteString(titleStyle.Render(clipLine(summary, m.width)) + "\n")
+		b.WriteString(clipLine(detail, m.width) + "\n")
+	}
 	// The sorted column's header carries an arrow; widths match the rows below.
 	h := func(name string, k SortKey) string {
 		if m.sort == k {
@@ -1119,6 +1130,9 @@ Esc switches to command mode (a or Enter goes back to the form):
     ↻ start and end are the same     ? a top route with no fit or heaviest item
   A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-unseenWidth) + ` and a ⁺ and digit: how many
   alerts are left out (see them all below). Red alerts come first, so one is always shown
+  ↑ ↓    as the highlight moves, two lines above the table describe the selected route in
+         full: where it goes, what it pays and everything entered about it (the items,
+         weights, size and travel the columns leave out), and what it nets with the travel
   v      list every alert description under the table (otherwise the first few and
          those about the selected row, which are set in bold)
   n      the row above the headings: the median of each column, then the middle half

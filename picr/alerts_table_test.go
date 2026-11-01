@@ -740,13 +740,19 @@ func TestTheFitContradictionIsFixedAtU2608(t *testing.T) {
 	}
 }
 
-// tableLines splits a rendered table into lines, without the typical-values row that sits
-// above the column headings, so a test can index the headings and the routes as before.
+// tableLines splits a rendered table into lines, without what sits between the "Net = ..." line and
+// the column headings (the typical-values row and, in command mode, the selected route's details),
+// so a test can index the headings and the routes as before.
 func tableLines(table string) []string {
 	lines := strings.Split(table, "\n")
 	for i, l := range lines {
-		if strings.Contains(l, "Route") && strings.Contains(l, "Net/hr") && i >= 3 && !strings.Contains(lines[i-1], "Net = ") {
-			return append(lines[:i-1:i-1], lines[i:]...)
+		if strings.Contains(l, "Route") && strings.Contains(l, "Net/hr") && i >= 3 {
+			// Find the description line above the headings and drop what is between.
+			d := i - 1
+			for d > 0 && !strings.Contains(lines[d], "Net = ") {
+				d--
+			}
+			return append(lines[:d+1:d+1], lines[i:]...)
 		}
 	}
 	return lines
