@@ -39,10 +39,12 @@ const (
 	fDuration
 	fDeliveries
 	fPosted
+	fClosed
 	fFit
 	fPickups
 	fOrigin
 	fDestination
+	fVendor
 	fItems
 	fHeaviest
 	fTotalLb
@@ -100,13 +102,13 @@ func (m *model) setPrompts() {
 }
 
 var fieldLabels = [numFields]string{
-	"Pay $", "Miles", "Time", "Deliveries", "Posted", "Fit", "Multi-pickup", "Origin", "Destination",
+	"Pay $", "Miles", "Time", "Deliveries", "Posted", "Closed", "Fit", "Multi-pickup", "Origin", "Destination", "Vendor",
 	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel time",
 }
 
 var fieldHints = [numFields]string{
-	"", "", "1h:30m, 5 39 or 90m", "", "3:45pm or 11/2 3pm", "easy, tight or no (optional)", "y or n (optional)",
-	"city, state (optional)", "city, state (optional)",
+	"", "", "1h:30m, 5 39 or 90m", "", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "easy, tight or no (optional)", "y or n (optional)",
+	"city, state (optional)", "city, state (optional)", "Walmart, CVS, Omaha Steaks (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
 	"longest side, inches (optional)", "getting there (optional)", "1h:30m, 5 39 or 90m (optional)",
 }
@@ -313,12 +315,25 @@ func (m model) parseForm() (Route, error) {
 			return r, fmt.Errorf("posted: %w", err)
 		}
 	}
+	if v(fClosed) != "" {
+		base := r.PostedAt
+		if base.IsZero() {
+			base = m.now()
+		}
+		if r.ClosedAt, err = ParseWhen(v(fClosed), base); err != nil {
+			return r, fmt.Errorf("closed: %w", err)
+		}
+		if !r.PostedAt.IsZero() && r.ClosedAt.Before(r.PostedAt.Truncate(time.Minute)) {
+			return r, fmt.Errorf("closed: %s is before the route was posted (%s)", FormatWhen(r.ClosedAt, r.PostedAt), FormatWhen(r.PostedAt, r.ClosedAt))
+		}
+	}
 	if r.Fit, err = ParseFit(v(fFit)); err != nil {
 		return r, err
 	}
 	if r.MultiPickup, err = ParseBool(v(fPickups), "multi-pickup"); err != nil {
 		return r, err
 	}
+	r.Vendor = v(fVendor)
 	r.Origin, r.Destination = WithHomeState(v(fOrigin), m.settings.HomeState), WithHomeState(v(fDestination), m.settings.HomeState)
 	if v(fItems) != "" {
 		n, err := strconv.Atoi(v(fItems))
@@ -358,10 +373,12 @@ func (m *model) loadForm(r Route) {
 	set(fDuration, FormatDuration(r.Duration))
 	set(fDeliveries, strconv.Itoa(r.Deliveries))
 	set(fPosted, whenInput(r.PostedAt))
+	set(fClosed, whenInput(r.ClosedAt))
 	set(fFit, r.Fit.String())
 	set(fPickups, map[bool]string{true: "y", false: ""}[r.MultiPickup])
 	set(fOrigin, r.Origin)
 	set(fDestination, r.Destination)
+	set(fVendor, r.Vendor)
 	// The optional ones are blank when not given.
 	opt := func(field int, f float64) {
 		set(field, "")
@@ -405,7 +422,13 @@ func (m *model) submit() {
 		case r.PostedAt.IsZero() || r.PostedAt.Equal(old.PostedAt.Truncate(time.Minute)):
 			r.PostedAt = old.PostedAt // blank or unchanged: keep it, seconds and all
 		}
-		r.ClosedAt = old.ClosedAt
+		r.Reopened = old.Reopened
+		switch {
+		case r.ClosedAt.IsZero():
+			r.Reopened = r.Reopened || old.Closed() // cleared: open again, and the day ending won't close it
+		case r.ClosedAt.Equal(old.ClosedAt.Truncate(time.Minute)):
+			r.ClosedAt = old.ClosedAt // unchanged: keep the seconds (23:59:59)
+		}
 		m.routes[m.editing] = r
 		m.status = "updated"
 	} else {
@@ -603,6 +626,9 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.setFocus(m.focus + 1)
 	case "shift+tab", "up":
 		return m, m.setFocus(m.focus - 1)
+	case "ctrl+x":
+		m.closeNowAndSave()
+		return m, nil
 	case "enter":
 		// The required fields come first; past them Enter adds the route.
 		if m.focus < fieldRequired-1 {
@@ -634,7 +660,7 @@ func (m model) formInputs() []textinput.Model {
 // The form is in two columns of seven fields: the fields run down the first,
 // then down the second, which is the order Tab steps through them. Each column
 // is formCellWidth wide, with room for a field's hint.
-var formColumns = []int{8, 7}
+var formColumns = []int{9, 8}
 
 const formCellWidth = 52
 
@@ -999,6 +1025,9 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(order) > 0 {
 			return m.toggleClosed(order[m.sel])
 		}
+	case "ctrl+x":
+		m.closeNowAndSave()
+		return m, nil
 	case "b":
 		m.hideBreakdown = !m.hideBreakdown
 	case "N":
@@ -1433,8 +1462,9 @@ func (m model) tableIn(room int) string {
 	// The Route column is as wide as the longest route shown (at most the layout's width),
 	// so short routes don't leave a gap before the F column.
 	routeW := len("Route")
+	dups := duplicateNumbers(m.routes, m.routeMode, m.settings.HomeState)
 	for _, i := range order {
-		routeW = max(routeW, segmentsWidth(routeSegments(m.routes[i], i+1, m.routeMode, m.settings.HomeState)))
+		routeW = max(routeW, segmentsWidth(routeSegmentsN(m.routes[i], i+1, m.routeMode, m.settings.HomeState, dups[i])))
 	}
 	if m.norm != normOff {
 		routeW = max(routeW, runewidth.StringWidth(m.norm.label()))
@@ -1535,7 +1565,7 @@ func (m model) tableIn(room int) string {
 			}
 			return renderAs(rankStyle, Superscript(n))
 		}
-		segs := routeSegments(r, i+1, m.routeMode, m.settings.HomeState)
+		segs := routeSegmentsN(r, i+1, m.routeMode, m.settings.HomeState, dups[i])
 		route := ""
 		for _, sg := range segs {
 			if sg.dim {
@@ -1722,6 +1752,7 @@ fit the vehicle are red and always rank last.
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
+  ctrl+x close the route now and save the set (in the form it adds or updates the route first)
   s, S   change the ranking forward or back, in the order of the table's columns: net $/hr (the
          first), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
          An arrow marks the ranked column: ▼ biggest first, ▲ smallest first

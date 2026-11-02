@@ -75,6 +75,7 @@ type Route struct {
 	MultiPickup bool          `json:"multiPickup,omitempty"`
 	Origin      string        `json:"origin,omitempty"` // older sets call these "start" and "end": see UnmarshalJSON
 	Destination string        `json:"destination,omitempty"`
+	Vendor      string        `json:"vendor,omitempty"` // who the goods are from or for: Walmart, CVS, Omaha Steaks
 	// Optional details; zero means not given.
 	Items       int           `json:"items,omitempty"`       // how many items, which can be more than the deliveries
 	HeaviestLb  float64       `json:"heaviestLb,omitempty"`  // the heaviest one

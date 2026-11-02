@@ -20,7 +20,7 @@ func TestTheOptionalFieldsFollowTheDestinationInTheRequestedOrder(t *testing.T) 
 		field int
 		label string
 	}{
-		{fDestination, "Destination"}, {fItems, "Items"}, {fHeaviest, "Heaviest lb"}, {fTotalLb, "Total lb"},
+		{fDestination, "Destination"}, {fVendor, "Vendor"}, {fItems, "Items"}, {fHeaviest, "Heaviest lb"}, {fTotalLb, "Total lb"},
 		{fMaxDim, "Max dim in"}, {fTravelMiles, "Travel mi"}, {fTravelTime, "Travel time"},
 	}
 	for i, o := range order {
@@ -834,5 +834,25 @@ func TestTheGoldNetPerHourCellStaysGoldInTheSelectedRow(t *testing.T) {
 	row := tableLines(m.table())[3]
 	if !strings.Contains(plainText(row), "$133.29") || !strings.Contains(row, "38;5;178") {
 		t.Errorf("the selected row keeps its Net/hr text and the gold: %q", row)
+	}
+}
+
+func TestVendorIsSavedWithTheRoute(t *testing.T) {
+	m := newModel(Store{})
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Omaha Steaks"})
+	if m.inputs[fVendor].Value() != "Omaha Steaks" {
+		t.Fatalf("the form shows %q", m.inputs[fVendor].Value())
+	}
+	m.inputs[fVendor].SetValue("  Walmart ")
+	m.submit()
+	if len(m.routes) != 1 || m.routes[0].Vendor != "Walmart" {
+		t.Errorf("routes = %+v (err %v)", m.routes, m.err)
+	}
+	m.inputs[fVendor].SetValue("")
+	m.inputs[fPay].SetValue("40")
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.submit()
+	if m.routes[1].Vendor != "" {
+		t.Errorf("vendor is optional: %+v", m.routes[1])
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	_ "time/tzdata" // zone names work where the system has none (a container)
 )
 
 func main() {
@@ -35,6 +36,9 @@ func main() {
 		return
 	}
 	m := newModel(Store{Dir: storeDir})
+	if err := ApplyTimezone(m.settings.Timezone); err != nil {
+		m.status = err.Error()
+	}
 	m.periodicOn = true
 	m.travel = NewGeo(storeDir)
 	eia := NewEIA()

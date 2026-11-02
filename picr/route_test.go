@@ -487,7 +487,7 @@ func TestSettingsStore(t *testing.T) {
 	if err != nil || got != DefaultSettings() {
 		t.Fatalf("missing file: %+v, %v", got, err)
 	}
-	want := Settings{MPG: 38, GasPerGal: 3.5, IRSPerMile: 0.7, HomeState: "VA", Basis: BasisGas}
+	want := Settings{MPG: 38, GasPerGal: 3.5, IRSPerMile: 0.7, HomeState: "VA", Timezone: "America/Chicago", Basis: BasisGas}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
 	}
@@ -1476,6 +1476,82 @@ func TestDeliveryColumnStillAlignsWithItsHeader(t *testing.T) {
 	for _, row := range rows[3:5] {
 		if w := lipgloss.Width(row); w != head {
 			t.Errorf("row is %d cells, header %d:\n%s\n%s", w, head, rows[2], row)
+		}
+	}
+}
+
+func TestAVendorStandsWhereAMissingDestinationWould(t *testing.T) {
+	text := func(r Route) string {
+		out := ""
+		for _, s := range routeSegments(r, 1, routeInitials, "MD") {
+			out += s.text
+		}
+		return out
+	}
+	for _, c := range []struct {
+		r    Route
+		want string
+	}{
+		{Route{Vendor: "Omaha Steaks"}, "→Omaha Steaks"},
+		{Route{Origin: "Glen Burnie, MD", Vendor: "CVS"}, "GB→CVS"},
+		{Route{Origin: "Glen Burnie, MD", Destination: "Bowie, MD", Vendor: "CVS"}, "GB→Bowie·CVS"},
+		{Route{Destination: "Bowie, MD", Vendor: "Omaha Steaks Outlet Store"}, "→Bowie·Omaha Steak…"},
+		{Route{}, "Route 1"},
+	} {
+		if got := text(c.r); got != c.want {
+			t.Errorf("%+v is %q, want %q", c.r, got, c.want)
+		}
+	}
+}
+
+func TestRoutesWithTheSameTextAreNumbered(t *testing.T) {
+	walmart := Route{Vendor: "Walmart"}
+	routes := []Route{walmart, {Vendor: "CVS"}, walmart, {}, {}, walmart}
+	got := duplicateNumbers(routes, routeInitials, "MD")
+	for i, want := range []int{1, 0, 2, 0, 0, 3} { // two empty routes are "Route 4" and "Route 5" already
+		if got[i] != want {
+			t.Errorf("route %d is numbered %d, want %d (all %v)", i+1, got[i], want, got)
+		}
+	}
+	var out string
+	for _, s := range routeSegmentsN(walmart, 3, routeInitials, "MD", 2) {
+		out += s.text
+	}
+	if out != "→Walmart #2" {
+		t.Errorf("numbered text = %q", out)
+	}
+	long := Route{Vendor: "A Very Long Vendor Name Indeed Inc"}
+	if w := segmentsWidth(routeSegmentsN(long, 1, routeInitials, "MD", 12)); w > routeInitials.Width() {
+		t.Errorf("number pushed the text to %d cells", w)
+	}
+}
+
+func TestTheTableNumbersDuplicateRoutes(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{
+		{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Walmart"},
+		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Walmart"},
+	}
+	v := plainText(m.table())
+	if !strings.Contains(v, "→Walmart #1") || !strings.Contains(v, "→Walmart #2") {
+		t.Errorf("table:\n%s", v)
+	}
+}
+
+func TestTheVendorAfterTheDestinationNeverCrowdsItOut(t *testing.T) {
+	long := Route{Origin: "Sterling, VA", Destination: "A Very Long Destination Name Indeed, Virginia", Vendor: "Walmart"}
+	segs := routeSegments(long, 1, routeInitials, "MD")
+	if len(segs) != 2 {
+		t.Errorf("a destination that fills the column leaves no room for the vendor: %+v", segs)
+	}
+	for _, rm := range []routeMode{routeInitials, routeSpaceless} {
+		r := Route{Origin: "Glen Burnie, MD", Destination: "Bowie, MD", Vendor: "A Very Long Vendor Name Indeed"}
+		got := routeSegmentsN(r, 1, rm, "MD", 3)
+		if w := segmentsWidth(got); w > rm.Width() {
+			t.Errorf("%v: %d cells", rm, w)
+		}
+		if last := got[len(got)-1]; !strings.HasPrefix(last.text, "·") || !last.dim || !strings.HasSuffix(last.text, " #3") {
+			t.Errorf("%v: vendor segment = %+v", rm, last)
 		}
 	}
 }

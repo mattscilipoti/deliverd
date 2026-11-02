@@ -21,7 +21,7 @@ Press `?` for the key list and field formats. The help is cut to the terminal's 
 
 ## Posted and closed
 
-Every route has a **Posted** time (`postedAt` in the saved set), the moment it was posted. It is a required field: the form fills it in with the time you leave Pay, and a route that has none (a set saved before it was kept) is flagged by the `∅` alert, "missing required info: Posted" (`RequirePosted` in `route.go`). Times are saved in UTC and shown in your local time.
+Every route has a **Posted** time (`postedAt` in the saved set), the moment it was posted. It is a required field: the form fills it in with the time you leave Pay, and a route that has none (a set saved before it was kept) is flagged by the `∅` alert, "missing required info: Posted" (`RequirePosted` in `route.go`). Times are saved in UTC and shown in your local time: the `timezone` setting in `.settings.json` (default `America/New_York`; any name like `America/Chicago`) decides what local is, so it is right inside a container that runs on UTC too. The Posted and Closed fields show the zone (`2026-11-02 2:10pm EST`) and read it back, and a day ends at 23:59:59 in that zone.
 
 The table has a **Posted** column after Pay (`11/2 3:45p`). It is one of the `s`/`S` sorts, newest first (`Posted▼`); the three newest get the ¹ ² ³ marks, a route with no time gets none and is left out of the typical value, and no other alert compares times.
 
@@ -51,9 +51,11 @@ A closed route:
 | Time | `1h:30m`, `1h30m`, `1:30`, `5 39` (5h39m), `90m` or `45` (minutes) |
 | Deliveries | whole number, 1 or more |
 | Posted | optional; when the route was added, shown as `2026-11-02 2:10pm`. In a new form it starts blank with the formats as a hint, and is filled in with the time when you leave the first field (Pay); blank at the end also means now. To change it type a time (`1:45pm`, on today's date) or a date and time (`11/1 9am`) |
+| Closed | optional; when the route was closed, same formats as Posted (a time alone is on the Posted date); blank means open, and clearing it on a closed route reopens it for good. **Ctrl+X** fills it with now, adds or updates the route and saves the set (in command mode it closes the highlighted route now and saves) |
 | Fit | optional: `easy`, `tight` or `no` (does not fit), or just `e` / `t` / `n`. A new route starts as `easy`; clear it to leave the fit unknown |
 | Multi-pickup | optional: `y` or `n` |
 | Origin, Destination | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so |
+| Vendor | optional; who the goods are from or for, like `Walmart`, `CVS` or `Omaha Steaks`. Free text, kept with the route |
 | Items | optional; how many items there are (more than the deliveries if some stops have several) |
 | Heaviest lb | optional; flagged as heavy from 50 lb |
 | Total lb | optional; the weight of everything |
@@ -103,6 +105,8 @@ Routes are shown origin first, but the destination matters more, so the origin i
 - The origin's initials are one letter per word (`Glen Burnie` is `GB`), up to 8 cells with the state and arrow.
 - A destination too long for the column is cut at the city, and an ellipsis takes the place of the comma so its state is kept: `DullesInternationalA…VA`. With no state to show (your home state, or none given) it just ends in an ellipsis.
 - A route with only an origin shows `S,VA→`, one with only a destination shows `→FortMeade`, and one with neither shows `Route N`.
+- The **vendor** stands where a missing destination would: `GB→CVS` for an origin and a vendor, `→Omaha Steaks` for a vendor alone. When there is a destination, the vendor follows it after a dot, dim: `GB→Bowie·CVS`. It is cut to 12 cells (`MaxVendorCells`) and to the room the destination leaves, and left out when less than 4 cells remain, so the destination never loses room to it.
+- Routes that would show the same text are numbered in the order they are in the set, so a number stays with its route as the ranking changes: `→Walmart #1`, `→Walmart #2`. A `Route N` name already has its number.
 - The home state can't be read from the terminal, so it is a setting rather than detected.
 
 ## The selected route

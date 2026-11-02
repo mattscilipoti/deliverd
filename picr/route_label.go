@@ -115,22 +115,85 @@ func compactClipped(s, home string, w int) string {
 // rm.Width() cells. home is the home state, or "" to show every state. Places
 // lose their spaces and their home state; other states are two-letter codes.
 func routeSegments(r Route, n int, rm routeMode, home string) []segment {
+	return routeSegmentsN(r, n, rm, home, 0)
+}
+
+// routeSegmentsN is routeSegments for a route that shares its text with others: dup is its number
+// among them (1, 2, ...), shown as " #1" after the name, or 0 for none. A route with no origin,
+// destination or vendor is named "Route n" and needs no number. A vendor stands where a missing
+// destination would, as the place the goods are from or for.
+func routeSegmentsN(r Route, n int, rm routeMode, home string, dup int) []segment {
 	w := rm.Width()
-	start, end := strings.TrimSpace(r.Origin), strings.TrimSpace(r.Destination)
-	if start == "" && end == "" {
+	start, end, vendor := strings.TrimSpace(r.Origin), strings.TrimSpace(r.Destination), strings.TrimSpace(r.Vendor)
+	if start == "" && end == "" && vendor == "" {
 		return []segment{{fmt.Sprintf("Route %d", n), false}}
 	}
-	if start == "" {
-		return []segment{{"→" + compactClipped(end, home, w-1), false}}
+	suffix := ""
+	if dup > 0 {
+		suffix = fmt.Sprintf(" #%d", dup)
+		w -= runewidth.StringWidth(suffix)
 	}
-	label := OriginLabel(start, home)
-	if rm == routeSpaceless {
-		label = compact(start, home) + "→"
+	var segs []segment
+	switch {
+	case start == "" && end == "":
+		segs = []segment{{"→" + clip(vendor, w-1), false}}
+	case start == "":
+		segs = withVendor([]segment{{"→" + compactClipped(end, home, w-1), false}}, vendor, w)
+	default:
+		label := OriginLabel(start, home)
+		if rm == routeSpaceless {
+			label = compact(start, home) + "→"
+		}
+		switch {
+		case end != "":
+			segs = withVendor([]segment{{label, true}, {compactClipped(end, home, w-runewidth.StringWidth(label)), false}}, vendor, w)
+		case vendor != "":
+			segs = []segment{{label, true}, {clip(vendor, w-runewidth.StringWidth(label)), false}}
+		default:
+			segs = []segment{{clip(label, w), true}}
+		}
 	}
-	if end == "" {
-		return []segment{{clip(label, w), true}}
+	segs[len(segs)-1].text += suffix
+	return segs
+}
+
+// MaxVendorCells caps the vendor after a destination ("·Omaha Steaks"), and minVendorCells is the
+// least worth showing; the destination keeps the room it needs first.
+var (
+	MaxVendorCells = 12
+	minVendorCells = 4
+)
+
+// withVendor adds the vendor after the destination, set off by a dot and dim, cut to the room
+// left in w cells (and to MaxVendorCells). With too little room, or no vendor, segs stay as they are.
+func withVendor(segs []segment, vendor string, w int) []segment {
+	room := min(w-segmentsWidth(segs), MaxVendorCells+1) - 1 // 1 for the dot
+	if vendor == "" || room < minVendorCells {
+		return segs
 	}
-	return []segment{{label, true}, {compactClipped(end, home, w-runewidth.StringWidth(label)), false}}
+	return append(segs, segment{"·" + clip(vendor, room), true})
+}
+
+// duplicateNumbers numbers the routes whose route text is the same as another's: 1, 2, ... in the
+// order they are in the set (so a number stays with its route as the ranking changes), 0 for a
+// route whose text is its own.
+func duplicateNumbers(routes []Route, rm routeMode, home string) []int {
+	text := make([]string, len(routes))
+	count := map[string]int{}
+	for i, r := range routes {
+		for _, s := range routeSegmentsN(r, i+1, rm, home, 0) {
+			text[i] += s.text
+		}
+		count[text[i]]++
+	}
+	nums, seen := make([]int, len(routes)), map[string]int{}
+	for i := range routes {
+		if count[text[i]] > 1 {
+			seen[text[i]]++
+			nums[i] = seen[text[i]]
+		}
+	}
+	return nums
 }
 
 func segmentsWidth(segs []segment) int {

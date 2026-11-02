@@ -98,6 +98,7 @@ type Settings struct {
 	HomeState   string    `json:"homeState"`          // two letters; the state left out of an origin's initials
 	HomeCity    string    `json:"homeCity,omitempty"` // "Glen Burnie, MD": where the first trip of a day starts from
 	HomeZip     string    `json:"homeZip,omitempty"`  // five digits; the smaller of the city and the ZIP is used
+	Timezone    string    `json:"timezone,omitempty"` // "America/New_York": the zone times are shown in and days end in
 	Basis       CostBasis `json:"basis"`
 	// The last gas price fetched from the EIA, kept even when you type your own price so the two can
 	// be compared: GasRef is the price, GasSource says what it was ("EIA PADD 1B, week of
@@ -117,10 +118,27 @@ type Settings struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// DefaultTimezone is where times are shown when no zone is saved: the zone of DefaultHomeState.
+const DefaultTimezone = "America/New_York"
+
+// ApplyTimezone makes the named zone the local one, so every time is shown in it and the day
+// ends in it, wherever the program runs (a container is usually on UTC). Blank leaves the system's zone.
+func ApplyTimezone(name string) error {
+	if name == "" {
+		return nil
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return fmt.Errorf("timezone %q: %w", name, err)
+	}
+	time.Local = loc
+	return nil
+}
+
 func DefaultSettings() Settings {
 	return Settings{
 		MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile,
-		WearPerMile: DefaultWearPerMile, HomeState: DefaultHomeState, Basis: BasisEstimate, UpdatedAt: DefaultsUpdated,
+		WearPerMile: DefaultWearPerMile, HomeState: DefaultHomeState, Timezone: DefaultTimezone, Basis: BasisEstimate, UpdatedAt: DefaultsUpdated,
 	}
 }
 
@@ -134,6 +152,11 @@ func (s Settings) Validate() error {
 	}
 	if s.MPG <= 0 {
 		return errors.New("mpg must be more than zero")
+	}
+	if s.Timezone != "" {
+		if _, err := time.LoadLocation(s.Timezone); err != nil {
+			return errors.New("timezone must be a name like America/New_York")
+		}
 	}
 	if s.HomeState != "" {
 		if code, ok := NormalizeState(s.HomeState); !ok || code != s.HomeState {
@@ -224,6 +247,9 @@ func (s Store) LoadSettings() (Settings, error) {
 	}
 	if set.HomeState == "" {
 		set.HomeState = DefaultHomeState // saved before the home state was a setting
+	}
+	if set.Timezone == "" {
+		set.Timezone = DefaultTimezone // saved before the zone was a setting
 	}
 	if set.GasSource != "" && set.GasRef == 0 && !set.GasManual {
 		set.GasRef = set.GasPerGal // saved before the reference was kept: the price was the EIA's

@@ -63,7 +63,7 @@ func TestARouteGetsItsDateTimeWhenAddedAndKeepsItWhenEdited(t *testing.T) {
 	m.routes[0].ClosedAt = posted.Add(time.Hour)
 	m.now = func() time.Time { return posted.Add(48 * time.Hour) }
 	m.editing = 0
-	m.loadForm(Route{Pay: 45, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Pay: 45, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, ClosedAt: posted.Add(time.Hour)})
 	m.submit()
 	if r := m.routes[0]; r.Pay != 45 || !r.PostedAt.Equal(posted) || !r.ClosedAt.Equal(posted.Add(time.Hour)) {
 		t.Errorf("an edit should keep when it was posted and when it went: %+v", r)
@@ -293,14 +293,14 @@ func TestPostedIsFilledInWhenTheFirstFieldIsLeft(t *testing.T) {
 	m = typeInto(m, "$57")
 	clock = clock.Add(3 * time.Minute)
 	m = press(m, tea.KeyEnter) // leaving Pay
-	if got := m.inputs[fPosted].Value(); got != "2026-11-02 2:13pm" {
+	if got := m.inputs[fPosted].Value(); got != "2026-11-02 2:13pm UTC" {
 		t.Errorf("Posted = %q, want the time Pay was saved", got)
 	}
 	// Going on, or back to Pay and away again, leaves a set time alone.
 	clock = clock.Add(time.Hour)
 	m = press(m, tea.KeyShiftTab)
 	m = press(m, tea.KeyTab)
-	if got := m.inputs[fPosted].Value(); got != "2026-11-02 2:13pm" {
+	if got := m.inputs[fPosted].Value(); got != "2026-11-02 2:13pm UTC" {
 		t.Errorf("Posted changed to %q", got)
 	}
 	// So does a time that was typed before leaving, and an edit never stamps.
@@ -508,5 +508,104 @@ func TestOpeningASetAutoClosesEarlierDaysWithoutCountingItAsAnEditAndUReopens(t 
 		if r.Closed() {
 			t.Errorf("a reopened route must not close again: %+v", r)
 		}
+	}
+}
+
+func TestTheFormShowsAndEditsWhenARouteClosed(t *testing.T) {
+	m := newModel(Store{})
+	m.now = func() time.Time { return posted.Add(time.Hour) }
+	if fieldLabels[fClosed] != "Closed" || fClosed != fPosted+1 || fClosed < fieldRequired {
+		t.Fatalf("Closed is field %d labelled %q", fClosed, fieldLabels[fClosed])
+	}
+	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, ClosedAt: posted.Add(30 * time.Minute)}}
+	m.loadForm(m.routes[0])
+	if got := m.inputs[fClosed].Value(); got != "2026-11-02 2:40pm UTC" {
+		t.Errorf("Closed shows %q", got)
+	}
+	m.editing = 0
+	m.inputs[fClosed].SetValue("3:00pm")
+	m.submit()
+	if got := m.routes[0].ClosedAt; !got.Equal(posted.Add(50 * time.Minute)) {
+		t.Errorf("typed closed time = %v", got)
+	}
+	m.editing = 0
+	m.loadForm(m.routes[0])
+	m.inputs[fClosed].SetValue("")
+	m.submit()
+	if r := m.routes[0]; r.Closed() || !r.Reopened {
+		t.Errorf("clearing Closed reopens the route for good: %+v", r)
+	}
+	m.editing = 0
+	m.loadForm(m.routes[0])
+	m.inputs[fClosed].SetValue("1:00pm")
+	m.submit()
+	if m.err == nil || !strings.Contains(m.err.Error(), "before the route was posted") {
+		t.Errorf("closed before posted: %v", m.err)
+	}
+}
+
+func TestCtrlXInTheFormClosesNowAddsAndSaves(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	m.now = func() time.Time { return posted }
+	m.setName = "today"
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.mode = modeForm
+	m.closeNowAndSave()
+	if len(m.routes) != 1 || !m.routes[0].ClosedAt.Equal(posted) || m.err != nil {
+		t.Fatalf("routes = %+v, err = %v", m.routes, m.err)
+	}
+	got, err := m.store.Load("today")
+	if err != nil || len(got) != 1 || !got[0].ClosedAt.Equal(posted) {
+		t.Errorf("saved = %+v, %v", got, err)
+	}
+	if m.unsaved() {
+		t.Error("saved, so nothing is unsaved")
+	}
+}
+
+func TestCtrlXInCommandModeClosesTheHighlightedRouteNowAndSaves(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	m.now = func() time.Time { return posted.Add(time.Hour) }
+	m.setName = "today"
+	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted}}
+	m.enterCommandMode()
+	m = press(m, tea.KeyCtrlX)
+	if !m.routes[0].ClosedAt.Equal(posted.Add(time.Hour)) {
+		t.Fatalf("ClosedAt = %v (err %v)", m.routes[0].ClosedAt, m.err)
+	}
+	got, _ := m.store.Load("today")
+	if len(got) != 1 || !got[0].Closed() {
+		t.Errorf("saved = %+v", got)
+	}
+}
+
+func TestTimesShowInTheSettingsZoneWithItsName(t *testing.T) {
+	old := time.Local
+	t.Cleanup(func() { time.Local = old })
+	if err := ApplyTimezone("America/New_York"); err != nil {
+		t.Fatal(err)
+	}
+	utc := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC) // 7pm the evening before in New York
+	if got := whenInput(utc); got != "2026-11-01 7:00pm EST" {
+		t.Errorf("whenInput = %q", got)
+	}
+	if got := endOfDay(utc); got.Hour() != 23 || got.Day() != 1 {
+		t.Errorf("the day ends at the end of the local day: %v", got)
+	}
+	back, err := ParseWhen(whenInput(utc), utc.Local())
+	if err != nil || !back.Equal(utc) {
+		t.Errorf("the shown time reads back: %v, %v", back, err)
+	}
+	if _, err := ParseWhen("3:45pm EST", utc.Local()); err != nil {
+		t.Errorf("a zone after the time is allowed: %v", err)
+	}
+	if _, err := ParseWhen("3:45 pm", utc.Local()); err != nil {
+		t.Errorf("pm is not a zone: %v", err)
+	}
+	if err := ApplyTimezone("Mars/Base"); err == nil {
+		t.Error("an unknown zone is an error")
+	}
+	if (Settings{MPG: 40, Timezone: "Mars/Base"}).Validate() == nil {
+		t.Error("an unknown zone is invalid")
 	}
 }

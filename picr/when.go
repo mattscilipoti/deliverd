@@ -19,6 +19,9 @@ var (
 // keystroke and so is "a few minutes after I saw it".
 func ParseWhen(s string, base time.Time) (time.Time, error) {
 	s = strings.ToLower(strings.TrimSpace(s))
+	if f := strings.Fields(s); len(f) > 1 && isZoneName(f[len(f)-1]) {
+		s = strings.Join(f[:len(f)-1], " ") // the zone shown after a time (EST) is the local one
+	}
 	if s == "" {
 		return time.Time{}, fmt.Errorf("enter a time like 3:45pm or 15:45, or a date and time like 2026-11-02 3:45pm")
 	}
@@ -51,6 +54,14 @@ func ParseWhen(s string, base time.Time) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%q isn't a time: try 3:45pm or 15:45, or a date and time like 2026-11-02 3:45pm", s)
 }
 
+// isZoneName is true for a zone abbreviation as shown after a time: EST, EDT, UTC.
+func isZoneName(s string) bool {
+	if len(s) < 2 || len(s) > 5 || s == "am" || s == "pm" {
+		return false
+	}
+	return strings.Trim(s, "abcdefghijklmnopqrstuvwxyz") == ""
+}
+
 // FormatWhen is a moment as a clock time, with the date in front when it is not on the same day as ref.
 func FormatWhen(t, ref time.Time) string {
 	if !ref.IsZero() && t.In(ref.Location()).YearDay() == ref.YearDay() && t.Year() == ref.Year() {
@@ -62,12 +73,13 @@ func FormatWhen(t, ref time.Time) string {
 	return t.Format("2006-01-02 3:04pm")
 }
 
-// whenInput is a moment as the Posted field shows and ParseWhen reads it; blank for none.
+// whenInput is a moment as the Posted and Closed fields show it, in local time with the zone
+// ("2026-11-02 2:10pm EST"), and ParseWhen reads it; blank for none.
 func whenInput(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.Format("2006-01-02 3:04pm")
+	return t.Local().Format("2006-01-02 3:04pm MST")
 }
 
 // DefaultFit is what the Fit field starts as for a new route; clear it to leave the fit unknown.

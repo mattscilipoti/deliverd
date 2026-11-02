@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -27,6 +28,41 @@ func (m model) toggleClosed(i int) (tea.Model, tea.Cmd) {
 	m.err = nil
 	m.mode = modeClose
 	return m, m.closeInput.Focus()
+}
+
+// closeNowAndSave is ctrl+x: close the route at the current time and save the set. In the form it
+// fills Closed with now and adds or updates the route first; in command mode it closes the
+// highlighted route (one that is already closed keeps its time). With no set open, saving asks for a name.
+func (m *model) closeNowAndSave() {
+	if m.viewAll {
+		m.err = errors.New("read-only while several sets are shown: o opens one to edit")
+		return
+	}
+	if m.mode == modeForm {
+		m.inputs[fClosed].SetValue(whenInput(m.now()))
+		if m.submit(); m.err != nil {
+			m.inputs[fClosed].SetValue("")
+			return
+		}
+		m.sel = 0
+	} else {
+		order := Ranked(m.routes, m.sort, m.filter, m.settings)
+		if m.sel < 0 || m.sel >= len(order) {
+			return
+		}
+		if r := &m.routes[order[m.sel]]; !r.Closed() {
+			r.ClosedAt = m.now()
+			m.follow(order[m.sel])
+		}
+	}
+	added := m.status
+	m.saveCurrent()
+	if m.err == nil && m.mode != modeSave {
+		m.status = "Closed and " + strings.ToLower(m.status[:1]) + m.status[1:]
+		if added != "" {
+			m.status = "Route " + added + "; " + m.status
+		}
+	}
 }
 
 // follow keeps the highlight on route i after the order changed.
