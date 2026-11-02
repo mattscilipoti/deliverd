@@ -434,12 +434,14 @@ func (m *model) submit() {
 	}
 	m.err = nil
 	if m.editing >= 0 {
-		if old := m.routes[m.editing]; old.TravelFrom != "" && r.Origin == old.Origin && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime {
-			r.TravelFrom = old.TravelFrom // still the looked-up number
-		} else if old.TravelFrom != "" && r.Origin != old.Origin && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime {
-			r.TravelMiles, r.TravelTime = 0, 0 // the old origin's number; look it up again
-		}
 		old := m.routes[m.editing]
+		lookedUp := old.TravelFrom != "" && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime
+		switch {
+		case lookedUp && r.Origin == old.Origin && r.Vendor == old.Vendor:
+			r.TravelFrom, r.TravelTo, r.TravelAddress, r.VendorPick = old.TravelFrom, old.TravelTo, old.TravelAddress, old.VendorPick // still the looked-up number
+		case lookedUp:
+			r.TravelMiles, r.TravelTime = 0, 0 // the old origin's or vendor's number; look it up again
+		}
 		switch {
 		case r.PostedAt.IsZero() || r.PostedAt.Equal(old.PostedAt.Truncate(time.Minute)):
 			r.PostedAt = old.PostedAt // blank or unchanged: keep it, seconds and all
@@ -697,6 +699,34 @@ var formColumns = []int{9, 8}
 
 const formCellWidth = 52
 
+// travelInfo is what the form says beside the Travel mi field about the route it shows: the icon for
+// what the travel was measured to, then the street address of the vendor's shop, or "city centre".
+// The city and state are left off; the route already names them.
+func (m model) travelInfo() string {
+	var r Route
+	switch {
+	case m.mode == modeCommand:
+		order := Ranked(m.routes, m.sort, m.filter, m.settings)
+		if m.sel < 0 || m.sel >= len(order) {
+			return ""
+		}
+		r = m.routes[order[m.sel]]
+	case m.editing >= 0 && m.editing < len(m.routes):
+		r = m.routes[m.editing]
+	default:
+		return ""
+	}
+	mark := r.TravelMark()
+	if mark == "" {
+		return ""
+	}
+	where := "city centre"
+	if r.TravelTo == TravelToVendor {
+		where = r.TravelAddress
+	}
+	return " " + dimStyle.Render(strings.TrimSpace(mark+" "+where))
+}
+
 // formView lays the fields out in columns side by side.
 func (m model) formView() string {
 	ins := append([]textinput.Model(nil), m.formInputs()...)
@@ -719,6 +749,16 @@ func (m model) formView() string {
 			cell := ""
 			if r < n {
 				cell = ins[first+r].View()
+				if first+r == fTravelMiles {
+					if info := m.travelInfo(); info != "" {
+						// Not padded out to the field's width: the info follows the value.
+						shown := ins[first+r]
+						if v := shown.Value(); v != "" {
+							shown.Width = runewidth.StringWidth(v)
+						}
+						cell = shown.View() + info
+					}
+				}
 			}
 			line += cell + strings.Repeat(" ", max(0, formCellWidth-lipgloss.Width(cell)))
 			first += n
@@ -1013,7 +1053,7 @@ func (m model) costsView() string {
 func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.viewAll {
 		switch key.String() {
-		case "a", "i", "enter", "e", "d", "u", "w", "W", "X", "P":
+		case "a", "i", "enter", "e", "d", "u", "w", "W", "X", "P", "V":
 			m.status = "Read-only while several sets are shown. o opens one to edit."
 			return m, nil
 		}
@@ -1049,6 +1089,10 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.sel--
 			}
 			m.status = "deleted"
+		}
+	case "V": // the vendor's shop found is the wrong one: look for the next
+		if len(order) > 0 {
+			return m.nextVendorLocation(order[m.sel])
 		}
 	case "y": // copy
 		if len(order) > 0 {
@@ -1236,7 +1280,11 @@ func notes(r Route) []note {
 		if r.TravelTime > 0 {
 			t = append(t, FormatDuration(r.TravelTime))
 		}
-		n = append(n, note{text: "travel " + strings.Join(t, " ")})
+		mark := ""
+		if tm := r.TravelMark(); tm != "" {
+			mark = tm + " " // what it was measured to: the city or the vendor's shop
+		}
+		n = append(n, note{text: mark + "travel " + strings.Join(t, " ")})
 	}
 	return n
 }
@@ -1424,7 +1472,7 @@ func (m model) setLine() string {
 }
 
 // shown says what the table holds: the name of the set, or of what is shown together, the number of
-// files and the number of routes, as in "testdata:3 files,21 routes".
+// files (when more than one) and the number of routes, as in "testdata:3 files,21 routes" or "today:4 routes".
 func (m model) shown() string {
 	name, files := m.setName, 1
 	switch {
@@ -1437,7 +1485,11 @@ func (m model) shown() string {
 	case name == "":
 		name, files = "unsaved", 0
 	}
-	return fmt.Sprintf("%s:%d %s,%d %s", name, files, plural(files, "file", "files"), len(m.routes), plural(len(m.routes), "route", "routes"))
+	routes := fmt.Sprintf("%d %s", len(m.routes), plural(len(m.routes), "route", "routes"))
+	if files > 1 {
+		return fmt.Sprintf("%s:%d files,%s", name, files, routes) // the file count is only news when there are several
+	}
+	return name + ":" + routes
 }
 
 // table is the whole table, whatever the terminal's height.
@@ -1760,7 +1812,9 @@ The rest is optional and shows up as notes when you compare.
   Travel mi/time getting to the origin, on top of the route (optional). Left blank, it is looked
                  up as road miles on OpenStreetMap from home (set on the costs screen, g) or from where
                  you are (l, in command mode, takes the highlighted route's destination; L goes home). A looked-up
-                 number shows as ~12mi in the notes; type one to replace it.
+                 number shows as ~12mi in the notes; type one to replace it. With a vendor and an origin it is
+                 measured to the vendor's shop in that city (🛍️, else the city 🚕); V says the shop is the
+                 wrong one and looks for the next.
 
 Net is pay minus the driving cost for the route's miles and its travel miles, and Net/hr
 spreads it over the route's time and its travel time. The IRS rate already includes

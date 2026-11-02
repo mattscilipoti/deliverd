@@ -26,6 +26,7 @@ var paletteCommands = []paletteCommand{
 	{"Mark the highlighted route closed (or reopen it)", "u", true},
 	{"Edit the highlighted route", "e", true},
 	{"Delete the highlighted route", "d", true},
+	{"Wrong vendor location: look for another one", "V", true},
 	{"Copy the highlighted route to the clipboard", "y", true},
 	{"Cut the highlighted route to the clipboard", "X", true},
 	{"Paste the clipboard's route into the open set", "P", false},

@@ -102,6 +102,7 @@ type Geo struct {
 	loaded  bool
 	Points  map[string]Point `json:"points"`
 	Legs    map[string]Leg   `json:"legs"`
+	Venues  map[string]Venue `json:"venues"`
 }
 
 func NewGeo(dir string) *Geo {
@@ -122,7 +123,7 @@ func (g *Geo) load() {
 		return
 	}
 	g.loaded = true
-	g.Points, g.Legs = map[string]Point{}, map[string]Leg{}
+	g.Points, g.Legs, g.Venues = map[string]Point{}, map[string]Leg{}, map[string]Venue{}
 	if g.Path == "" {
 		return
 	}
@@ -133,8 +134,12 @@ func (g *Geo) load() {
 	var disk struct {
 		Points map[string]Point `json:"points"`
 		Legs   map[string]Leg   `json:"legs"`
+		Venues map[string]Venue `json:"venues"`
 	}
 	if json.Unmarshal(data, &disk) == nil {
+		if disk.Venues != nil {
+			g.Venues = disk.Venues
+		}
 		if disk.Points != nil {
 			g.Points = disk.Points
 		}
@@ -151,7 +156,8 @@ func (g *Geo) save() {
 	data, err := json.Marshal(struct {
 		Points map[string]Point `json:"points"`
 		Legs   map[string]Leg   `json:"legs"`
-	}{g.Points, g.Legs})
+		Venues map[string]Venue `json:"venues"`
+	}{g.Points, g.Legs, g.Venues})
 	if err != nil || os.MkdirAll(filepath.Dir(g.Path), 0o755) != nil {
 		return
 	}

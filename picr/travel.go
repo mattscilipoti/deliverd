@@ -21,9 +21,16 @@ var travelTimeout = 30 * time.Second
 // retryMsg wakes the model once a service's wait is over, so it asks again.
 type retryMsg struct{}
 
-// travelMsg is one finished lookup of the drive from where you are to a route's origin.
+// travelMsg is one finished lookup of the drive from where you are to a route's origin: the city,
+// or the vendor's shop in it (vendor and pick say which, and address is where the shop was found).
+// wrapped means a pick past the last match: the routes go back to the first.
 type travelMsg struct {
 	from, to string
+	vendor   string
+	pick     int
+	kind     string // TravelToCity or TravelToVendor
+	address  string
+	wrapped  bool
 	leg      Leg
 	err      error
 }
@@ -41,14 +48,28 @@ func (m model) travelFrom() (pl Place, ok bool) {
 // travelKey names a lookup so one is never sent twice at once.
 func travelKey(from, to string) string { return from + " > " + to }
 
+// vendorKey is the lookup's target for a route: its origin, and its vendor and pick when it has one.
+func vendorKey(r Route) string {
+	if r.Vendor == "" {
+		return r.Origin
+	}
+	return fmt.Sprintf("%s | %s #%d", r.Origin, r.Vendor, r.VendorPick)
+}
+
+// matches is true when a finished lookup is the one this route is waiting for.
+func (msg travelMsg) matches(r Route) bool {
+	return r.Origin == msg.to && r.Vendor == msg.vendor && (msg.vendor == "" || r.VendorPick == msg.pick)
+}
+
 // wantsTravel is true for a route whose travel is blank, or was looked up from
 // somewhere other than where you are now; a route with travel typed in is left alone.
-func wantsTravel(r Route, from string) bool {
+func wantsTravel(r Route, from string, vendors bool) bool {
 	if r.Origin == "" {
 		return false
 	}
 	if r.TravelFrom != "" {
-		return r.TravelFrom != from
+		// A route measured to its city is measured again to its vendor, now that the vendor can be found.
+		return r.TravelFrom != from || (vendors && r.Vendor != "" && r.TravelTo != TravelToVendor)
 	}
 	return r.TravelMiles == 0 && r.TravelTime == 0
 }
@@ -65,19 +86,35 @@ func (m *model) estimateTravel() tea.Cmd {
 		return nil
 	}
 	here := from.String()
+	_, vendors := m.travel.(VendorTravel)
 	var cmds []tea.Cmd
 	for _, r := range m.routes {
-		key := travelKey(here, r.Origin)
-		if !wantsTravel(r, here) || m.asked[key] {
+		key := travelKey(here, vendorKey(r))
+		if !wantsTravel(r, here, vendors) || m.asked[key] {
 			continue
 		}
 		m.asked[key] = true
 		m.travelBusy++
 		m.batch.total++
-		to, travel := r.Origin, m.travel
+		to, vendor, pick, travel := r.Origin, r.Vendor, r.VendorPick, m.travel
 		cmds = append(cmds, func() tea.Msg {
-			leg, err := travel.Drive(context.Background(), from, Place{City: to}) // Drive times itself, from its turn
-			return travelMsg{from: here, to: to, leg: leg, err: err}
+			msg := travelMsg{from: here, to: to, vendor: vendor, pick: pick, kind: TravelToCity}
+			if vt, ok := travel.(VendorTravel); ok && vendor != "" {
+				leg, addr, err := vt.DriveToVendor(context.Background(), from, vendor, to, pick) // times itself, from its turn
+				switch {
+				case err == nil:
+					msg.leg, msg.address, msg.kind = leg, addr, TravelToVendor
+					return msg
+				case errors.Is(err, ErrNoVenue) && pick > 0:
+					msg.wrapped = true // asked for another location and there is none
+					return msg
+				case !errors.Is(err, ErrNoVenue):
+					msg.err = err
+					return msg
+				} // no such shop: the city will do
+			}
+			msg.leg, msg.err = travel.Drive(context.Background(), from, Place{City: to})
+			return msg
 		})
 	}
 	return tea.Batch(cmds...)
@@ -105,7 +142,21 @@ func (m *model) applyTravel(msg travelMsg) tea.Cmd {
 	if cur, ok := m.travelFrom(); !ok || cur.String() != msg.from {
 		return nil
 	}
-	key := travelKey(msg.from, msg.to)
+	key := travelKey(msg.from, vendorKey(Route{Origin: msg.to, Vendor: msg.vendor, VendorPick: msg.pick}))
+	if msg.wrapped {
+		m.batch.total--
+		for i, r := range m.routes {
+			if msg.matches(r) {
+				m.routes[i].VendorPick, m.routes[i].TravelMiles, m.routes[i].TravelTime = 0, 0, 0
+				m.routes[i].TravelFrom, m.routes[i].TravelTo, m.routes[i].TravelAddress = "", "", ""
+			}
+		}
+		delete(m.asked, travelKey(msg.from, vendorKey(Route{Origin: msg.to, Vendor: msg.vendor})))
+		note := fmt.Sprintf("no other %s found near %s: back to the first", msg.vendor, msg.to)
+		m.batch.wraps = append(m.batch.wraps, note)
+		m.say(note)
+		return nil
+	}
 	if msg.err != nil {
 		var rl *RateLimitedError
 		switch {
@@ -128,9 +179,11 @@ func (m *model) applyTravel(msg travelMsg) tea.Cmd {
 		return nil
 	}
 	m.batch.found++
+	_, vendors := m.travel.(VendorTravel)
 	for i, r := range m.routes {
-		if r.Origin == msg.to && wantsTravel(r, msg.from) {
+		if msg.matches(r) && wantsTravel(r, msg.from, vendors) {
 			m.routes[i].TravelMiles, m.routes[i].TravelTime, m.routes[i].TravelFrom = msg.leg.Miles, msg.leg.Time, msg.from
+			m.routes[i].TravelTo, m.routes[i].TravelAddress = msg.kind, msg.address
 			m.batch.filled++
 			if m.batch.sets == nil {
 				m.batch.sets = map[string]bool{}
@@ -141,7 +194,16 @@ func (m *model) applyTravel(msg travelMsg) tea.Cmd {
 	if m.viewAll {
 		m.savedKey = routesKey(m.routes) // a lookup is not something you did: quitting shouldn't ask about it
 	}
-	m.say(fmt.Sprintf("Travel to %s: %.1f mi from %s", msg.to, msg.leg.Miles, msg.from))
+	if msg.kind == TravelToVendor {
+		where := msg.vendor
+		if msg.address != "" {
+			where += ", " + msg.address
+		}
+		m.batch.shops = append(m.batch.shops, where)
+		m.say(fmt.Sprintf("Travel to %s %s: %.1f mi from %s (V if it is the wrong one)", VendorMark, where, msg.leg.Miles, msg.from))
+		return nil
+	}
+	m.say(fmt.Sprintf("Travel to %s %s: %.1f mi from %s", CityMark, msg.to, msg.leg.Miles, msg.from))
 	return nil
 }
 
@@ -260,4 +322,22 @@ func (m model) homeView() string {
 		}
 	}
 	return b.String()
+}
+
+// nextVendorLocation is V: the shop found for the highlighted route's vendor is the wrong one, so the
+// travel is cleared and looked up again for the next match. Past the last match it goes back to the first.
+func (m model) nextVendorLocation(i int) (tea.Model, tea.Cmd) {
+	r := &m.routes[i]
+	if _, ok := m.travel.(VendorTravel); !ok {
+		m.status = info("Vendor locations are not being looked up")
+		return m, nil
+	}
+	if r.Vendor == "" || r.Origin == "" {
+		m.status = info("V needs a vendor and an origin: it looks for another shop of that vendor in the origin's city")
+		return m, nil
+	}
+	r.VendorPick++
+	r.TravelMiles, r.TravelTime, r.TravelFrom, r.TravelTo, r.TravelAddress = 0, 0, "", "", ""
+	m.status = info(fmt.Sprintf("Looking for another %s near %s (match %d)…", r.Vendor, r.Origin, r.VendorPick+1))
+	return m, nil
 }

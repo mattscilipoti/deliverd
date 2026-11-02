@@ -15,9 +15,11 @@ type travelBatch struct {
 	filled int             // routes given travel
 	sets   map[string]bool // the sets those routes are in ("" outside the all-sets view)
 	failed []string        // origins given up on, with why
+	shops  []string        // the vendor shops measured to, with their addresses
+	wraps  []string        // vendors with no other shop to try: back to the first
 }
 
-func (b travelBatch) empty() bool { return b.found == 0 && len(b.failed) == 0 }
+func (b travelBatch) empty() bool { return b.found == 0 && len(b.failed) == 0 && len(b.wraps) == 0 }
 
 // progressCounts is how far along the lookups are while any are under way, else "": how many
 // are done of those sent, and how many are waiting to try again.
@@ -79,6 +81,12 @@ func (m *model) finishTravel() {
 			s += fmt.Sprintf(" in %d %s (%s)", len(names), plural(len(names), "set", "sets"), strings.Join(names, ", "))
 		}
 		parts = append(parts, s)
+	}
+	if len(b.shops) > 0 {
+		parts = append(parts, "measured to "+VendorMark+" "+strings.Join(b.shops, "; ")+" (V if one is the wrong shop)")
+	}
+	for _, w := range b.wraps {
+		parts = append(parts, w)
 	}
 	if len(b.failed) > 0 {
 		shown := b.failed

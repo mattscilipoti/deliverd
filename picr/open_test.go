@@ -159,16 +159,16 @@ func TestOpeningFromAnEmptyStoreSaysSo(t *testing.T) {
 func TestTheRoutesHeaderSaysWhatIsOpenAndHowMuchOfIt(t *testing.T) {
 	m := openModel(t)
 	title := func() string { return plainText(strings.Split(m.table(), "\n")[0]) }
-	if got := title(); got != "Routes (unsaved:0 files,0 routes): ranked by net $/hr" && !strings.Contains(m.table(), "No routes yet") {
+	if got := title(); got != "Routes (unsaved:0 routes): ranked by net $/hr" && !strings.Contains(m.table(), "No routes yet") {
 		t.Errorf("empty = %q", got)
 	}
 	m.routes = oneRoute(50)
-	if got := title(); got != "Routes (unsaved:0 files,1 route): ranked by net $/hr" {
+	if got := title(); got != "Routes (unsaved:1 route): ranked by net $/hr" {
 		t.Errorf("unsaved = %q", got)
 	}
 	m.openSet("demo/a")
 	m.savedKey = routesKey(m.routes)
-	if got := title(); got != "Routes (demo/a:1 file,1 route): ranked by net $/hr" {
+	if got := title(); got != "Routes (demo/a:1 route): ranked by net $/hr" {
 		t.Errorf("one set = %q", got)
 	}
 	m = typeInto(m, "O")

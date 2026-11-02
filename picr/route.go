@@ -72,6 +72,12 @@ type Route struct {
 	// TravelFrom is set when the two travel numbers were looked up (road miles from
 	// this place to Origin) rather than typed; they are then redone if the place changes.
 	TravelFrom string `json:"travelFrom,omitempty"`
+	// TravelTo says what a looked-up travel was measured to: TravelToCity (the origin city's centre) or
+	// TravelToVendor (the vendor's shop in that city, whose street address is TravelAddress). VendorPick
+	// is which match for the vendor is used: 0 the first, 1 the next after V said the first was wrong.
+	TravelTo      string `json:"travelTo,omitempty"`
+	TravelAddress string `json:"travelAddress,omitempty"`
+	VendorPick    int    `json:"vendorPick,omitempty"`
 	// PostedAt is when the route was posted. It is a required field; zero means it is missing (a set
 	// saved before it was kept), which is an alert. Saved in UTC, held in local time.
 	PostedAt time.Time `json:"postedAt,omitzero"`
@@ -154,6 +160,30 @@ func (r *Route) UnmarshalJSON(data []byte) error {
 		r.ClosedAt = old.GoneAt
 	}
 	return nil
+}
+
+// What a looked-up travel was measured to (Route.TravelTo), and the icon that says so.
+const (
+	TravelToCity   = "city"
+	TravelToVendor = "vendor"
+)
+
+// What a looked-up travel was measured to is shown with an icon: a taxi for the city, colour
+// shopping bags for the vendor's shop (the emoji form, U+FE0F, so a terminal draws them in colour).
+const (
+	CityMark   = "🚕"
+	VendorMark = "🛍\uFE0F"
+)
+
+// TravelMark is the icon for what the looked-up travel was measured to, or "" for typed numbers.
+func (r Route) TravelMark() string {
+	switch {
+	case r.TravelTo == TravelToVendor:
+		return VendorMark
+	case r.TravelTo == TravelToCity, r.TravelFrom != "": // looked up before the vendor could be: the city
+		return CityMark
+	}
+	return ""
 }
 
 // TotalMiles and TotalTime count the travel to the start as well as the route itself;

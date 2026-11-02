@@ -38,6 +38,19 @@ func breakdownLines(r Route, s Settings) []string {
 		row("Driven", fmt.Sprintf("%.1f mi route + %.1f mi travel = %.1f mi", r.Miles, r.TravelMiles, total), ""),
 		row("Time", fmt.Sprintf("%s route + %s travel = %s", FormatDuration(r.Duration), FormatDuration(r.TravelTime), FormatDuration(r.TotalTime())), ""),
 	)
+	if tm := r.TravelMark(); tm != "" { // looked up: say to what, and from where
+		where := r.Origin + " (the city)"
+		if r.TravelTo == TravelToVendor {
+			where = r.Vendor
+			if r.TravelAddress != "" {
+				where += ", " + r.TravelAddress
+			}
+		}
+		if r.TravelFrom != "" {
+			where += " from " + r.TravelFrom
+		}
+		lines = append(lines, row("Travel to", tm+" "+where, ""))
+	}
 	switch s.Basis {
 	case BasisIRS:
 		lines = append(lines,
