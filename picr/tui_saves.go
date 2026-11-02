@@ -44,6 +44,7 @@ func (m *model) saveTo(name string) error {
 	}
 	m.setName = name
 	m.savedKey = routesKey(m.routes)
+	m.loadSuggestions()
 	m.status = fmt.Sprintf("Saved %q", name)
 	return nil
 }
@@ -58,6 +59,7 @@ func (m *model) openSet(name string) error {
 	m.setName = name
 	m.savedKey = routesKey(m.routes)
 	m.sel, m.editing = 0, -1
+	m.suggestFields()
 	m.status = fmt.Sprintf("Opened %q", name)
 	if n := m.autoClose(); n > 0 {
 		m.status += fmt.Sprintf("; %d %s auto-closed (the day they were posted is over)", n, plural(n, "route", "routes"))

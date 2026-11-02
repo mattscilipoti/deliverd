@@ -202,7 +202,7 @@ func TestPostedIsAFormFieldJustAfterDeliveries(t *testing.T) {
 	if fPosted != fDeliveries+1 {
 		t.Fatalf("Posted is field %d, Deliveries %d", fPosted, fDeliveries)
 	}
-	if fieldLabels[fPosted] != "Posted" || fPosted < fieldRequired {
+	if fieldLabels[fPosted] != "Posted" || isRequired(fPosted) == false {
 		t.Errorf("Posted is optional and labelled %q", fieldLabels[fPosted])
 	}
 	m := newModel(Store{})
@@ -290,6 +290,7 @@ func TestPostedIsFilledInWhenTheFirstFieldIsLeft(t *testing.T) {
 	if m.inputs[fPosted].Value() != "" || !strings.Contains(plainText(m.formView()), "3:45pm or 11/2 3pm") {
 		t.Fatalf("before Pay is saved, Posted is blank with the formats as a hint:\n%s", plainText(m.formView()))
 	}
+	m = press(m, tea.KeyTab) // past Vendor, onto Pay
 	m = typeInto(m, "$57")
 	clock = clock.Add(3 * time.Minute)
 	m = press(m, tea.KeyEnter) // leaving Pay
@@ -514,7 +515,7 @@ func TestOpeningASetAutoClosesEarlierDaysWithoutCountingItAsAnEditAndUReopens(t 
 func TestTheFormShowsAndEditsWhenARouteClosed(t *testing.T) {
 	m := newModel(Store{})
 	m.now = func() time.Time { return posted.Add(time.Hour) }
-	if fieldLabels[fClosed] != "Closed" || fClosed != fPosted+1 || fClosed < fieldRequired {
+	if fieldLabels[fClosed] != "Closed" || fClosed != fPosted+1 || isRequired(fClosed) {
 		t.Fatalf("Closed is field %d labelled %q", fClosed, fieldLabels[fClosed])
 	}
 	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, ClosedAt: posted.Add(30 * time.Minute)}}

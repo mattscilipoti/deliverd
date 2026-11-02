@@ -34,8 +34,8 @@ func TestTheOptionalFieldsFollowTheDestinationInTheRequestedOrder(t *testing.T) 
 	if fHeaviest != fItems+1 {
 		t.Error("Heaviest lb belongs just after the item count")
 	}
-	if fieldRequired != fDeliveries+1 {
-		t.Error("only pay, miles, time and deliveries are required")
+	if isRequired(fVendor) || !isRequired(fPay) || !isRequired(fDeliveries) || isRequired(fFit) {
+		t.Error("only pay, miles, time, deliveries (and Posted) are required")
 	}
 	for i, l := range fieldLabels {
 		if l == "" {
@@ -897,11 +897,26 @@ func TestANewFormStartsWithTheLastRoutesOriginAndVendorAndTypingReplacesThem(t *
 	}
 }
 
-func TestVendorComesBeforeOriginAndDestination(t *testing.T) {
-	if fVendor != fPickups+1 || fOrigin != fVendor+1 || fDestination != fOrigin+1 {
-		t.Errorf("Vendor %d, Origin %d, Destination %d", fVendor, fOrigin, fDestination)
+func TestVendorIsFirstInTheFormAndANewFormStartsOnIt(t *testing.T) {
+	if fVendor != 0 || fPay != 1 {
+		t.Errorf("Vendor %d, Pay %d", fVendor, fPay)
 	}
 	if fieldLabels[fVendor] != "Vendor" || !strings.Contains(fieldHints[fVendor], "Walmart") || !strings.Contains(fieldHints[fOrigin], "city") {
 		t.Errorf("labels and hints follow the fields: %q %q", fieldLabels[fVendor], fieldHints[fVendor])
+	}
+	m := newModel(Store{})
+	if m.focus != fVendor {
+		t.Errorf("a new form starts on %d, not Vendor", m.focus)
+	}
+	m = typeInto(m, "CVS")
+	m = press(m, tea.KeyTab)
+	m = typeInto(m, "40")
+	if m.inputs[fPay].Value() != "40" || m.inputs[fVendor].Value() != "CVS" || m.focus != fPay {
+		t.Errorf("Vendor then Pay: vendor %q, pay %q, focus %d", m.inputs[fVendor].Value(), m.inputs[fPay].Value(), m.focus)
+	}
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.submit()
+	if m.focus != fVendor {
+		t.Errorf("after adding, the form starts on Vendor again: %d", m.focus)
 	}
 }

@@ -22,6 +22,7 @@ func (m *model) paste() {
 	}
 	m.routes = append(m.routes, m.clipboard...)
 	m.autoClose() // a route posted on an earlier day closes at once
+	m.suggestFields()
 	m.follow(len(m.routes) - 1)
 	m.status = fmt.Sprintf("Pasted %d %s (P pastes again)", len(m.clipboard), plural(len(m.clipboard), "route", "routes"))
 }

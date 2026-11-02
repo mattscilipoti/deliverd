@@ -29,9 +29,10 @@ var (
 	checkStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true) // gold: too much money, so check it
 )
 
-// Form field positions. The first fieldRequired fields must be filled in.
+// Form field positions. Vendor is first, and a new form starts on it.
 const (
-	fPay = iota
+	fVendor = iota
+	fPay
 	fMiles
 	fDuration
 	fDeliveries
@@ -39,7 +40,6 @@ const (
 	fClosed
 	fFit
 	fPickups
-	fVendor
 	fOrigin
 	fDestination
 	fItems
@@ -51,7 +51,9 @@ const (
 	numFields
 )
 
-const fieldRequired = fDeliveries + 1
+// isRequired says whether field i must be filled in: pay, miles, time and deliveries, and Posted
+// (which fills itself in).
+func isRequired(i int) bool { return i >= fPay && i <= fDeliveries || i == fPosted }
 
 // InfoMark (🛈, circled information source) starts a message that is for your information rather
 // than a report on what you just did: the empty-table hint, the home lookup, travel lookups, where
@@ -86,7 +88,7 @@ func (m *model) setPrompts() {
 	for i := range m.inputs {
 		label, mark := fieldLabels[i], ""
 		used := runewidth.StringWidth(label)
-		if i < fieldRequired || i == fPosted {
+		if isRequired(i) {
 			mark = dimStyle.Render(RequiredMark)
 			used += runewidth.StringWidth(RequiredMark)
 		}
@@ -99,13 +101,14 @@ func (m *model) setPrompts() {
 }
 
 var fieldLabels = [numFields]string{
-	"Pay $", "Miles", "Time", "Deliveries", "Posted", "Closed", "Fit", "Multi-pickup", "Vendor", "Origin", "Destination",
+	"Vendor", "Pay $", "Miles", "Time", "Deliveries", "Posted", "Closed", "Fit", "Multi-pickup", "Origin", "Destination",
 	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel time",
 }
 
 var fieldHints = [numFields]string{
+	"Walmart, CVS, Omaha Steaks (optional)",
 	"", "", "1h:30m, 5 39 or 90m", "", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "easy, tight or no (optional)", "y or n (optional)",
-	"Walmart, CVS, Omaha Steaks (optional)", "city, state (optional)", "city, state (optional)",
+	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
 	"longest side, inches (optional)", "getting there (optional)", "1h:30m, 5 39 or 90m (optional)",
 }
@@ -129,7 +132,9 @@ type model struct {
 	// The origin and vendor of the last route added, which a new form starts with: several in a row
 	// are often from one vendor. prefilled marks a field still holding that, which typing replaces.
 	lastOrigin, lastVendor string
-	clipboard              []Route // routes copied or cut, for pasting here or into another set
+	savedVendors           []string // the vendors in the saved sets, for suggesting
+	savedPlaces            []string // and the origins and destinations
+	clipboard              []Route  // routes copied or cut, for pasting here or into another set
 	prefilled              [numFields]bool
 	routes                 []Route
 	sort                   SortKey
@@ -228,8 +233,14 @@ func newModel(store Store) model {
 		m.inputs[i] = t
 	}
 	m.setPrompts()
+	for _, f := range []int{fVendor, fOrigin, fDestination, fFit} {
+		m.inputs[f].ShowSuggestions = true
+	}
 	m.inputs[fFit].SetValue(DefaultFit)
-	m.inputs[fPay].Focus()
+	m.prefilled[fFit] = true
+	m.focus = fVendor
+	m.inputs[fVendor].Focus()
+	m.loadSuggestions()
 	return m
 }
 
@@ -288,13 +299,14 @@ func (m *model) clearForm() {
 	m.editing = -1
 	m.prefilled = [numFields]bool{}
 	m.inputs[fFit].SetValue(DefaultFit)
+	m.prefilled[fFit] = DefaultFit != "" // typing replaces it
 	for field, v := range map[int]string{fOrigin: m.lastOrigin, fVendor: m.lastVendor} {
 		if v != "" {
 			m.inputs[field].SetValue(v)
 			m.prefilled[field] = true
 		}
 	}
-	m.setFocus(fPay)
+	m.setFocus(fVendor)
 }
 
 // parseForm builds a Route from the inputs, reporting the first bad field.
@@ -451,6 +463,7 @@ func (m *model) submit() {
 	}
 	m.autoClose() // a route posted on an earlier day closes at once
 	m.clearForm()
+	m.suggestFields()
 	m.sel = 0
 }
 
@@ -634,6 +647,9 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case "tab", "down":
+		if key.String() == "tab" && m.acceptSuggestion() {
+			return m, nil
+		}
 		return m, m.setFocus(m.focus + 1)
 	case "shift+tab", "up":
 		return m, m.setFocus(m.focus - 1)
@@ -642,7 +658,7 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter":
 		// The required fields come first; past them Enter adds the route.
-		if m.focus < fieldRequired-1 {
+		if m.focus < fDeliveries {
 			return m, m.setFocus(m.focus + 1)
 		}
 		m.submit()
@@ -1734,6 +1750,8 @@ The rest is optional and shows up as notes when you compare.
 
   Time           1h:30m, 1h30m, 1:30, 5 39 (5h39m), 90m or just 45
   Posted         when it was added (filled in with the time when you leave Pay; blank is also now); type 1:45pm or 11/1 9am to change it
+  Vendor         optional; first, and where a new form starts. Vendor, Origin, Destination and Fit show
+                 gray suggestions as you type (from your saved sets; easy, tight, no); Tab takes one
   Fit            easy, tight or no / does not fit (e / t / n); starts as easy, clear for unknown
   Multi-pickup   y or n
   Items          how many (optional); Heaviest lb comes next, flagged heavy from 50 lb

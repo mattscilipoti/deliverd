@@ -1,0 +1,162 @@
+// Suggestions for the Vendor, Origin, Destination and Fit fields: the vendors and places in every
+// saved set, most used first, and the three fits, offered as grayed text after what you have typed.
+// Tab takes the suggestion; with none showing it moves on.
+
+package main
+
+import (
+	"io/fs"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// savedRoutes loads every route in every saved set (all folders).
+func (s Store) savedRoutes() []Route {
+	if s.Dir == "" {
+		return nil
+	}
+	var names []string
+	filepath.WalkDir(s.Dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if strings.HasPrefix(d.Name(), ".") && path != s.Dir {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.IsDir() && strings.HasSuffix(d.Name(), storeExt) {
+			if rel, err := filepath.Rel(s.Dir, path); err == nil {
+				names = append(names, filepath.ToSlash(strings.TrimSuffix(rel, storeExt)))
+			}
+		}
+		return nil
+	})
+	var all []Route
+	for _, name := range names {
+		if routes, err := s.Load(name); err == nil {
+			all = append(all, routes...)
+		}
+	}
+	return all
+}
+
+// Vendors lists the vendors named in the saved sets, the most used first and then alphabetically.
+// Two spellings that differ only in case are one vendor, shown as most often typed.
+func (s Store) Vendors() []string { return vendorsOf(s.savedRoutes()) }
+
+// Places lists the origins and destinations in the saved sets, together, most used first.
+func (s Store) Places() []string { return placesOf(s.savedRoutes()) }
+
+func vendorsOf(routes []Route) []string {
+	var all []string
+	for _, r := range routes {
+		all = append(all, r.Vendor)
+	}
+	return rankVendors(all)
+}
+
+func placesOf(routes []Route) []string {
+	var all []string
+	for _, r := range routes {
+		all = append(all, r.Origin, r.Destination)
+	}
+	return rankVendors(all)
+}
+
+// rankVendors is the distinct non-blank vendors in all, most frequent first (ties alphabetical).
+func rankVendors(all []string) []string {
+	type tally struct {
+		count   int
+		spell   map[string]int
+		display string
+	}
+	byKey := map[string]*tally{}
+	for _, v := range all {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		key := strings.ToLower(v)
+		t := byKey[key]
+		if t == nil {
+			t = &tally{spell: map[string]int{}}
+			byKey[key] = t
+		}
+		t.count++
+		t.spell[v]++
+		if t.display == "" || t.spell[v] > t.spell[t.display] {
+			t.display = v
+		}
+	}
+	out := make([]string, 0, len(byKey))
+	for _, t := range byKey {
+		out = append(out, t.display)
+	}
+	sort.Slice(out, func(a, b int) bool {
+		ca, cb := byKey[strings.ToLower(out[a])].count, byKey[strings.ToLower(out[b])].count
+		if ca != cb {
+			return ca > cb
+		}
+		return strings.ToLower(out[a]) < strings.ToLower(out[b])
+	})
+	return out
+}
+
+// fitSuggestions are the fits the Fit field offers.
+var fitSuggestions = []string{"easy", "tight", "no"}
+
+// loadSuggestions reads the vendors and places of the saved sets, for the fields to suggest.
+func (m *model) loadSuggestions() {
+	saved := m.store.savedRoutes()
+	m.savedVendors, m.savedPlaces = vendorsOf(saved), placesOf(saved)
+	m.suggestFields()
+}
+
+// suggestFields gives the fields their suggestions: the saved vendors and places plus those of the
+// routes on screen and on the clipboard (not saved yet), so a value typed once is offered next time.
+func (m *model) suggestFields() {
+	routes := append(append([]Route(nil), m.routes...), m.clipboard...)
+	var vendors, places []string
+	for _, r := range routes {
+		vendors = append(vendors, r.Vendor)
+		places = append(places, r.Origin, r.Destination)
+	}
+	m.inputs[fVendor].SetSuggestions(mergeDistinct(m.savedVendors, vendors))
+	places = mergeDistinct(m.savedPlaces, places)
+	m.inputs[fOrigin].SetSuggestions(places)
+	m.inputs[fDestination].SetSuggestions(places)
+	m.inputs[fFit].SetSuggestions(fitSuggestions)
+}
+
+// mergeDistinct is a followed by the values in b that a doesn't have (ignoring case and blanks).
+func mergeDistinct(a, b []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range append(append([]string(nil), a...), b...) {
+		if v = strings.TrimSpace(v); v != "" && !seen[strings.ToLower(v)] {
+			seen[strings.ToLower(v)] = true
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// acceptSuggestion takes the suggestion showing in the focused field, if there is one.
+func (m *model) acceptSuggestion() bool {
+	switch m.focus {
+	case fVendor, fOrigin, fDestination, fFit:
+	default:
+		return false
+	}
+	in := &m.inputs[m.focus]
+	s := in.CurrentSuggestion()
+	if s == "" || s == in.Value() {
+		return false
+	}
+	in.SetValue(s)
+	in.CursorEnd()
+	return true
+}

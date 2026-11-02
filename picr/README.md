@@ -46,16 +46,16 @@ A closed route:
 
 | Field | Notes |
 |---|---|
+| Vendor | optional; the first field, and where a new form starts (Tab goes on to Pay). Who the goods are from or for, like `Walmart`, `CVS` or `Omaha Steaks`. As you type, the vendors in all your saved sets (and routes added this session) are suggested in gray, most used first; **Tab** takes the suggestion, and Tab again moves on. Free text, kept with the route |
 | Pay | USD: `45`, `$45.50` |
 | Miles | decimal |
 | Time | `1h:30m`, `1h30m`, `1:30`, `5 39` (5h39m), `90m` or `45` (minutes) |
 | Deliveries | whole number, 1 or more |
 | Posted | optional; when the route was added, shown as `2026-11-02 2:10pm`. In a new form it starts blank with the formats as a hint, and is filled in with the time when you leave the first field (Pay); blank at the end also means now. To change it type a time (`1:45pm`, on today's date) or a date and time (`11/1 9am`) |
 | Closed | optional; when the route was closed, same formats as Posted (a time alone is on the Posted date); blank means open, and clearing it on a closed route reopens it for good. **Ctrl+X** fills it with now, adds or updates the route and saves the set (in command mode it closes the highlighted route now and saves) |
-| Fit | optional: `easy`, `tight` or `no` (does not fit), or just `e` / `t` / `n`. A new route starts as `easy`; clear it to leave the fit unknown |
+| Fit | optional: `easy`, `tight` or `no` (does not fit), or just `e` / `t` / `n`. A new route starts as `easy`; the first key you type replaces it (`t` suggests `tight`, `n` suggests `no`, Tab takes it), and clearing the field leaves the fit unknown. A tight fit and one that does not fit are alerts |
 | Multi-pickup | optional: `y` or `n` |
-| Vendor | optional; who the goods are from or for, like `Walmart`, `CVS` or `Omaha Steaks`. Free text, kept with the route |
-| Origin, Destination | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so |
+| Origin, Destination | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so. As you type, places from your saved sets are suggested in gray, most used first, the origins and destinations together (a place you went to is offered as a place to start from); Tab takes the suggestion |
 | Origin and Vendor, carried over | a new form starts with the origin and vendor of the route you added last, since several in a row often come from one vendor. The first key you type in either field replaces the carried-over value; Backspace or the arrow keys edit it instead. `N` (a new session) starts clean |
 | Items | optional; how many items there are (more than the deliveries if some stops have several) |
 | Heaviest lb | optional; flagged as heavy from 50 lb |
