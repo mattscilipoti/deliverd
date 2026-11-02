@@ -20,7 +20,7 @@ func TestTheOptionalFieldsFollowTheDestinationInTheRequestedOrder(t *testing.T) 
 		field int
 		label string
 	}{
-		{fDestination, "Destination"}, {fVendor, "Vendor"}, {fItems, "Items"}, {fHeaviest, "Heaviest lb"}, {fTotalLb, "Total lb"},
+		{fDestination, "Destination"}, {fItems, "Items"}, {fHeaviest, "Heaviest lb"}, {fTotalLb, "Total lb"},
 		{fMaxDim, "Max dim in"}, {fTravelMiles, "Travel mi"}, {fTravelTime, "Travel time"},
 	}
 	for i, o := range order {
@@ -742,7 +742,7 @@ func TestGoldKeepsItsPlaceWhileRedGoesFirst(t *testing.T) {
 	}
 }
 
-func TestGoldIsADifferentColourFromYellowRedAndTheOrangeFitLetter(t *testing.T) {
+func TestGoldIsADifferentColourFromYellowRedAnd(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
@@ -751,7 +751,7 @@ func TestGoldIsADifferentColourFromYellowRedAndTheOrangeFitLetter(t *testing.T) 
 		t.Errorf("the pay-far-above colour should be gold (178): %q", gold)
 	}
 	for name, other := range map[string]string{
-		"yellow": LevelReview.style().Render("x"), "red": LevelBad.style().Render("x"), "the orange N": fitNoStyle.Render("x"),
+		"yellow": LevelReview.style().Render("x"), "red": LevelBad.style().Render("x"),
 	} {
 		if gold == other {
 			t.Errorf("gold must differ from %s", name)
@@ -807,7 +807,7 @@ func TestTheNetPerHourCellHasTheColourOfTheMoneySymbolForBothAlerts(t *testing.T
 		if ok && !strings.Contains(rows[p], want) {
 			t.Errorf("row %d: the Net/hr cell should be drawn %q like its alert: %q", p+1, want, rows[p])
 		}
-		if !ok && (strings.Contains(rows[p], LevelReview.style().Render(cellText)) || strings.Contains(rows[p], LevelBad.style().Render(cellText)) || strings.Contains(rows[p], LevelCheck.style().Render(cellText))) {
+		if !ok && r.Fit != FitNo && (strings.Contains(rows[p], LevelReview.style().Render(cellText)) || strings.Contains(rows[p], LevelBad.style().Render(cellText)) || strings.Contains(rows[p], LevelCheck.style().Render(cellText))) {
 			t.Errorf("row %d has no money alert, so its Net/hr cell should be plain: %q", p+1, rows[p])
 		}
 		if ok {
@@ -854,5 +854,54 @@ func TestVendorIsSavedWithTheRoute(t *testing.T) {
 	m.submit()
 	if m.routes[1].Vendor != "" {
 		t.Errorf("vendor is optional: %+v", m.routes[1])
+	}
+}
+
+func TestANewFormStartsWithTheLastRoutesOriginAndVendorAndTypingReplacesThem(t *testing.T) {
+	m := newModel(Store{})
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie", Vendor: "Walmart"})
+	m.submit()
+	if m.inputs[fOrigin].Value() != "Bowie, MD" || m.inputs[fVendor].Value() != "Walmart" {
+		t.Fatalf("the new form has origin %q, vendor %q", m.inputs[fOrigin].Value(), m.inputs[fVendor].Value())
+	}
+	if m.inputs[fPay].Value() != "" || m.inputs[fDestination].Value() != "" {
+		t.Error("only the origin and vendor carry over")
+	}
+	// Typing in a started field replaces it; the other keeps its value.
+	m.focus = fVendor
+	m.inputs[fVendor].Focus()
+	m = typeInto(m, "CVS")
+	if got := m.inputs[fVendor].Value(); got != "CVS" {
+		t.Errorf("typed over the vendor: %q", got)
+	}
+	if got := m.inputs[fOrigin].Value(); got != "Bowie, MD" {
+		t.Errorf("the origin is untouched: %q", got)
+	}
+	m = typeInto(m, "x") // now an ordinary field
+	if got := m.inputs[fVendor].Value(); got != "CVSx" {
+		t.Errorf("only the first key replaces: %q", got)
+	}
+	// Backspace edits the started value instead of replacing it.
+	m.focus = fOrigin
+	m.inputs[fVendor].Blur()
+	m.inputs[fOrigin].Focus()
+	m = press(m, tea.KeyBackspace)
+	if got := m.inputs[fOrigin].Value(); got != "Bowie, M" {
+		t.Errorf("backspace edits: %q", got)
+	}
+	// Editing a route, and a new session, start from what is there.
+	m.loadForm(Route{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, Origin: "Largo"})
+	m = typeInto(m, "z")
+	if got := m.inputs[fOrigin].Value(); got != "Largoz" {
+		t.Errorf("editing keeps the route's own origin: %q", got)
+	}
+}
+
+func TestVendorComesBeforeOriginAndDestination(t *testing.T) {
+	if fVendor != fPickups+1 || fOrigin != fVendor+1 || fDestination != fOrigin+1 {
+		t.Errorf("Vendor %d, Origin %d, Destination %d", fVendor, fOrigin, fDestination)
+	}
+	if fieldLabels[fVendor] != "Vendor" || !strings.Contains(fieldHints[fVendor], "Walmart") || !strings.Contains(fieldHints[fOrigin], "city") {
+		t.Errorf("labels and hints follow the fields: %q %q", fieldLabels[fVendor], fieldHints[fVendor])
 	}
 }

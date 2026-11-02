@@ -54,8 +54,9 @@ A closed route:
 | Closed | optional; when the route was closed, same formats as Posted (a time alone is on the Posted date); blank means open, and clearing it on a closed route reopens it for good. **Ctrl+X** fills it with now, adds or updates the route and saves the set (in command mode it closes the highlighted route now and saves) |
 | Fit | optional: `easy`, `tight` or `no` (does not fit), or just `e` / `t` / `n`. A new route starts as `easy`; clear it to leave the fit unknown |
 | Multi-pickup | optional: `y` or `n` |
-| Origin, Destination | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so |
 | Vendor | optional; who the goods are from or for, like `Walmart`, `CVS` or `Omaha Steaks`. Free text, kept with the route |
+| Origin, Destination | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so |
+| Origin and Vendor, carried over | a new form starts with the origin and vendor of the route you added last, since several in a row often come from one vendor. The first key you type in either field replaces the carried-over value; Backspace or the arrow keys edit it instead. `N` (a new session) starts clean |
 | Items | optional; how many items there are (more than the deliveries if some stops have several) |
 | Heaviest lb | optional; flagged as heavy from 50 lb |
 | Total lb | optional; the weight of everything |
@@ -66,7 +67,7 @@ The form is two columns of seven fields, filled down the first and then down the
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, net pay, pay, posted (newest first), miles, time, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `y` / `X` / `P` copy, cut and paste a route (see below), `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, net pay, pay, posted (newest first), miles, time, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
 
@@ -91,6 +92,12 @@ Defaults, as of 2026-10-31:
 The sources, the arithmetic, what is still unverified and how to refresh each number are in [COSTS.md](COSTS.md). The costs screen (`g`) shows the same sources.
 
 The gas price and IRS rate change, so update them on the costs screen. picr fetches only the gas price itself (from the EIA, see below); the IRS rate is yours to check. A settings file saved before the estimate basis existed is switched to the estimate with the default wear the first time it loads.
+
+## Copy, cut and paste
+
+`y` copies the highlighted route to a clipboard, `X` cuts it (copies it, then deletes it), and `P` pastes a copy of the clipboard's route into the open set, highlighting it. The clipboard is kept in memory while picr runs, through opening other sets, and pasting again makes another copy (they get `#1`, `#2` in the Route column). A pasted route keeps everything, including its posted and closed times; one posted on an earlier day is auto-closed as usual.
+
+To move a route to another set: highlight it, `X`, `w` to save the cut, `o` to open the other set, `P`, `w`. Quitting with a route only on the clipboard loses it, so paste before you quit. In the all-sets view `y` works, so you can copy a route out of any set, but cut and paste are read-only there. To repeat a route (several from one vendor), copy it, paste, and `e` edit the copy.
 
 ## The Route column
 
@@ -146,7 +153,7 @@ The typical values ignore the odd routes; the **outside the norm** alert (`⇅`,
 
 Two columns sit side by side between Route and Net/hr, each only as wide as it needs to be (and gone when empty):
 
-- **`F⇶`**: the fit as a letter, a green `E` (easy), a yellow `T` (tight) or an orange `N` (does not fit; those routes always rank last), then `⇶` (three right arrows, `MultiPickupMark` in `tui.go`) for a multi-pickup route.
+- **`⇶`**: three right arrows (`MultiPickupMark` in `tui.go`) for a multi-pickup route. There is no fit column: a tight fit or one that does not fit is an alert (`⊟`, `⊘`), and an easy or unknown fit shows nothing.
 - **`⚠`**: the alerts below.
 
 ## Alerts
@@ -167,6 +174,8 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 | `⇢` | travel eats the pay | the travel leaves less than 70% (`TravelWarnKept`) of the route's hourly pay or pay per mile: yellow under 70%, **red under 50%** (`TravelBadKept`). A 60-minute route with 40 minutes of travel keeps 60% |
 | `☍` (red) | details that cannot be true | the heaviest item is more than the total weight. It is the same barbell as the heavy flag but always red, since something has to change; a row can show both |
 | `↻` | origin and destination are the same | `Sterling, VA` and `Sterling Virginia` count as the same place |
+| `⊟` | tight fit | the fit is `tight` (yellow) |
+| `⊘` | does not fit | the fit is `no` (**red**); the route ranks below every other, closed or not |
 | `?` | missing info | a top-3 route has no fit or no heaviest item |
 | `∅` | missing required info | a required field has no value: today only Posted, for a route saved before it was kept (yellow) |
 
@@ -188,7 +197,7 @@ Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is ins
 
 ## Notes
 
-- A route marked `no` (does not fit) is shown in red and always ranks last, whatever it pays.
+- A route marked `no` (does not fit) is shown in red with the `⊘` alert and always ranks last, below the closed routes, whatever it pays.
 - Ranking by miles, duration or deliveries puts the fewest or shortest first, and has no tie rule.
 - If two routes are within $0.25 of each other on the value you rank by ($/hr, $/mile, $/delivery, total pay, net pay or net $/hr; not miles, duration or deliveries), the shorter one ranks first and both get a `*` in the `#` column. The threshold is `TieTolerance` in `route.go`.
 - Apart from that, the ranking uses only the numbers. Fit, pickups and weight are shown beside each route, not scored, so a high-paying tight route still ranks first; read the notes column.

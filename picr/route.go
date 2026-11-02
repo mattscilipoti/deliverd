@@ -44,20 +44,6 @@ var ManyDeliveries = 8
 // Many reports a delivery count over ManyDeliveries.
 func (r Route) Many() bool { return r.Deliveries > ManyDeliveries }
 
-// Letter is the fit column's letter: E easy, T tight, N does not fit, or a
-// space when it isn't known.
-func (f Fit) Letter() string {
-	switch f {
-	case FitEasy:
-		return "E"
-	case FitTight:
-		return "T"
-	case FitNo:
-		return "N"
-	}
-	return " "
-}
-
 // HeavyLb is the heaviest-item weight from which a route is flagged as heavy.
 const HeavyLb = 50
 
@@ -451,6 +437,18 @@ var TieTolerance = 0.25
 // Ranked returns indexes into routes that pass f, best first by k. Routes
 // whose values are within TieTolerance are ordered shortest time first, and
 // routes that don't fit the vehicle come last. Ties keep entry order.
+// rankTier is which group a route is ranked in: the open ones first, then the closed, then the
+// ones that do not fit (closed or not), which are never worth taking.
+func rankTier(r Route) int {
+	switch {
+	case r.Fit == FitNo:
+		return 2
+	case r.Closed():
+		return 1
+	}
+	return 0
+}
+
 func Ranked(routes []Route, k SortKey, f Filter, s Settings) []int {
 	var idx []int
 	for i, r := range routes {
@@ -469,9 +467,6 @@ func Ranked(routes []Route, k SortKey, f Filter, s Settings) []int {
 		idx = kept
 	}
 	better := func(a, b Route) bool {
-		if (a.Fit == FitNo) != (b.Fit == FitNo) {
-			return b.Fit == FitNo
-		}
 		va, vb := k.value(a, s), k.value(b, s)
 		if !k.money() {
 			return va > vb
@@ -487,8 +482,8 @@ func Ranked(routes []Route, k SortKey, f Filter, s Settings) []int {
 			idx[j], idx[j-1] = idx[j-1], idx[j]
 		}
 	}
-	// Routes that are gone sink to the bottom, each group keeping its order.
-	sort.SliceStable(idx, func(a, b int) bool { return !routes[idx[a]].Closed() && routes[idx[b]].Closed() })
+	// Closed routes sink to the bottom, and below them the ones that do not fit; each group keeps its order.
+	sort.SliceStable(idx, func(a, b int) bool { return rankTier(routes[idx[a]]) < rankTier(routes[idx[b]]) })
 	return idx
 }
 
@@ -503,7 +498,7 @@ func TiebreakAffected(routes []Route, order []int, k SortKey, s Settings) map[in
 	for p, i := range order {
 		for _, j := range order[p+1:] {
 			a, b := routes[i], routes[j]
-			if (a.Fit == FitNo) != (b.Fit == FitNo) {
+			if rankTier(a) != rankTier(b) {
 				continue
 			}
 			va, vb := k.value(a, s), k.value(b, s)

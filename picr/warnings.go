@@ -75,6 +75,8 @@ const (
 	AlertLoop                          // origin and destination are the same place
 	AlertMissing                       // a top route with no fit or heaviest item
 	AlertRequired                      // a required field has no value (the posted time)
+	AlertTight                         // the fit is marked tight
+	AlertNoFit                         // the fit is marked no: it does not fit in the car
 	numAlertKinds
 )
 
@@ -86,12 +88,12 @@ const FitMark = "☈"
 // colour: the two weight alerts are both the barbell, and the two money alerts are both a $
 // (yellow or red for low net pay, gold for pay far above the others).
 func (k AlertKind) Symbol() string {
-	return [...]string{HeavyMark, "⧉", "↯", "$", "⧖", "⋮", FitMark, "$", "⇅", "⇢", HeavyMark, "↻", "?", "∅"}[k]
+	return [...]string{HeavyMark, "⧉", "↯", "$", "⧖", "⋮", FitMark, "$", "⇅", "⇢", HeavyMark, "↻", "?", "∅", "⊟", "⊘"}[k]
 }
 
 func (k AlertKind) String() string {
 	return [...]string{"heavy item", "possible duplicate", "implausible speed", "low net pay", "too few minutes per delivery", "many deliveries",
-		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "origin and destination are the same", "missing info on a top route", "missing required info"}[k]
+		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "origin and destination are the same", "missing info on a top route", "missing required info", "tight fit", "does not fit"}[k]
 }
 
 // An AlertLevel is how an alert is drawn. Every alert is yellow (worth a look)
@@ -117,6 +119,8 @@ func LevelFor(k AlertKind, r Route, s Settings) AlertLevel {
 		return LevelBad
 	case k == AlertTravel && r.TravelKept() < TravelBadKept:
 		return LevelBad
+	case k == AlertNoFit:
+		return LevelBad // it will not go in the car
 	case k == AlertInconsistent:
 		return LevelBad // the numbers cannot all be true, so something has to change
 	case k == AlertOutlier:
@@ -352,6 +356,12 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 
 	for p, i := range order {
 		r := routes[i]
+		switch r.Fit {
+		case FitTight:
+			add(AlertTight, p, "is a tight fit: it will be a squeeze.")
+		case FitNo:
+			add(AlertNoFit, p, "does not fit in the car.")
+		}
 		if r.Heavy() {
 			if r.VeryHeavy() {
 				add(AlertHeavy, p, fmt.Sprintf("has a %g lb heaviest item, over the %g lb limit.", r.HeaviestLb, RedHeavyLb))

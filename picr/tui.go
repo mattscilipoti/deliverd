@@ -26,10 +26,7 @@ var (
 	rankStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))          // gray: the net $/hr rank
 	selStyle    = lipgloss.NewStyle().Reverse(true)
 
-	fitEasyStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)   // green
-	fitTightStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Bold(true)   // yellow
-	checkStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true) // gold: too much money, so check it
-	fitNoStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("208")).Bold(true) // orange
+	checkStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true) // gold: too much money, so check it
 )
 
 // Form field positions. The first fieldRequired fields must be filled in.
@@ -42,9 +39,9 @@ const (
 	fClosed
 	fFit
 	fPickups
+	fVendor
 	fOrigin
 	fDestination
-	fVendor
 	fItems
 	fHeaviest
 	fTotalLb
@@ -102,13 +99,13 @@ func (m *model) setPrompts() {
 }
 
 var fieldLabels = [numFields]string{
-	"Pay $", "Miles", "Time", "Deliveries", "Posted", "Closed", "Fit", "Multi-pickup", "Origin", "Destination", "Vendor",
+	"Pay $", "Miles", "Time", "Deliveries", "Posted", "Closed", "Fit", "Multi-pickup", "Vendor", "Origin", "Destination",
 	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel time",
 }
 
 var fieldHints = [numFields]string{
 	"", "", "1h:30m, 5 39 or 90m", "", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "easy, tight or no (optional)", "y or n (optional)",
-	"city, state (optional)", "city, state (optional)", "Walmart, CVS, Omaha Steaks (optional)",
+	"Walmart, CVS, Omaha Steaks (optional)", "city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
 	"longest side, inches (optional)", "getting there (optional)", "1h:30m, 5 39 or 90m (optional)",
 }
@@ -129,24 +126,29 @@ const (
 )
 
 type model struct {
-	routes     []Route
-	sort       SortKey
-	filter     Filter
-	settings   Settings
-	norm       normView          // what the typical-values row shows (mean, range or off)
-	width      int               // the terminal width, once known
-	alertsAll  bool              // list every alert description under the table, not just the first few (a prototype)
-	routeMode  routeMode         // the Route column layout (a prototype)
-	now        func() time.Time  // the clock; tests replace it
-	costInputs []textinput.Model // mpg, gas $/gal, IRS $/mile, wear $/mile, home state
-	costFocus  int
-	mode       mode
-	inputs     []textinput.Model
-	focus      int
-	sel        int // selected row in ranked order
-	editing    int // index into routes of the route being edited, or -1
-	err        error
-	status     string
+	// The origin and vendor of the last route added, which a new form starts with: several in a row
+	// are often from one vendor. prefilled marks a field still holding that, which typing replaces.
+	lastOrigin, lastVendor string
+	clipboard              []Route // routes copied or cut, for pasting here or into another set
+	prefilled              [numFields]bool
+	routes                 []Route
+	sort                   SortKey
+	filter                 Filter
+	settings               Settings
+	norm                   normView          // what the typical-values row shows (mean, range or off)
+	width                  int               // the terminal width, once known
+	alertsAll              bool              // list every alert description under the table, not just the first few (a prototype)
+	routeMode              routeMode         // the Route column layout (a prototype)
+	now                    func() time.Time  // the clock; tests replace it
+	costInputs             []textinput.Model // mpg, gas $/gal, IRS $/mile, wear $/mile, home state
+	costFocus              int
+	mode                   mode
+	inputs                 []textinput.Model
+	focus                  int
+	sel                    int // selected row in ranked order
+	editing                int // index into routes of the route being edited, or -1
+	err                    error
+	status                 string
 
 	store         Store
 	setName       string // saved set currently open, or ""
@@ -284,7 +286,14 @@ func (m *model) clearForm() {
 		m.inputs[i].Reset()
 	}
 	m.editing = -1
+	m.prefilled = [numFields]bool{}
 	m.inputs[fFit].SetValue(DefaultFit)
+	for field, v := range map[int]string{fOrigin: m.lastOrigin, fVendor: m.lastVendor} {
+		if v != "" {
+			m.inputs[field].SetValue(v)
+			m.prefilled[field] = true
+		}
+	}
 	m.setFocus(fPay)
 }
 
@@ -367,6 +376,7 @@ func (m model) parseForm() (Route, error) {
 
 func (m *model) loadForm(r Route) {
 	set := func(i int, s string) { m.inputs[i].SetValue(s) }
+	m.prefilled = [numFields]bool{}
 	trim := func(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 	set(fPay, trim(r.Pay))
 	set(fMiles, trim(r.Miles))
@@ -436,6 +446,7 @@ func (m *model) submit() {
 			r.PostedAt = m.now()
 		}
 		m.routes = append(m.routes, r)
+		m.lastOrigin, m.lastVendor = r.Origin, r.Vendor
 		m.status = "added"
 	}
 	m.autoClose() // a route posted on an earlier day closes at once
@@ -636,6 +647,12 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.submit()
 		return m, nil
+	}
+	if m.prefilled[m.focus] { // typing replaces what the field was started with; any other key keeps it to edit
+		if key.Type == tea.KeyRunes {
+			m.inputs[m.focus].SetValue("")
+		}
+		m.prefilled[m.focus] = false
 	}
 	return m.updateInput(key)
 }
@@ -980,7 +997,7 @@ func (m model) costsView() string {
 func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.viewAll {
 		switch key.String() {
-		case "a", "i", "enter", "e", "d", "u", "w", "W":
+		case "a", "i", "enter", "e", "d", "u", "w", "W", "X", "P":
 			m.status = "Read-only while several sets are shown. o opens one to edit."
 			return m, nil
 		}
@@ -1017,6 +1034,22 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.status = "deleted"
 		}
+	case "y": // copy
+		if len(order) > 0 {
+			m.copyRoute(order[m.sel])
+		}
+	case "X": // cut: copy, then delete
+		if len(order) > 0 {
+			i := order[m.sel]
+			m.copyRoute(i)
+			m.routes = append(m.routes[:i], m.routes[i+1:]...)
+			if m.sel >= len(order)-1 && m.sel > 0 {
+				m.sel--
+			}
+			m.status = "Cut: " + m.status
+		}
+	case "P": // paste
+		m.paste()
 	case "O":
 		return m.showAllSets()
 	case ":":
@@ -1033,6 +1066,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "N":
 		start := func(m *model) tea.Cmd {
 			m.leaveViewAll()
+			m.lastOrigin, m.lastVendor = "", ""
 			m.routes, m.sel = nil, 0
 			m.setName, m.savedKey = "", routesKey(nil)
 			m.clearForm()
@@ -1154,12 +1188,6 @@ func notes(r Route) []note {
 			n = append(n, note{text: "closed " + FormatWhen(r.ClosedAt, r.PostedAt)})
 		}
 	}
-	if r.Fit == FitNo {
-		n = append(n, note{text: "doesn't fit"})
-	}
-	if r.Fit == FitTight {
-		n = append(n, note{text: "tight"})
-	}
 	if r.Set != "" {
 		n = append(n, note{text: "in " + r.Set})
 	}
@@ -1247,17 +1275,6 @@ func b2i(b bool) int {
 
 // routeGap is the number of spaces between the longest route and the next column.
 const routeGap = 1
-
-// fitStyle is the colour of a fit letter.
-func fitStyle(f Fit) lipgloss.Style {
-	switch f {
-	case FitEasy:
-		return fitEasyStyle
-	case FitTight:
-		return fitTightStyle
-	}
-	return fitNoStyle
-}
 
 func (m model) View() string {
 	var b strings.Builder
@@ -1428,15 +1445,14 @@ func (m model) tableIn(room int) string {
 	ws := Warnings(m.routes, order, m.settings)
 	rowKinds := RowAlerts(ws) // displayed position (from 1) to that row's alert kinds
 	// Two columns sit between Route and Net/hr, each as wide as its busiest row (and gone if empty):
-	//   fit and multi-pickup: the fit letter, then the pickup mark
+	//   multi-pickup: the pickup mark
 	//   alerts: the barbell for a heavy item, then the alert symbols
-	anyFit, anyPickup, alertW := false, false, 0
+	anyPickup, alertW := false, 0
 	for p, i := range order {
-		anyFit = anyFit || m.routes[i].Fit != FitUnknown
 		anyPickup = anyPickup || m.routes[i].MultiPickup
 		alertW = max(alertW, BadgesWidth(RowBadges(m.routes[i], rowKinds[p+1], m.settings)))
 	}
-	fpW := b2i(anyFit) + b2i(anyPickup)
+	fpW := b2i(anyPickup)
 	affected := TiebreakAffected(m.routes, order, m.sort, m.settings)
 	// Every column ranks its own top routes, best in that column first.
 	tops := make([]map[int]int, numSortKeys+1) // the last, for columns with no sort, stays nil
@@ -1509,7 +1525,7 @@ func (m model) tableIn(room int) string {
 	}
 	head := fmt.Sprintf("%s%-*s", rankHeader(len(order)), routeW, "Route") + strings.Repeat(" ", routeGap)
 	if fpW > 0 {
-		head += padRight(strings.Repeat("F", b2i(anyFit))+strings.Repeat(MultiPickupMark, b2i(anyPickup)), fpW)
+		head += padRight(strings.Repeat(MultiPickupMark, b2i(anyPickup)), fpW)
 	}
 	if alertW > 0 {
 		head += strings.Repeat(" ", b2i(fpW > 0)) + padRight(alertHeader, alertW)
@@ -1575,17 +1591,8 @@ func (m model) tableIn(room int) string {
 			}
 		}
 		route += render(strings.Repeat(" ", routeW-segmentsWidth(segs)), false)
-		// Fit and pickup: a fit letter in its colour, then the pickup mark.
+		// Pickup: the multi-pickup mark.
 		fp := ""
-		if anyFit {
-			letter := r.Fit.Letter()
-			switch {
-			case letter == " ":
-				fp += render(" ", false)
-			default:
-				fp += renderAs(fitStyle(r.Fit), letter)
-			}
-		}
 		if anyPickup {
 			if r.MultiPickup {
 				fp += render(MultiPickupMark, false)
@@ -1752,13 +1759,16 @@ fit the vehicle are red and always rank last.
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
+  y X P  copy, cut and paste a route. The clipboard is kept while you open another set, so a route
+         moves between sets: X, w, o (the other set), P, w. P again makes another copy; y also
+         works in the all-sets view
   ctrl+x close the route now and save the set (in the form it adds or updates the route first)
   s, S   change the ranking forward or back, in the order of the table's columns: net $/hr (the
          first), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
          An arrow marks the ranked column: ▼ biggest first, ▲ smallest first
          (miles, time and deliveries put the fewest or shortest first)
   Two columns sit side by side between Route and Net/hr, each only as wide as it needs:
-    F⇶  the fit letter (E T N) and ⇶ for a multi-pickup route
+    ⇶   a multi-pickup route
     ⚠   ☍ for a heavy item, then a symbol for each thing to review (yellow, red when it is wrong
       or over a limit: net pay under ` + fmt.Sprintf("$%.0f", NetPerHourBad) + `/hr, a heaviest item over 100 lb, travel leaving under half the pay);
       every symbol has a line below
@@ -1775,6 +1785,7 @@ Esc switches to command mode (a or Enter goes back to the form):
     ⋮ many deliveries (over ` + fmt.Sprint(ManyDeliveries) + `)    ⇢ travel leaves under ` + fmt.Sprintf("%.0f%%", TravelWarnKept*100) + ` of the pay (red under ` + fmt.Sprintf("%.0f%%", TravelBadKept*100) + `)
     ↻ origin and destination are the same     ? a top route with no fit or heaviest item
     ∅ missing required info (a route with no posted time)
+    ⊟ (yellow) a tight fit      ⊘ (red) does not fit: it ranks below every other route, even the closed
   A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-unseenWidth) + ` and a ⁺ and digit: how many
   alerts are left out (see them all below). Red alerts come first, so one is always shown
   ↑ ↓    move the highlight; the form at the top shows that route's details
@@ -1798,7 +1809,7 @@ Esc switches to command mode (a or Enter goes back to the form):
   Del    turns yellow over ` + fmt.Sprint(ManyDeliveries) + ` deliveries
   ¹ ² ³  a gray superscript after a value ranks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes in that column
          (fewest or shortest for miles, time, deliveries), whatever the ranking
-         is. A route that doesn't fit is never ranked.
+         is. A route that does not fit is never ranked.
   r      switch the Route column between the origin as initials (S,VA→FortGeorgeG.Meade)
          and both places in full without spaces (Sterling,VA→FortGeorgeG.Meade).
          Your home state (the g screen) is left out; any other state is two letters

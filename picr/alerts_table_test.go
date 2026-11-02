@@ -359,7 +359,7 @@ func TestFootersFitAnEightyColumnTerminalAndMentionThePalette(t *testing.T) {
 	}
 }
 
-func TestFitPickupAndAlertColumnsSitSideBySideBetweenRouteAndNetHr(t *testing.T) {
+func TestPickupAndAlertColumnsSitSideBySideBetweenRouteAndNetHr(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = DefaultSettings()
 	r1 := clean(dup(40, 12.3, 70*time.Minute, 3))
@@ -367,7 +367,7 @@ func TestFitPickupAndAlertColumnsSitSideBySideBetweenRouteAndNetHr(t *testing.T)
 	r2.MultiPickup = true
 	m.routes = []Route{r1, r2}
 	h := tableLines(m.table())[2]
-	order := []string{"Route", "F" + MultiPickupMark, alertHeader, "Net/hr"}
+	order := []string{"Route", MultiPickupMark, alertHeader, "Net/hr"}
 	last := -1
 	for _, c := range order {
 		i := strings.Index(h, c)
@@ -377,12 +377,12 @@ func TestFitPickupAndAlertColumnsSitSideBySideBetweenRouteAndNetHr(t *testing.T)
 		last = i
 	}
 	// Side by side: exactly one space between the two columns.
-	if !strings.Contains(h, "F"+MultiPickupMark+" "+alertHeader) {
+	if !strings.Contains(h, MultiPickupMark+" "+alertHeader) {
 		t.Errorf("the two columns should be one space apart: %q", h)
 	}
 }
 
-func TestFitAndPickupColumnGrowsAndShrinks(t *testing.T) {
+func TestPickupColumnGrowsAndShrinksAndThereIsNoFitColumn(t *testing.T) {
 	header := func(routes []Route) string {
 		m := newModel(Store{})
 		m.settings = Settings{}
@@ -398,24 +398,20 @@ func TestFitAndPickupColumnGrowsAndShrinks(t *testing.T) {
 	cases := []struct {
 		name   string
 		routes []Route
-		f, p   bool
+		p      bool
 	}{
-		{"neither", []Route{bare()}, false, false},
-		{"fit only", []Route{withFit, bare()}, true, false},
-		{"pickup only", []Route{withPickup, bare()}, false, true},
-		{"both", []Route{both, bare()}, true, true},
+		{"neither", []Route{bare()}, false},
+		{"fit only", []Route{withFit, bare()}, false},
+		{"pickup only", []Route{withPickup, bare()}, true},
+		{"both", []Route{both, bare()}, true},
 	}
 	for _, c := range cases {
 		h := header(c.routes)
-		if strings.Contains(h, "F") != c.f && !strings.Contains(h, "Net/hr") {
-			t.Errorf("%s: header %q", c.name, h)
-		}
-		if got := strings.Contains(strings.Replace(h, "F", "", 0), MultiPickupMark); got != c.p {
+		if got := strings.Contains(h, MultiPickupMark); got != c.p {
 			t.Errorf("%s: pickup column shown = %v, want %v: %q", c.name, got, c.p, h)
 		}
-		// The F in "F" is the only capital F in the header.
-		if got := strings.Count(h, "F"); got != b2i(c.f) {
-			t.Errorf("%s: %d F headings, want %d: %q", c.name, got, b2i(c.f), h)
+		if strings.Contains(h, "F") {
+			t.Errorf("%s: the fit column is gone, but the header has an F: %q", c.name, h)
 		}
 	}
 }
@@ -425,7 +421,7 @@ func TestHeavyJoinsTheAlertsAndIsRedOverTheLimit(t *testing.T) {
 	m.settings = Settings{}
 	light, mid, heavy := clean(dup(48, 14, 90*time.Minute, 4)), clean(dup(36, 11, 60*time.Minute, 3)), clean(dup(30, 8, 55*time.Minute, 2))
 	light.HeaviestLb, mid.HeaviestLb, heavy.HeaviestLb = 20, 60, 120
-	heavy.Fit = FitTight // not "easy", so a 120 lb item draws no fit-contradiction alert of its own
+	heavy.Fit = FitUnknown // not "easy", so a 120 lb item draws no fit-contradiction alert of its own
 	m.routes = []Route{light, mid, heavy}
 	rows := tableLines(m.table())
 	if !strings.Contains(rows[2], alertHeader) {
@@ -433,7 +429,7 @@ func TestHeavyJoinsTheAlertsAndIsRedOverTheLimit(t *testing.T) {
 	}
 	count := 0
 	for _, row := range rows[3:6] {
-		if strings.Contains(row, HeavyMark+" ") && strings.Index(row, HeavyMark+" ") < strings.Index(row, "$") {
+		if strings.Contains(row, HeavyMark) && strings.Index(row, HeavyMark) < strings.Index(row, "$") {
 			count++
 		}
 	}
@@ -837,11 +833,11 @@ func TestTheSelectedRowsAlertLinesAreSetInBold(t *testing.T) {
 	if l := pairLine(); !strings.Contains(l, boldText+"4 and #6") {
 		t.Errorf("selecting row 6 should highlight the same duplicate line: %q", l)
 	}
-	m.sel = 6 // row 7 has no alerts
+	m.sel = 7 // row 8 has no alerts
 	if bold := boldFor(); len(bold) > 0 {
 		for n, b := range bold {
 			if b {
-				t.Errorf("row 7 has no alerts, but the line about #%s is bold", n)
+				t.Errorf("row 8 has no alerts, but the line about #%s is bold", n)
 			}
 		}
 	}
@@ -895,11 +891,11 @@ func TestSelectingARowBringsItsHiddenAlertLinesIntoTheCappedList(t *testing.T) {
 			t.Errorf("selecting row 5 should show %q even though the cap hides it:\n%s", want, table)
 		}
 	}
-	if got := listed(table); got != maxWarningLines+2 {
-		t.Errorf("%d lines listed, want the first %d plus row 5's two", got, maxWarningLines)
+	if got := listed(table); got != maxWarningLines+3 {
+		t.Errorf("%d lines listed, want the first %d plus row 5's three", got, maxWarningLines)
 	}
-	// The count of the rest drops by the two now shown.
-	want := fmt.Sprintf("…and %d more to review", total-maxWarningLines-2)
+	// The count of the rest drops by the three now shown.
+	want := fmt.Sprintf("…and %d more to review", total-maxWarningLines-3)
 	if !strings.Contains(table, want) {
 		t.Errorf("the summary should say %q:\n%s", want, table)
 	}

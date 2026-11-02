@@ -420,23 +420,23 @@ func TestAlertsDemoSet(t *testing.T) {
 		"Odenton, MD > Fort Meade":                  {AlertPace, AlertMany, AlertOutlier, AlertDeviation},
 		"Rockville, MD > Frederick Fairgrounds":     {AlertOutlier, AlertMissing}, // its pay is far off, which is $'s job and not ⇅'s
 		"Hanover, MD > BWI Airport":                 {AlertHeavy, AlertFit},
-		"Pasadena, MD > Severna Park":               {AlertHeavy, AlertFit},
+		"Pasadena, MD > Severna Park":               {AlertHeavy, AlertFit, AlertTight},
 		"Sterling, VA > Dulles Airport":             {AlertDuplicate, AlertDuplicate}, // both halves of the pair
 		"Sterling, VA > Sterling Virginia":          {AlertLoop},
 		"Elkridge, MD > Hunt Valley Warehouse":      {AlertMany, AlertFit, AlertDeviation}, // 75 deliveries: a lot of stops, more than a Prius v holds, and far from the rest
 		"Frederick, MD > Gaithersburg":              {AlertSpeed, AlertLowNet, AlertDeviation},
 		"Arlington, VA > Arlington Virginia":        {AlertHeavy, AlertSpeed, AlertLowNet, AlertPace, AlertMany, AlertFit, AlertDeviation, AlertLoop},
-		"Bowie, MD > Camp Springs":                  {AlertTravel},                          // travel keeps 41% of the pay per mile: red
-		"Laurel, MD > Savage Mill":                  {AlertTravel},                          // 64%: yellow
-		"Waldorf, MD > Charlotte Hall":              {AlertLowNet, AlertDeviation},          // about $13.50 an hour: under the $14 minimum, over the $10 red line; and 2.5 hours is long
-		"Severn, MD > Glen Burnie Mall":             {AlertHeavy, AlertInconsistent},        // a 60 lb item but 40 lb in all
-		"Annapolis, MD > Wholesale Club":            {AlertHeavy, AlertFit, AlertDeviation}, // 70 items, 800 lb, a 100 in item; and 3 hours is far from the typical route
-		"Glen Burnie, MD > Annapolis Mall":          nil,                                    // the ordinary routes draw nothing
-		"Silver Spring, MD > Rockville Town Center": nil,
+		"Bowie, MD > Camp Springs":                  {AlertTravel},                                      // travel keeps 41% of the pay per mile: red
+		"Laurel, MD > Savage Mill":                  {AlertTravel},                                      // 64%: yellow
+		"Waldorf, MD > Charlotte Hall":              {AlertLowNet, AlertDeviation},                      // about $13.50 an hour: under the $14 minimum, over the $10 red line; and 2.5 hours is long
+		"Severn, MD > Glen Burnie Mall":             {AlertHeavy, AlertInconsistent},                    // a 60 lb item but 40 lb in all
+		"Annapolis, MD > Wholesale Club":            {AlertHeavy, AlertFit, AlertDeviation, AlertTight}, // 70 items, 800 lb, a 100 in item; and 3 hours is far from the typical route
+		"Glen Burnie, MD > Annapolis Mall":          nil,                                                // the ordinary routes draw nothing
+		"Silver Spring, MD > Rockville Town Center": {AlertTight},
 		"Bowie, MD > Largo Town Center":             nil,
-		"Columbia, MD > Ellicott City":              {AlertHeavy}, // 60 lb: flagged, nothing to review
-		"Laurel, MD > College Park":                 nil,
-		"Towson, MD > Baltimore Inner Harbor":       nil,
+		"Columbia, MD > Ellicott City":              {AlertHeavy, AlertTight}, // 60 lb: flagged, nothing to review
+		"Laurel, MD > College Park":                 {AlertNoFit},             // marked not to fit
+		"Towson, MD > Baltimore Inner Harbor":       {AlertTight},
 	}
 	if len(got) != len(want) {
 		t.Errorf("%d distinct demo routes, expected %d", len(got), len(want))
@@ -578,6 +578,8 @@ func TestLevelForIsYellowUnlessThereIsAReasonToBeRed(t *testing.T) {
 				want = LevelBad
 			case k == AlertInconsistent:
 				want = LevelBad // details that cannot be true
+			case k == AlertNoFit:
+				want = LevelBad // it will not go in the car
 			case k == AlertOutlier:
 				want = LevelCheck // pay that looks too good: gold
 			}

@@ -85,8 +85,8 @@ func TestSortKeysDiffer(t *testing.T) {
 }
 
 func TestFlags(t *testing.T) {
-	got := flags(Route{Fit: FitTight, MultiPickup: true, HeaviestLb: 60})
-	if got != "tight, multi-pickup, heavy 60lb" {
+	got := flags(Route{Fit: FitTight, MultiPickup: true, HeaviestLb: 60}) // the fit is an alert, not a note
+	if got != "multi-pickup, heavy 60lb" {
 		t.Errorf("flags = %q", got)
 	}
 }
@@ -1005,15 +1005,7 @@ func TestEmptyRankCellsAreNotStyled(t *testing.T) {
 	}
 }
 
-func TestFitLetters(t *testing.T) {
-	for f, want := range map[Fit]string{FitUnknown: " ", FitEasy: "E", FitTight: "T", FitNo: "N"} {
-		if got := f.Letter(); got != want {
-			t.Errorf("%v: Letter = %q, want %q", f, got, want)
-		}
-	}
-}
-
-func TestFitColumnSitsBetweenRouteAndMH(t *testing.T) {
+func TestPickupColumnSitsBetweenRouteAndTheAlertsAndThereIsNoFitLetter(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	m.routes = []Route{
@@ -1023,25 +1015,22 @@ func TestFitColumnSitsBetweenRouteAndMH(t *testing.T) {
 		{Pay: 99, Miles: 9, Duration: time.Hour, Deliveries: 1, Fit: FitNo},
 	}
 	rows := tableLines(m.table())
-	fit := rankWidth(4) + len("Route 1") + routeGap // the rank column, the Route column ("Route N" is the longest here), the gap
-	head := []rune(rows[2])
-	if head[fit] != 'F' || head[fit+1] != []rune(MultiPickupMark)[0] {
-		t.Fatalf("header = %q: want F at %d and %s at %d", rows[2], fit, MultiPickupMark, fit+1)
+	col := rankWidth(4) + len("Route 1") + routeGap // the rank column, the Route column ("Route N" is the longest here), the gap
+	if got := []rune(rows[2])[col]; got != []rune(MultiPickupMark)[0] || strings.Contains(rows[2], "F") {
+		t.Fatalf("header = %q: want %s at %d and no F", rows[2], MultiPickupMark, col)
 	}
 	// Rows are ranked: easy, tight (and multi-pickup), unknown, then does-not-fit last.
-	for i, want := range []rune{'E', 'T', ' ', 'N'} {
-		if got := []rune(rows[3+i])[fit]; got != want {
-			t.Errorf("row %d: fit letter %q, want %q: %q", i+1, got, want, rows[3+i])
-		}
-	}
 	for i, want := range []bool{false, true, false, false} {
-		if got := []rune(rows[3+i])[fit+1] == []rune(MultiPickupMark)[0]; got != want {
+		if got := []rune(rows[3+i])[col] == []rune(MultiPickupMark)[0]; got != want {
 			t.Errorf("row %d: pickup mark = %v, want %v: %q", i+1, got, want, rows[3+i])
 		}
 	}
+	if !strings.Contains(rows[6], "$99") {
+		t.Errorf("the route that does not fit ranks last: %q", rows[6])
+	}
 }
 
-func TestFitLettersKeepTheirColoursExceptWhenSelected(t *testing.T) {
+func TestTightAndNoFitAreAlertsDrawnInTheirColours(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
@@ -1052,30 +1041,17 @@ func TestFitLettersKeepTheirColoursExceptWhenSelected(t *testing.T) {
 		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Fit: FitTight},
 		{Pay: 40, Miles: 9, Duration: time.Hour, Deliveries: 1, Fit: FitNo},
 	}
-	const yellow, orange = "1;33m", "38;5;208" // colour 3 is emitted as the basic code 33
-	rows := func() (string, string) {
-		var a, b string
-		for _, l := range tableLines(m.table()) {
-			if strings.Contains(l, "Route 1") {
-				a = l
-			}
-			if strings.Contains(l, "Route 2") {
-				b = l
-			}
+	var r1, r2 string
+	for _, l := range tableLines(m.table()) {
+		if strings.Contains(l, "Route 1") {
+			r1 = l
 		}
-		return a, b
+		if strings.Contains(l, "Route 2") {
+			r2 = l
+		}
 	}
-	r1, r2 := rows()
-	if !strings.Contains(r1, yellow) || !strings.Contains(r2, orange) {
-		t.Fatalf("T should be yellow and N orange:\n%q\n%q", r1, r2)
-	}
-	m = press(m, tea.KeyEsc) // selects the first row
-	r1, r2 = rows()
-	if strings.Contains(r1, yellow) {
-		t.Errorf("the selected row's fit letter must not be coloured (reverse makes a block): %q", r1)
-	}
-	if !strings.Contains(r2, orange) {
-		t.Errorf("unselected rows keep the colour: %q", r2)
+	if !strings.Contains(r1, "\x1b[1;33m"+AlertTight.Symbol()) || !strings.Contains(r2, "\x1b[1;31m"+AlertNoFit.Symbol()) {
+		t.Fatalf("tight should be a yellow alert and does-not-fit a red one:\n%q\n%q", r1, r2)
 	}
 }
 
@@ -1382,18 +1358,19 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	m.routes = []Route{
-		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "Sterling, VA", Destination: "Fort Meade", Fit: FitEasy},
-		{Pay: 40, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "Bowie", Destination: "Largo", Fit: FitTight},
+		{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "Sterling, VA", Destination: "Fort Meade", MultiPickup: true},
+		{Pay: 40, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "Bowie", Destination: "Largo", MultiPickup: true},
 	}
 	longest := segmentsWidth(routeSegments(m.routes[0], 1, routeInitials, "MD")) // "S,VA→FortMeade"
 	fitCol := rankWidth(2) + longest + routeGap
 	rows := tableLines(m.table())
-	if got := []rune(rows[2])[fitCol]; got != 'F' {
-		t.Errorf("F should be at %d, %q: %q", fitCol, string(got), rows[2])
+	pick := []rune(MultiPickupMark)[0]
+	if got := []rune(rows[2])[fitCol]; got != pick {
+		t.Errorf("%s should be at %d, %q: %q", MultiPickupMark, fitCol, string(got), rows[2])
 	}
-	for i, want := range []rune{'E', 'T'} {
-		if got := []rune(rows[3+i])[fitCol]; got != want {
-			t.Errorf("row %d: fit letter %q at %d, want %q: %q", i+1, string(got), fitCol, string(want), rows[3+i])
+	for i := range 2 {
+		if got := []rune(rows[3+i])[fitCol]; got != pick {
+			t.Errorf("row %d: %q at %d, want %s: %q", i+1, string(got), fitCol, MultiPickupMark, rows[3+i])
 		}
 	}
 	// The longest row has exactly routeGap spaces before its fit letter.
@@ -1403,18 +1380,18 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 	}
 	// Short routes alone: the column shrinks further, but not below the "Route" header (with the
 	// typical-values row off, since its label is wider).
-	m.routes = []Route{{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "A", Destination: "B", Fit: FitEasy}}
+	m.routes = []Route{{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "A", Destination: "B", MultiPickup: true}}
 	m.norm = normOff
 	rows = tableTop(m.table())
-	if got := []rune(rows[2])[rankWidth(1)+len("Route")+routeGap]; got != 'F' {
-		t.Errorf("with short routes F should follow the Route header: %q", rows[2])
+	if got := []rune(rows[2])[rankWidth(1)+len("Route")+routeGap]; got != []rune(MultiPickupMark)[0] {
+		t.Errorf("with short routes the pickup column should follow the Route header: %q", rows[2])
 	}
 	// With the typical-values row on, its label ("median") is wider than the heading, so the
 	// Route column is at least that wide.
 	m.norm = normMedian
 	lines := tableTop(m.table())
-	if got := []rune(lines[3])[rankWidth(1)+len("median")+routeGap]; got != 'F' {
-		t.Errorf("with the row on, F should follow the label's width: %q", lines[3])
+	if got := []rune(lines[3])[rankWidth(1)+len("median")+routeGap]; got != []rune(MultiPickupMark)[0] {
+		t.Errorf("with the row on, the pickup column should follow the label's width: %q", lines[3])
 	}
 }
 
@@ -1553,5 +1530,17 @@ func TestTheVendorAfterTheDestinationNeverCrowdsItOut(t *testing.T) {
 		if last := got[len(got)-1]; !strings.HasPrefix(last.text, "·") || !last.dim || !strings.HasSuffix(last.text, " #3") {
 			t.Errorf("%v: vendor segment = %+v", rm, last)
 		}
+	}
+}
+
+func TestRoutesThatDoNotFitRankBelowTheClosedOnes(t *testing.T) {
+	open := Route{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2}
+	closed := Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, ClosedAt: time.Now()}
+	noFit := Route{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitNo}
+	noFitClosed := Route{Pay: 95, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitNo, ClosedAt: time.Now()}
+	routes := []Route{noFit, closed, noFitClosed, open}
+	got := Ranked(routes, SortPay, Filter{}, Settings{})
+	if len(got) != 4 || got[0] != 3 || got[1] != 1 || got[2] != 2 || got[3] != 0 {
+		t.Errorf("order = %v, want [3 1 2 0]: open, closed, then the two that do not fit (best pay first)", got)
 	}
 }
