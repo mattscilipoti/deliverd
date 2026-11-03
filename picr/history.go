@@ -28,6 +28,9 @@ type History struct {
 	Vendors     map[string]Seen `json:"vendors"`
 	Places      map[string]Seen `json:"places"` // origins and destinations together
 	LastCarrier string          `json:"lastCarrier,omitempty"`
+	// VendorOrigins is, for each vendor, the origin it was last picked up from: a new route for that
+	// vendor starts with it.
+	VendorOrigins map[string]Seen `json:"vendorOrigins"`
 }
 
 const historyFile = ".history.json"
@@ -38,7 +41,7 @@ var maxHistory = 500
 func (s Store) historyPath() string { return filepath.Join(s.Dir, historyFile) }
 
 func emptyHistory() History {
-	return History{Carriers: map[string]Seen{}, Vendors: map[string]Seen{}, Places: map[string]Seen{}}
+	return History{Carriers: map[string]Seen{}, Vendors: map[string]Seen{}, Places: map[string]Seen{}, VendorOrigins: map[string]Seen{}}
 }
 
 // noteUse adds one use of name to kind at time at.
@@ -59,6 +62,26 @@ func noteUse(kind map[string]Seen, name string, at time.Time) {
 	kind[key] = e
 }
 
+// noteVendorOrigin remembers that vendor was picked up from origin at time at, keeping the latest.
+func (h *History) noteVendorOrigin(vendor, origin string, at time.Time) {
+	vendor, origin = strings.TrimSpace(vendor), strings.TrimSpace(origin)
+	if vendor == "" || origin == "" {
+		return
+	}
+	key := strings.ToLower(vendor)
+	e := h.VendorOrigins[key]
+	e.Count++
+	if e.Name == "" || !at.Before(e.Last) {
+		e.Name, e.Last = origin, at
+	}
+	h.VendorOrigins[key] = e
+}
+
+// OriginFor is the origin vendor was last picked up from, or "" if it is not known.
+func (h History) OriginFor(vendor string) string {
+	return h.VendorOrigins[strings.ToLower(strings.TrimSpace(vendor))].Name
+}
+
 // Record counts the carrier, vendor and places of a route entered at time at. For an edit, old is the
 // route as it was and only what changed counts, so editing a pay does not make a vendor look busier.
 func (h *History) Record(r Route, old *Route, at time.Time) {
@@ -74,6 +97,9 @@ func (h *History) Record(r Route, old *Route, at time.Time) {
 	if old == nil || r.Destination != old.Destination {
 		noteUse(h.Places, r.Destination, at)
 	}
+	if old == nil || r.Vendor != old.Vendor || r.Origin != old.Origin {
+		h.noteVendorOrigin(r.Vendor, r.Origin, at)
+	}
 	if r.Carrier != "" && (old == nil || r.Carrier != old.Carrier) {
 		h.LastCarrier = strings.TrimSpace(r.Carrier)
 	}
@@ -82,7 +108,7 @@ func (h *History) Record(r Route, old *Route, at time.Time) {
 
 // trim keeps the newest maxHistory names of each kind.
 func (h *History) trim() {
-	for _, kind := range []map[string]Seen{h.Carriers, h.Vendors, h.Places} {
+	for _, kind := range []map[string]Seen{h.Carriers, h.Vendors, h.Places, h.VendorOrigins} {
 		if len(kind) <= maxHistory {
 			continue
 		}
@@ -138,9 +164,15 @@ func (s Store) LoadHistory() History {
 	}
 	if data, err := os.ReadFile(s.historyPath()); err == nil {
 		h := emptyHistory()
+		var probe map[string]json.RawMessage
+		json.Unmarshal(data, &probe)
 		if json.Unmarshal(data, &h) == nil {
-			if h.Carriers == nil || h.Vendors == nil || h.Places == nil {
-				h = History{Carriers: orEmpty(h.Carriers), Vendors: orEmpty(h.Vendors), Places: orEmpty(h.Places), LastCarrier: h.LastCarrier}
+			if _, has := probe["vendorOrigins"]; !has { // a file from before vendors had origins: learn them from the sets once
+				h.VendorOrigins = historyFrom(s.savedRoutes()).VendorOrigins
+				defer s.SaveHistory(h)
+			}
+			if h.Carriers == nil || h.Vendors == nil || h.Places == nil || h.VendorOrigins == nil {
+				h = History{Carriers: orEmpty(h.Carriers), Vendors: orEmpty(h.Vendors), Places: orEmpty(h.Places), VendorOrigins: orEmpty(h.VendorOrigins), LastCarrier: h.LastCarrier}
 			}
 			return h
 		}
@@ -162,7 +194,7 @@ func (s Store) SaveHistory(h History) {
 	if s.Dir == "" {
 		return
 	}
-	for _, kind := range []*map[string]Seen{&h.Carriers, &h.Vendors, &h.Places} {
+	for _, kind := range []*map[string]Seen{&h.Carriers, &h.Vendors, &h.Places, &h.VendorOrigins} {
 		cp := make(map[string]Seen, len(*kind))
 		for k, e := range *kind {
 			e.Last = e.Last.UTC()

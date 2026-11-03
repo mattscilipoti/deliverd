@@ -309,7 +309,11 @@ func (m *model) setFocus(i int) tea.Cmd {
 		m.inputs[fPosted].SetValue(whenInput(m.now()))
 	}
 	if i%numFields != m.focus {
-		m.normalizeField(m.focus) // leaving a field: show what it was read as
+		leaving := m.focus
+		m.normalizeField(leaving) // leaving a field: show what it was read as
+		if leaving == fVendor {
+			m.defaultOriginFromVendor()
+		}
 	}
 	m.inputs[m.focus].Blur()
 	m.focus = (i + numFields) % numFields

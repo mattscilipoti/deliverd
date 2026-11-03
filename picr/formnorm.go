@@ -84,3 +84,21 @@ func (m *model) normalizeField(i int) {
 	}
 	m.err = nil
 }
+
+// defaultOriginFromVendor, on leaving the Vendor field, starts Origin with the place that vendor was last
+// picked up from. It only fills an Origin that is empty or still the one carried over from the last
+// route (not one you typed), and never while editing a route that already has its own.
+func (m *model) defaultOriginFromVendor() {
+	if m.editing >= 0 {
+		return
+	}
+	origin := m.history.OriginFor(m.inputs[fVendor].Value())
+	if origin == "" {
+		return
+	}
+	if cur := strings.TrimSpace(m.inputs[fOrigin].Value()); cur != "" && !m.prefilled[fOrigin] {
+		return
+	}
+	m.inputs[fOrigin].SetValue(origin)
+	m.prefilled[fOrigin] = true // typing replaces it, like the other starting values
+}
