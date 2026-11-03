@@ -102,6 +102,15 @@ The gas price and IRS rate change, so update them on the costs screen. picr fetc
 
 The **cost basis** is how net pay charges the driving, and `x` steps through the four: **route only (gas + wear)**, the default and first, charges your vehicle's gas and wear on the route's own miles and spreads the net over the route's own time, leaving out the drive from home (or wherever you are) to the pickup, so a route's net does not depend on where you happen to be; **estimate (gas + wear)** charges the same per mile but counts the travel miles and travel time too; **IRS rate** charges the IRS mileage rate, travel included; **gas only** charges fuel alone, travel included. A settings file that already has a basis keeps it (it is saved as a number, and route only is `3`); only new settings start on route only. The travel alert (`⇢`) still reports how much the travel takes, whatever the basis.
 
+## Bids
+
+Two flags you set by hand for a route: you **offered a bid**, and the bid was **accepted**. They are saved with the route as `bidOffered` and `bidAccepted`, and shown three ways:
+- **In the table**, as alerts in the `⚠` column: a blue `⚑` for an offered bid and a green `⚑` once accepted (the same flag in two colours), each with a line in the Alerts tab, and a note (`🙋 bid offered`, `🤝 bid accepted`).
+- **In the form**, as flags after the Vendor value: nothing set is two dim flags (`⚑⚑`); an offered bid is a blue flag and the word `offered`; an accepted bid is a blue flag, a green flag and `accepted` (it was offered, so that is not repeated). The flag that has the keys is reversed, and the second flag shows while it does. A flag is read-only: Tab or the arrows reach it (they sit between Vendor and Pay, so the form still starts on Pay), and **Space** toggles it. In the table they read out the highlighted route.
+- **By key in the table**: **`B`** toggles the offer and **`G`** the acceptance.
+
+The flags are linked a little: accepting also marks the bid offered, since an accepted bid was offered; clearing the offer clears an acceptance too. Editing a route keeps its marks (and shows them in the form), a copy keeps them, and `B` and `G` are refused (read-only) while several sets are shown. Setting them in the table is an unsaved change until you save, like closing a route; in the form they are saved with the route when you add or update it.
+
 ## Copy, cut and paste
 
 `y` copies the highlighted route to a clipboard, `X` cuts it (copies it, then deletes it), and `P` pastes a copy of the clipboard's route into the open set, highlighting it. The clipboard is kept in memory while picr runs, through opening other sets, and pasting again makes another copy (they get `#1`, `#2` in the Route column). A pasted route keeps everything, including its posted and closed times; one posted on an earlier day is auto-closed as usual.
@@ -187,6 +196,8 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 | `↻` | origin and destination are the same | `Sterling, VA` and `Sterling Virginia` count as the same place |
 | `⊟` | tight fit | the fit is `tight` (yellow) |
 | `⊘` | does not fit | the fit is `no` (**red**); the route ranks below every other, closed or not |
+| `⚑` (blue) | bid offered | you marked a bid offered on the route (`B`, or Space on the form's flag); informational, set by hand |
+| `⚑` (green) | bid accepted | the bid was accepted (`G`, or the form's second flag); the same flag, in green |
 | `?` | missing info | a top-3 route has no fit or no heaviest item |
 | `∅` | missing required info | a required field has no value: today only Posted, for a route saved before it was kept (yellow) |
 

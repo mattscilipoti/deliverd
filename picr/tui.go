@@ -27,13 +27,17 @@ var (
 	rankStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))          // gray: the net $/hr rank
 	selStyle    = lipgloss.NewStyle().Reverse(true)
 
-	checkStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true) // gold: too much money, so check it
+	offeredStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("33")).Bold(true)  // blue: a bid you offered
+	acceptedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Bold(true)  // bright green: a bid that was accepted
+	checkStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true) // gold: too much money, so check it
 )
 
 // Form field positions. Carrier is first and Vendor next, but a new form starts on Pay.
 const (
 	fCarrier = iota
 	fVendor
+	fBidOffered  // a flag, drawn after the Vendor value; Space toggles it
+	fBidAccepted // and the bid was accepted
 	fPay
 	fMiles
 	fDuration
@@ -103,12 +107,12 @@ func (m *model) setPrompts() {
 }
 
 var fieldLabels = [numFields]string{
-	"Carrier", "Vendor", "Pay $", "Miles", "Duration", "Deliveries", "Posted", "Closed", "Fit", "Multi-pickup", "Origin", "Destination",
+	"Carrier", "Vendor", "Offered", "Accepted", "Pay $", "Miles", "Duration", "Deliveries", "Posted", "Closed", "Fit", "Multi-pickup", "Origin", "Destination",
 	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel dur",
 }
 
 var fieldHints = [numFields]string{
-	"Roadie, DoorDash (optional)", "Walmart, CVS, Omaha Steaks (optional)",
+	"Roadie, DoorDash (optional)", "Walmart, CVS, Omaha Steaks (optional)", "", "",
 	"", "", "1h:30m, 5 39 or 90m", "", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "easy, tight or no (optional)", "y or n (optional)",
 	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
@@ -389,6 +393,7 @@ func (m model) parseForm() (Route, error) {
 		return r, err
 	}
 	r.Carrier, r.Vendor = v(fCarrier), v(fVendor)
+	r.BidOffered, r.BidAccepted = v(fBidOffered) == "y", v(fBidAccepted) == "y"
 	r.Origin, r.Destination = WithHomeState(v(fOrigin), m.settings.HomeState), WithHomeState(v(fDestination), m.settings.HomeState)
 	if v(fItems) != "" {
 		n, err := strconv.Atoi(v(fItems))
@@ -436,6 +441,8 @@ func (m *model) loadForm(r Route) {
 	set(fDestination, r.Destination)
 	set(fCarrier, r.Carrier)
 	set(fVendor, r.Vendor)
+	set(fBidOffered, map[bool]string{true: "y"}[r.BidOffered])
+	set(fBidAccepted, map[bool]string{true: "y"}[r.BidAccepted])
 	// The optional ones are blank when not given.
 	opt := func(field int, f float64) {
 		set(field, "")
@@ -753,6 +760,12 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if isFlag(m.focus) { // a flag is not typed into: Space toggles it
+		if key.String() == " " {
+			m.toggleFormFlag(m.focus)
+		}
+		return m, nil
+	}
 	if m.prefilled[m.focus] { // typing replaces what the field was started with; any other key keeps it to edit
 		if key.Type == tea.KeyRunes {
 			m.inputs[m.focus].SetValue("")
@@ -785,6 +798,10 @@ func (m model) formInputs() []textinput.Model {
 var formColumns = []int{9, 9}
 
 const formCellWidth = 52
+
+// vendorCellWidth is the room for the Vendor line before its flags (at most flagsCellWidth cells and a space follow it).
+const flagsCellWidth = 11 // ⚑⚑ accepted
+const vendorCellWidth = formCellWidth - flagsCellWidth - 2
 
 // travelInfo is what the form says beside the Travel mi field about the route it shows: the icon for
 // what the travel was measured to, then the street address of the vendor's shop, or "city centre".
@@ -825,6 +842,18 @@ func (m model) formView() string {
 			ins[i].Placeholder = "city, ST (else " + m.settings.HomeState + ")"
 		}
 	}
+	// The fields drawn as lines: all but the flags, which are drawn after the Vendor value.
+	var lines []int
+	for i := range ins {
+		if !isFlag(i) {
+			lines = append(lines, i)
+		}
+	}
+	// Room after the Vendor value for the flags: its width counts the prompt for a placeholder but not for a value.
+	ins[fVendor].Width = 13 + 1 + 24
+	if ins[fVendor].Value() != "" {
+		ins[fVendor].Width = 24
+	}
 	rows := 0
 	for _, n := range formColumns {
 		rows = max(rows, n)
@@ -835,11 +864,16 @@ func (m model) formView() string {
 		for _, n := range formColumns {
 			cell := ""
 			if r < n {
-				cell = ins[first+r].View()
-				if first+r == fTravelMiles {
+				field := lines[first+r]
+				cell = ins[field].View()
+				if field == fVendor { // cut to a fixed width so the flags line up, then the flags
+					cell = ansi.Truncate(cell, vendorCellWidth, "…")
+					cell += strings.Repeat(" ", max(0, vendorCellWidth-lipgloss.Width(cell))) + " " + m.flagsView(ins)
+				}
+				if field == fTravelMiles {
 					if info := m.travelInfo(); info != "" {
 						// Not padded out to the field's width: the info follows the value.
-						shown := ins[first+r]
+						shown := ins[field]
 						if v := shown.Value(); v != "" {
 							shown.Width = runewidth.StringWidth(v)
 						}
@@ -1111,7 +1145,7 @@ func (m model) costsView() string {
 func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.viewAll {
 		switch key.String() {
-		case "a", "i", "enter", "e", "d", "u", "w", "W", "X", "P", "V":
+		case "a", "i", "enter", "e", "d", "u", "w", "W", "X", "P", "V", "B", "G":
 			m.status = "Read-only while several sets are shown. o opens one to edit."
 			return m, nil
 		}
@@ -1186,6 +1220,14 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "u":
 		if len(order) > 0 {
 			return m.toggleClosed(order[m.sel])
+		}
+	case "B": // a bid was offered
+		if len(order) > 0 {
+			m.toggleBid(order[m.sel], false)
+		}
+	case "G": // the bid was granted
+		if len(order) > 0 {
+			m.toggleBid(order[m.sel], true)
 		}
 	case "ctrl+x":
 		m.closeNowAndSave()
@@ -1317,6 +1359,12 @@ func notes(r Route) []note {
 			n = append(n, note{text: "closed " + FormatWhen(r.ClosedAt, r.PostedAt)})
 		}
 	}
+	switch {
+	case r.BidAccepted:
+		n = append(n, note{text: BidAcceptedMark + " bid accepted"})
+	case r.BidOffered:
+		n = append(n, note{text: BidOfferedMark + " bid offered"})
+	}
 	if r.Set != "" {
 		n = append(n, note{text: "in " + r.Set})
 	}
@@ -1388,6 +1436,10 @@ func (l AlertLevel) style() lipgloss.Style {
 		return badStyle
 	case LevelCheck:
 		return checkStyle
+	case LevelOffered:
+		return offeredStyle
+	case LevelAccepted:
+		return acceptedStyle
 	}
 	return reviewStyle
 }
@@ -2032,11 +2084,15 @@ Esc switches to command mode (a or Enter goes back to the form):
     ↻ origin and destination are the same     ? a top route with no fit or heaviest item
     ∅ missing required info (a route with no posted time)
     ⊟ (yellow) a tight fit      ⊘ (red) does not fit: it ranks below every other route, even the closed
+    ⚑ (blue) a bid you offered   ⚑ (green) the bid was accepted (B and G, or Space on the form's flags)
   A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-unseenWidth) + ` and a ⁺ and digit: how many
   alerts are left out (see them all below). Red alerts come first, so one is always shown
   ↑ ↓    move the highlight; the form at the top shows that route's details
   :      the command palette (also Ctrl+P, in the form too, except under go run in VS Code, which keeps
          it): type part of a command's name, ↑ ↓ to choose, Enter to run it. Every command here is in it
+  B G    mark a bid on the highlighted route: B you offered one (🙋), G it was accepted (🤝, which also marks
+         it offered). Press again to clear; clearing the offer clears an acceptance too. Shown as a ⚑ alert, in the
+         notes, and as flags after the Vendor in the form (Space toggles them there)
   u      close the highlighted route (taken, or no longer on offer) and say when:
          Enter takes now, or type a time (3:45pm, 15:45; on the day it was posted) or a
          date and time (11/2 3:45pm). It sinks to the bottom, dim apart from its alerts

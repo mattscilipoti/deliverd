@@ -82,6 +82,10 @@ type Route struct {
 	TravelTo      string `json:"travelTo,omitempty"`
 	TravelAddress string `json:"travelAddress,omitempty"`
 	VendorPick    int    `json:"vendorPick,omitempty"`
+	// BidOffered and BidAccepted are two flags you set by hand: you offered a bid on the gig, and the
+	// bid was accepted. An accepted bid was offered, so accepting sets both and clearing the offer clears both.
+	BidOffered  bool `json:"bidOffered,omitempty"`
+	BidAccepted bool `json:"bidAccepted,omitempty"`
 	// PostedAt is when the route was posted. It is a required field; zero means it is missing (a set
 	// saved before it was kept), which is an alert. Saved in UTC, held in local time.
 	PostedAt time.Time `json:"postedAt,omitzero"`
@@ -179,6 +183,14 @@ func (r *Route) UnmarshalJSON(data []byte) error {
 const (
 	TravelToCity   = "city"
 	TravelToVendor = "vendor"
+)
+
+// The icons for the bid flags.
+const (
+	BidOfferedMark  = "🙋" // you offered a bid
+	BidAcceptedMark = "🤝" // and it was accepted
+	// BidFlag is the flag symbol of both bid alerts and of the form's flags: blue for an offered bid, green once accepted.
+	BidFlag = "⚑"
 )
 
 // What a looked-up travel was measured to is shown with an icon: a taxi for the city, colour

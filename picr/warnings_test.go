@@ -285,12 +285,13 @@ func TestSeveralAlertsOnOneRowShowInKindOrder(t *testing.T) {
 func TestAlertSymbolsAreOneCellAndOnlyTheTwoPairsShareOne(t *testing.T) {
 	weight := func(k AlertKind) bool { return k == AlertHeavy || k == AlertInconsistent }
 	money := func(k AlertKind) bool { return k == AlertLowNet || k == AlertOutlier }
+	bid := func(k AlertKind) bool { return k == AlertBidOffered || k == AlertBidAccepted } // one flag, told apart by colour
 	seen := map[string]AlertKind{}
 	for k := AlertKind(0); k < numAlertKinds; k++ {
 		sym := k.Symbol()
 		// The weight alerts share the barbell and the money alerts share the $, told apart by colour;
 		// every other kind has a symbol of its own.
-		if other, dupSym := seen[sym]; dupSym && !(weight(k) && weight(other)) && !(money(k) && money(other)) {
+		if other, dupSym := seen[sym]; dupSym && !(weight(k) && weight(other)) && !(money(k) && money(other)) && !(bid(k) && bid(other)) {
 			t.Errorf("%v and %v share the symbol %q", k, other, sym)
 		}
 		seen[sym] = k
@@ -432,10 +433,10 @@ func TestAlertsDemoSet(t *testing.T) {
 		"Severn, MD > Glen Burnie Mall":             {AlertHeavy, AlertInconsistent},                    // a 60 lb item but 40 lb in all
 		"Annapolis, MD > Wholesale Club":            {AlertHeavy, AlertFit, AlertDeviation, AlertTight}, // 70 items, 800 lb, a 100 in item; and 3 hours is far from the typical route
 		"Glen Burnie, MD > Annapolis Mall":          nil,                                                // the ordinary routes draw nothing
-		"Silver Spring, MD > Rockville Town Center": {AlertTight},
+		"Silver Spring, MD > Rockville Town Center": {AlertTight, AlertBidAccepted},                     // and a bid accepted, marked by hand
 		"Bowie, MD > Largo Town Center":             nil,
-		"Columbia, MD > Ellicott City":              {AlertHeavy, AlertTight}, // 60 lb: flagged, nothing to review
-		"Laurel, MD > College Park":                 {AlertNoFit},             // marked not to fit
+		"Columbia, MD > Ellicott City":              {AlertHeavy, AlertTight, AlertBidOffered}, // a bid offered; 60 lb: flagged, nothing to review
+		"Laurel, MD > College Park":                 {AlertNoFit},                              // marked not to fit
 		"Towson, MD > Baltimore Inner Harbor":       {AlertTight},
 	}
 	if len(got) != len(want) {
@@ -580,6 +581,10 @@ func TestLevelForIsYellowUnlessThereIsAReasonToBeRed(t *testing.T) {
 				want = LevelBad // details that cannot be true
 			case k == AlertNoFit:
 				want = LevelBad // it will not go in the car
+			case k == AlertBidOffered:
+				want = LevelOffered
+			case k == AlertBidAccepted:
+				want = LevelAccepted
 			case k == AlertOutlier:
 				want = LevelCheck // pay that looks too good: gold
 			}

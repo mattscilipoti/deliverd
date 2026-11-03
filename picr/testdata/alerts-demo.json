@@ -18,6 +18,8 @@
       "deliveries": 3,
       "fit": 2,
       "start": "Silver Spring, MD",
+      "bidOffered": true,
+      "bidAccepted": true,
       "end": "Rockville Town Center",
       "heaviestLb": 40
     },
@@ -38,6 +40,7 @@
       "deliveries": 4,
       "fit": 2,
       "start": "Columbia, MD",
+      "bidOffered": true,
       "end": "Ellicott City",
       "heaviestLb": 60
     },

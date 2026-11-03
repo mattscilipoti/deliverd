@@ -840,11 +840,22 @@ func TestTheSelectedRowsAlertLinesAreSetInBold(t *testing.T) {
 	if l := pairLine(); !strings.Contains(l, boldText+"4 and #6") {
 		t.Errorf("selecting row 6 should highlight the same duplicate line: %q", l)
 	}
-	m.sel = 7 // row 8 has no alerts
+	rows := RowAlerts(m.warnings())
+	quiet := -1
+	for p := 1; p <= len(m.routes); p++ {
+		if len(rows[p]) == 0 {
+			quiet = p
+			break
+		}
+	}
+	if quiet < 0 {
+		t.Fatal("the demo should have a row with no alerts")
+	}
+	m.sel = quiet - 1
 	if bold := boldFor(); len(bold) > 0 {
 		for n, b := range bold {
 			if b {
-				t.Errorf("row 8 has no alerts, but the line about #%s is bold", n)
+				t.Errorf("row %d has no alerts, but the line about #%s is bold", quiet, n)
 			}
 		}
 	}

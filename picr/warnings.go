@@ -77,6 +77,8 @@ const (
 	AlertRequired                      // a required field has no value (the posted time)
 	AlertTight                         // the fit is marked tight
 	AlertNoFit                         // the fit is marked no: it does not fit in the car
+	AlertBidOffered                    // you offered a bid on the gig (set by hand)
+	AlertBidAccepted                   // and the bid was accepted
 	numAlertKinds
 )
 
@@ -88,12 +90,12 @@ const FitMark = "☈"
 // colour: the two weight alerts are both the barbell, and the two money alerts are both a $
 // (yellow or red for low net pay, gold for pay far above the others).
 func (k AlertKind) Symbol() string {
-	return [...]string{HeavyMark, "⧉", "↯", "$", "⧖", "⋮", FitMark, "$", "⇅", "⇢", HeavyMark, "↻", "?", "∅", "⊟", "⊘"}[k]
+	return [...]string{HeavyMark, "⧉", "↯", "$", "⧖", "⋮", FitMark, "$", "⇅", "⇢", HeavyMark, "↻", "?", "∅", "⊟", "⊘", BidFlag, BidFlag}[k]
 }
 
 func (k AlertKind) String() string {
 	return [...]string{"heavy item", "possible duplicate", "implausible speed", "low net pay", "too few minutes per delivery", "many deliveries",
-		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "origin and destination are the same", "missing info on a top route", "missing required info", "tight fit", "does not fit"}[k]
+		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "origin and destination are the same", "missing info on a top route", "missing required info", "tight fit", "does not fit", "bid offered", "bid accepted"}[k]
 }
 
 // An AlertLevel is how an alert is drawn. Every alert is yellow (worth a look)
@@ -101,9 +103,11 @@ func (k AlertKind) String() string {
 type AlertLevel int
 
 const (
-	LevelReview AlertLevel = iota // yellow, the default
-	LevelBad                      // red: money is being lost, or something is over a limit
-	LevelCheck                    // gold: too much money to be true, so check it (pay far above the others)
+	LevelReview   AlertLevel = iota // yellow, the default
+	LevelBad                        // red: money is being lost, or something is over a limit
+	LevelCheck                      // gold: too much money to be true, so check it (pay far above the others)
+	LevelOffered                    // blue: a bid you offered
+	LevelAccepted                   // green: a bid that was accepted
 )
 
 // LevelFor is the only place that decides an alert's colour; the table, the
@@ -119,6 +123,10 @@ func LevelFor(k AlertKind, r Route, s Settings) AlertLevel {
 		return LevelBad
 	case k == AlertTravel && r.TravelKept() < TravelBadKept:
 		return LevelBad
+	case k == AlertBidOffered:
+		return LevelOffered
+	case k == AlertBidAccepted:
+		return LevelAccepted
 	case k == AlertNoFit:
 		return LevelBad // it will not go in the car
 	case k == AlertInconsistent:
@@ -356,6 +364,12 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 
 	for p, i := range order {
 		r := routes[i]
+		switch {
+		case r.BidAccepted:
+			add(AlertBidAccepted, p, "your bid was accepted.")
+		case r.BidOffered:
+			add(AlertBidOffered, p, "you offered a bid on this gig.")
+		}
 		switch r.Fit {
 		case FitTight:
 			add(AlertTight, p, "is a tight fit: it will be a squeeze.")

@@ -35,6 +35,8 @@ var paletteCommands = []paletteCommand{
 	{"Filter by when posted (the last x hours or minutes)", "f", false},
 	{"Show only possible duplicates (toggle)", "D", false},
 	{"Show every alert description (toggle)", "v", false},
+	{"Mark a bid offered on the highlighted route (again to clear)", "B", true},
+	{"Mark the bid accepted (again to clear)", "G", true},
 	{"Show the Activity tab: every message, newest first", "2", false},
 	{"Show how the net pay is worked out: the Working tab (again to go back)", "b", false},
 	{"Typical values row: next view", "n", false},
