@@ -44,12 +44,14 @@ func duplicateLines(table string) int {
 func TestHiddenRoutesAreNotCheckedAndDuplicatesStayInTheList(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
+	recent, stale := recentClock(t)
 	m.routes = []Route{
 		dup(40, 12.3, 70*time.Minute, 3),
 		dup(40.2, 12.3, 70*time.Minute, 3),
 		dup(40, 12.3, 3*time.Hour, 3), // would be a pair with the others on three values, but the filter hides it
 	}
-	m.filter = Filter{MaxDuration: 2 * time.Hour}
+	m.routes[0].PostedAt, m.routes[1].PostedAt, m.routes[2].PostedAt = recent, recent, stale
+	m.filter = Filter{PostedWithin: 2 * time.Hour}
 	table := m.table()
 	if n := duplicateLines(table); n != 1 {
 		t.Errorf("%d warnings, want 1 (the hidden route is not checked):\n%s", n, table)
@@ -199,12 +201,14 @@ func TestDuplicatesOnlyWithNothingToShow(t *testing.T) {
 func TestDuplicatesOnlyCombinesWithTheTimeFilterAndSurvivesEditingIt(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
+	recent, stale := recentClock(t)
 	m.routes = []Route{
 		dup(40, 12.3, 70*time.Minute, 3),
 		dup(40.2, 12.3, 70*time.Minute, 3),
-		dup(40, 12.3, 3*time.Hour, 3), // three values match both, but the time filter hides it
+		dup(40, 12.3, 3*time.Hour, 3), // three values match both, but the posted filter hides it
 	}
-	m.filter = Filter{MaxDuration: 2 * time.Hour, DuplicatesOnly: true}
+	m.routes[0].PostedAt, m.routes[1].PostedAt, m.routes[2].PostedAt = recent, recent, stale
+	m.filter = Filter{PostedWithin: 2 * time.Hour, DuplicatesOnly: true}
 	if got := Ranked(m.routes, m.sort, m.filter, m.settings); len(got) != 2 {
 		t.Fatalf("shown = %v", got)
 	}
@@ -213,14 +217,14 @@ func TestDuplicatesOnlyCombinesWithTheTimeFilterAndSurvivesEditingIt(t *testing.
 	m = typeInto(m, "f")
 	m.filterInput.SetValue("90m")
 	m = press(m, tea.KeyEnter)
-	if !m.filter.DuplicatesOnly || m.filter.MaxDuration != 90*time.Minute {
+	if !m.filter.DuplicatesOnly || m.filter.PostedWithin != 90*time.Minute {
 		t.Errorf("filter = %+v, want both kept", m.filter)
 	}
 	// Clearing the time leaves the duplicates switch alone.
 	m = typeInto(m, "f")
 	m.filterInput.SetValue("")
 	m = press(m, tea.KeyEnter)
-	if !m.filter.DuplicatesOnly || m.filter.MaxDuration != 0 {
+	if !m.filter.DuplicatesOnly || m.filter.PostedWithin != 0 {
 		t.Errorf("filter = %+v", m.filter)
 	}
 	if got := m.filter.String(); got != "possible duplicates only" {

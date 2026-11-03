@@ -188,11 +188,11 @@ Every alert is yellow unless `LevelFor` in `warnings.go` gives it a reason to be
 
 A row shows at most 5 cells of symbols (`MaxAlertCells`). **Red alerts come first**, then the rest in the order of the table above (gold keeps its place), so a red one is always shown. If the row has more than fit, the whole symbols that fit in three cells are kept and the last two cells are a `⁺` and a digit in the normal text colour: how many alerts are left out (`⁺⁺` for ten or more). The lines under the table list a row's alerts in the same order, red first, and always have everything.
 
-`D` shows only the routes that may be duplicates of another (combined with the time filter). The demo set `picr/testdata/alerts-demo.json` has an example of every alert, some on the same route; copy it into the saved-sets folder and open it with `o`.
+`D` shows only the routes that may be duplicates of another (combined with the posted filter). The demo set `picr/testdata/alerts-demo.json` has an example of every alert, some on the same route; copy it into the saved-sets folder and open it with `o`.
 
 ## Filters
 
-`f` asks for the longest route duration to show, in the same format as the Duration field (`1h:30m`, `5 39`, `90m`). Only routes strictly shorter than that are listed; the rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set. `D` is a second filter: only the routes that may be duplicates of another (see Alerts).
+`f` asks how recently a route must have been posted to be shown, in the same format as the Duration field (`2h`, `1h:30m`, `5 39`, `90m`): "posted in the last 2h:00m". Only routes posted that recently are listed (the window slides with the clock); a route with no posted time can't be said to be recent, so it is hidden. The rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set. `D` is a second filter: only the routes that may be duplicates of another (see Alerts).
 
 ## Saved sets
 

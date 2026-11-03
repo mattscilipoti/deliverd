@@ -32,7 +32,7 @@ var paletteCommands = []paletteCommand{
 	{"Paste the clipboard's route into the open set", "P", false},
 	{"Sort by the next column", "s", false},
 	{"Sort by the previous column", "S", false},
-	{"Filter by route duration", "f", false},
+	{"Filter by when posted (the last x hours or minutes)", "f", false},
 	{"Show only possible duplicates (toggle)", "D", false},
 	{"Show every alert description (toggle)", "v", false},
 	{"Hide or show how the net pay is worked out", "b", false},

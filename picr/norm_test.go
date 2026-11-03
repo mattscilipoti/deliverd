@@ -118,8 +118,10 @@ func TestTheNormFollowsTheCostBasisAndTheRoutesShown(t *testing.T) {
 	if !strings.Contains(tableTop(m.table())[2], "$54.00") {
 		t.Errorf("the Net median should be $54.00 on the gas basis:\n%s", tableTop(m.table())[2])
 	}
-	// A filter changes which routes are used: under 100 minutes keeps the first two, median (30+60)/2.
-	m.filter = Filter{MaxDuration: 100 * time.Minute}
+	// A filter changes which routes are used: posted in the last 2 hours keeps the first two, median (30+60)/2.
+	recent, stale := recentClock(t)
+	m.routes[0].PostedAt, m.routes[1].PostedAt, m.routes[2].PostedAt = recent, recent, stale
+	m.filter = Filter{PostedWithin: 2 * time.Hour}
 	row := tableTop(m.table())[2]
 	if !strings.Contains(row, "$45.00") || strings.Contains(row, "$60.00") {
 		t.Errorf("only the routes shown should count: %q", row)

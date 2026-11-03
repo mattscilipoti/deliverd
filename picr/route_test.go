@@ -276,24 +276,27 @@ func TestNoFitRanksLast(t *testing.T) {
 }
 
 func TestFilter(t *testing.T) {
-	short := Route{Pay: 10, Miles: 1, Duration: 45 * time.Minute, Deliveries: 1}
-	exact := Route{Pay: 10, Miles: 1, Duration: time.Hour, Deliveries: 1}
-	long := Route{Pay: 10, Miles: 1, Duration: 2 * time.Hour, Deliveries: 1}
-	routes := []Route{long, short, exact}
-	f := Filter{MaxDuration: time.Hour}
-	if got := Ranked(routes, SortPerHour, f, Settings{}); len(got) != 1 || got[0] != 1 {
-		t.Errorf("under 1h = %v, want only the 45m route (strictly less)", got)
+	recentClock(t)                                                                                                // now is 1h after `posted`
+	fresh := Route{Pay: 10, Miles: 1, Duration: time.Hour, Deliveries: 1, PostedAt: posted.Add(30 * time.Minute)} // 30m old
+	exact := Route{Pay: 10, Miles: 1, Duration: time.Hour, Deliveries: 1, PostedAt: posted}                       // 1h old, on the line
+	old := Route{Pay: 10, Miles: 1, Duration: time.Hour, Deliveries: 1, PostedAt: posted.Add(-time.Minute)}       // just over 1h old
+	unknown := Route{Pay: 10, Miles: 1, Duration: time.Hour, Deliveries: 1}                                       // no posted time
+	routes := []Route{old, fresh, exact, unknown}
+	f := Filter{PostedWithin: time.Hour}
+	if got := Ranked(routes, SortPerHour, f, Settings{}); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Errorf("last 1h = %v, want the 30m and the 1h-old route (on the line counts), not the older or the unknown", got)
 	}
-	if got := Ranked(routes, SortPerHour, Filter{}, Settings{}); len(got) != 3 {
+	if got := Ranked(routes, SortPerHour, Filter{}, Settings{}); len(got) != 4 {
 		t.Errorf("no filter = %v, want all", got)
 	}
 }
 
 func TestFilterFlow(t *testing.T) {
 	m := newModel(Store{})
+	recent, stale := recentClock(t)
 	m.routes = []Route{
-		{Pay: 10, Miles: 1, Duration: 45 * time.Minute, Deliveries: 1},
-		{Pay: 10, Miles: 1, Duration: 3 * time.Hour, Deliveries: 1},
+		{Pay: 10, Miles: 1, Duration: 45 * time.Minute, Deliveries: 1, PostedAt: recent},
+		{Pay: 10, Miles: 1, Duration: 3 * time.Hour, Deliveries: 1, PostedAt: stale},
 	}
 	m = press(m, tea.KeyEsc)
 	m = typeInto(m, "f")
@@ -302,17 +305,17 @@ func TestFilterFlow(t *testing.T) {
 	}
 	m = typeInto(m, "1 30")
 	m = press(m, tea.KeyEnter)
-	if m.err != nil || m.mode != modeCommand || m.filter.MaxDuration != 90*time.Minute {
+	if m.err != nil || m.mode != modeCommand || m.filter.PostedWithin != 90*time.Minute {
 		t.Fatalf("err=%v mode=%v filter=%+v", m.err, m.mode, m.filter)
 	}
 	if len(Ranked(m.routes, m.sort, m.filter, m.settings)) != 1 {
-		t.Error("filter should hide the 3h route")
+		t.Error("filter should hide the route posted 4h ago")
 	}
 	// Bad input keeps the prompt open and the old filter.
 	m = typeInto(m, "f")
 	m = typeInto(m, "x")
 	m = press(m, tea.KeyEnter)
-	if m.err == nil || m.mode != modeFilter || m.filter.MaxDuration != 90*time.Minute {
+	if m.err == nil || m.mode != modeFilter || m.filter.PostedWithin != 90*time.Minute {
 		t.Errorf("bad input: err=%v mode=%v", m.err, m.mode)
 	}
 	// Blank clears.
@@ -836,12 +839,13 @@ func TestTopRoutesMarkedWhateverTheSort(t *testing.T) {
 func TestTopRoutesMarkedRespectsFilterAndCount(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
+	recent, stale := recentClock(t)
 	m.routes = []Route{
-		{Pay: 90, Miles: 1, Duration: 3 * time.Hour, Deliveries: 1}, // $30/hr, hidden by the filter
-		{Pay: 20, Miles: 1, Duration: time.Hour, Deliveries: 1},     // $20/hr
-		{Pay: 10, Miles: 1, Duration: time.Hour, Deliveries: 1},     // $10/hr
+		{Pay: 90, Miles: 1, Duration: 3 * time.Hour, Deliveries: 1, PostedAt: stale}, // $30/hr, hidden by the filter
+		{Pay: 20, Miles: 1, Duration: time.Hour, Deliveries: 1, PostedAt: recent},    // $20/hr
+		{Pay: 10, Miles: 1, Duration: time.Hour, Deliveries: 1, PostedAt: recent},    // $10/hr
 	}
-	m.filter = Filter{MaxDuration: 2 * time.Hour}
+	m.filter = Filter{PostedWithin: 2 * time.Hour}
 	if top := TopByNetPerHour(m.routes, m.filter, m.settings); len(top) != 2 || top[0] != 0 || top[1] != 1 || top[2] != 2 {
 		t.Errorf("top = %v, want only the two visible routes", top)
 	}

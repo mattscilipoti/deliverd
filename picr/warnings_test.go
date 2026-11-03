@@ -668,17 +668,19 @@ func TestTooManyItemsIsAFitContradiction(t *testing.T) {
 }
 
 func TestRankedDuplicatesOnly(t *testing.T) {
+	recent, stale := recentClock(t)
 	routes := []Route{
 		dup(40, 12.3, 70*time.Minute, 3),
 		dup(40.2, 12.3, 70*time.Minute, 3),
 		dup(90, 3, 20*time.Minute, 1),
-		dup(40, 12.3, 3*time.Hour, 3), // three values match the others, but the time filter hides it
+		dup(40, 12.3, 3*time.Hour, 3), // three values match the others, but the posted filter hides it
 	}
+	routes[0].PostedAt, routes[1].PostedAt, routes[2].PostedAt, routes[3].PostedAt = recent, recent, recent, stale
 	s := Settings{}
 	if got := Ranked(routes, SortNetPerHour, Filter{DuplicatesOnly: true}, s); len(got) != 3 {
 		t.Errorf("without a time filter the long route is a third duplicate: %v", got)
 	}
-	f := Filter{DuplicatesOnly: true, MaxDuration: 2 * time.Hour}
+	f := Filter{DuplicatesOnly: true, PostedWithin: 2 * time.Hour}
 	got := Ranked(routes, SortNetPerHour, f, s)
 	if len(got) != 2 || got[0] > 1 || got[1] > 1 {
 		t.Errorf("shown = %v, want just the pair, checked after the time filter", got)
@@ -686,7 +688,7 @@ func TestRankedDuplicatesOnly(t *testing.T) {
 	if !f.Active() || !(Filter{DuplicatesOnly: true}).Active() || (Filter{}).Active() {
 		t.Error("Active should be true for either filter and false for none")
 	}
-	if got := f.String(); got != "duration under 2h:00m, possible duplicates only" {
+	if got := f.String(); got != "posted in the last 2h:00m, possible duplicates only" {
 		t.Errorf("String = %q", got)
 	}
 	if got := (Filter{}).String(); got != "none" {

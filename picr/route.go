@@ -449,20 +449,25 @@ func TopByNetPerHour(routes []Route, f Filter, s Settings) map[int]int {
 
 // Filter hides routes from the list. The zero value shows everything.
 type Filter struct {
-	MaxDuration    time.Duration // show only routes shorter than this; 0 is off
+	PostedWithin   time.Duration // show only routes posted this recently; 0 is off. A route with no posted time is not recent
 	DuplicatesOnly bool          // show only routes that may be duplicates of another
 }
 
-func (f Filter) Active() bool { return f.MaxDuration > 0 || f.DuplicatesOnly }
+func (f Filter) Active() bool { return f.PostedWithin > 0 || f.DuplicatesOnly }
 
 // Match applies the filters that look at one route alone; DuplicatesOnly needs
 // the other routes too, so Ranked applies it.
-func (f Filter) Match(r Route) bool { return f.MaxDuration <= 0 || r.Duration < f.MaxDuration }
+func (f Filter) Match(r Route) bool {
+	return f.PostedWithin <= 0 || !r.PostedAt.IsZero() && filterNow().Sub(r.PostedAt) <= f.PostedWithin
+}
+
+// filterNow is the clock the posted filter measures from; tests replace it.
+var filterNow = time.Now
 
 func (f Filter) String() string {
 	var parts []string
-	if f.MaxDuration > 0 {
-		parts = append(parts, "duration under "+FormatDuration(f.MaxDuration))
+	if f.PostedWithin > 0 {
+		parts = append(parts, "posted in the last "+FormatDuration(f.PostedWithin))
 	}
 	if f.DuplicatesOnly {
 		parts = append(parts, "possible duplicates only")

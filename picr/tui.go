@@ -120,7 +120,7 @@ const (
 	modeForm    mode = iota // typing a route
 	modeCommand             // inputs blurred; single-key commands active
 	modeSave                // typing a name to save the routes under
-	modeFilter              // typing the longest route duration to show
+	modeFilter              // typing how recently a route must have been posted to show
 	modeCosts               // editing mpg, gas price and the IRS rate
 	modeOpen                // choosing a saved set to open
 	modeConfirm             // waiting for y/n
@@ -229,7 +229,7 @@ func newModel(store Store) model {
 	m.closeInput.CharLimit = 30
 	m.closeInput.Width = 30
 	m.filterInput = textinput.New()
-	m.filterInput.Prompt = "Show routes shorter than: "
+	m.filterInput.Prompt = "Posted in the last: "
 	m.filterInput.Placeholder = "1h:30m, 5 39 or 90m (blank clears)"
 	m.filterInput.CharLimit = 20
 	m.filterInput.Width = 36
@@ -882,14 +882,14 @@ func (m model) updateFilter(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter":
 		f := m.filter // keeps the duplicates-only switch
-		f.MaxDuration = 0
+		f.PostedWithin = 0
 		if strings.TrimSpace(m.filterInput.Value()) != "" {
 			d, err := ParseDuration(m.filterInput.Value())
 			if err != nil {
 				m.err = err
 				return m, nil
 			}
-			f.MaxDuration = d
+			f.PostedWithin = d
 		}
 		m.err = nil
 		m.filter, m.sel = f, 0
@@ -1174,8 +1174,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = modeFilter
 		m.err = nil
 		m.filterInput.SetValue("")
-		if m.filter.MaxDuration > 0 {
-			m.filterInput.SetValue(FormatDuration(m.filter.MaxDuration))
+		if m.filter.PostedWithin > 0 {
+			m.filterInput.SetValue(FormatDuration(m.filter.PostedWithin))
 		}
 		m.filterInput.CursorEnd()
 		return m, m.filterInput.Focus()
@@ -1934,7 +1934,7 @@ Esc switches to command mode (a or Enter goes back to the form):
          those about the selected row, which are set in bold)
   n      the row above the headings: the median of each column, then the middle half
          where it fits (the median where it does not), then the mean, then off
-  D      show only the routes that may be duplicates (a toggle; f keeps the duration filter)
+  D      show only the routes that may be duplicates (a toggle; f keeps the posted filter)
   Del    turns yellow over ` + fmt.Sprint(ManyDeliveries) + ` deliveries
   ¹ ² ³  a gray superscript after a value ranks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes in that column
          (fewest or shortest for miles, dur, deliveries), whatever the ranking
@@ -1948,7 +1948,7 @@ Esc switches to command mode (a or Enter goes back to the form):
          with the rows for the cost you are on marked ▸. Ctrl+G updates that cost now (the gas
          price) or says where to check; Ctrl+T marks it checked today
   x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
-  f      filter: show only routes shorter than a duration (blank clears)
+  f      filter: show only routes posted in the last so long, like 2h or 90m (blank clears)
   w      save (asks for a name the first time)
   W      save as a new name    o   open a set or folder (Space marks several)
   N      new session: clear the routes and forget the open set, so saving
