@@ -45,6 +45,7 @@ func (m *model) saveTo(name string) error {
 	m.setName = name
 	m.savedKey = routesKey(m.routes)
 	m.loadSuggestions()
+	m.startFlash()
 	m.status = fmt.Sprintf("Saved %q", name)
 	return nil
 }
@@ -57,7 +58,8 @@ func (m *model) openSet(name string) error {
 	}
 	m.routes = routes
 	m.setName = name
-	m.savedKey = routesKey(m.routes)
+	numberEntries(m.routes)          // a set from before the numbers were kept; stored in order, so that is the order entered
+	m.savedKey = routesKey(m.routes) // numbering is not an edit; it is kept by the next save
 	m.sel, m.editing = 0, -1
 	m.suggestFields()
 	m.status = fmt.Sprintf("Opened %q", name)
@@ -134,4 +136,26 @@ func displayDir(dir string) string {
 		}
 	}
 	return dir
+}
+
+// enteredSummary is the basic facts of the route just entered, for the autosave message: how the
+// table names it, then its pay, miles and duration.
+func (m model) enteredSummary() string {
+	r := m.entered
+	name := routeName(r, m.enteredAt, m.routeMode, m.settings.HomeState)
+	return fmt.Sprintf("%s, %s, %g mi, %s", name, money(r.Pay), r.Miles, FormatDuration(r.Duration))
+}
+
+// autosave writes the open set after a route is added or edited in the form. It only happens once
+// the set has been saved by hand (it has a name), so the first save is still yours to make.
+func (m *model) autosave() {
+	if m.setName == "" || m.viewAll || m.autosaveOff || m.store.Dir == "" {
+		return
+	}
+	verb, listing := m.status, m.enteredSummary()
+	if err := m.saveTo(m.setName); err != nil {
+		m.err = fmt.Errorf("%s %s, but it was not saved: %w", verb, listing, err)
+		return
+	}
+	m.status = fmt.Sprintf("Saved %q: %s %s", m.setName, verb, listing)
 }

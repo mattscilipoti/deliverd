@@ -17,7 +17,7 @@ func TestNetIncludesTheTravel(t *testing.T) {
 	if got := s.Net(r); math.Abs(got-(60-14*0.30)) > 1e-9 {
 		t.Errorf("without travel Net = %v", got)
 	}
-	r.TravelMiles, r.TravelTime = 20, 50*time.Minute
+	r.TravelMiles, r.TravelDuration = 20, 50*time.Minute
 	if got := s.Net(r); math.Abs(got-(60-34*0.30)) > 1e-9 { // 34 miles driven in all
 		t.Errorf("Net = %v, want pay less 34 miles of cost = %v", got, 60-34*0.30)
 	}
@@ -48,10 +48,10 @@ func TestTravelKept(t *testing.T) {
 		want float64
 	}{
 		"no travel":         {Route{Miles: 10, Duration: time.Hour}, 1},
-		"time only":         {Route{Miles: 10, Duration: 60 * time.Minute, TravelTime: 40 * time.Minute}, 0.6},
+		"time only":         {Route{Miles: 10, Duration: 60 * time.Minute, TravelDuration: 40 * time.Minute}, 0.6},
 		"distance only":     {Route{Miles: 14, Duration: time.Hour, TravelMiles: 20}, 14.0 / 34},
-		"the lower of both": {Route{Miles: 14, Duration: 75 * time.Minute, TravelMiles: 20, TravelTime: 50 * time.Minute}, 14.0 / 34},
-		"time is lower":     {Route{Miles: 20, Duration: 60 * time.Minute, TravelMiles: 2, TravelTime: 60 * time.Minute}, 0.5},
+		"the lower of both": {Route{Miles: 14, Duration: 75 * time.Minute, TravelMiles: 20, TravelDuration: 50 * time.Minute}, 14.0 / 34},
+		"time is lower":     {Route{Miles: 20, Duration: 60 * time.Minute, TravelMiles: 2, TravelDuration: 60 * time.Minute}, 0.5},
 	} {
 		if got := c.r.TravelKept(); math.Abs(got-c.want) > 1e-9 {
 			t.Errorf("%s: kept %v, want %v", name, got, c.want)
@@ -65,7 +65,7 @@ func TestSavedSetsWithBadOptionalValuesAreRejected(t *testing.T) {
 		"negative items":        {Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, Items: -1},
 		"negative total weight": {Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, TotalLb: -1},
 		"negative travel":       {Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, TravelMiles: -2},
-		"negative travel time":  {Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, TravelTime: -time.Minute},
+		"negative travel time":  {Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, TravelDuration: -time.Minute},
 	} {
 		s := Store{Dir: t.TempDir()}
 		// Save does not validate, so the file can hold bad values: Load must refuse them.
@@ -80,7 +80,7 @@ func TestSavedSetsWithBadOptionalValuesAreRejected(t *testing.T) {
 
 func TestTheOptionalDetailsSurviveSavingAndOldSetsStillLoad(t *testing.T) {
 	want := Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4, Fit: FitTight, Origin: "A", Destination: "B",
-		Items: 12, HeaviestLb: 45, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelTime: 65 * time.Minute}
+		Items: 12, HeaviestLb: 45, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelDuration: 65 * time.Minute}
 	s := Store{Dir: filepath.Join(t.TempDir(), "sets")}
 	if err := s.Save("trip", []Route{want}); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestTheOptionalDetailsSurviveSavingAndOldSetsStillLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	back, err := s.Load("old")
-	if err != nil || back[0] != old || back[0].TotalMiles() != 9 || back[0].TotalTime() != time.Hour || back[0].TravelKept() != 1 {
+	if err != nil || back[0] != old || back[0].TotalMiles() != 9 || back[0].TotalDuration() != time.Hour || back[0].TravelKept() != 1 {
 		t.Errorf("a route without details: %+v, %v", back, err)
 	}
 	// Without travel, net pay is what it was.

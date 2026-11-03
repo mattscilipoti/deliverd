@@ -290,7 +290,6 @@ func TestPostedIsFilledInWhenTheFirstFieldIsLeft(t *testing.T) {
 	if m.inputs[fPosted].Value() != "" || !strings.Contains(plainText(m.formView()), "3:45pm or 11/2 3pm") {
 		t.Fatalf("before Pay is saved, Posted is blank with the formats as a hint:\n%s", plainText(m.formView()))
 	}
-	m = press(m, tea.KeyTab) // past Vendor, onto Pay
 	m = typeInto(m, "$57")
 	clock = clock.Add(3 * time.Minute)
 	m = press(m, tea.KeyEnter) // leaving Pay

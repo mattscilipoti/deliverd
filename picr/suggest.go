@@ -47,6 +47,9 @@ func (s Store) savedRoutes() []Route {
 // Two spellings that differ only in case are one vendor, shown as most often typed.
 func (s Store) Vendors() []string { return vendorsOf(s.savedRoutes()) }
 
+// Carriers lists the delivery companies in the saved sets, the most used first.
+func (s Store) Carriers() []string { return carriersOf(s.savedRoutes()) }
+
 // Places lists the origins and destinations in the saved sets, together, most used first.
 func (s Store) Places() []string { return placesOf(s.savedRoutes()) }
 
@@ -56,6 +59,25 @@ func vendorsOf(routes []Route) []string {
 		all = append(all, r.Vendor)
 	}
 	return rankVendors(all)
+}
+
+func carriersOf(routes []Route) []string {
+	var all []string
+	for _, r := range routes {
+		all = append(all, r.Carrier)
+	}
+	return rankVendors(all)
+}
+
+// latestCarrier is the carrier of the most recently posted route that has one ("" if none).
+func latestCarrier(routes []Route) string {
+	var best Route
+	for _, r := range routes {
+		if r.Carrier != "" && (best.Carrier == "" || r.PostedAt.After(best.PostedAt)) {
+			best = r
+		}
+	}
+	return best.Carrier
 }
 
 func placesOf(routes []Route) []string {
@@ -111,7 +133,11 @@ var fitSuggestions = []string{"easy", "tight", "no"}
 // loadSuggestions reads the vendors and places of the saved sets, for the fields to suggest.
 func (m *model) loadSuggestions() {
 	saved := m.store.savedRoutes()
-	m.savedVendors, m.savedPlaces = vendorsOf(saved), placesOf(saved)
+	m.savedVendors, m.savedPlaces, m.savedCarriers = vendorsOf(saved), placesOf(saved), carriersOf(saved)
+	if m.lastCarrier == "" {
+		m.lastCarrier = latestCarrier(saved)
+		m.prefill()
+	}
 	m.suggestFields()
 }
 
@@ -119,11 +145,13 @@ func (m *model) loadSuggestions() {
 // routes on screen and on the clipboard (not saved yet), so a value typed once is offered next time.
 func (m *model) suggestFields() {
 	routes := append(append([]Route(nil), m.routes...), m.clipboard...)
-	var vendors, places []string
+	var carriers, vendors, places []string
 	for _, r := range routes {
+		carriers = append(carriers, r.Carrier)
 		vendors = append(vendors, r.Vendor)
 		places = append(places, r.Origin, r.Destination)
 	}
+	m.inputs[fCarrier].SetSuggestions(mergeDistinct(m.savedCarriers, carriers))
 	m.inputs[fVendor].SetSuggestions(mergeDistinct(m.savedVendors, vendors))
 	places = mergeDistinct(m.savedPlaces, places)
 	m.inputs[fOrigin].SetSuggestions(places)
@@ -147,7 +175,7 @@ func mergeDistinct(a, b []string) []string {
 // acceptSuggestion takes the suggestion showing in the focused field, if there is one.
 func (m *model) acceptSuggestion() bool {
 	switch m.focus {
-	case fVendor, fOrigin, fDestination, fFit:
+	case fCarrier, fVendor, fOrigin, fDestination, fFit:
 	default:
 		return false
 	}

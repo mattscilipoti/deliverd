@@ -47,6 +47,7 @@ func (m *model) showSets(names []string, label string) {
 			failed = append(failed, name)
 			continue
 		}
+		numberEntries(routes) // from before the numbers were kept: stored order
 		for _, r := range routes {
 			r.Set = name
 			all = append(all, r)

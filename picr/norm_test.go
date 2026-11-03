@@ -101,7 +101,7 @@ func TestTypicalValuesAreRightAlignedUnderTheirHeadings(t *testing.T) {
 	// For each column the mean's right edge should be two cells short of the heading's: one for the
 	// rank-mark cell the heading ends in, and one because the typical value sits under the values.
 	end := func(row, text string) int { return lipgloss.Width(row[:strings.LastIndex(row, text)+len(text)]) }
-	for _, c := range []struct{ heading, mean string }{{"Pay", "$60.00"}, {"Miles", "20"}, {"Time", "1h:30m"}} {
+	for _, c := range []struct{ heading, mean string }{{"Pay", "$60.00"}, {"Miles", "20"}, {"Dur", "1h:30m"}} {
 		hEnd := end(head, c.heading)
 		nEnd := end(norm, c.mean)
 		if hEnd-1 != nEnd {

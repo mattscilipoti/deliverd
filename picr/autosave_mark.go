@@ -1,0 +1,95 @@
+// The autosave indicator: a small, dim mark after the set name saying whether adding or editing a
+// route saves the set (a floppy disk) or not (a pencil), and blinking when a save happens.
+
+package main
+
+import (
+	"strings"
+	"time"
+
+	"github.com/mattn/go-runewidth"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// autoState is what the indicator reports.
+type autoState int
+
+const (
+	autoNone    autoState = iota // several sets are shown, read-only: nothing to say
+	autoWaiting                  // no name yet: autosave starts after the first save
+	autoOn                       // adding or editing saves the set
+	autoOff                      // turned off with A: saving is up to you
+)
+
+func (s autoState) String() string { return [...]string{"none", "waiting", "on", "off"}[s] }
+
+// autoState is the state for this model.
+func (m model) autoState() autoState {
+	switch {
+	case m.viewAll:
+		return autoNone
+	case m.autosaveOff:
+		return autoOff
+	case m.setName == "":
+		return autoWaiting
+	}
+	return autoOn
+}
+
+// markStart and markEnd bracket the indicator inside the set line, so the view can draw it apart.
+const (
+	markStart = "\x01"
+	markEnd   = "\x02"
+)
+
+// autoText is what is shown after the set name for each state: a floppy disk when saves are
+// automatic, a colour pencil when they are up to you, and nothing before the first save.
+var autoText = map[autoState]string{autoOn: " 💾", autoOff: " ✏\uFE0F"}
+
+// How long a flash lasts: flashFrames steps of flashEvery.
+var (
+	flashFrames = 6
+	flashEvery  = 150 * time.Millisecond
+)
+
+// flashMsg steps a flash on by one frame.
+type flashMsg struct{}
+
+func flashTick() tea.Cmd {
+	return tea.Tick(flashEvery, func(time.Time) tea.Msg { return flashMsg{} })
+}
+
+// startFlash makes the indicator flash; the next Update starts the clock that steps it.
+func (m *model) startFlash() { m.flash, m.flashAsk = flashFrames, true }
+
+// flashCmd starts the flash clock if a flash was asked for.
+func (m *model) flashCmd() tea.Cmd {
+	if !m.flashAsk {
+		return nil
+	}
+	m.flashAsk = false
+	return flashTick()
+}
+
+// stepFlash is one frame of the flash; the clock goes on until it is over.
+func (m *model) stepFlash() tea.Cmd {
+	if m.flash > 0 {
+		m.flash--
+	}
+	if m.flash > 0 {
+		return flashTick()
+	}
+	return nil
+}
+
+// autoMark is the indicator's text for this model, "" for none.
+func (m model) autoMark() string { return autoText[m.autoState()] }
+
+// drawMark draws the indicator: dim, and blinked out on every other frame while a save is flashing.
+func (m model) drawMark(mark string) string {
+	if m.flash > 0 && m.flash%2 == 0 {
+		return strings.Repeat(" ", runewidth.StringWidth(mark))
+	}
+	return dimStyle.Render(mark)
+}

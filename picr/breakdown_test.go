@@ -12,7 +12,7 @@ import (
 )
 
 func TestTheBreakdownAddsUpOnEveryBasis(t *testing.T) {
-	r := Route{Pay: 20, Miles: 10, Duration: time.Hour, Deliveries: 2, TravelMiles: 5, TravelTime: 20 * time.Minute}
+	r := Route{Pay: 20, Miles: 10, Duration: time.Hour, Deliveries: 2, TravelMiles: 5, TravelDuration: 20 * time.Minute}
 	for _, basis := range []CostBasis{BasisEstimate, BasisIRS, BasisGas} {
 		s := DefaultSettings()
 		s.Basis = basis
@@ -42,6 +42,10 @@ func TestTheBreakdownFollowsTheHighlightAndTheTypedRoute(t *testing.T) {
 		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2},
 	}
 	m.enterCommandMode()
+	if v := m.View(); !strings.Contains(v, breakdownTitle) || !strings.Contains(v, "b shows it") || strings.Contains(v, "From $") {
+		t.Errorf("the breakdown starts collapsed to its title:\n%s", v)
+	}
+	m.hideBreakdown = false
 	if v := m.View(); !strings.Contains(v, breakdownTitle) || !strings.Contains(v, "From $90.00/hr") {
 		t.Errorf("the best route's breakdown should be shown:\n%s", v)
 	}
@@ -54,6 +58,7 @@ func TestTheBreakdownFollowsTheHighlightAndTheTypedRoute(t *testing.T) {
 	if v := f.View(); strings.Contains(v, "From $") {
 		t.Errorf("an empty form has no breakdown")
 	}
+	f.hideBreakdown = false
 	f.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	if v := f.View(); !strings.Contains(v, "From $40.00/hr") {
 		t.Errorf("a complete form should show its breakdown:\n%s", v)
@@ -92,20 +97,20 @@ func TestTheMainScreenFitsTheTerminalAndKeepsTheHighlightInView(t *testing.T) {
 	}
 }
 
-func TestTheBreakdownCollapsesWithB(t *testing.T) {
+func TestTheBreakdownStartsCollapsedAndBTogglesIt(t *testing.T) {
 	m := newModel(Store{})
 	m.routes = []Route{{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2}}
 	m.enterCommandMode()
-	if !strings.Contains(m.View(), "From $90.00/hr") {
-		t.Fatal("the breakdown starts shown")
-	}
-	m = typeInto(m, "b")
 	v := m.View()
 	if strings.Contains(v, "From $90.00/hr") || !strings.Contains(v, breakdownTitle) || !strings.Contains(v, "b shows it") {
-		t.Errorf("collapsed, only the title and how to bring it back remain:\n%s", v)
+		t.Fatalf("it starts collapsed: only the title and how to bring it back:\n%s", v)
 	}
 	m = typeInto(m, "b")
-	if !strings.Contains(m.View(), "From $90.00/hr") {
-		t.Error("b again should show it")
+	if v := m.View(); !strings.Contains(v, "From $90.00/hr") || !strings.Contains(v, "b hides it") {
+		t.Errorf("b shows it:\n%s", v)
+	}
+	m = typeInto(m, "b")
+	if strings.Contains(m.View(), "From $90.00/hr") {
+		t.Error("b again collapses it")
 	}
 }

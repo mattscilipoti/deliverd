@@ -163,7 +163,6 @@ func press(m model, k tea.KeyType) model {
 
 func TestFormFlow(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
-	m = press(m, tea.KeyEnter) // Vendor is optional: Enter moves on to Pay
 	m = typeInto(m, "$60")
 	m = press(m, tea.KeyEnter)
 	m = typeInto(m, "30")
@@ -178,8 +177,8 @@ func TestFormFlow(t *testing.T) {
 	if r := m.routes[0]; r.Pay != 60 || r.PerHour() != 40 {
 		t.Errorf("route = %+v", r)
 	}
-	if m.focus != fVendor || m.inputs[fPay].Value() != "" {
-		t.Error("form should reset to Vendor")
+	if m.focus != fPay || m.inputs[fPay].Value() != "" {
+		t.Error("form should reset to Pay")
 	}
 	if !m.dirty() {
 		t.Error("a new route should make the set dirty")
@@ -231,7 +230,6 @@ func TestHelpKey(t *testing.T) {
 	if m.mode != modeForm {
 		t.Errorf("mode = %v, want form after a key", m.mode)
 	}
-	m = press(m, tea.KeyTab)
 	m = typeInto(m, "5?") // not empty: text
 	if m.mode != modeForm || m.inputs[fPay].Value() != "5?" {
 		t.Errorf("? in a filled field should be text, got %q", m.inputs[fPay].Value())
@@ -255,7 +253,6 @@ func TestQuitAsksWhenUnsaved(t *testing.T) {
 
 func TestFormRejectsBadInput(t *testing.T) {
 	m := newModel(Store{})
-	m = press(m, tea.KeyTab)
 	m = typeInto(m, "10")
 	m = press(m, tea.KeyTab)
 	m = typeInto(m, "0") // zero miles
@@ -724,7 +721,7 @@ func TestHeaderColumnsAndSortArrow(t *testing.T) {
 	header := func() string { return tableLines(m.table())[2] }
 
 	h := header()
-	order := []string{"Net/hr", "Rte/hr", "$/hr", "Net Pay", "Pay ", "Miles", "Time", "Del", "$/mi", "$/del"}
+	order := []string{"Net/hr", "Rte/hr", "$/hr", "Net Pay", "Pay ", "Miles", "Dur", "Del", "$/mi", "$/del"}
 	last := -1
 	for _, c := range order {
 		i := strings.Index(h, c)
@@ -1018,7 +1015,7 @@ func TestPickupColumnSitsBetweenRouteAndTheAlertsAndThereIsNoFitLetter(t *testin
 		{Pay: 99, Miles: 9, Duration: time.Hour, Deliveries: 1, Fit: FitNo},
 	}
 	rows := tableLines(m.table())
-	col := rankWidth(4) + len("Route 1") + routeGap // the rank column, the Route column ("Route N" is the longest here), the gap
+	col := rankWidth(4) + len("Route 1") + routeGap + 2 // the rank column, the Route column ("Route N" is the longest here), the gap, the entry column and its space
 	if got := []rune(rows[2])[col]; got != []rune(MultiPickupMark)[0] || strings.Contains(rows[2], "F") {
 		t.Fatalf("header = %q: want %s at %d and no F", rows[2], MultiPickupMark, col)
 	}
@@ -1365,7 +1362,7 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 		{Pay: 40, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "Bowie", Destination: "Largo", MultiPickup: true},
 	}
 	longest := segmentsWidth(routeSegments(m.routes[0], 1, routeInitials, "MD")) // "S,VA→FortMeade"
-	fitCol := rankWidth(2) + longest + routeGap
+	fitCol := rankWidth(2) + longest + routeGap + 2                              // and the one-cell entry column with its space
 	rows := tableLines(m.table())
 	pick := []rune(MultiPickupMark)[0]
 	if got := []rune(rows[2])[fitCol]; got != pick {
@@ -1376,9 +1373,10 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 			t.Errorf("row %d: %q at %d, want %s: %q", i+1, string(got), fitCol, MultiPickupMark, rows[3+i])
 		}
 	}
-	// The longest row has exactly routeGap spaces before its fit letter.
+	// The longest row has exactly routeGap spaces, then the (blank) entry cell and its space, before the pickup mark.
 	longRow := []rune(rows[3])
-	if string(longRow[fitCol-routeGap:fitCol]) != strings.Repeat(" ", routeGap) || longRow[fitCol-routeGap-1] == ' ' {
+	before := routeGap + 2
+	if string(longRow[fitCol-before:fitCol]) != strings.Repeat(" ", before) || longRow[fitCol-before-1] == ' ' {
 		t.Errorf("gap after the longest route: %q", string(longRow[:fitCol+1]))
 	}
 	// Short routes alone: the column shrinks further, but not below the "Route" header (with the
@@ -1386,14 +1384,14 @@ func TestRouteColumnIsAsWideAsTheLongestRouteShown(t *testing.T) {
 	m.routes = []Route{{Pay: 50, Miles: 5, Duration: time.Hour, Deliveries: 1, Origin: "A", Destination: "B", MultiPickup: true}}
 	m.norm = normOff
 	rows = tableTop(m.table())
-	if got := []rune(rows[2])[rankWidth(1)+len("Route")+routeGap]; got != []rune(MultiPickupMark)[0] {
+	if got := []rune(rows[2])[rankWidth(1)+len("Route")+routeGap+2]; got != []rune(MultiPickupMark)[0] {
 		t.Errorf("with short routes the pickup column should follow the Route header: %q", rows[2])
 	}
 	// With the typical-values row on, its label ("median") is wider than the heading, so the
 	// Route column is at least that wide.
 	m.norm = normMedian
 	lines := tableTop(m.table())
-	if got := []rune(lines[3])[rankWidth(1)+len("median")+routeGap]; got != []rune(MultiPickupMark)[0] {
+	if got := []rune(lines[3])[rankWidth(1)+len("median")+routeGap+2]; got != []rune(MultiPickupMark)[0] {
 		t.Errorf("with the row on, the pickup column should follow the label's width: %q", lines[3])
 	}
 }
@@ -1545,5 +1543,40 @@ func TestRoutesThatDoNotFitRankBelowTheClosedOnes(t *testing.T) {
 	got := Ranked(routes, SortPay, Filter{}, Settings{})
 	if len(got) != 4 || got[0] != 3 || got[1] != 1 || got[2] != 2 || got[3] != 0 {
 		t.Errorf("order = %v, want [3 1 2 0]: open, closed, then the two that do not fit (best pay first)", got)
+	}
+}
+
+func TestSetsWithTimeKeysLoadAsDurationsAndAreSavedAsDurations(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"name":"old","routes":[
+	  {"pay":40,"miles":20,"time":3600000000000,"deliveries":2,"travelTime":600000000000},
+	  {"pay":40,"miles":20,"duration":5400000000000,"time":60000000000,"deliveries":2,"travelDuration":300000000000,"travelTime":900000000000}]}`
+	if err := os.WriteFile(filepath.Join(dir, "old.json"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := Store{Dir: dir}
+	routes, err := st.Load("old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if routes[0].Duration != time.Hour || routes[0].TravelDuration != 10*time.Minute {
+		t.Errorf("old names: %+v", routes[0])
+	}
+	if routes[1].Duration != 90*time.Minute || routes[1].TravelDuration != 5*time.Minute {
+		t.Errorf("the new names win over the old ones: %+v", routes[1])
+	}
+	if err := st.Save("old", routes); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "old.json"))
+	for _, want := range []string{`"duration"`, `"travelDuration"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("saved file is missing %s:\n%s", want, data)
+		}
+	}
+	for _, gone := range []string{`"time"`, `"travelTime"`} {
+		if strings.Contains(string(data), gone) {
+			t.Errorf("saved file still has %s:\n%s", gone, data)
+		}
 	}
 }

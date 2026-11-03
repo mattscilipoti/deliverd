@@ -44,12 +44,15 @@ A closed route:
 
 ## Entering a route
 
+When you leave a field (Tab, Enter or the arrows) what you typed is replaced by what it was read as, so you can review it before Enter adds the route: `5 39` becomes `5h:39m`, `$45.50` becomes `45.5`, `e` becomes `easy`, `3pm` becomes the full date, time and zone, and `Bowie` becomes `Bowie, MD`. A field that doesn't read is left as typed and the reason shows on the error line. The code is in `formnorm.go`.
+
 | Field | Notes |
 |---|---|
-| Vendor | optional; the first field, and where a new form starts (Tab goes on to Pay). Who the goods are from or for, like `Walmart`, `CVS` or `Omaha Steaks`. As you type, the vendors in all your saved sets (and routes added this session) are suggested in gray, most used first; **Tab** takes the suggestion, and Tab again moves on. Free text, kept with the route |
+| Carrier | optional; the delivery company, like `Roadie` or `DoorDash`; the first field, though a new form starts on Pay (Shift+Tab or ↑ goes up to it). As you type, the carriers in your saved sets are suggested in gray, most used first (Tab takes one). A new form starts with the carrier of the last route you added, or else of the most recently posted route in your saved sets; the first key you type replaces it. It is only in the form for now |
+| Vendor | optional; the field under Carrier. Who the goods are from or for, like `Walmart`, `CVS` or `Omaha Steaks`. As you type, the vendors in all your saved sets (and routes added this session) are suggested in gray, most used first; **Tab** takes the suggestion, and Tab again moves on. Free text, kept with the route |
 | Pay | USD: `45`, `$45.50` |
 | Miles | decimal |
-| Time | `1h:30m`, `1h30m`, `1:30`, `5 39` (5h39m), `90m` or `45` (minutes) |
+| Duration | `1h:30m`, `1h30m`, `1:30`, `5 39` (5h39m), `90m` or `45` (minutes) |
 | Deliveries | whole number, 1 or more |
 | Posted | optional; when the route was added, shown as `2026-11-02 2:10pm`. In a new form it starts blank with the formats as a hint, and is filled in with the time when you leave the first field (Pay); blank at the end also means now. To change it type a time (`1:45pm`, on today's date) or a date and time (`11/1 9am`) |
 | Closed | optional; when the route was closed, same formats as Posted (a time alone is on the Posted date); blank means open, and clearing it on a closed route reopens it for good. **Ctrl+X** fills it with now, adds or updates the route and saves the set (in command mode it closes the highlighted route now and saves) |
@@ -61,13 +64,13 @@ A closed route:
 | Heaviest lb | optional; flagged as heavy from 50 lb |
 | Total lb | optional; the weight of everything |
 | Max dim in | optional; the longest side of the largest item, in inches |
-| Travel mi, Travel time | optional; the extra miles and time to get to the origin (and back, if you count it), on top of the route's own. Time is entered like the Time field |
+| Travel mi, Travel dur | optional; the extra miles and duration to get to the origin (and back, if you count it), on top of the route's own. Duration is entered like the Duration field. Saved as `travelDuration` |
 
 The form is two columns of seven fields, filled down the first and then down the second (Tab goes in that order), with a hint in each empty field. Labels are dim, joined to their values by dim dot leaders. A small dim ring (˚) after a label marks a required field, and a dim legend under the form names the four. Pay, miles, time and deliveries are required. **Net and Net/hr count the travel**: the cost covers the route's miles plus the travel miles, and the net is spread over the route's time plus the travel time. The $/hr, $/mile and $/delivery columns stay the route's own. Tab moves between fields; Enter moves on, and adds the route once you are past Deliveries.
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `y` / `X` / `P` copy, cut and paste a route (see below), `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, net pay, pay, posted (newest first), miles, time, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `y` / `X` / `P` copy, cut and paste a route (see below), `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, net pay, pay, posted (newest first), miles, dur, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `v` list every alert description, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
 
@@ -118,7 +121,7 @@ Routes are shown origin first, but the destination matters more, so the origin i
 
 ## The selected route
 
-In command mode the form at the top, the same one that adds and edits a route, shows the highlighted route: every field is filled in with its values (pay, miles, time, deliveries, fit, pickups, origin, destination and the optional details) and follows the highlight as you go up and down the table. It is only a display; `e` edits that route in the form, and `a`, `i` or Enter goes back to the blank form for a new route.
+In command mode the form at the top, the same one that adds and edits a route, shows the highlighted route: every field is filled in with its values (pay, miles, duration, deliveries, fit, pickups, origin, destination and the optional details) and follows the highlight as you go up and down the table. It is only a display; `e` edits that route in the form, and `a`, `i` or Enter goes back to the blank form for a new route.
 
 ## The highlighted row
 
@@ -130,7 +133,7 @@ The table is titled "Routes (testdata:3 files,21 routes): ranked by …": what i
 
 ## How the net pay is worked out
 
-Under the form's legend, "How the net pay is worked out" shows the numbers behind the highlighted route's Net Pay and Net/hr (or, in the form, the route as far as it is typed): the headline from the paid $/hr to the net $/hr, the pay and time, the miles and time with the travel added, what the miles cost on the chosen basis (gas and wear for the estimate, the IRS rate, or gas only), then net pay and net per hour with their divisions. It is always eight lines, so the table below doesn't move. `b` collapses it to its title and brings it back. The screen is kept to the terminal's height: when the routes don't fit, the rows scroll to keep the highlighted one in view (the title says which rows are shown) and the alerts below give way first; on a short terminal the working hides itself, and below about 24 lines the legend goes too.
+Under the form's legend, "How the net pay is worked out" shows the numbers behind the highlighted route's Net Pay and Net/hr (or, in the form, the route as far as it is typed): the headline from the paid $/hr to the net $/hr, the pay and time, the miles and time with the travel added, what the miles cost on the chosen basis (gas and wear for the estimate, the IRS rate, or gas only), then net pay and net per hour with their divisions. It is always eight lines, so the table below doesn't move. It starts collapsed to its title; `b` shows it and hides it again. The screen is kept to the terminal's height: when the routes don't fit, the rows scroll to keep the highlighted one in view (the title says which rows are shown) and the alerts below give way first; on a short terminal the working hides itself, and below about 24 lines the legend goes too.
 
 ## Dim columns
 
@@ -140,7 +143,7 @@ The columns that matter least are drawn dim: **Rte/hr** (net per hour *without* 
 
 A delivery count over 8 (`ManyDeliveries` in `route.go`) is shown in yellow, the same warning colour as a tight fit.
 
-A gray superscript `¹`, `²` or `³` after a value gives that route's rank among the three best in that column (`TopRoutesMarked` in `route.go`): biggest first, except fewest miles, shortest time and fewest deliveries. The marks stay put as you change the ranking, so you can see each column's leaders while sorting by something else. A route that doesn't fit is never ranked.
+A gray superscript `¹`, `²` or `³` after a value gives that route's rank among the three best in that column (`TopRoutesMarked` in `route.go`): biggest first, except fewest miles, shortest duration and fewest deliveries. The marks stay put as you change the ranking, so you can see each column's leaders while sorting by something else. A route that doesn't fit is never ranked.
 
 A dim row above the column headings shows what is typical, so you can see how far a route is from the norm. By default it is the **median** of each column over the routes shown: the middle value, which a few odd routes can't drag (the mean would be pulled by a single $2,000 typo; the median would not move). It is laid out exactly like the headings, using each column's own format, and a filter changes which routes it covers. `n` cycles it:
 
@@ -151,7 +154,9 @@ A dim row above the column headings shows what is typical, so you can see how fa
 
 The typical values ignore the odd routes; the **outside the norm** alert (`⇅`, below) points them out.
 
-Two columns sit side by side between Route and Net/hr, each only as wide as it needs to be (and gone when empty):
+The **`№`** column, right after Route, is the order the route was entered in its set (1, 2, 3, ...), so it can be found again in the source material (the Roadie list, a screenshot). It starts one cell wide and grows with the numbers (10 and over take two cells). A number stays with its route when you sort, filter or edit, and is not reused when a route is deleted; a pasted route gets the next number in the set it is pasted into. A set saved before the numbers were kept is numbered in the order its routes are stored when it is opened, without counting as an unsaved change. It is saved as `entry`.
+
+Two columns then sit side by side, each only as wide as it needs to be (and gone when empty):
 
 - **`⇶`**: three right arrows (`MultiPickupMark` in `tui.go`) for a multi-pickup route. There is no fit column: a tight fit or one that does not fit is an alert (`⊟`, `⊘`), and an easy or unknown fit shows nothing.
 - **`⚠`**: the alerts below.
@@ -163,14 +168,14 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 | Symbol | Meaning | Raised when |
 |---|---|---|
 | `☍` | heavy item | the heaviest item is 50 lb or more (`HeavyLb`): yellow, red over 100 lb (`RedHeavyLb`) |
-| `⧉` | possible duplicate | 3 of pay, miles, time and deliveries match (`DuplicateMatches`), with a $0.50 delta on pay and 5 minutes on time |
+| `⧉` | possible duplicate | 3 of pay, miles, duration and deliveries match (`DuplicateMatches`), with a $0.50 delta on pay and 5 minutes on duration |
 | `↯` | implausible speed | miles ÷ time is over 65 mph or under 5 mph |
 | `$` | low net pay | net pay per hour (travel included, on your chosen cost basis) is under $14 (`NetPerHourWarn`): yellow; under $10 (`NetPerHourBad`): **red**. A route that loses money is far under $10. The Net/hr cell is coloured the same way |
 | `⧖` | too few minutes per delivery | under 4 minutes each |
 | `⋮` | many deliveries | more than 8 (`ManyDeliveries`, the same threshold as the yellow count in the Del column) |
 | `☈` | fit contradicts the load | an easy fit or a multi-pickup route with an item over 100 lb; or more items than a Prius v holds (`MaxItemsInCar`, 60, counting the items given, or else the deliveries); or more than 740 lb in all (`MaxCargoLb`); or an item longer than 89 in (`MaxLengthIn`). Not raised for a route already marked as not fitting |
 | `$` (gold) | pay far above the others | $/hr or $/mile over 2x the median, with at least 4 routes. It is the same plain `$` as low net pay, told apart by colour: gold here, yellow or red there |
-| `⇅` | outside the norm | a route is far above or below the rest in miles, time or deliveries: more than 1.5 middle-half widths beyond the middle half (`DeviationFence` in `norm.go`), with at least 4 routes (`DeviationMinRoutes`). The money columns are left to the two `$` alerts. The line names the columns with their value and the typical (median) one |
+| `⇅` | outside the norm | a route is far above or below the rest in miles, duration or deliveries: more than 1.5 middle-half widths beyond the middle half (`DeviationFence` in `norm.go`), with at least 4 routes (`DeviationMinRoutes`). The money columns are left to the two `$` alerts. The line names the columns with their value and the typical (median) one |
 | `⇢` | travel eats the pay | the travel leaves less than 70% (`TravelWarnKept`) of the route's hourly pay or pay per mile: yellow under 70%, **red under 50%** (`TravelBadKept`). A 60-minute route with 40 minutes of travel keeps 60% |
 | `☍` (red) | details that cannot be true | the heaviest item is more than the total weight. It is the same barbell as the heavy flag but always red, since something has to change; a row can show both |
 | `↻` | origin and destination are the same | `Sterling, VA` and `Sterling Virginia` count as the same place |
@@ -187,11 +192,11 @@ A row shows at most 5 cells of symbols (`MaxAlertCells`). **Red alerts come firs
 
 ## Filters
 
-`f` asks for the longest route time to show, in the same format as the Time field (`1h:30m`, `5 39`, `90m`). Only routes strictly shorter than that are listed; the rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set. `D` is a second filter: only the routes that may be duplicates of another (see Alerts).
+`f` asks for the longest route duration to show, in the same format as the Duration field (`1h:30m`, `5 39`, `90m`). Only routes strictly shorter than that are listed; the rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set. `D` is a second filter: only the routes that may be duplicates of another (see Alerts).
 
 ## Saved sets
 
-`w` saves the routes under a name (asking the first time), `W` saves under a new name, and `o` opens one. A `*` next to the set name means unsaved changes; quitting or opening another set asks before discarding them. Nothing is saved automatically.
+`w` saves the routes under a name (asking the first time), `W` saves under a new name, and `o` opens one. A `*` next to the set name means unsaved changes; quitting or opening another set asks before discarding them. After the name on the set line a 💾 says adding or editing a route saves the set, and a ✏️ says saving is up to you; either blinks when a save happens, and `A` turns autosave off and on. Once a set has been saved by hand, adding or editing a route in the form saves it again, and the status line says which listing it was (`Saved "today": added →Walmart, $45.00, 12 mi, 1h:30m`); before that, and for deleting, closing, cutting and pasting, nothing is saved until you press `w`.
 
 Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is inside deliverd's config directory, so in the dev container it lands on the same `deliverd-saved-loads` volume and survives rebuilds.
 

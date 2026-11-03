@@ -36,7 +36,7 @@ func breakdownLines(r Route, s Settings) []string {
 	lines = append(lines,
 		row("Pay", fmt.Sprintf("%s for %s", money(r.Pay), FormatDuration(r.Duration)), money(r.Pay)),
 		row("Driven", fmt.Sprintf("%.1f mi route + %.1f mi travel = %.1f mi", r.Miles, r.TravelMiles, total), ""),
-		row("Time", fmt.Sprintf("%s route + %s travel = %s", FormatDuration(r.Duration), FormatDuration(r.TravelTime), FormatDuration(r.TotalTime())), ""),
+		row("Duration", fmt.Sprintf("%s route + %s travel = %s", FormatDuration(r.Duration), FormatDuration(r.TravelDuration), FormatDuration(r.TotalDuration())), ""),
 	)
 	if tm := r.TravelMark(); tm != "" { // looked up: say to what, and from where
 		where := r.Origin + " (the city)"
@@ -70,7 +70,7 @@ func breakdownLines(r Route, s Settings) []string {
 	}
 	lines = append(lines,
 		row("Net pay", fmt.Sprintf("%s - %s", money(r.Pay), money(s.Cost(total))), money(s.Net(r))),
-		row("Net/hr", fmt.Sprintf("%s ÷ %s", money(s.Net(r)), fmt.Sprintf("%s (%.2f h)", FormatDuration(r.TotalTime()), r.TotalTime().Hours())), money(s.NetPerHour(r))),
+		row("Net/hr", fmt.Sprintf("%s ÷ %s", money(s.Net(r)), fmt.Sprintf("%s (%.2f h)", FormatDuration(r.TotalDuration()), r.TotalDuration().Hours())), money(s.NetPerHour(r))),
 	)
 	return lines
 }

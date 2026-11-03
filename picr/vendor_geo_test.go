@@ -128,7 +128,7 @@ func TestAVendorNotOnTheMapFallsBackToTheCityAndIsMarkedSo(t *testing.T) {
 
 func TestOldCityTravelIsMeasuredAgainToTheVendor(t *testing.T) {
 	m, _ := vendorModel()
-	m.routes[0].TravelMiles, m.routes[0].TravelTime, m.routes[0].TravelFrom = 12, 12*time.Minute, "Crownsville, MD"
+	m.routes[0].TravelMiles, m.routes[0].TravelDuration, m.routes[0].TravelFrom = 12, 12*time.Minute, "Crownsville, MD"
 	if CityMark != m.routes[0].TravelMark() {
 		t.Fatalf("a lookup from before the marks is the city: %q", m.routes[0].TravelMark())
 	}

@@ -21,7 +21,7 @@ func TestTheOptionalFieldsFollowTheDestinationInTheRequestedOrder(t *testing.T) 
 		label string
 	}{
 		{fDestination, "Destination"}, {fItems, "Items"}, {fHeaviest, "Heaviest lb"}, {fTotalLb, "Total lb"},
-		{fMaxDim, "Max dim in"}, {fTravelMiles, "Travel mi"}, {fTravelTime, "Travel time"},
+		{fMaxDim, "Max dim in"}, {fTravelMiles, "Travel mi"}, {fTravelDuration, "Travel dur"},
 	}
 	for i, o := range order {
 		if fieldLabels[o.field] != o.label {
@@ -58,18 +58,18 @@ func required() map[int]string {
 func TestTheOptionalFieldsAreParsed(t *testing.T) {
 	vals := required()
 	vals[fItems], vals[fHeaviest], vals[fTotalLb] = "12", "45", "310.5"
-	vals[fMaxDim], vals[fTravelMiles], vals[fTravelTime] = "52", "8.5", "1 05"
+	vals[fMaxDim], vals[fTravelMiles], vals[fTravelDuration] = "52", "8.5", "1 05"
 	m := fill(newModel(Store{}), vals)
 	r, err := m.parseForm()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Items != 12 || r.HeaviestLb != 45 || r.TotalLb != 310.5 || r.MaxDimIn != 52 || r.TravelMiles != 8.5 || r.TravelTime != 65*time.Minute {
+	if r.Items != 12 || r.HeaviestLb != 45 || r.TotalLb != 310.5 || r.MaxDimIn != 52 || r.TravelMiles != 8.5 || r.TravelDuration != 65*time.Minute {
 		t.Errorf("route = %+v", r)
 	}
 	// All of them are optional.
 	bare, err := fill(newModel(Store{}), required()).parseForm()
-	if err != nil || bare.Items != 0 || bare.HeaviestLb != 0 || bare.TotalLb != 0 || bare.MaxDimIn != 0 || bare.TravelMiles != 0 || bare.TravelTime != 0 {
+	if err != nil || bare.Items != 0 || bare.HeaviestLb != 0 || bare.TotalLb != 0 || bare.MaxDimIn != 0 || bare.TravelMiles != 0 || bare.TravelDuration != 0 {
 		t.Errorf("a route without them: %+v, %v", bare, err)
 	}
 }
@@ -80,14 +80,14 @@ func TestBadOptionalFieldsAreRejectedWithAMessage(t *testing.T) {
 		value string
 		want  string
 	}{
-		"items not a number":         {fItems, "lots", "items"},
-		"zero items":                 {fItems, "0", "items"},
-		"fractional items":           {fItems, "2.5", "items"},
-		"negative total":             {fTotalLb, "-5", "total weight"},
-		"max dimension not a number": {fMaxDim, "long", "max dimension"},
-		"negative travel miles":      {fTravelMiles, "-1", "travel miles"},
-		"travel time not a time":     {fTravelTime, "soon", "travel time"},
-		"zero travel time":           {fTravelTime, "0m", "travel time"},
+		"items not a number":             {fItems, "lots", "items"},
+		"zero items":                     {fItems, "0", "items"},
+		"fractional items":               {fItems, "2.5", "items"},
+		"negative total":                 {fTotalLb, "-5", "total weight"},
+		"max dimension not a number":     {fMaxDim, "long", "max dimension"},
+		"negative travel miles":          {fTravelMiles, "-1", "travel miles"},
+		"travel duration not a duration": {fTravelDuration, "soon", "travel duration"},
+		"zero travel time":               {fTravelDuration, "0m", "travel duration"},
 	} {
 		vals := required()
 		vals[c.field] = c.value
@@ -100,7 +100,7 @@ func TestBadOptionalFieldsAreRejectedWithAMessage(t *testing.T) {
 
 func TestTheOptionalFieldsRoundTripThroughTheFormAndASavedSet(t *testing.T) {
 	want := Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4, Fit: FitTight, Origin: "A, VA", Destination: "B, MD",
-		Items: 12, HeaviestLb: 45, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelTime: 65 * time.Minute}
+		Items: 12, HeaviestLb: 45, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelDuration: 65 * time.Minute}
 	m := newModel(Store{})
 	m.loadForm(want)
 	got, err := m.parseForm()
@@ -109,7 +109,7 @@ func TestTheOptionalFieldsRoundTripThroughTheFormAndASavedSet(t *testing.T) {
 	}
 	// Blank again when a route has none.
 	m.loadForm(Route{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1})
-	for _, f := range []int{fItems, fHeaviest, fTotalLb, fMaxDim, fTravelMiles, fTravelTime} {
+	for _, f := range []int{fItems, fHeaviest, fTotalLb, fMaxDim, fTravelMiles, fTravelDuration} {
 		if m.inputs[f].Value() != "" {
 			t.Errorf("%s should be blank, is %q", fieldLabels[f], m.inputs[f].Value())
 		}
@@ -126,7 +126,7 @@ func TestTheOptionalFieldsRoundTripThroughTheFormAndASavedSet(t *testing.T) {
 
 func travelRoute(miles float64, mins int, tMiles float64, tMins int) Route {
 	r := clean(dup(60, miles, time.Duration(mins)*time.Minute, 4))
-	r.TravelMiles, r.TravelTime = tMiles, time.Duration(tMins)*time.Minute
+	r.TravelMiles, r.TravelDuration = tMiles, time.Duration(tMins)*time.Minute
 	return r
 }
 
@@ -319,14 +319,14 @@ func TestTheFitContradictionUsesItemsTotalWeightAndLength(t *testing.T) {
 }
 
 func TestNotesShowTheOptionalDetails(t *testing.T) {
-	r := Route{Items: 12, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelTime: 65 * time.Minute}
+	r := Route{Items: 12, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelDuration: 65 * time.Minute}
 	got := flags(r)
 	for _, want := range []string{"12 items", "310.5lb total", "longest 52in", "travel 8.5mi 1h:05m"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("notes %q should contain %q", got, want)
 		}
 	}
-	if got := flags(Route{TravelTime: 20 * time.Minute}); got != "travel 20m" {
+	if got := flags(Route{TravelDuration: 20 * time.Minute}); got != "travel 20m" {
 		t.Errorf("travel time alone: %q", got)
 	}
 	if got := flags(Route{}); got != "" {
@@ -337,17 +337,17 @@ func TestNotesShowTheOptionalDetails(t *testing.T) {
 func TestTheFormTakesTheNewFieldsAndAddsTheRoute(t *testing.T) {
 	m := newModel(Store{})
 	m = fill(m, map[int]string{fPay: "60", fMiles: "14", fDuration: "1h:15m", fDeliveries: "4",
-		fItems: "9", fHeaviest: "40", fTravelMiles: "6", fTravelTime: "20m"})
+		fItems: "9", fHeaviest: "40", fTravelMiles: "6", fTravelDuration: "20m"})
 	m.focus = fDeliveries
 	m = press(m, tea.KeyEnter) // past Deliveries, Enter adds the route
 	if m.err != nil || len(m.routes) != 1 {
 		t.Fatalf("err=%v routes=%d", m.err, len(m.routes))
 	}
-	if r := m.routes[0]; r.Items != 9 || r.HeaviestLb != 40 || r.TravelMiles != 6 || r.TravelTime != 20*time.Minute {
+	if r := m.routes[0]; r.Items != 9 || r.HeaviestLb != 40 || r.TravelMiles != 6 || r.TravelDuration != 20*time.Minute {
 		t.Errorf("route = %+v", r)
 	}
 	// The form is reset, optional fields included.
-	for _, f := range []int{fItems, fHeaviest, fTotalLb, fMaxDim, fTravelMiles, fTravelTime} {
+	for _, f := range []int{fItems, fHeaviest, fTotalLb, fMaxDim, fTravelMiles, fTravelDuration} {
 		if m.inputs[f].Value() != "" {
 			t.Errorf("%s should be cleared after adding", fieldLabels[f])
 		}
@@ -419,7 +419,7 @@ func TestLowNetCountsTheTravelAndFollowsTheCostBasis(t *testing.T) {
 	if _, raised := lowNetWarning(r, s); raised {
 		t.Fatal("$20 an hour is fine")
 	}
-	r.TravelTime, r.TravelMiles = 50*time.Minute, 30 // 110 minutes and 40 miles in all
+	r.TravelDuration, r.TravelMiles = 50*time.Minute, 30 // 110 minutes and 40 miles in all
 	if w, raised := lowNetWarning(r, s); !raised {
 		t.Errorf("the travel pulls the net per hour to %.2f, under $14", s.NetPerHour(r))
 	} else if w.Level != LevelReview && w.Level != LevelBad {
@@ -897,26 +897,30 @@ func TestANewFormStartsWithTheLastRoutesOriginAndVendorAndTypingReplacesThem(t *
 	}
 }
 
-func TestVendorIsFirstInTheFormAndANewFormStartsOnIt(t *testing.T) {
-	if fVendor != 0 || fPay != 1 {
-		t.Errorf("Vendor %d, Pay %d", fVendor, fPay)
+func TestCarrierAndVendorAreFirstInTheFormButANewFormStartsOnPay(t *testing.T) {
+	if fCarrier != 0 || fVendor != 1 || fPay != 2 {
+		t.Errorf("Carrier %d, Vendor %d, Pay %d", fCarrier, fVendor, fPay)
 	}
-	if fieldLabels[fVendor] != "Vendor" || !strings.Contains(fieldHints[fVendor], "Walmart") || !strings.Contains(fieldHints[fOrigin], "city") {
-		t.Errorf("labels and hints follow the fields: %q %q", fieldLabels[fVendor], fieldHints[fVendor])
+	if fieldLabels[fCarrier] != "Carrier" || !strings.Contains(fieldHints[fCarrier], "Roadie") ||
+		fieldLabels[fVendor] != "Vendor" || !strings.Contains(fieldHints[fVendor], "Walmart") || !strings.Contains(fieldHints[fOrigin], "city") {
+		t.Errorf("labels and hints follow the fields: %q %q", fieldLabels[fCarrier], fieldHints[fCarrier])
 	}
 	m := newModel(Store{})
-	if m.focus != fVendor {
-		t.Errorf("a new form starts on %d, not Vendor", m.focus)
+	if m.focus != fPay {
+		t.Errorf("a new form starts on %d, not Pay", m.focus)
 	}
-	m = typeInto(m, "CVS")
-	m = press(m, tea.KeyTab)
 	m = typeInto(m, "40")
-	if m.inputs[fPay].Value() != "40" || m.inputs[fVendor].Value() != "CVS" || m.focus != fPay {
-		t.Errorf("Vendor then Pay: vendor %q, pay %q, focus %d", m.inputs[fVendor].Value(), m.inputs[fPay].Value(), m.focus)
+	if m.inputs[fPay].Value() != "40" || m.inputs[fVendor].Value() != "" || m.inputs[fCarrier].Value() != "" {
+		t.Errorf("typing goes to Pay: %q", m.inputs[fPay].Value())
+	}
+	m = press(m, tea.KeyShiftTab)
+	m = press(m, tea.KeyShiftTab)
+	if m.focus != fCarrier {
+		t.Errorf("up from Pay twice reaches Carrier, got %d", m.focus)
 	}
 	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.submit()
-	if m.focus != fVendor {
-		t.Errorf("after adding, the form starts on Vendor again: %d", m.focus)
+	if m.focus != fPay {
+		t.Errorf("after adding, the form starts on Pay again: %d", m.focus)
 	}
 }

@@ -20,7 +20,10 @@ func (m *model) paste() {
 		m.status = "Nothing on the clipboard: y copies the highlighted route, X cuts it"
 		return
 	}
-	m.routes = append(m.routes, m.clipboard...)
+	for _, r := range m.clipboard {
+		r.Entry = nextEntry(m.routes) // entered here now, whatever number it had in its own set
+		m.routes = append(m.routes, r)
+	}
 	m.autoClose() // a route posted on an earlier day closes at once
 	m.suggestFields()
 	m.follow(len(m.routes) - 1)

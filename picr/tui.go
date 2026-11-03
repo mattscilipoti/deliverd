@@ -29,9 +29,10 @@ var (
 	checkStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true) // gold: too much money, so check it
 )
 
-// Form field positions. Vendor is first, and a new form starts on it.
+// Form field positions. Carrier is first and Vendor next, but a new form starts on Pay.
 const (
-	fVendor = iota
+	fCarrier = iota
+	fVendor
 	fPay
 	fMiles
 	fDuration
@@ -47,7 +48,7 @@ const (
 	fTotalLb
 	fMaxDim
 	fTravelMiles
-	fTravelTime
+	fTravelDuration
 	numFields
 )
 
@@ -101,12 +102,12 @@ func (m *model) setPrompts() {
 }
 
 var fieldLabels = [numFields]string{
-	"Vendor", "Pay $", "Miles", "Time", "Deliveries", "Posted", "Closed", "Fit", "Multi-pickup", "Origin", "Destination",
-	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel time",
+	"Carrier", "Vendor", "Pay $", "Miles", "Duration", "Deliveries", "Posted", "Closed", "Fit", "Multi-pickup", "Origin", "Destination",
+	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel dur",
 }
 
 var fieldHints = [numFields]string{
-	"Walmart, CVS, Omaha Steaks (optional)",
+	"Roadie, DoorDash (optional)", "Walmart, CVS, Omaha Steaks (optional)",
 	"", "", "1h:30m, 5 39 or 90m", "", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "easy, tight or no (optional)", "y or n (optional)",
 	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
@@ -119,7 +120,7 @@ const (
 	modeForm    mode = iota // typing a route
 	modeCommand             // inputs blurred; single-key commands active
 	modeSave                // typing a name to save the routes under
-	modeFilter              // typing the longest route time to show
+	modeFilter              // typing the longest route duration to show
 	modeCosts               // editing mpg, gas price and the IRS rate
 	modeOpen                // choosing a saved set to open
 	modeConfirm             // waiting for y/n
@@ -132,6 +133,13 @@ type model struct {
 	// The origin and vendor of the last route added, which a new form starts with: several in a row
 	// are often from one vendor. prefilled marks a field still holding that, which typing replaces.
 	lastOrigin, lastVendor string
+	entered                Route    // the route the form just added or updated, for saying what an autosave saved
+	enteredAt              int      // its number in the set (from 1)
+	flash                  int      // frames of the autosave indicator's flash left
+	flashAsk               bool     // a flash was just started: the clock for it is not yet
+	autosaveOff            bool     // A turned autosave off: saving is up to you
+	lastCarrier            string   // the carrier of the last route added, or else of the latest saved
+	savedCarriers          []string // the carriers in the saved sets, for suggesting
 	savedVendors           []string // the vendors in the saved sets, for suggesting
 	savedPlaces            []string // and the origins and destinations
 	clipboard              []Route  // routes copied or cut, for pasting here or into another set
@@ -182,7 +190,7 @@ type model struct {
 	helpReturn    mode // mode to go back to when help closes
 	helpTop       int  // the first help line shown, when the help is taller than the terminal
 	height        int  // the terminal height, once known
-	hideBreakdown bool // the net pay working is collapsed to its title (b)
+	hideBreakdown bool // the net pay working is collapsed to its title (b); it starts collapsed
 
 	checked    map[string]time.Time // periodic items you marked checked, by ID (.periodic.json)
 	periodicOn bool                 // warn on the main screen about due periodic items (set by main; tests leave it off)
@@ -202,7 +210,7 @@ func routesKey(routes []Route) string { return fmt.Sprint(routes) }
 func (m model) dirty() bool { return routesKey(m.routes) != m.savedKey }
 
 func newModel(store Store) model {
-	m := model{store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}, travelTries: map[string]int{}}
+	m := model{store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}, travelTries: map[string]int{}, hideBreakdown: true}
 	m.nameInput = textinput.New()
 	m.nameInput.Prompt = "Name: "
 	m.nameInput.CharLimit = 60
@@ -233,13 +241,13 @@ func newModel(store Store) model {
 		m.inputs[i] = t
 	}
 	m.setPrompts()
-	for _, f := range []int{fVendor, fOrigin, fDestination, fFit} {
+	for _, f := range []int{fCarrier, fVendor, fOrigin, fDestination, fFit} {
 		m.inputs[f].ShowSuggestions = true
 	}
 	m.inputs[fFit].SetValue(DefaultFit)
 	m.prefilled[fFit] = true
-	m.focus = fVendor
-	m.inputs[fVendor].Focus()
+	m.focus = fPay
+	m.inputs[fPay].Focus()
 	m.loadSuggestions()
 	return m
 }
@@ -287,6 +295,9 @@ func (m *model) setFocus(i int) tea.Cmd {
 	if m.focus == fPay && i != fPay && m.editing < 0 && strings.TrimSpace(m.inputs[fPosted].Value()) == "" {
 		m.inputs[fPosted].SetValue(whenInput(m.now()))
 	}
+	if i%numFields != m.focus {
+		m.normalizeField(m.focus) // leaving a field: show what it was read as
+	}
 	m.inputs[m.focus].Blur()
 	m.focus = (i + numFields) % numFields
 	return m.inputs[m.focus].Focus()
@@ -300,13 +311,18 @@ func (m *model) clearForm() {
 	m.prefilled = [numFields]bool{}
 	m.inputs[fFit].SetValue(DefaultFit)
 	m.prefilled[fFit] = DefaultFit != "" // typing replaces it
-	for field, v := range map[int]string{fOrigin: m.lastOrigin, fVendor: m.lastVendor} {
+	m.prefill()
+	m.setFocus(fPay)
+}
+
+// prefill starts the carrier, vendor and origin with those of the last route added.
+func (m *model) prefill() {
+	for field, v := range map[int]string{fCarrier: m.lastCarrier, fOrigin: m.lastOrigin, fVendor: m.lastVendor} {
 		if v != "" {
 			m.inputs[field].SetValue(v)
 			m.prefilled[field] = true
 		}
 	}
-	m.setFocus(fVendor)
 }
 
 // parseForm builds a Route from the inputs, reporting the first bad field.
@@ -354,7 +370,7 @@ func (m model) parseForm() (Route, error) {
 	if r.MultiPickup, err = ParseBool(v(fPickups), "multi-pickup"); err != nil {
 		return r, err
 	}
-	r.Vendor = v(fVendor)
+	r.Carrier, r.Vendor = v(fCarrier), v(fVendor)
 	r.Origin, r.Destination = WithHomeState(v(fOrigin), m.settings.HomeState), WithHomeState(v(fDestination), m.settings.HomeState)
 	if v(fItems) != "" {
 		n, err := strconv.Atoi(v(fItems))
@@ -378,9 +394,9 @@ func (m model) parseForm() (Route, error) {
 			return r, err
 		}
 	}
-	if v(fTravelTime) != "" {
-		if r.TravelTime, err = ParseDuration(v(fTravelTime)); err != nil {
-			return r, errors.New("travel time must look like 1h:30m")
+	if v(fTravelDuration) != "" {
+		if r.TravelDuration, err = ParseDuration(v(fTravelDuration)); err != nil {
+			return r, errors.New("travel duration must look like 1h:30m")
 		}
 	}
 	return r, nil
@@ -400,6 +416,7 @@ func (m *model) loadForm(r Route) {
 	set(fPickups, map[bool]string{true: "y", false: ""}[r.MultiPickup])
 	set(fOrigin, r.Origin)
 	set(fDestination, r.Destination)
+	set(fCarrier, r.Carrier)
 	set(fVendor, r.Vendor)
 	// The optional ones are blank when not given.
 	opt := func(field int, f float64) {
@@ -416,9 +433,9 @@ func (m *model) loadForm(r Route) {
 	opt(fTotalLb, r.TotalLb)
 	opt(fMaxDim, r.MaxDimIn)
 	opt(fTravelMiles, r.TravelMiles)
-	set(fTravelTime, "")
-	if r.TravelTime > 0 {
-		set(fTravelTime, FormatDuration(r.TravelTime))
+	set(fTravelDuration, "")
+	if r.TravelDuration > 0 {
+		set(fTravelDuration, FormatDuration(r.TravelDuration))
 	}
 }
 
@@ -435,12 +452,12 @@ func (m *model) submit() {
 	m.err = nil
 	if m.editing >= 0 {
 		old := m.routes[m.editing]
-		lookedUp := old.TravelFrom != "" && r.TravelMiles == old.TravelMiles && r.TravelTime == old.TravelTime
+		lookedUp := old.TravelFrom != "" && r.TravelMiles == old.TravelMiles && r.TravelDuration == old.TravelDuration
 		switch {
 		case lookedUp && r.Origin == old.Origin && r.Vendor == old.Vendor:
 			r.TravelFrom, r.TravelTo, r.TravelAddress, r.VendorPick = old.TravelFrom, old.TravelTo, old.TravelAddress, old.VendorPick // still the looked-up number
 		case lookedUp:
-			r.TravelMiles, r.TravelTime = 0, 0 // the old origin's or vendor's number; look it up again
+			r.TravelMiles, r.TravelDuration = 0, 0 // the old origin's or vendor's number; look it up again
 		}
 		switch {
 		case r.PostedAt.IsZero() || r.PostedAt.Equal(old.PostedAt.Truncate(time.Minute)):
@@ -453,14 +470,21 @@ func (m *model) submit() {
 		case r.ClosedAt.Equal(old.ClosedAt.Truncate(time.Minute)):
 			r.ClosedAt = old.ClosedAt // unchanged: keep the seconds (23:59:59)
 		}
+		r.Entry = old.Entry
 		m.routes[m.editing] = r
+		m.entered, m.enteredAt = r, m.editing+1
 		m.status = "updated"
 	} else {
 		if r.PostedAt.IsZero() {
 			r.PostedAt = m.now()
 		}
+		r.Entry = nextEntry(m.routes)
 		m.routes = append(m.routes, r)
 		m.lastOrigin, m.lastVendor = r.Origin, r.Vendor
+		if r.Carrier != "" {
+			m.lastCarrier = r.Carrier
+		}
+		m.entered, m.enteredAt = r, len(m.routes)
 		m.status = "added"
 	}
 	m.autoClose() // a route posted on an earlier day closes at once
@@ -510,11 +534,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.finishTravel()
 		return m, more
 	}
+	if _, ok := msg.(flashMsg); ok {
+		return m, m.stepFlash()
+	}
 	next, cmd := m.update(msg)
 	if nm, ok := next.(model); ok {
 		more := nm.estimateTravel()
 		nm.askTravelSave()
-		return nm, tea.Batch(cmd, more, nm.lookupHome())
+		return nm, tea.Batch(cmd, more, nm.lookupHome(), nm.flashCmd())
 	}
 	return next, cmd
 }
@@ -663,7 +690,9 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.focus < fDeliveries {
 			return m, m.setFocus(m.focus + 1)
 		}
-		m.submit()
+		if m.submit(); m.err == nil {
+			m.autosave()
+		}
 		return m, nil
 	}
 	if m.prefilled[m.focus] { // typing replaces what the field was started with; any other key keeps it to edit
@@ -695,7 +724,7 @@ func (m model) formInputs() []textinput.Model {
 // The form is in two columns of seven fields: the fields run down the first,
 // then down the second, which is the order Tab steps through them. Each column
 // is formCellWidth wide, with room for a field's hint.
-var formColumns = []int{9, 8}
+var formColumns = []int{9, 9}
 
 const formCellWidth = 52
 
@@ -1090,6 +1119,9 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.status = "deleted"
 		}
+	case "A": // autosave off and on
+		m.autosaveOff = !m.autosaveOff
+		m.status = map[bool]string{true: "Autosave off: w saves", false: "Autosave on (once the set has been saved by hand)"}[m.autosaveOff]
 	case "V": // the vendor's shop found is the wrong one: look for the next
 		if len(order) > 0 {
 			return m.nextVendorLocation(order[m.sel])
@@ -1268,7 +1300,7 @@ func notes(r Route) []note {
 	if r.MaxDimIn > 0 {
 		n = append(n, note{text: fmt.Sprintf("longest %gin", r.MaxDimIn)})
 	}
-	if r.TravelMiles > 0 || r.TravelTime > 0 {
+	if r.TravelMiles > 0 || r.TravelDuration > 0 {
 		var t []string
 		if r.TravelMiles > 0 {
 			est := ""
@@ -1277,8 +1309,8 @@ func notes(r Route) []note {
 			}
 			t = append(t, fmt.Sprintf("%s%gmi", est, r.TravelMiles))
 		}
-		if r.TravelTime > 0 {
-			t = append(t, FormatDuration(r.TravelTime))
+		if r.TravelDuration > 0 {
+			t = append(t, FormatDuration(r.TravelDuration))
 		}
 		mark := ""
 		if tm := r.TravelMark(); tm != "" {
@@ -1343,7 +1375,7 @@ const routeGap = 1
 func (m model) View() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("picr") + dimStyle.Render("  pick the best route") + "\n")
-	b.WriteString(dimStyle.Render(m.setLine()) + "\n")
+	b.WriteString(m.setLineView() + "\n")
 	if w := m.settings.StaleWarning(m.now()); w != "" && m.mode != modeHelp && m.mode != modeCosts {
 		b.WriteString(warnStyle.Render("⚠ "+w) + "\n")
 	}
@@ -1370,7 +1402,7 @@ func (m model) View() string {
 	}
 	b.WriteString(m.formView())
 	prefix := b.String()
-	legend := dimStyle.Render("  Pay, Miles, Time, Deliveries and Posted are required ("+RequiredMark+"); Posted fills itself in. The rest are optional") + "\n"
+	legend := dimStyle.Render("  Pay, Miles, Duration, Deliveries and Posted are required ("+RequiredMark+"); Posted fills itself in. The rest are optional") + "\n"
 	var status string
 	switch {
 	case m.err != nil:
@@ -1453,6 +1485,21 @@ func (m model) footer() string {
 
 // setLine says which saved set is open and whether it has unsaved changes.
 func (m model) setLine() string {
+	return strings.NewReplacer(markStart, "", markEnd, "").Replace(m.setLineMarked())
+}
+
+// setLineView is the set line as drawn: dim, with the autosave indicator drawn apart so it can flash.
+func (m model) setLineView() string {
+	line := m.setLineMarked()
+	i, j := strings.Index(line, markStart), strings.Index(line, markEnd)
+	if i < 0 || j < i {
+		return dimStyle.Render(line)
+	}
+	return dimStyle.Render(line[:i]) + m.drawMark(line[i+len(markStart):j]) + dimStyle.Render(line[j+len(markEnd):])
+}
+
+// setLineMarked is setLine with the indicator between markStart and markEnd.
+func (m model) setLineMarked() string {
 	name := m.setName
 	if m.viewAll {
 		name = m.viewLabel + " together, read-only"
@@ -1461,6 +1508,9 @@ func (m model) setLine() string {
 	}
 	if m.unsaved() {
 		name += " *"
+	}
+	if mark := m.autoMark(); mark != "" {
+		name += markStart + mark + markEnd
 	}
 	if m.filter.Active() {
 		name += "  ·  filter: " + m.filter.String()
@@ -1521,6 +1571,7 @@ func (m model) tableIn(room int) string {
 		alertW = max(alertW, BadgesWidth(RowBadges(m.routes[i], rowKinds[p+1], m.settings)))
 	}
 	fpW := b2i(anyPickup)
+	entryW := entryWidth(m.routes, order)
 	affected := TiebreakAffected(m.routes, order, m.sort, m.settings)
 	// Every column ranks its own top routes, best in that column first.
 	tops := make([]map[int]int, numSortKeys+1) // the last, for columns with no sort, stays nil
@@ -1573,7 +1624,7 @@ func (m model) tableIn(room int) string {
 	normLine := ""
 	if m.norm != normOff {
 		// The row of typical values sits above the headings, laid out exactly like them.
-		line := spaces(rankWidth(len(order))) + padRight(m.norm.label(), routeW) + spaces(routeGap)
+		line := spaces(rankWidth(len(order))) + padRight(m.norm.label(), routeW) + spaces(routeGap) + spaces(entryW+1)
 		if fpW > 0 {
 			line += spaces(fpW)
 		}
@@ -1591,7 +1642,7 @@ func (m model) tableIn(room int) string {
 		}
 		normLine = line
 	}
-	head := fmt.Sprintf("%s%-*s", rankHeader(len(order)), routeW, "Route") + strings.Repeat(" ", routeGap)
+	head := fmt.Sprintf("%s%-*s", rankHeader(len(order)), routeW, "Route") + strings.Repeat(" ", routeGap) + padLeft(EntryHeader, entryW) + " "
 	if fpW > 0 {
 		head += padRight(strings.Repeat(MultiPickupMark, b2i(anyPickup)), fpW)
 	}
@@ -1686,6 +1737,7 @@ func (m model) tableIn(room int) string {
 			rankCell = lipgloss.NewStyle().Reverse(true).Render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)) + render("  ", false)
 		}
 		line := rankCell + route + render(strings.Repeat(" ", routeGap), false)
+		line += renderAs(dimStyle, padLeft(entryText(r), entryW)) + render(" ", false) // the order entered
 		if fpW > 0 {
 			line += fp
 		}
@@ -1729,7 +1781,7 @@ func (m model) tableIn(room int) string {
 		rows = append(rows, line)
 	}
 	if len(affected) > 0 {
-		b.WriteString(dimStyle.Render(fmt.Sprintf("* within $%.2f of another route, so the shorter time ranks first", TieTolerance)) + "\n")
+		b.WriteString(dimStyle.Render(fmt.Sprintf("* within $%.2f of another route, so the shorter duration ranks first", TieTolerance)) + "\n")
 	}
 	sel := 0 // the selected row's position, from 1; 0 when no row is selected
 	if m.mode == modeCommand {
@@ -1797,19 +1849,21 @@ func alertLines(ws []Warning, all bool, sel int) string {
 }
 
 func helpText(dir string) string {
-	return `Enter a route: pay, miles, time and deliveries are required.
+	return `Enter a route: pay, miles, duration and deliveries are required.
 The rest is optional and shows up as notes when you compare.
 
-  Time           1h:30m, 1h30m, 1:30, 5 39 (5h39m), 90m or just 45
+  Duration       1h:30m, 1h30m, 1:30, 5 39 (5h39m), 90m or just 45
   Posted         when it was added (filled in with the time when you leave Pay; blank is also now); type 1:45pm or 11/1 9am to change it
-  Vendor         optional; first, and where a new form starts. Vendor, Origin, Destination and Fit show
+  Carrier        optional; the delivery company (Roadie, DoorDash...), first in the form; a new form starts on Pay and
+                 with the last carrier used (typing replaces it)
+  Vendor         optional; under Carrier. Carrier, Vendor, Origin, Destination and Fit show
                  gray suggestions as you type (from your saved sets; easy, tight, no); Tab takes one
   Fit            easy, tight or no / does not fit (e / t / n); starts as easy, clear for unknown
   Multi-pickup   y or n
   Items          how many (optional); Heaviest lb comes next, flagged heavy from 50 lb
   Total lb       the weight of everything (optional)
   Max dim in     the longest side of the largest item, inches (optional)
-  Travel mi/time getting to the origin, on top of the route (optional). Left blank, it is looked
+  Travel mi/dur getting to the origin, on top of the route (optional). Left blank, it is looked
                  up as road miles on OpenStreetMap from home (set on the costs screen, g) or from where
                  you are (l, in command mode, takes the highlighted route's destination; L goes home). A looked-up
                  number shows as ~12mi in the notes; type one to replace it. With a vendor and an origin it is
@@ -1831,28 +1885,31 @@ fit the vehicle are red and always rank last.
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
+  A      turn autosave off and on (the set line shows which, 💾 or ✏️, and blinks when a save happens; it saves after each route added or edited once the set has been saved by hand)
   y X P  copy, cut and paste a route. The clipboard is kept while you open another set, so a route
          moves between sets: X, w, o (the other set), P, w. P again makes another copy; y also
          works in the all-sets view
   ctrl+x close the route now and save the set (in the form it adds or updates the route first)
   s, S   change the ranking forward or back, in the order of the table's columns: net $/hr (the
-         first), $/hr, pay, net, miles, time, deliveries, $/mile, $/delivery.
+         first), $/hr, pay, net, miles, dur, deliveries, $/mile, $/delivery.
          An arrow marks the ranked column: ▼ biggest first, ▲ smallest first
-         (miles, time and deliveries put the fewest or shortest first)
-  Two columns sit side by side between Route and Net/hr, each only as wide as it needs:
+         (miles, dur and deliveries put the fewest or shortest first)
+  №   (right after Route) the order the route was entered in its set, to find it in the source material;
+      one cell wide, growing with the numbers
+  Two columns then sit side by side before Net/hr, each only as wide as it needs:
     ⇶   a multi-pickup route
     ⚠   ☍ for a heavy item, then a symbol for each thing to review (yellow, red when it is wrong
       or over a limit: net pay under ` + fmt.Sprintf("$%.0f", NetPerHourBad) + `/hr, a heaviest item over 100 lb, travel leaving under half the pay);
       every symbol has a line below
   The alerts are things to review, not errors; the route is still counted. Each also has a
   line under the table, in row order (by the lowest row it is about):
-    ⧉ may be a duplicate (3 of pay, miles, time, deliveries match)
+    ⧉ may be a duplicate (3 of pay, miles, duration, deliveries match)
     $ low net pay: under ` + fmt.Sprintf("$%.0f", NetPerHourWarn) + `/hr (yellow), under ` + fmt.Sprintf("$%.0f", NetPerHourBad) + `/hr (red); the Net/hr cell is coloured too
     $ (gold) pay far above the others: check it
     ↯ implausible speed        ⧖ too few minutes per delivery
     ☈ fit contradicts the load: a very heavy item on an easy fit, or more items (` + fmt.Sprint(MaxItemsInCar) + `),
       weight (` + fmt.Sprint(MaxCargoLb) + ` lb) or length (` + fmt.Sprint(MaxLengthIn) + ` in) than a Prius v takes
-    ⇅ outside the norm: far above or below the rest in miles, time or deliveries
+    ⇅ outside the norm: far above or below the rest in miles, duration or deliveries
     ☍ (red) details that cannot be true: the heaviest item outweighs the total
     ⋮ many deliveries (over ` + fmt.Sprint(ManyDeliveries) + `)    ⇢ travel leaves under ` + fmt.Sprintf("%.0f%%", TravelWarnKept*100) + ` of the pay (red under ` + fmt.Sprintf("%.0f%%", TravelBadKept*100) + `)
     ↻ origin and destination are the same     ? a top route with no fit or heaviest item
@@ -1877,10 +1934,10 @@ Esc switches to command mode (a or Enter goes back to the form):
          those about the selected row, which are set in bold)
   n      the row above the headings: the median of each column, then the middle half
          where it fits (the median where it does not), then the mean, then off
-  D      show only the routes that may be duplicates (a toggle; f keeps the time filter)
+  D      show only the routes that may be duplicates (a toggle; f keeps the duration filter)
   Del    turns yellow over ` + fmt.Sprint(ManyDeliveries) + ` deliveries
   ¹ ² ³  a gray superscript after a value ranks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes in that column
-         (fewest or shortest for miles, time, deliveries), whatever the ranking
+         (fewest or shortest for miles, dur, deliveries), whatever the ranking
          is. A route that does not fit is never ranked.
   r      switch the Route column between the origin as initials (S,VA→FortGeorgeG.Meade)
          and both places in full without spaces (Sterling,VA→FortGeorgeG.Meade).
@@ -1891,7 +1948,7 @@ Esc switches to command mode (a or Enter goes back to the form):
          with the rows for the cost you are on marked ▸. Ctrl+G updates that cost now (the gas
          price) or says where to check; Ctrl+T marks it checked today
   x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
-  f      filter: show only routes shorter than a time (blank clears)
+  f      filter: show only routes shorter than a duration (blank clears)
   w      save (asks for a name the first time)
   W      save as a new name    o   open a set or folder (Space marks several)
   N      new session: clear the routes and forget the open set, so saving

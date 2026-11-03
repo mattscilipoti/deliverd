@@ -71,7 +71,7 @@ func wantsTravel(r Route, from string, vendors bool) bool {
 		// A route measured to its city is measured again to its vendor, now that the vendor can be found.
 		return r.TravelFrom != from || (vendors && r.Vendor != "" && r.TravelTo != TravelToVendor)
 	}
-	return r.TravelMiles == 0 && r.TravelTime == 0
+	return r.TravelMiles == 0 && r.TravelDuration == 0
 }
 
 // estimateTravel starts a lookup for each origin that needs one. It is called
@@ -147,7 +147,7 @@ func (m *model) applyTravel(msg travelMsg) tea.Cmd {
 		m.batch.total--
 		for i, r := range m.routes {
 			if msg.matches(r) {
-				m.routes[i].VendorPick, m.routes[i].TravelMiles, m.routes[i].TravelTime = 0, 0, 0
+				m.routes[i].VendorPick, m.routes[i].TravelMiles, m.routes[i].TravelDuration = 0, 0, 0
 				m.routes[i].TravelFrom, m.routes[i].TravelTo, m.routes[i].TravelAddress = "", "", ""
 			}
 		}
@@ -182,7 +182,7 @@ func (m *model) applyTravel(msg travelMsg) tea.Cmd {
 	_, vendors := m.travel.(VendorTravel)
 	for i, r := range m.routes {
 		if msg.matches(r) && wantsTravel(r, msg.from, vendors) {
-			m.routes[i].TravelMiles, m.routes[i].TravelTime, m.routes[i].TravelFrom = msg.leg.Miles, msg.leg.Time, msg.from
+			m.routes[i].TravelMiles, m.routes[i].TravelDuration, m.routes[i].TravelFrom = msg.leg.Miles, msg.leg.Time, msg.from
 			m.routes[i].TravelTo, m.routes[i].TravelAddress = msg.kind, msg.address
 			m.batch.filled++
 			if m.batch.sets == nil {
@@ -337,7 +337,7 @@ func (m model) nextVendorLocation(i int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	r.VendorPick++
-	r.TravelMiles, r.TravelTime, r.TravelFrom, r.TravelTo, r.TravelAddress = 0, 0, "", "", ""
+	r.TravelMiles, r.TravelDuration, r.TravelFrom, r.TravelTo, r.TravelAddress = 0, 0, "", "", ""
 	m.status = info(fmt.Sprintf("Looking for another %s near %s (match %d)…", r.Vendor, r.Origin, r.VendorPick+1))
 	return m, nil
 }

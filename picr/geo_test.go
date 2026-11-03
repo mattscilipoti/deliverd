@@ -149,7 +149,7 @@ func TestTravelFilledFromHomeThenFromHere(t *testing.T) {
 		{Pay: 40, Miles: 20, Duration: time.Hour, Deliveries: 2, Origin: "Baltimore, MD", TravelMiles: 3}, // typed: left alone
 	}
 	m = run(m, m.estimateTravel())
-	if r := m.routes[0]; r.TravelMiles != 10 || r.TravelTime != 10*time.Minute || r.TravelFrom != "Glen Burnie, MD 21061" {
+	if r := m.routes[0]; r.TravelMiles != 10 || r.TravelDuration != 10*time.Minute || r.TravelFrom != "Glen Burnie, MD 21061" {
 		t.Errorf("route 0 = %+v, want 10 mi looked up from home", r)
 	}
 	if m.routes[1].TravelMiles != 3 || m.routes[1].TravelFrom != "" {

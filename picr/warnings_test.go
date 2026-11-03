@@ -62,14 +62,14 @@ func TestDuplicateWarningSaysWhatMatchesAndWhatDiffers(t *testing.T) {
 		t.Fatalf("warnings = %v", got)
 	}
 	w := got[0].Text
-	for _, want := range []string{"#1 and #2 may be duplicates", "miles, time and deliveries match", "pay $40.00 vs $43.25", "Review."} {
+	for _, want := range []string{"#1 and #2 may be duplicates", "miles, duration and deliveries match", "pay $40.00 vs $43.25", "Review."} {
 		if !strings.Contains(w, want) {
 			t.Errorf("warning %q is missing %q", w, want)
 		}
 	}
 	// An exact duplicate has nothing that differs.
 	exact := Duplicates([]Route{dup(40, 12.3, 70*time.Minute, 3), dup(40, 12.3, 70*time.Minute, 3)}, []int{0, 1})[0].Text
-	if !strings.Contains(exact, "pay, miles, time and deliveries match") || strings.Contains(exact, " vs ") {
+	if !strings.Contains(exact, "pay, miles, duration and deliveries match") || strings.Contains(exact, " vs ") {
 		t.Errorf("exact: %q", exact)
 	}
 }
@@ -131,7 +131,7 @@ func TestDuplicateTimeTolerance(t *testing.T) {
 	base := dup(40, 12.3, 70*time.Minute, 3)
 	timeMatches := func(other time.Duration) bool {
 		matched, _ := duplicateFields(base, dup(40, 12.3, other, 3))
-		return has2(matched, "time")
+		return has2(matched, "duration")
 	}
 	for other, want := range map[time.Duration]bool{
 		70 * time.Minute: true, 73 * time.Minute: true, 65 * time.Minute: true, // within the 5-minute delta, either way
@@ -562,9 +562,9 @@ func TestLevelForIsYellowUnlessThereIsAReasonToBeRed(t *testing.T) {
 		"plain": pays(40), "light": func() Route { r := pays(40); r.HeaviestLb = 20; return r }(),
 		"heavy": func() Route { r := pays(40); r.HeaviestLb = 60; return r }(), "very heavy": func() Route { r := pays(40); r.HeaviestLb = 140; return r }(),
 		"poor ($12/hr)": pays(12), "bad ($5/hr)": pays(5), "losing": pays(-20),
-		"travel fine":   func() Route { r := pays(40); r.TravelTime = 10 * time.Minute; return r }(),
-		"travel yellow": func() Route { r := pays(40); r.TravelTime = 40 * time.Minute; return r }(),
-		"travel red":    func() Route { r := pays(40); r.TravelTime = 70 * time.Minute; return r }(),
+		"travel fine":   func() Route { r := pays(40); r.TravelDuration = 10 * time.Minute; return r }(),
+		"travel yellow": func() Route { r := pays(40); r.TravelDuration = 40 * time.Minute; return r }(),
+		"travel red":    func() Route { r := pays(40); r.TravelDuration = 70 * time.Minute; return r }(),
 	}
 	for k := AlertKind(0); k < numAlertKinds; k++ {
 		for name, r := range routes {
@@ -686,7 +686,7 @@ func TestRankedDuplicatesOnly(t *testing.T) {
 	if !f.Active() || !(Filter{DuplicatesOnly: true}).Active() || (Filter{}).Active() {
 		t.Error("Active should be true for either filter and false for none")
 	}
-	if got := f.String(); got != "time under 2h:00m, possible duplicates only" {
+	if got := f.String(); got != "duration under 2h:00m, possible duplicates only" {
 		t.Errorf("String = %q", got)
 	}
 	if got := (Filter{}).String(); got != "none" {
@@ -746,7 +746,7 @@ func TestOutsideTheNormLeavesTheMoneyColumnsToTheDollarAlerts(t *testing.T) {
 			names = append(names, c.name)
 		}
 	}
-	if strings.Join(names, ",") != "Miles,Time,Del" {
+	if strings.Join(names, ",") != "Miles,Dur,Del" {
 		t.Errorf("non-money columns = %v", names)
 	}
 }
@@ -793,7 +793,7 @@ func TestOutsideTheNormNamesTheMostExtremeColumnsFirst(t *testing.T) {
 			line = w.Text
 		}
 	}
-	mi, ti := strings.Index(line, "Miles"), strings.Index(line, "Time")
+	mi, ti := strings.Index(line, "Miles"), strings.Index(line, "Dur")
 	if mi < 0 || ti < 0 || mi > ti {
 		t.Errorf("Miles (the more extreme) should come before Time: %q", line)
 	}

@@ -196,7 +196,7 @@ func (s Settings) Cost(miles float64) float64 {
 func (s Settings) Net(r Route) float64 { return r.Pay - s.Cost(r.TotalMiles()) }
 
 // NetPerHour spreads the net pay over the route's time and the travel time.
-func (s Settings) NetPerHour(r Route) float64 { return s.Net(r) / r.TotalTime().Hours() }
+func (s Settings) NetPerHour(r Route) float64 { return s.Net(r) / r.TotalDuration().Hours() }
 
 // StaleWarning returns a warning when the costs were last saved more than
 // CostsStaleMonths before now, or have no date; otherwise "".

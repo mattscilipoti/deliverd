@@ -61,14 +61,18 @@ type Route struct {
 	MultiPickup bool          `json:"multiPickup,omitempty"`
 	Origin      string        `json:"origin,omitempty"` // older sets call these "start" and "end": see UnmarshalJSON
 	Destination string        `json:"destination,omitempty"`
-	Vendor      string        `json:"vendor,omitempty"` // who the goods are from or for: Walmart, CVS, Omaha Steaks
+	// Entry is the order the route was entered in its set (1, 2, ...), kept so it can be found again in the
+	// source material; it is not reused when a route is deleted. 0 for a route saved before it was kept.
+	Entry   int    `json:"entry,omitempty"`
+	Carrier string `json:"carrier,omitempty"` // the delivery company: Roadie, DoorDash
+	Vendor  string `json:"vendor,omitempty"`  // who the goods are from or for: Walmart, CVS, Omaha Steaks
 	// Optional details; zero means not given.
-	Items       int           `json:"items,omitempty"`       // how many items, which can be more than the deliveries
-	HeaviestLb  float64       `json:"heaviestLb,omitempty"`  // the heaviest one
-	TotalLb     float64       `json:"totalLb,omitempty"`     // all of them
-	MaxDimIn    float64       `json:"maxDimIn,omitempty"`    // the longest side of the largest one, inches
-	TravelMiles float64       `json:"travelMiles,omitempty"` // getting there (and back, if you count it) on top of Miles
-	TravelTime  time.Duration `json:"travelTime,omitempty"`  // the same, in time, on top of Duration
+	Items          int           `json:"items,omitempty"`          // how many items, which can be more than the deliveries
+	HeaviestLb     float64       `json:"heaviestLb,omitempty"`     // the heaviest one
+	TotalLb        float64       `json:"totalLb,omitempty"`        // all of them
+	MaxDimIn       float64       `json:"maxDimIn,omitempty"`       // the longest side of the largest one, inches
+	TravelMiles    float64       `json:"travelMiles,omitempty"`    // getting there (and back, if you count it) on top of Miles
+	TravelDuration time.Duration `json:"travelDuration,omitempty"` // the same, as a duration, on top of Duration
 	// TravelFrom is set when the two travel numbers were looked up (road miles from
 	// this place to Origin) rather than typed; they are then redone if the place changes.
 	TravelFrom string `json:"travelFrom,omitempty"`
@@ -143,9 +147,18 @@ func (r *Route) UnmarshalJSON(data []byte) error {
 		End     string    `json:"end"`
 		Created time.Time `json:"created"` // PostedAt's earlier name
 		GoneAt  time.Time `json:"goneAt"`  // ClosedAt's earlier name
+		// A duration is read from either name; it is saved as duration and travelDuration.
+		Time       time.Duration `json:"time"`
+		TravelTime time.Duration `json:"travelTime"`
 	}{plain: (*plain)(r)}
 	if err := json.Unmarshal(data, &old); err != nil {
 		return err
+	}
+	if r.Duration == 0 {
+		r.Duration = old.Time
+	}
+	if r.TravelDuration == 0 {
+		r.TravelDuration = old.TravelTime
 	}
 	if r.Origin == "" {
 		r.Origin = old.Start
@@ -188,8 +201,8 @@ func (r Route) TravelMark() string {
 
 // TotalMiles and TotalTime count the travel to the start as well as the route itself;
 // net pay uses them, while the $/hr, $/mile and $/delivery columns stay the route's own.
-func (r Route) TotalMiles() float64      { return r.Miles + r.TravelMiles }
-func (r Route) TotalTime() time.Duration { return r.Duration + r.TravelTime }
+func (r Route) TotalMiles() float64          { return r.Miles + r.TravelMiles }
+func (r Route) TotalDuration() time.Duration { return r.Duration + r.TravelDuration }
 
 // ItemCount is how many items there are: the count given, or else the deliveries,
 // which are at least one item each.
@@ -205,8 +218,8 @@ func (r Route) ItemCount() int {
 // with 40 minutes of travel keeps 60/100 = 60% of its hourly pay. 1 means no travel.
 func (r Route) TravelKept() float64 {
 	kept := 1.0
-	if r.TravelTime > 0 {
-		kept = math.Min(kept, float64(r.Duration)/float64(r.TotalTime()))
+	if r.TravelDuration > 0 {
+		kept = math.Min(kept, float64(r.Duration)/float64(r.TotalDuration()))
 	}
 	if r.TravelMiles > 0 {
 		kept = math.Min(kept, r.Miles/r.TotalMiles())
@@ -449,7 +462,7 @@ func (f Filter) Match(r Route) bool { return f.MaxDuration <= 0 || r.Duration < 
 func (f Filter) String() string {
 	var parts []string
 	if f.MaxDuration > 0 {
-		parts = append(parts, "time under "+FormatDuration(f.MaxDuration))
+		parts = append(parts, "duration under "+FormatDuration(f.MaxDuration))
 	}
 	if f.DuplicatesOnly {
 		parts = append(parts, "possible duplicates only")

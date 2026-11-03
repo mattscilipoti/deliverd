@@ -184,7 +184,7 @@ func duplicateFields(a, b Route) (matched, differ []string) {
 	if delta < 0 {
 		delta = -delta
 	}
-	add(delta <= DuplicateTimeTolerance, "time", FormatDuration(a.Duration), FormatDuration(b.Duration))
+	add(delta <= DuplicateTimeTolerance, "duration", FormatDuration(a.Duration), FormatDuration(b.Duration))
 	add(a.Deliveries == b.Deliveries, "deliveries", fmt.Sprint(a.Deliveries), fmt.Sprint(b.Deliveries))
 	return matched, differ
 }
@@ -266,10 +266,10 @@ func lowNetText(r Route, s Settings) string {
 // distance is below TravelWarnKept.
 func travelText(r Route) string {
 	var parts []string
-	if r.TravelTime > 0 {
-		if kept := float64(r.Duration) / float64(r.TotalTime()); kept < TravelWarnKept {
+	if r.TravelDuration > 0 {
+		if kept := float64(r.Duration) / float64(r.TotalDuration()); kept < TravelWarnKept {
 			parts = append(parts, fmt.Sprintf("%s of travel on a %s route leaves %.0f%% of the hourly pay",
-				FormatDuration(r.TravelTime), FormatDuration(r.Duration), kept*100))
+				FormatDuration(r.TravelDuration), FormatDuration(r.Duration), kept*100))
 		}
 	}
 	if r.TravelMiles > 0 {
@@ -376,7 +376,7 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 			add(AlertLowNet, p, lowNetText(r, s))
 		}
 		if per := r.Duration.Minutes() / float64(r.Deliveries); per < MinMinutesPerDelivery {
-			add(AlertPace, p, fmt.Sprintf("has %d deliveries in %s, %.1f min each: check the time or the count.", r.Deliveries, FormatDuration(r.Duration), per))
+			add(AlertPace, p, fmt.Sprintf("has %d deliveries in %s, %.1f min each: check the duration or the count.", r.Deliveries, FormatDuration(r.Duration), per))
 		}
 		if r.VeryHeavy() && r.Fit == FitEasy {
 			add(AlertFit, p, fmt.Sprintf("is marked an easy fit but its heaviest item is %g lb.", r.HeaviestLb))

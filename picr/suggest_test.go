@@ -39,6 +39,7 @@ func TestTheVendorFieldSuggestsAndTabTakesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newModel(s)
+	m.setFocus(fVendor)
 	m = typeInto(m, "oma")
 	if got := m.inputs[fVendor].CurrentSuggestion(); got != "Omaha Steaks" {
 		t.Fatalf("suggestion = %q", got)
@@ -104,5 +105,42 @@ func TestFitSuggestsEasyTightAndNoAndTheDefaultIsReplacedByTyping(t *testing.T) 
 	m = typeInto(m, "n")
 	if m.inputs[fFit].CurrentSuggestion() != "no" {
 		t.Errorf("n suggests %q", m.inputs[fFit].CurrentSuggestion())
+	}
+}
+
+func TestCarrierSuggestsFromSavedSetsAndStartsWithTheLatestUsed(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	r := func(c string, at time.Time) Route {
+		return Route{Pay: 10, Miles: 5, Duration: time.Hour, Deliveries: 1, Carrier: c, PostedAt: at}
+	}
+	if err := s.Save("old", []Route{r("Roadie", posted), r("Roadie", posted), r("DoorDash", posted.Add(time.Hour)), r("", posted.Add(2*time.Hour))}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(s.Carriers(), "|"); got != "Roadie|DoorDash" {
+		t.Fatalf("carriers = %q", got)
+	}
+	m := newModel(s)
+	if m.inputs[fCarrier].Value() != "DoorDash" || !m.prefilled[fCarrier] {
+		t.Fatalf("a new form starts with the latest carrier, not the most used: %q", m.inputs[fCarrier].Value())
+	}
+	m.setFocus(fCarrier)
+	m = typeInto(m, "ro") // replaces the starting value
+	if m.inputs[fCarrier].Value() != "ro" || m.inputs[fCarrier].CurrentSuggestion() != "Roadie" {
+		t.Errorf("value %q, suggestion %q", m.inputs[fCarrier].Value(), m.inputs[fCarrier].CurrentSuggestion())
+	}
+	m = press(m, tea.KeyTab)
+	if m.inputs[fCarrier].Value() != "Roadie" {
+		t.Errorf("Tab takes it: %q", m.inputs[fCarrier].Value())
+	}
+	// Adding a route makes its carrier the one the next form starts with, and it is saved with the route.
+	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Carrier: "DoorDash"})
+	m.submit()
+	if m.routes[0].Carrier != "DoorDash" || m.inputs[fCarrier].Value() != "DoorDash" {
+		t.Errorf("route %+v, next form carrier %q", m.routes[0], m.inputs[fCarrier].Value())
+	}
+	m.enterCommandMode()
+	m = typeInto(m, "N")
+	if m.inputs[fCarrier].Value() != "DoorDash" {
+		t.Error("the carrier is not the kind of thing a new session forgets")
 	}
 }

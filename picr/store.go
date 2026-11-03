@@ -136,7 +136,7 @@ func (s Store) Load(name string) ([]Route, error) {
 		for _, f := range []float64{r.TotalLb, r.MaxDimIn, r.TravelMiles} {
 			bad = bad || math.IsNaN(f) || math.IsInf(f, 0) || f < 0
 		}
-		bad = bad || r.Items < 0 || r.TravelTime < 0
+		bad = bad || r.Items < 0 || r.TravelDuration < 0
 		if bad {
 			return nil, fmt.Errorf("%s: route #%d has an invalid pay, miles, time, deliveries, weight, size or travel", name, i+1)
 		}
