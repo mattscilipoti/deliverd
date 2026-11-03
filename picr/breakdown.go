@@ -79,9 +79,6 @@ func breakdownLines(r Route, s Settings) []string {
 	return lines
 }
 
-// breakdownTitle heads the lines.
-const breakdownTitle = "How the net pay is worked out"
-
 func init() {
 	if len(breakdownLines(Route{Duration: time.Hour}, Settings{})) != breakdownRows {
 		panic("breakdownRows is out of step with breakdownLines")

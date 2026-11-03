@@ -158,7 +158,7 @@ type model struct {
 	settings               Settings
 	norm                   normView          // what the typical-values row shows (mean, range or off)
 	width                  int               // the terminal width, once known
-	alertsAll              bool              // list every alert description under the table, not just the first few (a prototype)
+	alertsAll              bool              // the panel is made taller (v)
 	routeMode              routeMode         // the Route column layout (a prototype)
 	now                    func() time.Time  // the clock; tests replace it
 	costInputs             []textinput.Model // mpg, gas $/gal, IRS $/mile, wear $/mile, home state
@@ -198,7 +198,6 @@ type model struct {
 	helpReturn    mode // mode to go back to when help closes
 	helpTop       int  // the first help line shown, when the help is taller than the terminal
 	height        int  // the terminal height, once known
-	hideBreakdown bool // the net pay working is collapsed to its title (b); it starts collapsed
 
 	checked    map[string]time.Time // periodic items you marked checked, by ID (.periodic.json)
 	periodicOn bool                 // warn on the main screen about due periodic items (set by main; tests leave it off)
@@ -218,7 +217,7 @@ func routesKey(routes []Route) string { return fmt.Sprint(routes) }
 func (m model) dirty() bool { return routesKey(m.routes) != m.savedKey }
 
 func newModel(store Store) model {
-	m := model{store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}, travelTries: map[string]int{}, hideBreakdown: true}
+	m := model{store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}, travelTries: map[string]int{}}
 	m.nameInput = textinput.New()
 	m.nameInput.Prompt = "Name: "
 	m.nameInput.CharLimit = 60
@@ -836,42 +835,6 @@ func (m model) formView() string {
 	return b.String()
 }
 
-// breakdownView shows how the net pay and net per hour of the highlighted route
-// (or of the route as far as it is typed) are worked out. It keeps its height
-// when there is no route, so the screen doesn't jump.
-func (m model) breakdownView(hide bool) string {
-	var r Route
-	ok := false
-	if m.mode == modeCommand {
-		if order := Ranked(m.routes, m.sort, m.filter, m.settings); m.sel >= 0 && m.sel < len(order) {
-			r, ok = m.routes[order[m.sel]], true
-		}
-	} else if pr, err := m.parseForm(); err == nil {
-		r, ok = pr, true
-	}
-	var b strings.Builder
-	title := titleStyle.Render(breakdownTitle)
-	if m.mode == modeCommand {
-		title += dimStyle.Render(map[bool]string{true: "  (b shows it)", false: "  (b hides it)"}[hide])
-	}
-	b.WriteString("\n" + title + "\n")
-	if hide {
-		return b.String()
-	}
-	if !ok {
-		b.WriteString(strings.Repeat("\n", breakdownRows))
-		return b.String()
-	}
-	for i, l := range breakdownLines(r, m.settings) {
-		if i == 0 || i >= breakdownRows-2 {
-			b.WriteString(l + "\n")
-		} else {
-			b.WriteString(dimStyle.Render(l) + "\n")
-		}
-	}
-	return b.String()
-}
-
 func (m *model) enterCommandMode() {
 	m.mode = modeCommand
 	m.inputs[m.focus].Blur()
@@ -1202,7 +1165,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.closeNowAndSave()
 		return m, nil
 	case "b":
-		m.hideBreakdown = !m.hideBreakdown
+		m.chooseTab("3") // the net pay working; b again goes back to Alerts
 	case "N":
 		start := func(m *model) tea.Cmd {
 			m.leaveViewAll()
@@ -1453,11 +1416,10 @@ func (m model) View() string {
 	legend := dimStyle.Render("  Pay, Miles, Duration, Deliveries and Posted are required ("+RequiredMark+"); Posted fills itself in. The rest are optional") + "\n"
 	feedback := m.formFeedback() + "\n" // the line under the form: why a field did not read, or that a route is being edited
 	// Above the table, then the table in what room is left (0 for no limit). If the table would get
-	// too little, the panel's body shrinks, then the net pay working gives up its lines, then the
-	// panel's body goes.
+	// too little, the panel's body shrinks, then the form's legend goes, then the panel's body.
 	above := func(level, body int) (string, int) {
-		s := prefix + legend + feedback + m.breakdownView(m.hideBreakdown || level >= 1) + "\n"
-		if level >= 2 { // nothing but the form: no legend, working or spare blank lines
+		s := prefix + legend + feedback + "\n"
+		if level >= 2 { // nothing but the form: no legend or spare blank lines
 			s = prefix
 			if feedback != "\n" {
 				s += feedback
@@ -1469,7 +1431,7 @@ func (m model) View() string {
 		return s, m.height - strings.Count(s, "\n") - m.footerHeight() - 2 - (body + 2) // the panel's strip and body, and the last message
 	}
 	want := m.wantedBody()
-	steps := [][2]int{{0, want}, {0, panelBodyLeast}, {1, panelBodyLeast}, {2, panelBodyLeast}, {2, 2}, {2, 1}, {2, 0}}
+	steps := [][2]int{{0, want}, {0, panelBodyLeast}, {2, panelBodyLeast}, {2, 2}, {2, 1}, {2, 0}}
 	if want < panelBodyLeast {
 		steps = steps[:0]
 		steps = append(steps, [2]int{0, want})
@@ -1975,7 +1937,7 @@ Esc switches to command mode (a or Enter goes back to the form):
       or over a limit: net pay under ` + fmt.Sprintf("$%.0f", NetPerHourBad) + `/hr, a heaviest item over 100 lb, travel leaving under half the pay);
       every symbol has a line below
   The alerts are things to review, not errors; the route is still counted. Each also has a
-  line under the table, in row order (by the lowest row it is about):
+  line in the Alerts tab under the table, in row order (by the lowest row it is about):
     ⧉ may be a duplicate (3 of pay, miles, duration, deliveries match)
     $ low net pay: under ` + fmt.Sprintf("$%.0f", NetPerHourWarn) + `/hr (yellow), under ` + fmt.Sprintf("$%.0f", NetPerHourBad) + `/hr (red); the Net/hr cell is coloured too
     $ (gold) pay far above the others: check it
@@ -2002,9 +1964,13 @@ Esc switches to command mode (a or Enter goes back to the form):
          replacing the routes on screen like any other open (it asks first if they
          are unsaved). Several sets are read-only: add, edit, delete, mark closed and
          save are refused; o opens one set to edit
-  b      hide or show the "How the net pay is worked out" lines (also hidden on a short terminal)
-  v      list every alert description under the table (otherwise the first few and
-         those about the selected row, which are set in bold)
+  1 2 3  the panel under the table has three tabs: 1 Alerts (the default, with their count), 2 Activity (every
+         message, newest first, with their count; +N counts those that came while another tab was showing,
+         and the tab blinks when one arrives), 3 Working (how the highlighted route's net pay is worked
+         out). The key of the tab shown goes back to Alerts. PgUp and PgDn scroll the tab
+  b      the Working tab (again to go back to Alerts)
+  v      make the panel taller for more lines (again for the usual size); the last message is always
+         shown on the line under the panel. Alerts about the selected row are set in bold
   n      the row above the headings: the median of each column, then the middle half
          where it fits (the median where it does not), then the mean, then off
   D      show only the routes that may be duplicates (a toggle; f keeps the posted filter)

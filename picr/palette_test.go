@@ -116,8 +116,8 @@ func TestEveryPaletteCommandIsAKeyCommandsKnow(t *testing.T) {
 		after := next.(model)
 		if after.mode == before.mode && after.status == before.status && after.err == before.err &&
 			after.sort == before.sort && len(after.routes) == len(before.routes) && after.norm == before.norm &&
-			after.routeMode == before.routeMode && after.alertsAll == before.alertsAll &&
-			after.filter == before.filter && after.hideBreakdown == before.hideBreakdown && after.settings == before.settings {
+			after.routeMode == before.routeMode && after.alertsAll == before.alertsAll && after.panelTab == before.panelTab &&
+			after.filter == before.filter && after.settings == before.settings {
 			t.Errorf("%q (%s) does nothing in command mode", c.name, c.key)
 		}
 	}

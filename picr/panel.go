@@ -18,6 +18,7 @@ type panelTab int
 const (
 	tabAlerts   panelTab = iota // what to review about the routes
 	tabActivity                 // the messages, newest first
+	tabWorking                  // how the highlighted route's net pay is worked out
 )
 
 // panelTabs are the tabs in the order of the strip, each with the key that chooses it.
@@ -28,6 +29,7 @@ var panelTabs = []struct {
 }{
 	{tabAlerts, "1", "Alerts"},
 	{tabActivity, "2", "Activity"},
+	{tabWorking, "3", "Working"},
 }
 
 // The lines of the panel's body: with no terminal height known, wanted on a terminal of known height,
@@ -161,8 +163,34 @@ func (m model) panelLines() []string {
 		return out
 	case tabActivity:
 		return m.activityLines()
+	case tabWorking:
+		return m.workingLines()
 	}
 	return nil
+}
+
+// workingLines show how the net pay is worked out for the highlighted route, or, while a route is being
+// typed, for the route as far as it is typed.
+func (m model) workingLines() []string {
+	var r Route
+	ok := false
+	if m.mode == modeCommand {
+		if order := Ranked(m.routes, m.sort, m.filter, m.settings); m.sel >= 0 && m.sel < len(order) {
+			r, ok = m.routes[order[m.sel]], true
+		}
+	} else if pr, err := m.parseForm(); err == nil {
+		r, ok = pr, true
+	}
+	if !ok {
+		return []string{dimStyle.Render("Highlight a route, or finish typing one, to see how its net pay is worked out.")}
+	}
+	lines := breakdownLines(r, m.settings)
+	for i, l := range lines {
+		if i != 0 && i < len(lines)-2 { // the headline and the two results stand out
+			lines[i] = dimStyle.Render(l)
+		}
+	}
+	return lines
 }
 
 // activityLines lists the messages newest first, each with the time it was said, wrapped to the width.
@@ -200,7 +228,10 @@ func (m *model) scrollPanel(n, body int) {
 func (m model) panelStrip(body int) string {
 	var parts []string
 	for _, t := range panelTabs {
-		label := fmt.Sprintf("%s %s %d", t.key, t.name, m.panelCount(t.tab))
+		label := fmt.Sprintf("%s %s", t.key, t.name)
+		if t.tab != tabWorking { // the working has no count: it is about one route
+			label += fmt.Sprintf(" %d", m.panelCount(t.tab))
+		}
 		unread := ""
 		if t.tab == tabActivity && m.unreadActivity() > 0 {
 			unread = fmt.Sprintf("+%d", m.unreadActivity())

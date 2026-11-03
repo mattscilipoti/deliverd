@@ -135,7 +135,7 @@ The table is titled "Routes (testdata:3 files,21 routes): ranked by …": what i
 
 ## How the net pay is worked out
 
-Under the form's legend, "How the net pay is worked out" shows the numbers behind the highlighted route's Net Pay and Net/hr (or, in the form, the route as far as it is typed): the headline from the paid $/hr to the net $/hr, the pay and time, the miles and time with the travel added, what the miles cost on the chosen basis (gas and wear for the estimate, the IRS rate, or gas only), then net pay and net per hour with their divisions. It is always eight lines, so the table below doesn't move. It starts collapsed to its title; `b` shows it and hides it again. The screen is kept to the terminal's height: when the routes don't fit, the rows scroll to keep the highlighted one in view (the title says which rows are shown) and the alerts below give way first; on a short terminal the working hides itself, and below about 24 lines the legend goes too.
+The **Working** tab of the panel under the table (`3`, or `b`; the same key again goes back to Alerts) shows the numbers behind the highlighted route's Net Pay and Net/hr (or, while typing a route, the route as far as it is typed): the headline from the paid $/hr to the net $/hr, the pay and time, the miles and time with the travel added (or left out, on the route-only basis), what the miles cost on the chosen basis, then net pay and net per hour with their divisions. It is always eight lines. The screen is kept to the terminal's height: when the routes don't fit, the rows scroll to keep the highlighted one in view (the title says which rows are shown); the panel's body shrinks first, then the form's legend goes, then the body.
 
 ## Dim columns
 
@@ -165,7 +165,7 @@ Two columns then sit side by side, each only as wide as it needs to be (and gone
 
 ## Alerts
 
-Alerts are things to review, not errors: the route is still counted. Each has a symbol in the `⚠` column and a line under the table that explains it, in row order (by the lowest row the line is about). The symbols:
+Alerts are things to review, not errors: the route is still counted. Each has a symbol in the `⚠` column and a line in the Alerts tab under the table that explains it, in row order (by the lowest row the line is about). The symbols:
 
 | Symbol | Meaning | Raised when |
 |---|---|---|
@@ -188,7 +188,7 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 
 Every alert is yellow unless `LevelFor` in `warnings.go` gives it a reason to be gold (pay far above the others: too much money to be true, so check it) or red: net pay under $10 an hour (the `$`, which includes losing money), a heaviest item over 100 lb (`RedHeavyLb`), travel that leaves under half the pay (`⇢`), and weights that cannot be true (the red `☍`). A new alert is yellow without an entry. In the selected row the symbols are just bold. Every threshold above is a variable at the top of `warnings.go`.
 
-A row shows at most 5 cells of symbols (`MaxAlertCells`). **Red alerts come first**, then the rest in the order of the table above (gold keeps its place), so a red one is always shown. If the row has more than fit, the whole symbols that fit in three cells are kept and the last two cells are a `⁺` and a digit in the normal text colour: how many alerts are left out (`⁺⁺` for ten or more). The lines under the table list a row's alerts in the same order, red first, and always have everything.
+A row shows at most 5 cells of symbols (`MaxAlertCells`). **Red alerts come first**, then the rest in the order of the table above (gold keeps its place), so a red one is always shown. If the row has more than fit, the whole symbols that fit in three cells are kept and the last two cells are a `⁺` and a digit in the normal text colour: how many alerts are left out (`⁺⁺` for ten or more). The Alerts tab lists a row's alerts in the same order, red first, and always have everything.
 
 `D` shows only the routes that may be duplicates of another (combined with the posted filter). The demo set `picr/testdata/alerts-demo.json` has an example of every alert, some on the same route; copy it into the saved-sets folder and open it with `o`.
 
@@ -196,11 +196,19 @@ A row shows at most 5 cells of symbols (`MaxAlertCells`). **Red alerts come firs
 
 `f` asks how recently a route must have been posted to be shown, in the same format as the Duration field (`2h`, `1h:30m`, `5 39`, `90m`): "posted in the last 2h:00m". Only routes posted that recently are listed (the window slides with the clock); a route with no posted time can't be said to be recent, so it is hidden. The rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set. `D` is a second filter: only the routes that may be duplicates of another (see Alerts).
 
-## Messages: the last one, and the Activity tab
+## The panel under the table
 
-The last thing the app said is always on the line under the panel, in the same place, until something newer replaces it; it is not lost when you press a key. Every message is also kept in the **Activity** log, listed newest first under the table in a panel with a tab strip (`2 Activity 40`: the key and the count of messages; a `+3` after it counts those that arrived while another tab was showing, and blinks when a new one comes). `PgUp` and `PgDn` scroll the list in command mode. The log is kept between runs in `.activity.jsonl` beside the saved sets, limited to the newest 200 messages and 64 KB so it loads at once.
+Under the table is a strip of three tabs and, below it, the body of the one chosen; keys `1`, `2` and `3` (command mode) choose them, and the key of the tab shown goes back to the first. `PgUp` and `PgDn` scroll the body, `v` makes the panel taller.
 
-Form feedback ("pay must be a dollar amount", "editing a route") is not activity: it shows on the line under the form's legend, about what you are typing, and is not kept. Errors from anywhere else (a save that failed) are.
+| Tab | Shows | Strip |
+|---|---|---|
+| `1 Alerts` (the default) | one line for every alert, in row order, as the `⚠` column explains them; the highlighted row's are set in bold and scrolled into view as you move | the number of alerts |
+| `2 Activity` | every message the app has said, newest first, each with its time | the number of messages; `+3` counts those that arrived while another tab was showing, and the tab blinks when a new one comes |
+| `3 Working` (`b`) | how the highlighted route's net pay is worked out (below) | none: it is about one route |
+
+The last thing the app said is always on the line under the panel, until something newer replaces it, so it is not lost when you press a key. A question (`Save the travel?`) shows what was just said above it. The log is kept between runs in `.activity.jsonl` beside the saved sets, limited to the newest 200 messages and 64 KB so it loads at once.
+
+Form feedback ("pay must be a dollar amount", "editing a route") is not activity: it shows on the line under the form's legend, about what you are typing, and is not kept. Errors from anywhere else (a save that failed) are kept.
 
 ## Saved sets
 

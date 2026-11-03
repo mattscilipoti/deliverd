@@ -35,33 +35,33 @@ func TestTheBreakdownAddsUpOnEveryBasis(t *testing.T) {
 	}
 }
 
-func TestTheBreakdownFollowsTheHighlightAndTheTypedRoute(t *testing.T) {
+func TestTheWorkingTabFollowsTheHighlightAndTheTypedRoute(t *testing.T) {
 	m := newModel(Store{})
 	m.routes = []Route{
 		{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2},
 		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2},
 	}
 	m.enterCommandMode()
-	if v := m.View(); !strings.Contains(v, breakdownTitle) || !strings.Contains(v, "b shows it") || strings.Contains(v, "From $") {
-		t.Errorf("the breakdown starts collapsed to its title:\n%s", v)
+	if v := m.View(); strings.Contains(v, "From $") || !strings.Contains(v, "3 Working") {
+		t.Errorf("the working is a tab, not shown until chosen:\n%s", v)
 	}
-	m.hideBreakdown = false
-	if v := m.View(); !strings.Contains(v, breakdownTitle) || !strings.Contains(v, "From $90.00/hr") {
-		t.Errorf("the best route's breakdown should be shown:\n%s", v)
+	m = typeInto(m, "3")
+	if v := m.View(); !strings.Contains(v, "From $90.00/hr") {
+		t.Errorf("the best route's working should be shown:\n%s", v)
 	}
 	m = press(m, tea.KeyDown)
 	if v := m.View(); !strings.Contains(v, "From $30.00/hr") || strings.Contains(v, "From $90.00/hr") {
-		t.Errorf("the breakdown should follow the highlight")
+		t.Errorf("the working should follow the highlight")
 	}
 	// In the form it shows what is typed so far, once it is a route.
 	f := newModel(Store{})
-	if v := f.View(); strings.Contains(v, "From $") {
-		t.Errorf("an empty form has no breakdown")
+	f.panelTab = tabWorking
+	if v := f.View(); strings.Contains(v, "From $") || !strings.Contains(v, "see how its net pay is worked out") {
+		t.Errorf("an empty form has no working:\n%s", v)
 	}
-	f.hideBreakdown = false
 	f.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	if v := f.View(); !strings.Contains(v, "From $40.00/hr") {
-		t.Errorf("a complete form should show its breakdown:\n%s", v)
+		t.Errorf("a complete form should show its working:\n%s", v)
 	}
 }
 
@@ -97,20 +97,19 @@ func TestTheMainScreenFitsTheTerminalAndKeepsTheHighlightInView(t *testing.T) {
 	}
 }
 
-func TestTheBreakdownStartsCollapsedAndBTogglesIt(t *testing.T) {
+func TestBShowsTheWorkingTabAndAgainGoesBackToAlerts(t *testing.T) {
 	m := newModel(Store{})
 	m.routes = []Route{{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2}}
 	m.enterCommandMode()
-	v := m.View()
-	if strings.Contains(v, "From $90.00/hr") || !strings.Contains(v, breakdownTitle) || !strings.Contains(v, "b shows it") {
-		t.Fatalf("it starts collapsed: only the title and how to bring it back:\n%s", v)
+	if m.panelTab != tabAlerts || strings.Contains(m.View(), "From $90.00/hr") {
+		t.Fatalf("it starts on Alerts, the working not shown:\n%s", m.View())
 	}
 	m = typeInto(m, "b")
-	if v := m.View(); !strings.Contains(v, "From $90.00/hr") || !strings.Contains(v, "b hides it") {
-		t.Errorf("b shows it:\n%s", v)
+	if v := m.View(); m.panelTab != tabWorking || !strings.Contains(v, "From $90.00/hr") {
+		t.Errorf("b shows the working:\n%s", v)
 	}
 	m = typeInto(m, "b")
-	if strings.Contains(m.View(), "From $90.00/hr") {
-		t.Error("b again collapses it")
+	if m.panelTab != tabAlerts || strings.Contains(m.View(), "From $90.00/hr") {
+		t.Error("b again goes back")
 	}
 }
