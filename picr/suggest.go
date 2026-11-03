@@ -132,13 +132,18 @@ var fitSuggestions = []string{"easy", "tight", "no"}
 
 // loadSuggestions reads the vendors and places of the saved sets, for the fields to suggest.
 func (m *model) loadSuggestions() {
-	saved := m.store.savedRoutes()
-	m.savedVendors, m.savedPlaces, m.savedCarriers = vendorsOf(saved), placesOf(saved), carriersOf(saved)
+	m.history = m.store.LoadHistory()
+	m.rankHistory()
 	if m.lastCarrier == "" {
-		m.lastCarrier = latestCarrier(saved)
+		m.lastCarrier = m.history.LastCarrier
 		m.prefill()
 	}
 	m.suggestFields()
+}
+
+// rankHistory orders the history's names for the suggestions.
+func (m *model) rankHistory() {
+	m.savedVendors, m.savedPlaces, m.savedCarriers = ranked(m.history.Vendors), ranked(m.history.Places), ranked(m.history.Carriers)
 }
 
 // suggestFields gives the fields their suggestions: the saved vendors and places plus those of the

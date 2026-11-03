@@ -147,6 +147,7 @@ type model struct {
 	confirmContext         string   // the status line when a question was asked, shown above it
 	autosaveOff            bool     // A turned autosave off: saving is up to you
 	lastCarrier            string   // the carrier of the last route added, or else of the latest saved
+	history                History  // the carriers, vendors and places used before, for suggesting
 	savedCarriers          []string // the carriers in the saved sets, for suggesting
 	savedVendors           []string // the vendors in the saved sets, for suggesting
 	savedPlaces            []string // and the origins and destinations
@@ -482,6 +483,7 @@ func (m *model) submit() {
 		r.Entry = old.Entry
 		m.routes[m.editing] = r
 		m.entered, m.enteredAt = r, m.editing+1
+		m.history.Record(r, &old, m.now())
 		m.status = "updated"
 	} else {
 		if r.PostedAt.IsZero() {
@@ -494,9 +496,12 @@ func (m *model) submit() {
 			m.lastCarrier = r.Carrier
 		}
 		m.entered, m.enteredAt = r, len(m.routes)
+		m.history.Record(r, nil, m.now())
 		m.status = "added"
 	}
 	m.autoClose() // a route posted on an earlier day closes at once
+	m.store.SaveHistory(m.history)
+	m.rankHistory()
 	m.clearForm()
 	m.suggestFields()
 	m.sel = 0

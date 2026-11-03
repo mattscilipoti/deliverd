@@ -210,6 +210,10 @@ The last thing the app said is always on the line under the panel, until somethi
 
 Form feedback ("pay must be a dollar amount", "editing a route") is not activity: it shows on the line under the form's legend, about what you are typing, and is not kept. Errors from anywhere else (a save that failed) are kept.
 
+## The suggestion history
+
+The Carrier, Vendor, Origin, Destination and Fit fields suggest from `.history.json` beside the saved sets: the carriers, vendors and places you have used (origins and destinations together), each with how many routes used it and when last. The most used come first, then the most recent. A route entered or edited in the form is recorded (an edit counts only what it changed), so the suggestions do not depend on reading every saved set and survive deleting an old one. It is limited to the 500 most recent names of each kind. The first time, or when you delete the file, it is built from the saved sets; deleting it is how you rebuild it after copying sets from elsewhere. A new form starts with the carrier last used.
+
 ## Saved sets
 
 `w` saves the routes under a name (asking the first time), `W` saves under a new name, and `o` opens one. A `*` next to the set name means unsaved changes; quitting or opening another set asks before discarding them. After the name on the set line a 💾 says adding or editing a route saves the set, and a ✏️ says saving is up to you; either blinks when a save happens, and `A` turns autosave off and on. Once a set has been saved by hand, adding or editing a route in the form saves it again, and the status line says which listing it was (`Saved "today": added →Walmart, $45.00, 12 mi, 1h:30m`); before that, and for deleting, closing, cutting and pasting, nothing is saved until you press `w`.
