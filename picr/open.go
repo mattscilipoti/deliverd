@@ -51,7 +51,7 @@ func (m *model) beginOpen() {
 	m.err = nil
 }
 
-// loadOpenDir fills the dialog with a folder's contents, folders first.
+// loadOpenDir fills the dialog with a folder's contents: folders first, each group sorted descending.
 func (m *model) loadOpenDir(dir string) bool {
 	dirs, sets, err := m.store.ListDir(dir)
 	if err != nil {
@@ -65,11 +65,12 @@ func (m *model) loadOpenDir(dir string) bool {
 			m.openEntries[0].path = ""
 		}
 	}
-	for _, d := range dirs {
-		m.openEntries = append(m.openEntries, openEntry{kind: openFolder, name: d, path: path.Join(dir, d)})
+	// Descending: sets are named by date, so the newest are at the top. Folders still come first.
+	for i := len(dirs) - 1; i >= 0; i-- {
+		m.openEntries = append(m.openEntries, openEntry{kind: openFolder, name: dirs[i], path: path.Join(dir, dirs[i])})
 	}
-	for _, s := range sets {
-		m.openEntries = append(m.openEntries, openEntry{kind: openSet, name: s, path: path.Join(dir, s)})
+	for i := len(sets) - 1; i >= 0; i-- {
+		m.openEntries = append(m.openEntries, openEntry{kind: openSet, name: sets[i], path: path.Join(dir, sets[i])})
 	}
 	return true
 }

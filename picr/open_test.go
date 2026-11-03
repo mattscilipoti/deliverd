@@ -76,6 +76,7 @@ func TestOpenListsFoldersFirstAndOpensASetFromOneToEdit(t *testing.T) {
 		t.Fatalf("dir %q, entries %+v", m.openDir, m.openEntries)
 	}
 	m = press(m, tea.KeyDown) // deep/
+	m = press(m, tea.KeyDown) // b (descending: b before a)
 	m = press(m, tea.KeyDown) // a
 	m = press(m, tea.KeyEnter)
 	if m.mode != modeCommand || m.setName != "demo/a" || m.viewAll || len(m.routes) != 1 || m.routes[0].Pay != 70 {
@@ -104,9 +105,9 @@ func TestOpenListsFoldersFirstAndOpensASetFromOneToEdit(t *testing.T) {
 func TestMarkSomeSetsAcrossFoldersAndOpenThemTogetherReadOnly(t *testing.T) {
 	m := openModel(t)
 	m = typeInto(m, "o")
-	m = press(m, tea.KeyDown) // monday
-	m = typeInto(m, " ")      // mark it; the cursor moves on to tuesday
-	if !m.openMarked["monday"] || m.openEntries[m.openSel].name != "tuesday" {
+	m = press(m, tea.KeyDown) // tuesday (descending: tuesday before monday)
+	m = typeInto(m, " ")      // mark it; the cursor moves on to monday
+	if !m.openMarked["tuesday"] || m.openEntries[m.openSel].name != "monday" {
 		t.Fatalf("marked %v, cursor %q", m.openMarked, m.openEntries[m.openSel].name)
 	}
 	m = press(m, tea.KeyUp)
@@ -122,8 +123,7 @@ func TestMarkSomeSetsAcrossFoldersAndOpenThemTogetherReadOnly(t *testing.T) {
 	}
 	m = typeInto(m, "a")
 	m = press(m, tea.KeyDown) // deep/
-	m = press(m, tea.KeyDown) // a
-	m = press(m, tea.KeyDown) // b
+	m = press(m, tea.KeyDown) // b (descending: b before a)
 	m = typeInto(m, " ")      // unmark b
 	if !strings.Contains(plainText(m.View()), "Enter open the 2 marked together") {
 		t.Errorf("the dialog should say what Enter does:\n%s", plainText(m.View()))
@@ -136,7 +136,7 @@ func TestMarkSomeSetsAcrossFoldersAndOpenThemTogetherReadOnly(t *testing.T) {
 	for _, r := range m.routes {
 		sets[r.Set] = true
 	}
-	if !sets["monday"] || !sets["demo/a"] || sets["demo/b"] {
+	if !sets["tuesday"] || !sets["demo/a"] || sets["demo/b"] {
 		t.Errorf("sets shown: %v", sets)
 	}
 	if line := plainText(m.setLine()); !strings.Contains(line, "2 selected sets together, read-only") {
@@ -197,6 +197,7 @@ func TestOpeningAGroupOrASetReplacesTheRoutesLikeAnyOtherOpen(t *testing.T) {
 	}
 	// o works from there; the group's routes are not unsaved, so a single set just opens.
 	m = typeInto(m, "o")
+	m = press(m, tea.KeyDown) // tuesday
 	m = press(m, tea.KeyDown) // monday
 	if m = press(m, tea.KeyEnter); m.mode != modeCommand || m.viewAll || m.setName != "monday" || len(m.routes) != 1 || m.routes[0].Pay != 50 {
 		t.Fatalf("mode %v, viewAll %v, set %q, %+v", m.mode, m.viewAll, m.setName, m.routes)
@@ -205,5 +206,26 @@ func TestOpeningAGroupOrASetReplacesTheRoutesLikeAnyOtherOpen(t *testing.T) {
 	m = typeInto(m, "O")
 	if m = typeInto(m, "N"); m.viewAll || m.setName != "" || len(m.routes) != 0 {
 		t.Errorf("viewAll %v, %+v", m.viewAll, m.routes)
+	}
+}
+
+func TestTheOpenDialogListsFoldersThenSetsEachDescending(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	for _, name := range []string{"20261101", "20261103", "20261102", "a/x", "b/x"} {
+		if err := m.store.Save(name, oneRoute(10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.enterCommandMode()
+	m = typeInto(m, "o")
+	var got []string
+	for _, e := range m.openEntries {
+		got = append(got, e.name)
+	}
+	if strings.Join(got, ",") != "b,a,20261103,20261102,20261101" {
+		t.Errorf("entries = %v: folders first, then the newest set first", got)
+	}
+	if names, _ := m.store.List(); strings.Join(names, ",") != "20261101,20261102,20261103" {
+		t.Errorf("only the dialog is reversed: %v", names)
 	}
 }
