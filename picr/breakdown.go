@@ -17,7 +17,7 @@ const breakdownRows = 8
 // basis, and the two divisions. The first line is the headline; the rest are
 // label, working and amount columns.
 func breakdownLines(r Route, s Settings) []string {
-	total := r.TotalMiles()
+	total := s.DrivenMiles(r)
 	row := func(label, working, amount string) string {
 		return fmt.Sprintf("  %-9s %s %9s", label, padRight(working, 40), amount)
 	}
@@ -38,6 +38,10 @@ func breakdownLines(r Route, s Settings) []string {
 		row("Driven", fmt.Sprintf("%.1f mi route + %.1f mi travel = %.1f mi", r.Miles, r.TravelMiles, total), ""),
 		row("Duration", fmt.Sprintf("%s route + %s travel = %s", FormatDuration(r.Duration), FormatDuration(r.TravelDuration), FormatDuration(r.TotalDuration())), ""),
 	)
+	if !s.CountsTravel() { // this basis leaves the drive to the pickup out
+		lines[len(lines)-2] = row("Driven", fmt.Sprintf("%.1f mi route (travel of %.1f mi not counted)", r.Miles, r.TravelMiles), "")
+		lines[len(lines)-1] = row("Duration", fmt.Sprintf("%s route (travel of %s not counted)", FormatDuration(r.Duration), FormatDuration(r.TravelDuration)), "")
+	}
 	if tm := r.TravelMark(); tm != "" { // looked up: say to what, and from where
 		where := r.Origin + " (the city)"
 		if r.TravelTo == TravelToVendor {
@@ -70,7 +74,7 @@ func breakdownLines(r Route, s Settings) []string {
 	}
 	lines = append(lines,
 		row("Net pay", fmt.Sprintf("%s - %s", money(r.Pay), money(s.Cost(total))), money(s.Net(r))),
-		row("Net/hr", fmt.Sprintf("%s ÷ %s", money(s.Net(r)), fmt.Sprintf("%s (%.2f h)", FormatDuration(r.TotalDuration()), r.TotalDuration().Hours())), money(s.NetPerHour(r))),
+		row("Net/hr", fmt.Sprintf("%s ÷ %s", money(s.Net(r)), fmt.Sprintf("%s (%.2f h)", FormatDuration(s.DrivenDuration(r)), s.DrivenDuration(r).Hours())), money(s.NetPerHour(r))),
 	)
 	return lines
 }

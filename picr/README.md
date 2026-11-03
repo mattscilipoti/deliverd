@@ -96,6 +96,8 @@ The sources, the arithmetic, what is still unverified and how to refresh each nu
 
 The gas price and IRS rate change, so update them on the costs screen. picr fetches only the gas price itself (from the EIA, see below); the IRS rate is yours to check. A settings file saved before the estimate basis existed is switched to the estimate with the default wear the first time it loads.
 
+The **cost basis** is how net pay charges the driving, and `x` steps through the four: **route only (gas + wear)**, the default and first, charges your vehicle's gas and wear on the route's own miles and spreads the net over the route's own time, leaving out the drive from home (or wherever you are) to the pickup, so a route's net does not depend on where you happen to be; **estimate (gas + wear)** charges the same per mile but counts the travel miles and travel time too; **IRS rate** charges the IRS mileage rate, travel included; **gas only** charges fuel alone, travel included. A settings file that already has a basis keeps it (it is saved as a number, and route only is `3`); only new settings start on route only. The travel alert (`⇢`) still reports how much the travel takes, whatever the basis.
+
 ## Copy, cut and paste
 
 `y` copies the highlighted route to a clipboard, `X` cuts it (copies it, then deletes it), and `P` pastes a copy of the clipboard's route into the open set, highlighting it. The clipboard is kept in memory while picr runs, through opening other sets, and pasting again makes another copy (they get `#1`, `#2` in the Route column). A pasted route keeps everything, including its posted and closed times; one posted on an earlier day is auto-closed as usual.
@@ -170,7 +172,7 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 | `☍` | heavy item | the heaviest item is 50 lb or more (`HeavyLb`): yellow, red over 100 lb (`RedHeavyLb`) |
 | `⧉` | possible duplicate | 3 of pay, miles, duration and deliveries match (`DuplicateMatches`), with a $0.50 delta on pay and 5 minutes on duration |
 | `↯` | implausible speed | miles ÷ time is over 65 mph or under 5 mph |
-| `$` | low net pay | net pay per hour (travel included, on your chosen cost basis) is under $14 (`NetPerHourWarn`): yellow; under $10 (`NetPerHourBad`): **red**. A route that loses money is far under $10. The Net/hr cell is coloured the same way |
+| `$` | low net pay | net pay per hour (on your chosen cost basis: travel included on all but route only) is under $14 (`NetPerHourWarn`): yellow; under $10 (`NetPerHourBad`): **red**. A route that loses money is far under $10. The Net/hr cell is coloured the same way |
 | `⧖` | too few minutes per delivery | under 4 minutes each |
 | `⋮` | many deliveries | more than 8 (`ManyDeliveries`, the same threshold as the yellow count in the Del column) |
 | `☈` | fit contradicts the load | an easy fit or a multi-pickup route with an item over 100 lb; or more items than a Prius v holds (`MaxItemsInCar`, 60, counting the items given, or else the deliveries); or more than 740 lb in all (`MaxCargoLb`); or an item longer than 89 in (`MaxLengthIn`). Not raised for a route already marked as not fitting |

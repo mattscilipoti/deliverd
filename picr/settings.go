@@ -27,6 +27,10 @@ const (
 	// BasisEstimate charges fuel plus a per-mile allowance for wear:
 	// maintenance, repairs, tires and a battery reserve.
 	BasisEstimate
+	// BasisRoute is the estimate (fuel plus wear) on the route's own miles and time only: the drive
+	// from home, or from wherever you are, to the pickup is not counted. It is the first basis and
+	// the default, since it does not depend on where you happen to be.
+	BasisRoute
 )
 
 func (b CostBasis) String() string {
@@ -35,19 +39,23 @@ func (b CostBasis) String() string {
 		return "gas only"
 	case BasisEstimate:
 		return "estimate (gas + wear)"
+	case BasisRoute:
+		return "route only (gas + wear)"
 	}
 	return "IRS rate"
 }
 
-// Next is the x key's order: estimate, IRS rate, gas only, and round again.
+// Next is the x key's order: route only, estimate, IRS rate, gas only, and round again.
 func (b CostBasis) Next() CostBasis {
 	switch b {
+	case BasisRoute:
+		return BasisEstimate
 	case BasisEstimate:
 		return BasisIRS
 	case BasisIRS:
 		return BasisGas
 	}
-	return BasisEstimate
+	return BasisRoute
 }
 
 // Defaults for Settings. The gas price and IRS rate go stale; edit them on the
@@ -138,7 +146,7 @@ func ApplyTimezone(name string) error {
 func DefaultSettings() Settings {
 	return Settings{
 		MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile,
-		WearPerMile: DefaultWearPerMile, HomeState: DefaultHomeState, Timezone: DefaultTimezone, Basis: BasisEstimate, UpdatedAt: DefaultsUpdated,
+		WearPerMile: DefaultWearPerMile, HomeState: DefaultHomeState, Timezone: DefaultTimezone, Basis: BasisRoute, UpdatedAt: DefaultsUpdated,
 	}
 }
 
@@ -166,7 +174,7 @@ func (s Settings) Validate() error {
 	if z := s.HomeZip; z != "" && (len(z) != 5 || strings.Trim(z, "0123456789") != "") {
 		return errors.New("home ZIP must be five digits")
 	}
-	if s.Basis < BasisIRS || s.Basis > BasisEstimate {
+	if s.Basis < BasisIRS || s.Basis > BasisRoute {
 		return errors.New("unknown cost basis")
 	}
 	return nil
@@ -186,17 +194,36 @@ func (s Settings) Cost(miles float64) float64 {
 	switch s.Basis {
 	case BasisGas:
 		return s.GasCost(miles)
-	case BasisEstimate:
+	case BasisEstimate, BasisRoute:
 		return s.GasCost(miles) + miles*s.WearPerMile
 	}
 	return s.IRSCost(miles)
 }
 
-// Net is the pay less the cost of every mile driven, the route's and the travel to it.
-func (s Settings) Net(r Route) float64 { return r.Pay - s.Cost(r.TotalMiles()) }
+// CountsTravel is whether the basis counts the drive to the pickup: all but the route-only basis do.
+func (s Settings) CountsTravel() bool { return s.Basis != BasisRoute }
 
-// NetPerHour spreads the net pay over the route's time and the travel time.
-func (s Settings) NetPerHour(r Route) float64 { return s.Net(r) / r.TotalDuration().Hours() }
+// DrivenMiles is the miles the cost is charged on: the route's, and the travel to it unless the basis leaves it out.
+func (s Settings) DrivenMiles(r Route) float64 {
+	if !s.CountsTravel() {
+		return r.Miles
+	}
+	return r.TotalMiles()
+}
+
+// DrivenDuration is the time the net pay is spread over: the route's, and the travel time unless the basis leaves it out.
+func (s Settings) DrivenDuration(r Route) time.Duration {
+	if !s.CountsTravel() {
+		return r.Duration
+	}
+	return r.TotalDuration()
+}
+
+// Net is the pay less the cost of every mile driven: the route's and, on most bases, the travel to it.
+func (s Settings) Net(r Route) float64 { return r.Pay - s.Cost(s.DrivenMiles(r)) }
+
+// NetPerHour spreads the net pay over the route's time and, on most bases, the travel time.
+func (s Settings) NetPerHour(r Route) float64 { return s.Net(r) / s.DrivenDuration(r).Hours() }
 
 // StaleWarning returns a warning when the costs were last saved more than
 // CostsStaleMonths before now, or have no date; otherwise "".
@@ -219,6 +246,9 @@ func (s Settings) Describe() string {
 			s.GasPerGal, s.MPG, s.GasCost(1), s.IRSPerMile)
 	case BasisEstimate:
 		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi (against IRS $%.3f/mi), travel included",
+			s.GasCost(1), s.WearPerMile, s.Cost(1), s.IRSPerMile)
+	case BasisRoute:
+		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi (against IRS $%.3f/mi), route only: travel not counted",
 			s.GasCost(1), s.WearPerMile, s.Cost(1), s.IRSPerMile)
 	}
 	return fmt.Sprintf("Net = pay - IRS rate ($%.3f/mi), travel included", s.IRSPerMile)

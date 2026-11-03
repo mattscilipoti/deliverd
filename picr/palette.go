@@ -38,7 +38,7 @@ var paletteCommands = []paletteCommand{
 	{"Hide or show how the net pay is worked out", "b", false},
 	{"Typical values row: next view", "n", false},
 	{"Route column: next layout", "r", false},
-	{"Net pay basis: next (estimate, IRS rate, gas only)", "x", false},
+	{"Net pay basis: next (route only, estimate, IRS rate, gas only)", "x", false},
 	{"Edit the costs (mpg, gas, IRS rate, wear, home)", "g", false},
 	{"Fetch this week's gas price from the EIA", "p", false},
 	{"I'm at the highlighted route's destination: measure travel from there", "l", true},

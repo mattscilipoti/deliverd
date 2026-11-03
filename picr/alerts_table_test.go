@@ -613,6 +613,7 @@ func TestEverySymbolInTheAlertsColumnHasALine(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := DefaultSettings()
+	s.Basis = BasisEstimate
 	order := Ranked(routes, SortNetPerHour, Filter{}, s)
 	ws := Warnings(routes, order, s)
 	have := map[[2]int]bool{} // (row, kind) -> a line exists
@@ -647,6 +648,7 @@ func TestEverySymbolInTheAlertsColumnHasALine(t *testing.T) {
 
 	// And in the table itself, with everything listed, row 5 (Severna Park) explains both of its symbols.
 	m := newModel(Store{})
+	m.settings.Basis = BasisEstimate // the rows are placed by the basis that counts travel
 	m.routes = routes
 	m.alertsAll = true
 	table := m.table()
@@ -772,6 +774,7 @@ func demoModel(t *testing.T) model {
 		t.Fatal(err)
 	}
 	m := newModel(Store{})
+	m.settings.Basis = BasisEstimate // the demo's rows are placed by the basis that counts travel
 	m.routes = routes
 	return m
 }

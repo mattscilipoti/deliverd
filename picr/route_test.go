@@ -549,16 +549,17 @@ func TestCostsScreen(t *testing.T) {
 func TestBasisToggleOrder(t *testing.T) {
 	dir := t.TempDir()
 	m := newModel(Store{Dir: dir})
-	if m.settings.Basis != BasisEstimate {
-		t.Fatalf("default basis = %v, want estimate", m.settings.Basis)
+	if m.settings.Basis != BasisRoute {
+		t.Fatalf("default basis = %v, want route only", m.settings.Basis)
 	}
 	m = press(m, tea.KeyEsc)
-	for _, want := range []CostBasis{BasisIRS, BasisGas, BasisEstimate} {
+	for _, want := range []CostBasis{BasisEstimate, BasisIRS, BasisGas, BasisRoute} {
 		m = typeInto(m, "x")
 		if m.settings.Basis != want {
 			t.Fatalf("x gave %v, want %v", m.settings.Basis, want)
 		}
 	}
+	m = typeInto(m, "x") // estimate
 	m = typeInto(m, "x") // IRS
 	m = typeInto(m, "x") // gas
 	if again := newModel(Store{Dir: dir}); again.settings.Basis != BasisGas {
@@ -573,7 +574,7 @@ func TestEstimateCost(t *testing.T) {
 	if got := s.Net(r); math.Abs(got-28) > 1e-9 {
 		t.Errorf("net = %v, want 28", got)
 	}
-	if d := DefaultSettings(); d.Basis != BasisEstimate || d.WearPerMile != DefaultWearPerMile {
+	if d := DefaultSettings(); d.Basis != BasisRoute || d.WearPerMile != DefaultWearPerMile {
 		t.Errorf("defaults = %+v", d)
 	}
 }
@@ -1582,5 +1583,36 @@ func TestSetsWithTimeKeysLoadAsDurationsAndAreSavedAsDurations(t *testing.T) {
 		if strings.Contains(string(data), gone) {
 			t.Errorf("saved file still has %s:\n%s", gone, data)
 		}
+	}
+}
+
+func TestTheRouteOnlyBasisChargesGasAndWearOnTheRouteAndIgnoresTheTravel(t *testing.T) {
+	route := Settings{MPG: 40, GasPerGal: 4, WearPerMile: 0.12, Basis: BasisRoute}
+	estimate := route
+	estimate.Basis = BasisEstimate
+	r := Route{Pay: 50, Miles: 100, Duration: 2 * time.Hour, Deliveries: 1, TravelMiles: 50, TravelDuration: time.Hour}
+	// 100 mi: $10 gas + $12 wear = $22, over the route's 2 hours.
+	if got := route.Net(r); math.Abs(got-28) > 1e-9 {
+		t.Errorf("net = %v, want 28 with the 50 mi of travel left out", got)
+	}
+	if got := route.NetPerHour(r); math.Abs(got-14) > 1e-9 {
+		t.Errorf("net/hr = %v, want 28 over 2h, the travel time left out too", got)
+	}
+	// The estimate counts the 150 miles and 3 hours.
+	if got := estimate.Net(r); math.Abs(got-(50-33)) > 1e-9 || math.Abs(estimate.NetPerHour(r)-(17.0/3)) > 1e-9 {
+		t.Errorf("estimate net %v, net/hr %v", got, estimate.NetPerHour(r))
+	}
+	if route.Cost(10) != estimate.Cost(10) {
+		t.Error("the same gas and wear per mile")
+	}
+	if BasisRoute.String() != "route only (gas + wear)" || !strings.Contains(route.Describe(), "travel not counted") {
+		t.Errorf("%q / %q", BasisRoute.String(), route.Describe())
+	}
+	lines := strings.Join(breakdownLines(r, route), "\n")
+	if !strings.Contains(lines, "100.0 mi route (travel of 50.0 mi not counted)") || !strings.Contains(lines, "2h:00m route (travel of 1h:00m not counted)") || strings.Contains(lines, "150.0 mi") {
+		t.Errorf("the breakdown says what is left out:\n%s", lines)
+	}
+	if (Settings{MPG: 40, Basis: BasisRoute + 1}).Validate() == nil || (Settings{MPG: 40, Basis: BasisRoute}).Validate() != nil {
+		t.Error("the route basis is valid and the one after it is not")
 	}
 }

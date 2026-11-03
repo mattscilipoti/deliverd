@@ -1871,8 +1871,10 @@ The rest is optional and shows up as notes when you compare.
                  wrong one and looks for the next.
 
 Net is pay minus the driving cost for the route's miles and its travel miles, and Net/hr
-spreads it over the route's time and its travel time. The IRS rate already includes
-fuel, so net uses one basis, never gas on top of the IRS rate.
+spreads it over the route's time and its travel time. The default basis, "route only", charges
+gas and wear on the route's own miles and time and leaves the travel from home out, so a
+route's net does not depend on where you are; the other bases count the travel. The IRS rate
+already includes fuel, so net uses one basis, never gas on top of the IRS rate.
 
 In the table, ⇶ marks a multi-pickup route and H a heavy one (heaviest item
 ` + fmt.Sprintf("%d", HeavyLb) + ` lb or more). H and its note turn red over ` + fmt.Sprintf("%g", RedHeavyLb) + ` lb.
@@ -1947,7 +1949,8 @@ Esc switches to command mode (a or Enter goes back to the form):
          now and then (auto or manual, how often, last done, next due, in words; yellow when due),
          with the rows for the cost you are on marked ▸. Ctrl+G updates that cost now (the gas
          price) or says where to check; Ctrl+T marks it checked today
-  x      net pay basis: estimate (gas + wear, the default), IRS rate, gas only
+  x      net pay basis: route only (gas + wear on the route, travel not counted; the default),
+         estimate (gas + wear, travel counted), IRS rate, gas only
   f      filter: show only routes posted in the last so long, like 2h or 90m (blank clears)
   w      save (asks for a name the first time)
   W      save as a new name    o   open a set or folder (Space marks several)

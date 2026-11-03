@@ -415,7 +415,8 @@ func TestLowNetLineSaysWhetherItLosesMoneyOrJustPaysLittle(t *testing.T) {
 
 func TestLowNetCountsTheTravelAndFollowsTheCostBasis(t *testing.T) {
 	s := DefaultSettings()
-	r := netRoute(20) // fine on its own
+	s.Basis = BasisEstimate // the route-only default leaves the travel out
+	r := netRoute(20)       // fine on its own
 	if _, raised := lowNetWarning(r, s); raised {
 		t.Fatal("$20 an hour is fine")
 	}
