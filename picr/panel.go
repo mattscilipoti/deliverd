@@ -12,25 +12,26 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// A panelTab is one of the panel's tabs.
+// A panelTab is one of the panel's tabs. Alerts, the default, is the zero value.
 type panelTab int
 
 const (
-	tabActivity panelTab = iota // the messages, newest first
+	tabAlerts   panelTab = iota // what to review about the routes
+	tabActivity                 // the messages, newest first
 )
 
-// panelTabs are the tabs in the order of their digit keys; the digit is the index plus one... for the
-// tabs that exist so far, the key is given here.
+// panelTabs are the tabs in the order of the strip, each with the key that chooses it.
 var panelTabs = []struct {
 	tab  panelTab
 	key  string
 	name string
 }{
+	{tabAlerts, "1", "Alerts"},
 	{tabActivity, "2", "Activity"},
 }
 
-// panelBodyDefault and panelBodyEmpty are the lines of the panel's body: with no terminal height known,
-// and wanted on a terminal of known height.
+// The lines of the panel's body: with no terminal height known, wanted on a terminal of known height,
+// and the least it is squeezed to before the form's legend and the net pay working give way.
 const (
 	panelBodyNoHeight = 6
 	panelBodyWanted   = 8
@@ -39,10 +40,13 @@ const (
 
 func (m model) activeTab() panelTab { return m.panelTab }
 
-// wantedBody is how many lines of body the panel would like.
+// wantedBody is how many lines of body the panel would like: more when v made it taller.
 func (m model) wantedBody() int {
-	if m.height <= 0 {
+	switch {
+	case m.height <= 0:
 		return panelBodyNoHeight
+	case m.alertsAll:
+		return max(panelBodyWanted, m.height*2/5)
 	}
 	return panelBodyWanted
 }
@@ -58,8 +62,86 @@ func (m model) textWidth() int {
 // panelCount is the number shown on a tab's label.
 func (m model) panelCount(t panelTab) int {
 	switch t {
+	case tabAlerts:
+		return len(m.warnings())
 	case tabActivity:
 		return len(m.activity)
+	}
+	return 0
+}
+
+// warnings are the alerts for the routes shown, in row order.
+func (m model) warnings() []Warning {
+	return Warnings(m.routes, Ranked(m.routes, m.sort, m.filter, m.settings), m.settings)
+}
+
+// selectedRow is the highlighted row's position from 1, or 0 when no row is selected (typing a route).
+func (m model) selectedRow() int {
+	if m.mode == modeCommand {
+		return m.sel + 1
+	}
+	return 0
+}
+
+// chooseTab is a digit key: it shows that tab, or, if it is the tab already shown, goes back to Alerts.
+func (m *model) chooseTab(key string) {
+	for _, t := range panelTabs {
+		if t.key == key {
+			if m.panelTab == t.tab {
+				m.panelTab = tabAlerts
+			} else {
+				m.panelTab = t.tab
+			}
+			m.panelTop = 0
+			m.followAlerts()
+			return
+		}
+	}
+}
+
+// followAlerts scrolls the Alerts tab so the first alert about the highlighted row is at its top.
+func (m *model) followAlerts() {
+	if m.panelTab != tabAlerts {
+		return
+	}
+	sel := m.selectedRow()
+	for i, l := range m.alertLineList(sel) {
+		if l.about {
+			m.panelTop = i
+			break
+		}
+	}
+	m.scrollPanel(0, m.wantedBody())
+}
+
+// alertLine is one line of the Alerts tab, and whether it is about the highlighted row.
+type alertLine struct {
+	text  string
+	about bool
+}
+
+// alertLineList lists the alerts, one line each (a long one is wrapped), for the highlighted row sel.
+func (m model) alertLineList(sel int) []alertLine {
+	ws := m.warnings()
+	var out []alertLine
+	for _, w := range ws {
+		about := false
+		for _, r := range w.Ranks {
+			about = about || r == sel
+		}
+		one := alertLines([]Warning{w}, true, boolRow(about, sel)) // bold when about
+		one = strings.TrimRight(one, "\n")
+		for _, l := range strings.Split(ansi.Wrap(one, m.textWidth(), ""), "\n") {
+			out = append(out, alertLine{text: l, about: about})
+		}
+	}
+	return out
+}
+
+// boolRow is sel when about, else 0 (no row), for asking alertLines to bold one warning.
+func boolRow(about bool, sel int) int {
+	if about {
+		return sel
 	}
 	return 0
 }
@@ -67,6 +149,16 @@ func (m model) panelCount(t panelTab) int {
 // panelLines are the lines of the active tab's body, before scrolling.
 func (m model) panelLines() []string {
 	switch m.activeTab() {
+	case tabAlerts:
+		list := m.alertLineList(m.selectedRow())
+		if len(list) == 0 {
+			return []string{dimStyle.Render("No alerts: nothing to review.")}
+		}
+		out := make([]string, len(list))
+		for i, l := range list {
+			out[i] = l.text
+		}
+		return out
 	case tabActivity:
 		return m.activityLines()
 	}
@@ -111,14 +203,14 @@ func (m model) panelStrip(body int) string {
 		label := fmt.Sprintf("%s %s %d", t.key, t.name, m.panelCount(t.tab))
 		unread := ""
 		if t.tab == tabActivity && m.unreadActivity() > 0 {
-			unread = fmt.Sprintf(" +%d", m.unreadActivity())
-			if m.tabFlash > 0 && m.tabFlash%2 == 0 {
-				unread = strings.Repeat(" ", len(unread)) // blinked out
-			}
+			unread = fmt.Sprintf("+%d", m.unreadActivity())
 		}
 		style := dimStyle
-		if t.tab == m.activeTab() {
+		switch {
+		case t.tab == m.activeTab():
 			style = lipgloss.NewStyle().Reverse(true)
+		case t.tab == tabActivity && m.tabFlash > 0 && m.tabFlash%2 == 1:
+			style = reviewStyle // blinks while a new message has just come
 		}
 		parts = append(parts, style.Render(" "+label+" ")+reviewStyle.Render(unread))
 	}

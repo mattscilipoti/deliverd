@@ -142,6 +142,7 @@ func TestTheActivityTabListsMessagesNewestFirstWithCountsAndScrolls(t *testing.T
 	m := newModel(Store{})
 	m.now = func() time.Time { return posted }
 	m.height = 49
+	m.panelTab = tabActivity
 	for _, w := range []string{"first", "second", "third"} {
 		m.logActivity(w, false)
 	}

@@ -137,7 +137,7 @@ func TestThePKeyFetchesAndSavesTheGasPrice(t *testing.T) {
 	m.mode = modeCommand
 	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
 	m = nm.(model)
-	nm, _ = m.Update(cmd())
+	nm, _ = m.Update(gasMsgFrom(cmd))
 	m = nm.(model)
 	s := m.settings
 	if s.GasPerGal != 3.15 || s.GasManual || !strings.Contains(s.GasSource, "PADD 1B") || s.GasFetched.IsZero() {
@@ -374,4 +374,34 @@ func TestDatesOfHandSetCostsSurviveSettingsSavedWithoutThem(t *testing.T) {
 	if err != nil || !got.GasSetAt.Equal(saved) || !got.WearSetAt.Equal(saved) || !got.MPGSetAt.IsZero() {
 		t.Errorf("err=%v gas=%v wear=%v mpg=%v; want the save date for the two changed costs", err, got.GasSetAt, got.WearSetAt, got.MPGSetAt)
 	}
+}
+
+// commandMessages runs a command, and each command of a batch inside it, and returns what they
+// produced. The screen's own commands (the unread mark's blink) can come in the batch too.
+func commandMessages(cmd tea.Cmd) []tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	switch msg := cmd().(type) {
+	case tea.BatchMsg:
+		var out []tea.Msg
+		for _, c := range msg {
+			out = append(out, commandMessages(c)...)
+		}
+		return out
+	case flashMsg:
+		return nil
+	default:
+		return []tea.Msg{msg}
+	}
+}
+
+// gasMsgFrom is the gas message among what a command produced, or nil.
+func gasMsgFrom(cmd tea.Cmd) tea.Msg {
+	for _, msg := range commandMessages(cmd) {
+		if _, ok := msg.(gasMsg); ok {
+			return msg
+		}
+	}
+	return nil
 }

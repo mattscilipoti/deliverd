@@ -172,18 +172,14 @@ func TestTheLookupsCanBeWatchedAsTheyFinish(t *testing.T) {
 	m.travel = &deadlineTravel{miles: 8}
 	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
 	m = next.(model)
-	batch, ok := cmd().(tea.BatchMsg)
-	if !ok || len(batch) < 3 {
-		t.Fatalf("want a lookup command for each of the 3 origins, got %T", cmd())
-	}
 	var msgs []tea.Msg
-	for _, c := range batch {
-		if c == nil {
-			continue
+	for _, msg := range commandMessages(cmd) {
+		if tm, ok := msg.(travelMsg); ok {
+			msgs = append(msgs, tm)
 		}
-		if msg, ok := c().(travelMsg); ok {
-			msgs = append(msgs, msg)
-		}
+	}
+	if len(msgs) < 3 {
+		t.Fatalf("want a lookup command for each of the 3 origins, got %d", len(msgs))
 	}
 	if len(msgs) != 3 {
 		t.Fatalf("%d lookups", len(msgs))

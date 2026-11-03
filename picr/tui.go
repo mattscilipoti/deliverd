@@ -138,6 +138,7 @@ type model struct {
 	enteredAt              int      // its number in the set (from 1)
 	flash                  int      // frames of the autosave indicator's flash left
 	flashAsk               bool     // a flash was just started: the clock for it is not yet
+	alertsInPanel          bool     // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
 	activity               []Entry  // the messages, oldest first, kept between runs
 	activitySeen           int      // how many of them were showing when the Activity tab was last in view
 	tabFlash               int      // frames of the unread mark's blink left
@@ -518,10 +519,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if nm.err != nil && nm.err != beforeErr && nm.mode != modeForm {
 		nm.logActivity(nm.err.Error(), true)
 	}
+	if nm.panelTab == tabAlerts && (nm.sel != m.sel || nm.mode != m.mode || len(nm.routes) != len(m.routes)) {
+		nm.panelTop = 0
+		nm.followAlerts() // the alerts about the highlighted row come into view
+	}
 	if nm.activeTab() == tabActivity {
 		nm.activitySeen = len(nm.activity)
 	}
-	return nm, tea.Batch(cmd, nm.flashCmd())
+	if flash := nm.flashCmd(); flash != nil {
+		cmd = tea.Batch(cmd, flash)
+	}
+	return nm, cmd
 }
 
 // step handles msg, then starts any travel lookups the change made necessary.
@@ -1121,6 +1129,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	order := Ranked(m.routes, m.sort, m.filter, m.settings)
 	switch key.String() {
+	case "1", "2", "3": // choose a panel tab; the key of the tab shown goes back to Alerts
+		m.chooseTab(key.String())
 	case "pgup", "pgdown": // scroll the panel
 		n := m.wantedBody()
 		if key.String() == "pgup" {
@@ -1232,9 +1242,9 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "v":
 		m.alertsAll = !m.alertsAll
 		if m.alertsAll {
-			m.status = "Showing every alert description (v for the first few)"
+			m.status = "Panel made taller to show more (v for the usual size)"
 		} else {
-			m.status = fmt.Sprintf("Showing the first %d alert descriptions (v for all)", maxWarningLines)
+			m.status = "Panel back to the usual size (v for taller)"
 		}
 	case "D":
 		m.filter.DuplicatesOnly = !m.filter.DuplicatesOnly
@@ -1476,7 +1486,9 @@ func (m model) View() string {
 	if m.height > 0 {
 		room = max(room, 1)
 	}
-	return top + m.tableIn(room) + "\n" + m.panelView(body) + m.lastMessage() + "\n" + m.footer() + "\n"
+	table := m
+	table.alertsInPanel = true
+	return top + table.tableIn(room) + "\n" + m.panelView(body) + m.lastMessage() + "\n" + m.footer() + "\n"
 }
 
 // confirmContextLines is what was said just before a question, wrapped to the terminal, to show above it.
@@ -1844,10 +1856,12 @@ func (m model) tableIn(room int) string {
 	if m.mode == modeCommand {
 		sel = m.sel + 1
 	}
-	if len(ws) > 0 {
-		b.WriteString(titleStyle.Render("Alerts:") + "\n")
+	if !m.alertsInPanel { // otherwise they are the Alerts tab's
+		if len(ws) > 0 {
+			b.WriteString(titleStyle.Render("Alerts:") + "\n")
+		}
+		b.WriteString(alertLines(ws, m.alertsAll, sel))
 	}
-	b.WriteString(alertLines(ws, m.alertsAll, sel))
 	return assembleTable(headStr, rows, b.String(), sel-1, room)
 }
 

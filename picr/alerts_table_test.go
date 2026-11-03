@@ -517,7 +517,7 @@ func TestVKeyListsEveryAlertDescription(t *testing.T) {
 	}
 	m = press(m, tea.KeyEsc)
 	m = typeInto(m, "v")
-	if !m.alertsAll || !strings.Contains(m.status, "every alert") {
+	if !m.alertsAll || !strings.Contains(m.status, "taller") {
 		t.Fatalf("v should switch to all: alertsAll=%v status %q", m.alertsAll, m.status)
 	}
 	table := m.table()

@@ -248,16 +248,15 @@ func TestCtrlGRunsTheGasFetchOrSaysWhereToCheck(t *testing.T) {
 	if cmd == nil || !strings.Contains(m.status, "Looking up") {
 		t.Fatalf("cmd=%v status=%q; want the gas lookup to start", cmd != nil, m.status)
 	}
-	msg := cmd().(gasMsg)
-	m.applyGas(msg)
+	m.applyGas(gasMsgFrom(cmd).(gasMsg))
 	if g.calls != 1 || m.settings.GasPerGal != 3.15 || m.settings.GasFetched.IsZero() {
 		t.Errorf("calls=%d settings=%+v", g.calls, m.settings)
 	}
 	m = press(m, tea.KeyTab) // IRS
 	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyCtrlG})
 	m = nm.(model)
-	if cmd != nil || !strings.Contains(m.status, "irs.gov/tax-professionals/standard-mileage-rates") || !strings.Contains(m.status, "Ctrl+T") {
-		t.Errorf("cmd=%v status=%q; want where to check", cmd != nil, m.status)
+	if gasMsgFrom(cmd) != nil || !strings.Contains(m.status, "irs.gov/tax-professionals/standard-mileage-rates") || !strings.Contains(m.status, "Ctrl+T") {
+		t.Errorf("fetched=%v status=%q; want where to check", gasMsgFrom(cmd) != nil, m.status)
 	}
 }
 
