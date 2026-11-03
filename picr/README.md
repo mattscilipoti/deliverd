@@ -44,6 +44,8 @@ A closed route:
 
 ## Entering a route
 
+A field is entered with the cursor at its start, so what is already in it (a carried-over vendor or origin, say) is plainly what the first key you type replaces; taking a suggestion with Tab moves the cursor to the end of it.
+
 The line above the form says where the keys go: a green **FORM** badge when you are typing a route, a cyan **TABLE** badge when you are selecting one (the form then only reads the highlighted route out, with its entry number and row). After you add or update a route the form is ready for the next one, and the table points at the route just added (if a filter hides it, the heading says so): its rank is shown as a reversed block, and the Alerts tab scrolls to its alerts. While you edit a route the table points at that route.
 
 When you leave a field (Tab, Enter or the arrows) what you typed is replaced by what it was read as, so you can review it before Enter adds the route: `5 39` becomes `5h:39m`, `$45.50` becomes `45.5`, `e` becomes `easy`, `3pm` becomes the full date, time and zone, and `Bowie` becomes `Bowie, MD`. A field that doesn't read is left as typed and the reason shows on the error line. The code is in `formnorm.go`.

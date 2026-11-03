@@ -137,3 +137,40 @@ func TestTheFormSavesTheOpenSetOnceItHasBeenSavedByHand(t *testing.T) {
 		t.Errorf("a bad form saves nothing: %+v, err %v", got, m.err)
 	}
 }
+
+func TestAFieldIsEnteredWithTheCursorAtItsStart(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	m.loadForm(Route{Pay: 40, Miles: 12, Duration: time.Hour, Deliveries: 2, Vendor: "CVS", Origin: "Largo, MD"})
+	for _, f := range []int{fMiles, fVendor, fOrigin} {
+		if m.inputs[f].Position() == 0 {
+			t.Fatalf("test setup: %s should start with the cursor at the end after SetValue", fieldLabels[f])
+		}
+		m.setFocus(f)
+		if got := m.inputs[f].Position(); got != 0 {
+			t.Errorf("entering %s puts the cursor at %d, not the start", fieldLabels[f], got)
+		}
+	}
+	// A carried-over value is replaced by the first key, and the cursor sat at the start to say so.
+	m.prefilled[fOrigin] = true
+	m.setFocus(fOrigin)
+	m = typeInto(m, "Reston")
+	if m.inputs[fOrigin].Value() != "Reston" {
+		t.Errorf("origin = %q", m.inputs[fOrigin].Value())
+	}
+	// Taking a suggestion moves the cursor to the end of what was completed.
+	m.inputs[fVendor].SetSuggestions([]string{"Omaha Steaks"})
+	m.setFocus(fVendor)
+	m.inputs[fVendor].SetValue("")
+	m = typeInto(m, "oma")
+	m = press(m, tea.KeyTab)
+	if m.inputs[fVendor].Value() != "Omaha Steaks" || m.inputs[fVendor].Position() != len("Omaha Steaks") {
+		t.Errorf("after Tab takes the suggestion: %q at %d", m.inputs[fVendor].Value(), m.inputs[fVendor].Position())
+	}
+	// Editing a route (e) starts on Pay at its start too.
+	m.routes = []Route{{Pay: 40, Miles: 12, Duration: time.Hour, Deliveries: 2}}
+	m.enterCommandMode()
+	m = typeInto(m, "e")
+	if m.focus != fPay || m.inputs[fPay].Position() != 0 {
+		t.Errorf("editing: focus %d, cursor %d", m.focus, m.inputs[fPay].Position())
+	}
+}

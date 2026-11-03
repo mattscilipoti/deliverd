@@ -317,6 +317,7 @@ func (m *model) setFocus(i int) tea.Cmd {
 	}
 	m.inputs[m.focus].Blur()
 	m.focus = (i + numFields) % numFields
+	m.inputs[m.focus].CursorStart() // a field is entered at its start: what is in it is what typing replaces
 	return m.inputs[m.focus].Focus()
 }
 
@@ -872,6 +873,7 @@ func (m *model) enterFormMode() tea.Cmd {
 	}
 	m.pointer = false
 	m.mode = modeForm
+	m.inputs[m.focus].CursorStart()
 	return m.inputs[m.focus].Focus()
 }
 
