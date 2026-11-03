@@ -77,7 +77,10 @@ func (m *model) stepFlash() tea.Cmd {
 	if m.flash > 0 {
 		m.flash--
 	}
-	if m.flash > 0 {
+	if m.tabFlash > 0 {
+		m.tabFlash--
+	}
+	if m.flash > 0 || m.tabFlash > 0 {
 		return flashTick()
 	}
 	return nil

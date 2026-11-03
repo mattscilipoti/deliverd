@@ -138,6 +138,11 @@ type model struct {
 	enteredAt              int      // its number in the set (from 1)
 	flash                  int      // frames of the autosave indicator's flash left
 	flashAsk               bool     // a flash was just started: the clock for it is not yet
+	activity               []Entry  // the messages, oldest first, kept between runs
+	activitySeen           int      // how many of them were showing when the Activity tab was last in view
+	tabFlash               int      // frames of the unread mark's blink left
+	panelTab               panelTab // the tab the panel shows
+	panelTop               int      // the first line of its body shown
 	confirmContext         string   // the status line when a question was asked, shown above it
 	autosaveOff            bool     // A turned autosave off: saving is up to you
 	lastCarrier            string   // the carrier of the last route added, or else of the latest saved
@@ -225,6 +230,8 @@ func newModel(store Store) model {
 	if m.checked, err = store.LoadPeriodic(); err != nil {
 		m.status = "ignoring the periodic dates: " + err.Error()
 	}
+	m.activity = store.LoadActivity()
+	m.activitySeen = len(m.activity)
 	m.paletteInput = newPaletteInput()
 	m.closeInput = textinput.New()
 	m.closeInput.Prompt = "Closed at: "
@@ -495,8 +502,30 @@ func (m *model) submit() {
 	m.sel = 0
 }
 
-// Update handles msg, then starts any travel lookups the change made necessary.
+// Update handles msg and keeps the activity log: whatever the app has just said goes in it, and an
+// error too unless it is about the form (which is feedback on typing, not activity).
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	before, beforeErr := m.status, m.err
+	next, cmd := m.step(msg)
+	nm, ok := next.(model)
+	if !ok {
+		return next, cmd
+	}
+	_, isKey := msg.(tea.KeyMsg)
+	if nm.status != "" && (isKey || nm.status != before) { // a key clears the status first, so what is left is new
+		nm.logActivity(nm.status, false)
+	}
+	if nm.err != nil && nm.err != beforeErr && nm.mode != modeForm {
+		nm.logActivity(nm.err.Error(), true)
+	}
+	if nm.activeTab() == tabActivity {
+		nm.activitySeen = len(nm.activity)
+	}
+	return nm, tea.Batch(cmd, nm.flashCmd())
+}
+
+// step handles msg, then starts any travel lookups the change made necessary.
+func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if vm, ok := msg.(verifyMsg); ok {
 		m.applyVerify(vm)
 		return m, nil
@@ -1092,6 +1121,12 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	order := Ranked(m.routes, m.sort, m.filter, m.settings)
 	switch key.String() {
+	case "pgup", "pgdown": // scroll the panel
+		n := m.wantedBody()
+		if key.String() == "pgup" {
+			n = -n
+		}
+		m.scrollPanel(n, m.wantedBody())
 	case "up", "k":
 		if m.sel > 0 {
 			m.sel--
@@ -1406,44 +1441,42 @@ func (m model) View() string {
 	b.WriteString(m.formView())
 	prefix := b.String()
 	legend := dimStyle.Render("  Pay, Miles, Duration, Deliveries and Posted are required ("+RequiredMark+"); Posted fills itself in. The rest are optional") + "\n"
-	var status string
-	switch {
-	case m.err != nil:
-		status = "\n" + badStyle.Render(m.err.Error()) + "\n"
-	case m.status != "" && m.mode == modeConfirm && strings.TrimSpace(m.status) == m.confirmContext:
-		status = "\n" // the question's footer says it
-	case m.status != "":
-		status = "\n" + styled(okStyle, m.status) + "\n"
-	case m.editing >= 0:
-		status = "\n" + warnStyle.Render("editing a route — Enter saves, Esc cancels") + "\n"
-	case m.travelProgress() != "":
-		status = "\n" + styled(okStyle, info(m.travelProgress())) + "\n"
-	default:
-		status = "\n"
-	}
-	// Above the table, then the table in what room is left (0 for no limit). If the table would
-	// get too little, the net pay working gives up its lines.
-	above := func(level int) (string, int) {
-		s := prefix + legend + m.breakdownView(m.hideBreakdown || level >= 1) + status + "\n"
+	feedback := m.formFeedback() + "\n" // the line under the form: why a field did not read, or that a route is being edited
+	// Above the table, then the table in what room is left (0 for no limit). If the table would get
+	// too little, the panel's body shrinks, then the net pay working gives up its lines, then the
+	// panel's body goes.
+	above := func(level, body int) (string, int) {
+		s := prefix + legend + feedback + m.breakdownView(m.hideBreakdown || level >= 1) + "\n"
 		if level >= 2 { // nothing but the form: no legend, working or spare blank lines
 			s = prefix
-			if status != "\n" {
-				s += status
+			if feedback != "\n" {
+				s += feedback
 			}
 		}
 		if m.height <= 0 {
 			return s, 0
 		}
-		return s, m.height - strings.Count(s, "\n") - m.footerHeight() - 2
+		return s, m.height - strings.Count(s, "\n") - m.footerHeight() - 2 - (body + 2) // the panel's strip and body, and the last message
 	}
-	top, room := above(0)
-	for level := 1; m.height > 0 && room < tableMinLines && level <= 2; level++ {
-		top, room = above(level)
+	want := m.wantedBody()
+	steps := [][2]int{{0, want}, {0, panelBodyLeast}, {1, panelBodyLeast}, {2, panelBodyLeast}, {2, 2}, {2, 1}, {2, 0}}
+	if want < panelBodyLeast {
+		steps = steps[:0]
+		steps = append(steps, [2]int{0, want})
+	}
+	var top string
+	var room, body int
+	for _, st := range steps {
+		top, room = above(st[0], st[1])
+		body = st[1]
+		if m.height <= 0 || room >= tableMinLines {
+			break
+		}
 	}
 	if m.height > 0 {
 		room = max(room, 1)
 	}
-	return top + m.tableIn(room) + "\n" + m.footer() + "\n"
+	return top + m.tableIn(room) + "\n" + m.panelView(body) + m.lastMessage() + "\n" + m.footer() + "\n"
 }
 
 // confirmContextLines is what was said just before a question, wrapped to the terminal, to show above it.

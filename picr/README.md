@@ -196,6 +196,12 @@ A row shows at most 5 cells of symbols (`MaxAlertCells`). **Red alerts come firs
 
 `f` asks how recently a route must have been posted to be shown, in the same format as the Duration field (`2h`, `1h:30m`, `5 39`, `90m`): "posted in the last 2h:00m". Only routes posted that recently are listed (the window slides with the clock); a route with no posted time can't be said to be recent, so it is hidden. The rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set. `D` is a second filter: only the routes that may be duplicates of another (see Alerts).
 
+## Messages: the last one, and the Activity tab
+
+The last thing the app said is always on the line under the panel, in the same place, until something newer replaces it; it is not lost when you press a key. Every message is also kept in the **Activity** log, listed newest first under the table in a panel with a tab strip (`2 Activity 40`: the key and the count of messages; a `+3` after it counts those that arrived while another tab was showing, and blinks when a new one comes). `PgUp` and `PgDn` scroll the list in command mode. The log is kept between runs in `.activity.jsonl` beside the saved sets, limited to the newest 200 messages and 64 KB so it loads at once.
+
+Form feedback ("pay must be a dollar amount", "editing a route") is not activity: it shows on the line under the form's legend, about what you are typing, and is not kept. Errors from anywhere else (a save that failed) are.
+
 ## Saved sets
 
 `w` saves the routes under a name (asking the first time), `W` saves under a new name, and `o` opens one. A `*` next to the set name means unsaved changes; quitting or opening another set asks before discarding them. After the name on the set line a 💾 says adding or editing a route saves the set, and a ✏️ says saving is up to you; either blinks when a save happens, and `A` turns autosave off and on. Once a set has been saved by hand, adding or editing a route in the form saves it again, and the status line says which listing it was (`Saved "today": added →Walmart, $45.00, 12 mi, 1h:30m`); before that, and for deleting, closing, cutting and pasting, nothing is saved until you press `w`.
