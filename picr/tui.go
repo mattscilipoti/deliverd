@@ -134,24 +134,27 @@ type model struct {
 	// The origin and vendor of the last route added, which a new form starts with: several in a row
 	// are often from one vendor. prefilled marks a field still holding that, which typing replaces.
 	lastOrigin, lastVendor string
-	entered                Route    // the route the form just added or updated, for saying what an autosave saved
-	enteredAt              int      // its number in the set (from 1)
-	flash                  int      // frames of the autosave indicator's flash left
-	flashAsk               bool     // a flash was just started: the clock for it is not yet
-	alertsInPanel          bool     // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
-	activity               []Entry  // the messages, oldest first, kept between runs
-	activitySeen           int      // how many of them were showing when the Activity tab was last in view
-	tabFlash               int      // frames of the unread mark's blink left
-	panelTab               panelTab // the tab the panel shows
-	panelTop               int      // the first line of its body shown
-	confirmContext         string   // the status line when a question was asked, shown above it
-	autosaveOff            bool     // A turned autosave off: saving is up to you
-	lastCarrier            string   // the carrier of the last route added, or else of the latest saved
-	history                History  // the carriers, vendors and places used before, for suggesting
-	savedCarriers          []string // the carriers in the saved sets, for suggesting
-	savedVendors           []string // the vendors in the saved sets, for suggesting
-	savedPlaces            []string // and the origins and destinations
-	clipboard              []Route  // routes copied or cut, for pasting here or into another set
+	entered                Route       // the route the form just added or updated, for saying what an autosave saved
+	enteredAt              int         // its number in the set (from 1)
+	flash                  int         // frames of the autosave indicator's flash left
+	flashAsk               bool        // a flash was just started: the clock for it is not yet
+	alertsInPanel          bool        // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
+	added                  addedAlerts // the alerts about the route just added, after the Alerts count
+	hiddenAdded            bool        // the route just added is hidden by the filter, so there is nothing to point at
+	pointer                bool        // the table points at the route just added while the form waits for the next
+	activity               []Entry     // the messages, oldest first, kept between runs
+	activitySeen           int         // how many of them were showing when the Activity tab was last in view
+	tabFlash               int         // frames of the unread mark's blink left
+	panelTab               panelTab    // the tab the panel shows
+	panelTop               int         // the first line of its body shown
+	confirmContext         string      // the status line when a question was asked, shown above it
+	autosaveOff            bool        // A turned autosave off: saving is up to you
+	lastCarrier            string      // the carrier of the last route added, or else of the latest saved
+	history                History     // the carriers, vendors and places used before, for suggesting
+	savedCarriers          []string    // the carriers in the saved sets, for suggesting
+	savedVendors           []string    // the vendors in the saved sets, for suggesting
+	savedPlaces            []string    // and the origins and destinations
+	clipboard              []Route     // routes copied or cut, for pasting here or into another set
 	prefilled              [numFields]bool
 	routes                 []Route
 	sort                   SortKey
@@ -502,9 +505,15 @@ func (m *model) submit() {
 	m.autoClose() // a route posted on an earlier day closes at once
 	m.store.SaveHistory(m.history)
 	m.rankHistory()
+	idx := len(m.routes) - 1
+	if m.editing >= 0 {
+		idx = m.editing
+	}
 	m.clearForm()
 	m.suggestFields()
-	m.sel = 0
+	m.pointer = m.follow(idx)  // the table points at this route; the form is ready for the next
+	m.hiddenAdded = !m.pointer // unless a filter hides it
+	m.noteAdded(idx)
 }
 
 // Update handles msg and keeps the activity log: whatever the app has just said goes in it, and an
@@ -523,6 +532,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if nm.err != nil && nm.err != beforeErr && nm.mode != modeForm {
 		nm.logActivity(nm.err.Error(), true)
 	}
+	nm.clearStaleAdded()
 	if nm.panelTab == tabAlerts && (nm.sel != m.sel || nm.mode != m.mode || len(nm.routes) != len(m.routes)) {
 		nm.panelTop = 0
 		nm.followAlerts() // the alerts about the highlighted row come into view
@@ -841,7 +851,11 @@ func (m model) formView() string {
 }
 
 func (m *model) enterCommandMode() {
+	m.pointer, m.hiddenAdded = false, false
 	m.mode = modeCommand
+	if shown := len(Ranked(m.routes, m.sort, m.filter, m.settings)); m.sel >= shown { // a row to show, never a blank
+		m.sel = max(shown-1, 0)
+	}
 	m.inputs[m.focus].Blur()
 	m.nameInput.Blur()
 	m.filterInput.Blur()
@@ -852,6 +866,7 @@ func (m *model) enterFormMode() tea.Cmd {
 	if m.viewAll {
 		return nil // the form is only a read-out of the highlighted route while all the sets are shown
 	}
+	m.pointer = false
 	m.mode = modeForm
 	return m.inputs[m.focus].Focus()
 }
@@ -1135,7 +1150,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.status = "deleted"
 		}
-	case "A": // autosave off and on
+	case "ctrl+a", "alt+a": // autosave off and on; a chord, so it is not hit by accident
 		m.autosaveOff = !m.autosaveOff
 		m.status = map[bool]string{true: "Autosave off: w saves", false: "Autosave on (once the set has been saved by hand)"}[m.autosaveOff]
 	case "V": // the vendor's shop found is the wrong one: look for the next
@@ -1400,7 +1415,11 @@ func (m model) View() string {
 			b.WriteString(styled(warnStyle, info(w)) + "\n")
 		}
 	}
-	b.WriteString("\n")
+	if m.mode == modeHelp || m.mode == modePalette || m.mode == modeOpen || m.mode == modeCosts {
+		b.WriteString("\n")
+	} else {
+		b.WriteString(m.modeHeading() + "\n") // which of the form and the table has the keys
+	}
 	switch m.mode {
 	case modeHelp:
 		b.WriteString(m.helpView())
@@ -1468,6 +1487,60 @@ func (m model) confirmContextLines() []string {
 		w = 100
 	}
 	return strings.Split(ansi.Wrap(m.confirmContext, w-1, ""), "\n")
+}
+
+// formBadge and tableBadge name the two places keys go, so it is never a guess: the form (typing a route)
+// or the table (selecting one). Each has its own colour.
+var (
+	formBadge  = lipgloss.NewStyle().Reverse(true).Bold(true).Foreground(lipgloss.Color("2"))
+	tableBadge = lipgloss.NewStyle().Reverse(true).Bold(true).Foreground(lipgloss.Color("6"))
+)
+
+// modeHeading is the line above the form: FORM when keys are typed into it, TABLE when they select a route
+// (the form then only reads the highlighted one out).
+func (m model) modeHeading() string {
+	if m.mode == modeForm {
+		what := "a new route  ·  Tab/Enter go on, Esc to the table"
+		switch {
+		case m.editing >= 0:
+			what = fmt.Sprintf("editing route %s  ·  Enter saves, Esc cancels", m.routeLabel(m.editing))
+		case m.pointer && len(m.routes) > 0:
+			what = fmt.Sprintf("the next route  ·  the table points at the one just added (%s)", m.routeLabel(m.routeAtSel()))
+		case m.hiddenAdded:
+			what = "the next route  ·  the one just added is hidden by the filter (Esc, then f changes it)"
+		}
+		return formBadge.Render(" FORM ") + " " + dimStyle.Render(what)
+	}
+	what := "no routes yet  ·  a adds one"
+	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	if len(order) == 0 && len(m.routes) > 0 {
+		what = fmt.Sprintf("all %d routes are hidden by the filter  ·  f changes it, D shows all", len(m.routes))
+	}
+	if len(order) > 0 && m.sel >= 0 && m.sel < len(order) {
+		what = fmt.Sprintf("the form shows route %s, row %d of %d  ·  ↑↓ select, e edit, a add a route", m.routeLabel(order[m.sel]), m.sel+1, len(order))
+	}
+	return tableBadge.Render(" TABLE ") + " " + dimStyle.Render(what)
+}
+
+// routeAtSel is the highlighted row's route, an index into the routes (0 when there is none).
+func (m model) routeAtSel() int {
+	if order := Ranked(m.routes, m.sort, m.filter, m.settings); m.sel >= 0 && m.sel < len(order) {
+		return order[m.sel]
+	}
+	return 0
+}
+
+// routeLabel names a route the way the Route column does, with its entry number.
+func (m model) routeLabel(i int) string {
+	if i < 0 || i >= len(m.routes) {
+		return ""
+	}
+	r := m.routes[i]
+	name := routeName(r, i+1, m.routeMode, m.settings.HomeState)
+	if r.Entry > 0 {
+		return fmt.Sprintf("%s %s%d", name, EntryHeader, r.Entry)
+	}
+	return name
 }
 
 // footerHeight is how many lines the footer takes: two, and the context of a question above them.
@@ -1716,6 +1789,7 @@ func (m model) tableIn(room int) string {
 			base = okStyle
 		}
 		selected := m.mode == modeCommand && rank == m.sel
+		pointed := m.pointing() && rank == m.sel // while typing: the route just added or being edited, marked more quietly
 		// The selected row is underlined and keeps its colours; only its rank number is a reversed block.
 		renderAs := func(st lipgloss.Style, text string) string {
 			if selected {
@@ -1769,7 +1843,7 @@ func (m model) tableIn(room int) string {
 		alertCells += render(strings.Repeat(" ", alertW-alertN), false)
 
 		rankCell := render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)+"  ", false)
-		if selected {
+		if selected || pointed {
 			rankCell = lipgloss.NewStyle().Reverse(true).Render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)) + render("  ", false)
 		}
 		line := rankCell + route + render(strings.Repeat(" ", routeGap), false)
@@ -1819,11 +1893,8 @@ func (m model) tableIn(room int) string {
 	if len(affected) > 0 {
 		b.WriteString(dimStyle.Render(fmt.Sprintf("* within $%.2f of another route, so the shorter duration ranks first", TieTolerance)) + "\n")
 	}
-	sel := 0 // the selected row's position, from 1; 0 when no row is selected
-	if m.mode == modeCommand {
-		sel = m.sel + 1
-	}
-	if !m.alertsInPanel { // otherwise they are the Alerts tab's
+	sel := m.selectedRow() // the selected row's position, from 1; 0 when no row is selected. While typing, the one the table points at
+	if !m.alertsInPanel {  // otherwise they are the Alerts tab's
 		if len(ws) > 0 {
 			b.WriteString(titleStyle.Render("Alerts:") + "\n")
 		}
@@ -1925,7 +1996,7 @@ fit the vehicle are red and always rank last.
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
-  A      turn autosave off and on (the set line shows which, 💾 or ✏️, and blinks when a save happens; it saves after each route added or edited once the set has been saved by hand)
+  Ctrl+A turn autosave off and on (also Alt+A; the set line shows which, 💾 or ✏️, and blinks when a save happens; it saves after each route added or edited once the set has been saved by hand)
   y X P  copy, cut and paste a route. The clipboard is kept while you open another set, so a route
          moves between sets: X, w, o (the other set), P, w. P again makes another copy; y also
          works in the all-sets view
@@ -1969,8 +2040,10 @@ Esc switches to command mode (a or Enter goes back to the form):
          replacing the routes on screen like any other open (it asks first if they
          are unsaved). Several sets are read-only: add, edit, delete, mark closed and
          save are refused; o opens one set to edit
+  FORM / TABLE  the badge above the form says where the keys go: FORM (green) you are typing a route, TABLE (cyan)
+         you are selecting one. After an add the table points at the new route while the form waits for the next
   1 2 3  the panel under the table has three tabs: 1 Alerts (the default, with their count), 2 Activity (every
-         message, newest first, with their count; +N counts those that came while another tab was showing,
+         message, newest first, with their count; a yellow ◆N block counts those that came while another tab was showing,
          and the tab blinks when one arrives), 3 Working (how the highlighted route's net pay is worked
          out). The key of the tab shown goes back to Alerts. PgUp and PgDn scroll the tab
   b      the Working tab (again to go back to Alerts)

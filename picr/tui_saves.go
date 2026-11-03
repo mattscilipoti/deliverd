@@ -149,10 +149,13 @@ func (m model) enteredSummary() string {
 // autosave writes the open set after a route is added or edited in the form. It only happens once
 // the set has been saved by hand (it has a name), so the first save is still yours to make.
 func (m *model) autosave() {
+	verb, listing := m.status, m.enteredSummary()
 	if m.setName == "" || m.viewAll || m.autosaveOff || m.store.Dir == "" {
+		if verb != "" {
+			m.status = strings.ToUpper(verb[:1]) + verb[1:] + " " + listing // not saved: say which route it was anyway
+		}
 		return
 	}
-	verb, listing := m.status, m.enteredSummary()
 	if err := m.saveTo(m.setName); err != nil {
 		m.err = fmt.Errorf("%s %s, but it was not saved: %w", verb, listing, err)
 		return

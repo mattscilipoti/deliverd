@@ -12,6 +12,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// CountMark leads a tab's count (`Alerts ·45`) and NewMark a count of what is new (a diamond, in yellow text):
+// the arrows are the sort's, the superscripts the ranks'.
+const (
+	CountMark = "·"
+	NewMark   = "◆"
+)
+
 // A panelTab is one of the panel's tabs. Alerts, the default, is the zero value.
 type panelTab int
 
@@ -79,7 +86,7 @@ func (m model) warnings() []Warning {
 
 // selectedRow is the highlighted row's position from 1, or 0 when no row is selected (typing a route).
 func (m model) selectedRow() int {
-	if m.mode == modeCommand {
+	if m.mode == modeCommand || m.pointing() {
 		return m.sel + 1
 	}
 	return 0
@@ -229,21 +236,27 @@ func (m model) panelStrip(body int) string {
 	var parts []string
 	for _, t := range panelTabs {
 		label := fmt.Sprintf("%s %s", t.key, t.name)
-		if t.tab != tabWorking { // the working has no count: it is about one route
-			label += fmt.Sprintf(" %d", m.panelCount(t.tab))
-		}
-		unread := ""
-		if t.tab == tabActivity && m.unreadActivity() > 0 {
-			unread = fmt.Sprintf("+%d", m.unreadActivity())
-		}
+		active := t.tab == m.activeTab()
 		style := dimStyle
 		switch {
-		case t.tab == m.activeTab():
+		case active:
 			style = lipgloss.NewStyle().Reverse(true)
 		case t.tab == tabActivity && m.tabFlash > 0 && m.tabFlash%2 == 1:
 			style = reviewStyle // blinks while a new message has just come
 		}
-		parts = append(parts, style.Render(" "+label+" ")+reviewStyle.Render(unread))
+		cell := style.Render(" " + label)
+		if t.tab == tabWorking { // the working has no count: it is about one route
+			parts = append(parts, cell+style.Render(" "))
+			continue
+		}
+		cell += style.Render(fmt.Sprintf(" %s%d ", CountMark, m.panelCount(t.tab)))
+		if t.tab == tabActivity && m.unreadActivity() > 0 {
+			cell += reviewStyle.Render(fmt.Sprintf("%s%d ", NewMark, m.unreadActivity())) // a diamond and the count, in yellow
+		}
+		if t.tab == tabAlerts && m.added.valid {
+			cell += m.added.drawn() + " "
+		}
+		parts = append(parts, cell)
 	}
 	strip := strings.Join(parts, " ")
 	if lines := m.panelLines(); len(lines) > body && body > 0 {
@@ -305,4 +318,75 @@ func (m model) formFeedback() string {
 		return warnStyle.Render("editing a route — Enter saves, Esc cancels")
 	}
 	return ""
+}
+
+// addedAlerts is the count of alerts about the route just added or edited, shown after the Alerts count
+// as a diamond and the number: red if any is red, yellow otherwise, dim for none. It stays until another
+// route is added, the highlight moves to another route, or the routes change.
+type addedAlerts struct {
+	valid bool
+	route int  // the route, an index into the routes
+	total int  // how many routes there were, so a delete or paste clears it
+	n     int  // alerts about it
+	red   bool // any of them red
+}
+
+func (a addedAlerts) drawn() string {
+	text := fmt.Sprintf("%s%d", NewMark, a.n)
+	switch {
+	case a.n == 0:
+		return dimStyle.Render(text)
+	case a.red:
+		return badStyle.Render(text)
+	}
+	return reviewStyle.Render(text)
+}
+
+// noteAdded counts the alerts about route idx (which was just added or edited).
+func (m *model) noteAdded(idx int) {
+	m.added = addedAlerts{}
+	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	pos := -1
+	for p, i := range order {
+		if i == idx {
+			pos = p
+		}
+	}
+	if pos < 0 { // hidden by the filter: nothing to say about a row not shown
+		return
+	}
+	a := addedAlerts{valid: true, route: idx, total: len(m.routes)}
+	for _, w := range Warnings(m.routes, order, m.settings) {
+		for _, r := range w.Ranks {
+			if r == pos+1 {
+				a.n++
+				a.red = a.red || w.Level == LevelBad
+				break
+			}
+		}
+	}
+	m.added = a
+}
+
+// clearStaleAdded drops the marker once the highlight is on another route or the routes have changed.
+func (m *model) clearStaleAdded() {
+	if !m.added.valid {
+		return
+	}
+	if len(m.routes) != m.added.total {
+		m.added = addedAlerts{}
+		return
+	}
+	if m.mode == modeCommand {
+		order := Ranked(m.routes, m.sort, m.filter, m.settings)
+		if m.sel < 0 || m.sel >= len(order) || order[m.sel] != m.added.route {
+			m.added = addedAlerts{}
+		}
+	}
+}
+
+// pointing is true while the form is the one being typed in but the table points at a route: the one just
+// added or updated, or the one being edited.
+func (m model) pointing() bool {
+	return m.mode == modeForm && len(m.routes) > 0 && (m.pointer || m.editing >= 0)
 }

@@ -44,7 +44,6 @@ func (m *model) closeNowAndSave() {
 			m.inputs[fClosed].SetValue("")
 			return
 		}
-		m.sel = 0
 	} else {
 		order := Ranked(m.routes, m.sort, m.filter, m.settings)
 		if m.sel < 0 || m.sel >= len(order) {
@@ -65,13 +64,16 @@ func (m *model) closeNowAndSave() {
 	}
 }
 
-// follow keeps the highlight on route i after the order changed.
-func (m *model) follow(i int) {
+// follow keeps the highlight on route i after the order changed. It says whether the route is shown: a
+// filter can hide it, and then the highlight stays where it was.
+func (m *model) follow(i int) bool {
 	for pos, j := range Ranked(m.routes, m.sort, m.filter, m.settings) {
 		if j == i {
 			m.sel = pos
+			return true
 		}
 	}
+	return false
 }
 
 func (m model) updateClose(key tea.KeyMsg) (tea.Model, tea.Cmd) {

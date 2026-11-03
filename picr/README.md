@@ -44,6 +44,8 @@ A closed route:
 
 ## Entering a route
 
+The line above the form says where the keys go: a green **FORM** badge when you are typing a route, a cyan **TABLE** badge when you are selecting one (the form then only reads the highlighted route out, with its entry number and row). After you add or update a route the form is ready for the next one, and the table points at the route just added (if a filter hides it, the heading says so): its rank is shown as a reversed block, and the Alerts tab scrolls to its alerts. While you edit a route the table points at that route.
+
 When you leave a field (Tab, Enter or the arrows) what you typed is replaced by what it was read as, so you can review it before Enter adds the route: `5 39` becomes `5h:39m`, `$45.50` becomes `45.5`, `e` becomes `easy`, `3pm` becomes the full date, time and zone, and `Bowie` becomes `Bowie, MD`. A field that doesn't read is left as typed and the reason shows on the error line. The code is in `formnorm.go`.
 
 | Field | Notes |
@@ -198,12 +200,12 @@ A row shows at most 5 cells of symbols (`MaxAlertCells`). **Red alerts come firs
 
 ## The panel under the table
 
-Under the table is a strip of three tabs and, below it, the body of the one chosen; keys `1`, `2` and `3` (command mode) choose them, and the key of the tab shown goes back to the first. `PgUp` and `PgDn` scroll the body, `v` makes the panel taller.
+Under the table is a strip of three tabs, each with its count after a dot (`1 Alerts ·45`) and, below it, the body of the one chosen; keys `1`, `2` and `3` (command mode) choose them, and the key of the tab shown goes back to the first. `PgUp` and `PgDn` scroll the body, `v` makes the panel taller.
 
 | Tab | Shows | Strip |
 |---|---|---|
-| `1 Alerts` (the default) | one line for every alert, in row order, as the `⚠` column explains them; the highlighted row's are set in bold and scrolled into view as you move | the number of alerts |
-| `2 Activity` | every message the app has said, newest first, each with its time | the number of messages; `+3` counts those that arrived while another tab was showing, and the tab blinks when a new one comes |
+| `1 Alerts` (the default) | one line for every alert, in row order, as the `⚠` column explains them; the highlighted row's are set in bold and scrolled into view as you move | the number of alerts; after adding or editing a route, a `◆2` after it counts the alerts about that route (red if any is red, yellow otherwise, dim `◆0` for none), until you add another, move the highlight or the routes change |
+| `2 Activity` | every message the app has said, newest first, each with its time | the number of messages; a yellow `◆3` counts those that arrived while another tab was showing, and the tab blinks when a new one comes |
 | `3 Working` (`b`) | how the highlighted route's net pay is worked out (below) | none: it is about one route |
 
 The last thing the app said is always on the line under the panel, until something newer replaces it, so it is not lost when you press a key. A question (`Save the travel?`) shows what was just said above it. The log is kept between runs in `.activity.jsonl` beside the saved sets, limited to the newest 200 messages and 64 KB so it loads at once.
@@ -216,7 +218,7 @@ The Carrier, Vendor, Origin, Destination and Fit fields suggest from `.history.j
 
 ## Saved sets
 
-`w` saves the routes under a name (asking the first time), `W` saves under a new name, and `o` opens one. A `*` next to the set name means unsaved changes; quitting or opening another set asks before discarding them. After the name on the set line a 💾 says adding or editing a route saves the set, and a ✏️ says saving is up to you; either blinks when a save happens, and `A` turns autosave off and on. Once a set has been saved by hand, adding or editing a route in the form saves it again, and the status line says which listing it was (`Saved "today": added →Walmart, $45.00, 12 mi, 1h:30m`); before that, and for deleting, closing, cutting and pasting, nothing is saved until you press `w`.
+`w` saves the routes under a name (asking the first time), `W` saves under a new name, and `o` opens one. A `*` next to the set name means unsaved changes; quitting or opening another set asks before discarding them. After the name on the set line a 💾 says adding or editing a route saves the set, and a ✏️ says saving is up to you; either blinks for about two seconds when a save happens, and **Ctrl+A** (or Alt+A) turns autosave off and on; it is a chord so it is not hit by accident. Once a set has been saved by hand, adding or editing a route in the form saves it again, and the status line says which listing it was (`Saved "today": added →Walmart, $45.00, 12 mi, 1h:30m`); before that, and for deleting, closing, cutting and pasting, nothing is saved until you press `w`.
 
 Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is inside deliverd's config directory, so in the dev container it lands on the same `deliverd-saved-loads` volume and survives rebuilds.
 

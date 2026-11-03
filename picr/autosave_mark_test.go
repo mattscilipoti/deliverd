@@ -19,7 +19,7 @@ func TestTheAutosaveStateAndTheKeyThatTurnsItOff(t *testing.T) {
 		t.Fatalf("after the first save: %v", m.autoState())
 	}
 	m.enterCommandMode()
-	m = typeInto(m, "A")
+	m = press(m, tea.KeyCtrlA)
 	if m.autoState() != autoOff || !strings.Contains(m.status, "Autosave off") {
 		t.Fatalf("A turns it off: %v, %q", m.autoState(), m.status)
 	}
@@ -30,7 +30,7 @@ func TestTheAutosaveStateAndTheKeyThatTurnsItOff(t *testing.T) {
 		t.Errorf("with autosave off the form saves nothing: %d routes on disk", len(saved))
 	}
 	m.enterCommandMode()
-	m = typeInto(m, "A")
+	m = press(m, tea.KeyCtrlA)
 	if m.autoState() != autoOn {
 		t.Errorf("A again turns it on: %v", m.autoState())
 	}
@@ -99,5 +99,33 @@ func TestSavingStartsTheFlashAndItsClockRunsUntilItEnds(t *testing.T) {
 	}
 	if m.flash != 0 {
 		t.Errorf("flash left: %d", m.flash)
+	}
+}
+
+func TestTheSaveBlinkLastsAboutTwoSeconds(t *testing.T) {
+	if d := time.Duration(flashFrames) * flashStep; d < 1900*time.Millisecond || d > 2200*time.Millisecond {
+		t.Errorf("the blink lasts %v", d)
+	}
+}
+
+func TestAutosaveIsToggledByCtrlAOrAltANotByThePlainLetter(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2}}
+	m.setName = "today"
+	m.enterCommandMode()
+	m = typeInto(m, "A")
+	m = typeInto(m, "a") // a goes back to the form; A does nothing now
+	if m.autosaveOff {
+		t.Fatal("a plain A must not toggle autosave")
+	}
+	m.enterCommandMode()
+	m = press(m, tea.KeyCtrlA)
+	if !m.autosaveOff {
+		t.Error("Ctrl+A turns it off")
+	}
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}, Alt: true})
+	m = next.(model)
+	if m.autosaveOff {
+		t.Error("Alt+A turns it on again")
 	}
 }

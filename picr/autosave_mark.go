@@ -47,10 +47,12 @@ const (
 // automatic, a colour pencil when they are up to you, and nothing before the first save.
 var autoText = map[autoState]string{autoOn: " 💾", autoOff: " ✏\uFE0F"}
 
-// How long a flash lasts: flashFrames steps of flashEvery.
+// How long a flash lasts: flashFrames steps of flashEvery, about two seconds.
+const flashStep = 150 * time.Millisecond
+
 var (
-	flashFrames = 6
-	flashEvery  = 150 * time.Millisecond
+	flashFrames = 13
+	flashEvery  = flashStep
 )
 
 // flashMsg steps a flash on by one frame.
@@ -91,7 +93,7 @@ func (m model) autoMark() string { return autoText[m.autoState()] }
 
 // drawMark draws the indicator: dim, and blinked out on every other frame while a save is flashing.
 func (m model) drawMark(mark string) string {
-	if m.flash > 0 && m.flash%2 == 0 {
+	if m.flash > 0 && m.flash%2 == 1 { // hidden on the odd frames, so it starts by going out and ends shown
 		return strings.Repeat(" ", runewidth.StringWidth(mark))
 	}
 	return dimStyle.Render(mark)

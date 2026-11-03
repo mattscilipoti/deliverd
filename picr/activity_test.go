@@ -23,8 +23,8 @@ func TestWhatTheAppSaysIsKeptInTheActivityLogAndSurvivesARestart(t *testing.T) {
 	m = typeInto(m, "r")
 	m = typeInto(m, "r")
 	m = typeInto(m, "n")
-	m = typeInto(m, "A")
-	m = typeInto(m, "A")
+	m = press(m, tea.KeyCtrlA)
+	m = press(m, tea.KeyCtrlA)
 	if len(m.activity) == 0 || !strings.Contains(m.activity[len(m.activity)-1].Text, "Autosave on") {
 		t.Fatalf("what was said is logged: %+v", m.activity)
 	}
@@ -42,8 +42,8 @@ func TestWhatTheAppSaysIsKeptInTheActivityLogAndSurvivesARestart(t *testing.T) {
 	// The same words said twice are two events.
 	m.status = ""
 	before := len(m.activity)
-	m = typeInto(m, "A")
-	m = typeInto(m, "A")
+	m = press(m, tea.KeyCtrlA)
+	m = press(m, tea.KeyCtrlA)
 	if len(m.activity) != before+2 {
 		t.Errorf("each time counts: %d, want %d", len(m.activity), before+2)
 	}
@@ -82,7 +82,7 @@ func TestTheLastMessageIsAlwaysShownEvenAfterTheStatusIsCleared(t *testing.T) {
 	m.now = func() time.Time { return posted }
 	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2}}
 	m.enterCommandMode()
-	m = typeInto(m, "A")
+	m = press(m, tea.KeyCtrlA)
 	say := m.status
 	if say == "" {
 		t.Fatal("A says something")
@@ -150,7 +150,7 @@ func TestTheActivityTabListsMessagesNewestFirstWithCountsAndScrolls(t *testing.T
 	if len(lines) != 3 || !strings.Contains(plainText(lines[0]), "third") || !strings.Contains(plainText(lines[2]), "first") {
 		t.Errorf("newest first: %q", lines)
 	}
-	if !strings.Contains(plainText(m.panelStrip(8)), "Activity 3") {
+	if !strings.Contains(plainText(m.panelStrip(8)), "Activity ·3") {
 		t.Errorf("the strip shows the count: %q", plainText(m.panelStrip(8)))
 	}
 	for i := 0; i < 20; i++ {
