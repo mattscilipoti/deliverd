@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -137,6 +138,7 @@ type model struct {
 	enteredAt              int      // its number in the set (from 1)
 	flash                  int      // frames of the autosave indicator's flash left
 	flashAsk               bool     // a flash was just started: the clock for it is not yet
+	confirmContext         string   // the status line when a question was asked, shown above it
 	autosaveOff            bool     // A turned autosave off: saving is up to you
 	lastCarrier            string   // the carrier of the last route added, or else of the latest saved
 	savedCarriers          []string // the carriers in the saved sets, for suggesting
@@ -851,6 +853,7 @@ func (m *model) enterFormMode() tea.Cmd {
 
 func (m *model) askConfirm(prompt string, action func(*model) tea.Cmd) {
 	m.mode = modeConfirm
+	m.confirmContext = strings.TrimSpace(m.status) // what was just said, shown with the question so neither is lost
 	m.confirmPrompt = prompt
 	m.confirmAction = action
 	m.inputs[m.focus].Blur()
@@ -1407,6 +1410,8 @@ func (m model) View() string {
 	switch {
 	case m.err != nil:
 		status = "\n" + badStyle.Render(m.err.Error()) + "\n"
+	case m.status != "" && m.mode == modeConfirm && strings.TrimSpace(m.status) == m.confirmContext:
+		status = "\n" // the question's footer says it
 	case m.status != "":
 		status = "\n" + styled(okStyle, m.status) + "\n"
 	case m.editing >= 0:
@@ -1429,7 +1434,7 @@ func (m model) View() string {
 		if m.height <= 0 {
 			return s, 0
 		}
-		return s, m.height - strings.Count(s, "\n") - footerLines - 2
+		return s, m.height - strings.Count(s, "\n") - m.footerHeight() - 2
 	}
 	top, room := above(0)
 	for level := 1; m.height > 0 && room < tableMinLines && level <= 2; level++ {
@@ -1440,6 +1445,21 @@ func (m model) View() string {
 	}
 	return top + m.tableIn(room) + "\n" + m.footer() + "\n"
 }
+
+// confirmContextLines is what was said just before a question, wrapped to the terminal, to show above it.
+func (m model) confirmContextLines() []string {
+	if m.mode != modeConfirm || m.confirmContext == "" {
+		return nil
+	}
+	w := m.width
+	if w <= 0 {
+		w = 100
+	}
+	return strings.Split(ansi.Wrap(m.confirmContext, w-1, ""), "\n")
+}
+
+// footerHeight is how many lines the footer takes: two, and the context of a question above them.
+func (m model) footerHeight() int { return footerLines + len(m.confirmContextLines()) }
 
 // footerLines is how many lines the footer takes; tableMinLines is the least the
 // table should get before the net pay working is hidden to make room (the title,
@@ -1462,7 +1482,11 @@ func (m model) footer() string {
 	two := func(a, b string) string { return dimStyle.Render(a) + "\n" + dimStyle.Render(b) }
 	switch m.mode {
 	case modeConfirm:
-		return warnStyle.Render(m.confirmPrompt) + "\n" + dimStyle.Render("y yes  any other key cancels")
+		ctx := ""
+		for _, l := range m.confirmContextLines() {
+			ctx += styled(okStyle, l) + "\n"
+		}
+		return ctx + warnStyle.Render(m.confirmPrompt) + "\n" + dimStyle.Render("y yes  any other key cancels")
 	case modeSave:
 		return m.nameInput.View() + "\n" + dimStyle.Render("Enter save  Esc cancel")
 	case modeClose:

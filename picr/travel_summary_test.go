@@ -240,3 +240,27 @@ func TestTheFormCannotBeEnteredWhileAllTheSetsAreShown(t *testing.T) {
 		t.Errorf("after opening one set the form works again: mode %v", m.mode)
 	}
 }
+
+func TestAQuestionShowsWhatWasJustSaidAboveIt(t *testing.T) {
+	m := newModel(Store{})
+	m.width = 60
+	m.enterCommandMode()
+	m.status = info("Travel lookups done: looked up the travel to 3 places and filled in 5 routes in 1 set (testdata/a).")
+	m.askConfirm("Save the travel into 1 set? (y/n)", nil)
+	view := plainText(m.View())
+	if strings.Count(view, "Travel lookups done") != 1 || !strings.Contains(view, "Save the travel into 1 set? (y/n)") {
+		t.Fatalf("the summary and the question are both shown, the summary once:\n%s", view)
+	}
+	lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+	last := len(lines) - 1
+	if !strings.Contains(lines[last-1], "Save the travel") || !strings.Contains(strings.Join(lines[last-4:last-1], " "), "filled in 5 routes") {
+		t.Errorf("the summary sits right above the question, wrapped to the width:\n%s", strings.Join(lines[max(0, last-6):], "\n"))
+	}
+	if h := m.footerHeight(); h < 4 {
+		t.Errorf("the footer makes room for the context: %d lines", h)
+	}
+	m = typeInto(m, "n")
+	if m.footerHeight() != footerLines || strings.Contains(plainText(m.View()), "Travel lookups done") && m.status == "" {
+		t.Errorf("after the answer the footer is back to %d lines", footerLines)
+	}
+}
