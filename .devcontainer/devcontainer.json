@@ -16,6 +16,9 @@
   },
   // 8080: triplog API, 8081: Expo Metro bundler.
   "forwardPorts": [8080, 8081],
+  // Also publish container port 8080 (picr-web) on the laptop's port 8090 on all interfaces, so a
+  // phone on the same network or hotspot can open http://<laptop-ip>:8090. Needs a container rebuild.
+  "appPort": ["0.0.0.0:8090:8080"],
   "remoteUser": "vscode",
   "containerEnv": {
     "GOFLAGS": "-buildvcs=false",
@@ -41,6 +44,8 @@
         "Anthropic.claude-code"
       ],
       "settings": {
+        // Hide the built-in Copilot Chat view and disable its AI features (Claude Code is unaffected).
+        "chat.disableAIFeatures": true,
         "go.toolsManagement.autoUpdate": true,
         "go.useLanguageServer": true,
         "[go]": {
