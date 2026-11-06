@@ -46,7 +46,7 @@ func (m *model) saveTo(name string) error {
 	m.savedKey = routesKey(m.routes)
 	m.loadSuggestions()
 	m.startFlash()
-	m.status = fmt.Sprintf("Saved %q", name)
+	m.status = fmt.Sprintf("Saved %q in %s", name, m.savedDir(name))
 	return nil
 }
 
@@ -125,6 +125,10 @@ func (m model) updateSave(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// savedDir is the folder a set is saved in, as shown (~ for the home folder): the sets directory, and the
+// set's own folder when its name has one.
+func (m model) savedDir(name string) string { return displayDir(filepath.Dir(m.store.path(name))) }
+
 // displayDir is the store directory with the home directory shortened to ~.
 func displayDir(dir string) string {
 	if dir == "" {
@@ -160,5 +164,5 @@ func (m *model) autosave() {
 		m.err = fmt.Errorf("%s %s, but it was not saved: %w", verb, listing, err)
 		return
 	}
-	m.status = fmt.Sprintf("Saved %q: %s %s", m.setName, verb, listing)
+	m.status = fmt.Sprintf("Saved %q in %s: %s %s", m.setName, m.savedDir(m.setName), verb, listing)
 }

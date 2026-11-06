@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +109,7 @@ func TestTheFormSavesTheOpenSetOnceItHasBeenSavedByHand(t *testing.T) {
 	if err != nil || len(got) != 2 || got[1].Pay != 55 {
 		t.Fatalf("saved = %+v, %v", got, err)
 	}
-	if m.dirty() || m.status != `Saved "today": added Route 2, $55.00, 10 mi, 1h:00m` {
+	if m.dirty() || m.status != `Saved "today" in `+displayDir(m.store.Dir)+`: added Route 2, $55.00, 10 mi, 1h:00m` {
 		t.Errorf("dirty %v, status %q", m.dirty(), m.status)
 	}
 	// An edit saves too; a form that did not add (bad input) does not.
@@ -120,7 +121,7 @@ func TestTheFormSavesTheOpenSetOnceItHasBeenSavedByHand(t *testing.T) {
 	if got, _ := m.store.Load("today"); got[0].Pay != 41 {
 		t.Errorf("the edit was saved: %+v", got)
 	}
-	if m.status != `Saved "today": updated Route 1, $41.00, 10 mi, 1h:00m` {
+	if m.status != `Saved "today" in `+displayDir(m.store.Dir)+`: updated Route 1, $41.00, 10 mi, 1h:00m` {
 		t.Errorf("the message says which listing: %q", m.status)
 	}
 	m.loadForm(Route{Pay: 30, Miles: 4.5, Duration: 45 * time.Minute, Deliveries: 1, Vendor: "CVS", Origin: "Bowie, MD"})
@@ -172,5 +173,27 @@ func TestAFieldIsEnteredWithTheCursorAtItsStart(t *testing.T) {
 	m = typeInto(m, "e")
 	if m.focus != fPay || m.inputs[fPay].Position() != 0 {
 		t.Errorf("editing: focus %d, cursor %d", m.focus, m.inputs[fPay].Position())
+	}
+}
+
+func TestASavedMessageSaysWhichFolderTheFileWentTo(t *testing.T) {
+	dir := t.TempDir()
+	m := newModel(Store{Dir: dir})
+	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2}}
+	if err := m.saveTo("today"); err != nil {
+		t.Fatal(err)
+	}
+	if want := `Saved "today" in ` + displayDir(dir); m.status != want {
+		t.Errorf("status = %q, want %q", m.status, want)
+	}
+	if err := m.saveTo("month/today"); err != nil {
+		t.Fatal(err)
+	}
+	if want := `Saved "month/today" in ` + displayDir(dir) + "/month"; m.status != want {
+		t.Errorf("a set in a folder names the folder: %q, want %q", m.status, want)
+	}
+	home, _ := os.UserHomeDir()
+	if home != "" && displayDir(home+"/.config/deliverd/picr") != "~/.config/deliverd/picr" {
+		t.Errorf("the home folder is shortened: %q", displayDir(home+"/.config/deliverd/picr"))
 	}
 }

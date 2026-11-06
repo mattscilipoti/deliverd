@@ -245,7 +245,7 @@ The Carrier, Vendor, Origin, Destination and Fit fields suggest from `.history.j
 
 `w` saves the routes under a name (asking the first time), `W` saves under a new name, and `o` opens one. A `*` next to the set name means unsaved changes; quitting or opening another set asks before discarding them. After the name on the set line a 💾 says adding or editing a route saves the set, and a ✏️ says saving is up to you; either blinks for about two seconds when a save happens, and **Ctrl+A** (or Alt+A) turns autosave off and on; it is a chord so it is not hit by accident. Once a set has been saved by hand, adding or editing a route in the form saves it again, and the status line says which listing it was (`Saved "today": added →Walmart, $45.00, 12 mi, 1h:30m`); before that, and for deleting, closing, cutting and pasting, nothing is saved until you press `w`.
 
-Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is inside deliverd's config directory, so in the dev container it lands on the same `deliverd-saved-loads` volume and survives rebuilds.
+The message that a set was saved names the folder it went to (`Saved "today" in ~/.config/deliverd/picr`, or the set's own folder when its name has one). Each set is one JSON file in `~/.config/deliverd/picr/` (or `-dir`). That is inside deliverd's config directory, so in the dev container it lands on the same `deliverd-saved-loads` volume and survives rebuilds.
 
 ## Notes
 

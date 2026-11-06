@@ -146,7 +146,7 @@ func (m *model) saveTravelToSets(names []string) {
 		m.err = fmt.Errorf("couldn't save %s", strings.Join(failed, "; "))
 		return
 	}
-	m.status = fmt.Sprintf("Saved the travel into %d %s", len(names), plural(len(names), "set", "sets"))
+	m.status = fmt.Sprintf("Saved the travel into %d %s in %s", len(names), plural(len(names), "set", "sets"), displayDir(m.store.Dir))
 }
 
 // plural is one for 1, else many.
