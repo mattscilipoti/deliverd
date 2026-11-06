@@ -838,6 +838,9 @@ func (m model) formView() string {
 		// The width counts the prompt for a placeholder but not for a value, so allow for both.
 		ins[i].Width = 13 + 1 + 20
 		ins[i].Placeholder = strings.TrimSuffix(ins[i].Placeholder, " (optional)")
+		if i == fPosted {
+			ins[i].Placeholder = postedHint()
+		}
 		if (i == fOrigin || i == fDestination) && m.settings.HomeState != "" {
 			ins[i].Placeholder = "city, ST (else " + m.settings.HomeState + ")"
 		}

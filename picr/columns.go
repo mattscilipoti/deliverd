@@ -83,5 +83,8 @@ func postedText(f float64) string {
 		return ""
 	}
 	t := time.Unix(int64(f), 0)
+	if Clock24 {
+		return t.Format("1/2 15:04")
+	}
 	return t.Format("1/2 3:04") + strings.ToLower(t.Format("PM"))[:1]
 }

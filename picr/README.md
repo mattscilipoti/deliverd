@@ -35,6 +35,8 @@ Press `?` for the key list and field formats. The help is cut to the terminal's 
 
 Every route has a **Posted** time (`postedAt` in the saved set), the moment it was posted. It is a required field: the form fills it in with the time you leave Pay, and a route that has none (a set saved before it was kept) is flagged by the `∅` alert, "missing required info: Posted" (`RequirePosted` in `route.go`). Times are saved in UTC and shown in your local time: the `timezone` setting in `.settings.json` (default `America/New_York`; any name like `America/Chicago`) decides what local is, so it is right inside a container that runs on UTC too. The Posted and Closed fields show the zone (`2026-11-02 2:10pm EST`) and read it back, and a day ends at 23:59:59 in that zone.
 
+Clock times are shown as **24-hour** (`15:45`) by default; set `"timeFormat": "12-hour"` in `.settings.json` (beside the saved sets) for `3:45pm`. It applies everywhere a time is shown: the Posted column, the Posted and Closed fields, the bid times, notes, the Activity list and the close prompt. Typing is never restricted: either form is understood, and what you type is shown back in the format set.
+
 The table has a **Posted** column after Pay (`11/2 3:45p`). It is one of the `s`/`S` sorts, newest first (`Posted▼`); the three newest get the ¹ ² ³ marks, a route with no time gets none and is left out of the typical value, and no other alert compares times.
 
 A route is **closed** when it is no longer available (`closedAt`). Two things close one:

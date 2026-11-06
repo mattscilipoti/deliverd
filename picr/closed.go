@@ -18,9 +18,9 @@ func (m model) toggleClosed(i int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	now := m.now()
-	prefill := now.Format("3:04pm")
-	if c := m.routes[i].PostedAt; !c.IsZero() && FormatWhen(now, c) != now.Format("3:04pm") {
-		prefill = now.Format("2006-01-02 3:04pm") // posted on another day: say which
+	prefill := now.Format(clockLayout())
+	if c := m.routes[i].PostedAt; !c.IsZero() && FormatWhen(now, c) != now.Format(clockLayout()) {
+		prefill = now.Format("2006-01-02 " + clockLayout()) // posted on another day: say which
 	}
 	m.closeRoute = i
 	m.closeInput.SetValue(prefill)

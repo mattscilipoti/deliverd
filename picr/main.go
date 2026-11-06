@@ -39,6 +39,7 @@ func main() {
 	if err := ApplyTimezone(m.settings.Timezone); err != nil {
 		m.status = err.Error()
 	}
+	SetClock(m.settings.TimeFormat)
 	m.periodicOn = true
 	m.travel = NewGeo(storeDir)
 	eia := NewEIA()

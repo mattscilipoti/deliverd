@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -12,6 +13,9 @@ var (
 	// dateLayouts are the dates it reads in front of a clock time; a date with no year is this year's.
 	dateLayouts = []string{"2006-01-02", "1/2/2006", "1/2"}
 )
+
+// monthDay matches a month name and a day followed by a clock time: "nov 3 15:45".
+var monthDay = regexp.MustCompile(`^([a-z]{3}) (\d{1,2}) (.+)$`)
 
 // ParseWhen reads a moment typed as a clock time ("3:45pm", "15:45") or as a date
 // and a clock time ("2026-11-02 3:45pm", "11/2 15:45"). A clock time alone is on
@@ -36,6 +40,14 @@ func ParseWhen(s string, base time.Time) (time.Time, error) {
 	}
 	if h, m, ok := clock(s); ok {
 		return time.Date(base.Year(), base.Month(), base.Day(), h, m, 0, 0, loc), nil
+	}
+	// "Nov 3 15:45": a month name and day, which is how a time on another day is shown.
+	if m := monthDay.FindStringSubmatch(s); m != nil {
+		if h, mi, ok := clock(strings.TrimSpace(m[3])); ok {
+			if d, err := time.Parse("Jan 2", strings.ToUpper(m[1][:1])+m[1][1:]+" "+m[2]); err == nil {
+				return time.Date(base.Year(), d.Month(), d.Day(), h, mi, 0, 0, loc), nil
+			}
+		}
 	}
 	if i := strings.Index(s, " "); i > 0 {
 		datePart, timePart := s[:i], strings.TrimSpace(s[i+1:])
@@ -65,12 +77,12 @@ func isZoneName(s string) bool {
 // FormatWhen is a moment as a clock time, with the date in front when it is not on the same day as ref.
 func FormatWhen(t, ref time.Time) string {
 	if !ref.IsZero() && t.In(ref.Location()).YearDay() == ref.YearDay() && t.Year() == ref.Year() {
-		return t.Format("3:04pm")
+		return t.Format(clockLayout())
 	}
 	if ref.IsZero() || t.Year() == ref.Year() {
-		return t.Format("Jan 2 3:04pm")
+		return t.Format("Jan 2 " + clockLayout())
 	}
-	return t.Format("2006-01-02 3:04pm")
+	return t.Format("2006-01-02 " + clockLayout())
 }
 
 // whenInput is a moment as the Posted and Closed fields show it, in local time with the zone
@@ -79,7 +91,7 @@ func whenInput(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.Local().Format("2006-01-02 3:04pm MST")
+	return t.Local().Format("2006-01-02 " + clockLayout() + " MST")
 }
 
 // DefaultFit is what the Fit field starts as for a new route; clear it to leave the fit unknown.

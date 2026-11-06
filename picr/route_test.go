@@ -490,7 +490,7 @@ func TestSettingsStore(t *testing.T) {
 	if err != nil || got != DefaultSettings() {
 		t.Fatalf("missing file: %+v, %v", got, err)
 	}
-	want := Settings{MPG: 38, GasPerGal: 3.5, IRSPerMile: 0.7, HomeState: "VA", Timezone: "America/Chicago", Basis: BasisGas}
+	want := Settings{MPG: 38, GasPerGal: 3.5, IRSPerMile: 0.7, HomeState: "VA", Timezone: "America/Chicago", TimeFormat: "24-hour", Basis: BasisGas}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
 	}

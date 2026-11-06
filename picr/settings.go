@@ -100,13 +100,14 @@ var CostsStaleMonths = 3
 // Settings are the vehicle and cost numbers behind net pay.
 type Settings struct {
 	MPG         float64   `json:"mpg"`
-	GasPerGal   float64   `json:"gasPerGal"`          // USD
-	IRSPerMile  float64   `json:"irsPerMile"`         // USD
-	WearPerMile float64   `json:"wearPerMile"`        // USD: maintenance, repairs, tires, battery
-	HomeState   string    `json:"homeState"`          // two letters; the state left out of an origin's initials
-	HomeCity    string    `json:"homeCity,omitempty"` // "Glen Burnie, MD": where the first trip of a day starts from
-	HomeZip     string    `json:"homeZip,omitempty"`  // five digits; the smaller of the city and the ZIP is used
-	Timezone    string    `json:"timezone,omitempty"` // "America/New_York": the zone times are shown in and days end in
+	GasPerGal   float64   `json:"gasPerGal"`            // USD
+	IRSPerMile  float64   `json:"irsPerMile"`           // USD
+	WearPerMile float64   `json:"wearPerMile"`          // USD: maintenance, repairs, tires, battery
+	HomeState   string    `json:"homeState"`            // two letters; the state left out of an origin's initials
+	HomeCity    string    `json:"homeCity,omitempty"`   // "Glen Burnie, MD": where the first trip of a day starts from
+	HomeZip     string    `json:"homeZip,omitempty"`    // five digits; the smaller of the city and the ZIP is used
+	Timezone    string    `json:"timezone,omitempty"`   // "America/New_York": the zone times are shown in and days end in
+	TimeFormat  string    `json:"timeFormat,omitempty"` // "24-hour" (15:45) or "12-hour" (3:45pm): how clock times are shown
 	Basis       CostBasis `json:"basis"`
 	// The last gas price fetched from the EIA, kept even when you type your own price so the two can
 	// be compared: GasRef is the price, GasSource says what it was ("EIA PADD 1B, week of
@@ -129,6 +130,36 @@ type Settings struct {
 // DefaultTimezone is where times are shown when no zone is saved: the zone of DefaultHomeState.
 const DefaultTimezone = "America/New_York"
 
+// The clock formats a user can set, and the default: 24-hour.
+const (
+	Clock24Hour    = "24-hour"
+	Clock12Hour    = "12-hour"
+	DefaultTimeFmt = Clock24Hour
+)
+
+// Clock24 is whether clock times are shown as 15:45 rather than 3:45pm. It is set from the user's
+// TimeFormat setting at startup (SetClock) and read wherever a time is formatted; typing either form is
+// always understood.
+var Clock24 = true
+
+// SetClock makes the named format the one times are shown in; blank or unknown leaves it alone.
+func SetClock(format string) {
+	switch format {
+	case Clock24Hour:
+		Clock24 = true
+	case Clock12Hour:
+		Clock24 = false
+	}
+}
+
+// clockLayout is the Go layout of a clock time in the format being shown: 15:04 or 3:04pm.
+func clockLayout() string {
+	if Clock24 {
+		return "15:04"
+	}
+	return "3:04pm"
+}
+
 // ApplyTimezone makes the named zone the local one, so every time is shown in it and the day
 // ends in it, wherever the program runs (a container is usually on UTC). Blank leaves the system's zone.
 func ApplyTimezone(name string) error {
@@ -146,7 +177,7 @@ func ApplyTimezone(name string) error {
 func DefaultSettings() Settings {
 	return Settings{
 		MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile,
-		WearPerMile: DefaultWearPerMile, HomeState: DefaultHomeState, Timezone: DefaultTimezone, Basis: BasisRoute, UpdatedAt: DefaultsUpdated,
+		WearPerMile: DefaultWearPerMile, HomeState: DefaultHomeState, Timezone: DefaultTimezone, TimeFormat: DefaultTimeFmt, Basis: BasisRoute, UpdatedAt: DefaultsUpdated,
 	}
 }
 
@@ -160,6 +191,9 @@ func (s Settings) Validate() error {
 	}
 	if s.MPG <= 0 {
 		return errors.New("mpg must be more than zero")
+	}
+	if s.TimeFormat != "" && s.TimeFormat != Clock24Hour && s.TimeFormat != Clock12Hour {
+		return errors.New(`timeFormat must be "24-hour" or "12-hour"`)
 	}
 	if s.Timezone != "" {
 		if _, err := time.LoadLocation(s.Timezone); err != nil {
@@ -281,6 +315,9 @@ func (s Store) LoadSettings() (Settings, error) {
 	if set.Timezone == "" {
 		set.Timezone = DefaultTimezone // saved before the zone was a setting
 	}
+	if set.TimeFormat == "" {
+		set.TimeFormat = DefaultTimeFmt // saved before the clock format was a setting
+	}
 	if set.GasSource != "" && set.GasRef == 0 && !set.GasManual {
 		set.GasRef = set.GasPerGal // saved before the reference was kept: the price was the EIA's
 	}
@@ -340,3 +377,11 @@ func (s Store) SaveSettings(set Settings) error {
 
 // Home is where the first trip starts from; Empty if neither city nor ZIP is set.
 func (s Settings) Home() Place { return Place{City: s.HomeCity, Zip: s.HomeZip} }
+
+// postedHint is the hint in the Posted field: a clock time, or a date and a clock time, in the format shown.
+func postedHint() string {
+	if Clock24 {
+		return "15:45 or 11/2 15:00"
+	}
+	return "3:45pm or 11/2 3pm"
+}
