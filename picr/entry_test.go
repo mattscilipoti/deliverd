@@ -11,7 +11,7 @@ import (
 func TestRoutesAreNumberedInTheOrderTheyAreEntered(t *testing.T) {
 	m := newModel(Store{})
 	add := func(pay float64) {
-		m.loadForm(Route{Pay: pay, Miles: 10, Duration: time.Hour, Deliveries: 2})
+		m.loadForm(Route{Fit: FitEasy, Pay: pay, Miles: 10, Duration: time.Hour, Deliveries: 2})
 		m.submit()
 	}
 	add(40)

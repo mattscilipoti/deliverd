@@ -59,7 +59,7 @@ func TestTheWorkingTabFollowsTheHighlightAndTheTypedRoute(t *testing.T) {
 	if v := f.View(); strings.Contains(v, "From $") || !strings.Contains(v, "see how its net pay is worked out") {
 		t.Errorf("an empty form has no working:\n%s", v)
 	}
-	f.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	f.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	if v := f.View(); !strings.Contains(v, "From $40.00/hr") {
 		t.Errorf("a complete form should show its working:\n%s", v)
 	}
@@ -104,11 +104,11 @@ func TestBShowsTheWorkingTabAndAgainGoesBackToAlerts(t *testing.T) {
 	if m.panelTab != tabAlerts || strings.Contains(m.View(), "From $90.00/hr") {
 		t.Fatalf("it starts on Alerts, the working not shown:\n%s", m.View())
 	}
-	m = typeInto(m, "b")
+	m = typeInto(m, "3")
 	if v := m.View(); m.panelTab != tabWorking || !strings.Contains(v, "From $90.00/hr") {
 		t.Errorf("b shows the working:\n%s", v)
 	}
-	m = typeInto(m, "b")
+	m = typeInto(m, "3")
 	if m.panelTab != tabAlerts || strings.Contains(m.View(), "From $90.00/hr") {
 		t.Error("b again goes back")
 	}

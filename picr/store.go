@@ -89,7 +89,8 @@ func (s Store) Save(name string, routes []Route) error {
 	// Times are saved in UTC, so a file means the same moment wherever it is read; they are held in local time.
 	utc := make([]Route, len(routes))
 	for i, r := range routes {
-		r.PostedAt, r.ClosedAt = r.PostedAt.UTC(), r.ClosedAt.UTC()
+		r.PostedAt, r.ClosedAt, r.FitConfirmedAt = r.PostedAt.UTC(), r.ClosedAt.UTC(), r.FitConfirmedAt.UTC()
+		r.BidOfferedAt, r.BidAcceptedAt, r.BidDeniedAt = r.BidOfferedAt.UTC(), r.BidAcceptedAt.UTC(), r.BidDeniedAt.UTC()
 		utc[i] = r
 	}
 	data, err := json.MarshalIndent(savedSet{Name: name, Routes: utc}, "", "  ")
@@ -142,7 +143,7 @@ func (s Store) Load(name string) ([]Route, error) {
 		}
 	}
 	for i := range ss.Routes {
-		for _, t := range []*time.Time{&ss.Routes[i].PostedAt, &ss.Routes[i].ClosedAt} {
+		for _, t := range []*time.Time{&ss.Routes[i].PostedAt, &ss.Routes[i].ClosedAt, &ss.Routes[i].BidOfferedAt, &ss.Routes[i].BidAcceptedAt, &ss.Routes[i].BidDeniedAt, &ss.Routes[i].FitConfirmedAt} {
 			if !t.IsZero() {
 				*t = t.Local()
 			}

@@ -134,10 +134,10 @@ func TestAfterAddingARouteTheTablePointsAtItWhileTheFormWaitsForTheNext(t *testi
 	m.settings = DefaultSettings()
 	m.now = func() time.Time { return posted }
 	for _, pay := range []float64{90, 80, 70} {
-		m.loadForm(Route{Pay: pay, Miles: 10, Duration: time.Hour, Deliveries: 2})
+		m.loadForm(Route{Fit: FitEasy, Pay: pay, Miles: 10, Duration: time.Hour, Deliveries: 2})
 		m.submit()
 	}
-	m.loadForm(Route{Pay: 5, Miles: 40, Duration: time.Hour, Deliveries: 2}) // loses money: ranks last
+	m.loadForm(Route{Fit: FitEasy, Pay: 5, Miles: 40, Duration: time.Hour, Deliveries: 2}) // loses money: ranks last
 	m.submit()
 	if m.mode != modeForm || m.focus != fPay || m.inputs[fPay].Value() != "" {
 		t.Fatalf("the form is ready for another: mode %v, focus %d, pay %q", m.mode, m.focus, m.inputs[fPay].Value())
@@ -201,7 +201,7 @@ func TestTheAddedAlertsMarkerIsRedYellowOrDim(t *testing.T) {
 		t.Errorf("strip: %q (added %+v)", strip, m.added)
 	}
 	// A second add replaces the marker; a delete clears it.
-	m.loadForm(Route{Pay: 5, Miles: 40, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 5, Miles: 40, Duration: time.Hour, Deliveries: 2})
 	m.submit()
 	if m.added.route != 1 || m.added.n == 0 {
 		t.Errorf("the marker follows the latest add: %+v", m.added)
@@ -245,8 +245,8 @@ func TestTheTableScrollsToTheRouteItPointsAtWhileTheFormHasTheKeys(t *testing.T)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	m = next.(model)
 	m.now = func() time.Time { return posted }
-	m.loadForm(Route{Pay: 5, Miles: 40, Duration: time.Hour, Deliveries: 2, Vendor: "ZZZ"})
-	m.mode, m.focus = modeForm, fDeliveries
+	m.loadForm(Route{Fit: FitEasy, Pay: 5, Miles: 40, Duration: time.Hour, Deliveries: 2, Vendor: "ZZZ"})
+	m.mode, m.focus = modeForm, fFit
 	m = press(m, tea.KeyEnter) // it loses money, so it ranks near the bottom of 22
 	if !m.pointing() {
 		t.Fatal("pointing")
@@ -267,8 +267,8 @@ func TestAnAddedRouteTheFilterHidesIsSaidSoAndTheTableNeverShowsABlankRow(t *tes
 	m.now = func() time.Time { return posted }
 	m.filter.DuplicatesOnly = true // the new route is not a duplicate of anything, so this hides it
 	shown := len(Ranked(m.routes, m.sort, m.filter, m.settings))
-	m.loadForm(Route{Pay: 5, Miles: 40, Duration: time.Hour, Deliveries: 2, Vendor: "ZZZ"})
-	m.mode, m.focus = modeForm, fDeliveries
+	m.loadForm(Route{Fit: FitEasy, Pay: 5, Miles: 40, Duration: time.Hour, Deliveries: 2, Vendor: "ZZZ"})
+	m.mode, m.focus = modeForm, fFit
 	m = press(m, tea.KeyEnter)
 	if !m.hiddenAdded || m.pointing() {
 		t.Fatalf("hiddenAdded %v, pointing %v", m.hiddenAdded, m.pointing())

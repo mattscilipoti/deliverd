@@ -18,8 +18,8 @@
       "deliveries": 3,
       "fit": 2,
       "start": "Silver Spring, MD",
-      "bidOffered": true,
-      "bidAccepted": true,
+      "bidOfferedAt": "2026-11-02T20:45:00Z",
+      "bidAcceptedAt": "2026-11-02T21:10:00Z",
       "end": "Rockville Town Center",
       "heaviestLb": 40
     },
@@ -40,7 +40,7 @@
       "deliveries": 4,
       "fit": 2,
       "start": "Columbia, MD",
-      "bidOffered": true,
+      "bidOfferedAt": "2026-11-02T20:45:00Z",
       "end": "Ellicott City",
       "heaviestLb": 60
     },
@@ -61,6 +61,8 @@
       "deliveries": 6,
       "fit": 2,
       "start": "Towson, MD",
+      "bidOfferedAt": "2026-11-02T19:30:00Z",
+      "bidDeniedAt": "2026-11-02T20:05:00Z",
       "end": "Baltimore Inner Harbor",
       "heaviestLb": 35
     },
@@ -140,6 +142,7 @@
       "miles": 20,
       "duration": 4200000000000,
       "deliveries": 4,
+      "fit": 4,
       "start": "Rockville, MD",
       "end": "Frederick Fairgrounds"
     },

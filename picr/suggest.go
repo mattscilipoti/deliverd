@@ -1,5 +1,5 @@
 // Suggestions for the Vendor, Origin, Destination and Fit fields: the vendors and places in every
-// saved set, most used first, and the three fits, offered as grayed text after what you have typed.
+// saved set, most used first, and the four fits, offered as grayed text after what you have typed.
 // Tab takes the suggestion; with none showing it moves on.
 
 package main
@@ -128,7 +128,7 @@ func rankVendors(all []string) []string {
 }
 
 // fitSuggestions are the fits the Fit field offers.
-var fitSuggestions = []string{"easy", "tight", "no"}
+var fitSuggestions = []string{"easy", "tight", "no", "?"}
 
 // loadSuggestions reads the vendors and places of the saved sets, for the fields to suggest.
 func (m *model) loadSuggestions() {

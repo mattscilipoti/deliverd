@@ -23,7 +23,7 @@ func TestTheAutosaveStateAndTheKeyThatTurnsItOff(t *testing.T) {
 	if m.autoState() != autoOff || !strings.Contains(m.status, "Autosave off") {
 		t.Fatalf("A turns it off: %v, %q", m.autoState(), m.status)
 	}
-	m.loadForm(Route{Pay: 55, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 55, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.mode, m.focus = modeForm, fDeliveries
 	m = press(m, tea.KeyEnter)
 	if saved, _ := m.store.Load("today"); len(saved) != 1 {

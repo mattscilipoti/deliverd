@@ -74,7 +74,7 @@ When you leave a field (Tab, Enter or the arrows) what you typed is replaced by 
 | Deliveries | whole number, 1 or more |
 | Posted | optional; when the route was added, shown as `2026-11-02 2:10pm`. In a new form it starts blank with the formats as a hint, and is filled in with the time when you leave the first field (Pay); blank at the end also means now. To change it type a time (`1:45pm`, on today's date) or a date and time (`11/1 9am`) |
 | Closed | optional; when the route was closed, same formats as Posted (a time alone is on the Posted date); blank means open, and clearing it on a closed route reopens it for good. **Ctrl+X** fills it with now, adds or updates the route and saves the set (in command mode it closes the highlighted route now and saves) |
-| Fit | optional: `easy`, `tight` or `no` (does not fit), or just `e` / `t` / `n`. A new route starts as `easy`; the first key you type replaces it (`t` suggests `tight`, `n` suggests `no`, Tab takes it), and clearing the field leaves the fit unknown. A tight fit and one that does not fit are alerts |
+| Fit | **required**, after Deliveries and before Posted: `easy`, `tight`, `no` (does not fit) or `?` (unknown), or just `e` / `t` / `n` / `?` (`n/a` also reads as `?`). A new route starts as `easy`; typing in a field that has a value clears it first (`t` suggests `tight`, `n` suggests `no`, Tab takes it), and a blank fit is refused (a saved route with none is flagged `∅`, "missing required info: Fit"). A tight fit, a `no` and a `?` are alerts; an easy fit is not. Any fit can be **confirmed** (the flag after the Fit value, or `F` in the table), which turns a tight or `?` alert green |
 | Multi-pickup | optional: `y` or `n` |
 | Origin, Destination | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so. As you type, places from your saved sets are suggested in gray, most used first, the origins and destinations together (a place you went to is offered as a place to start from); Tab takes the suggestion |
 | Origin and Vendor, carried over | a new form starts with the origin and vendor of the route you added last, since several in a row often come from one vendor. The first key you type in either field replaces the carried-over value; Backspace or the arrow keys edit it instead. `N` (a new session) starts clean |
@@ -84,11 +84,11 @@ When you leave a field (Tab, Enter or the arrows) what you typed is replaced by 
 | Max dim in | optional; the longest side of the largest item, in inches |
 | Travel mi, Travel dur | optional; the extra miles and duration to get to the origin (and back, if you count it), on top of the route's own. Duration is entered like the Duration field. Saved as `travelDuration` |
 
-The form is two columns of seven fields, filled down the first and then down the second (Tab goes in that order), with a hint in each empty field. Labels are dim, joined to their values by dim dot leaders. A small dim ring (˚) after a label marks a required field, and a dim legend under the form names the four. Pay, miles, time and deliveries are required. **Net and Net/hr count the travel**: the cost covers the route's miles plus the travel miles, and the net is spread over the route's time plus the travel time. The $/hr, $/mile and $/delivery columns stay the route's own. Tab moves between fields; Enter moves on, and adds the route once you are past Deliveries.
+The form is two columns of seven fields, filled down the first and then down the second (Tab goes in that order), with a hint in each empty field. Labels are dim, joined to their values by dim dot leaders. A small dim ring (˚) after a label marks a required field, and a dim legend under the form names them. Pay, miles, time, deliveries, fit and Posted are required. **Net and Net/hr count the travel**: the cost covers the route's miles plus the travel miles, and the net is spread over the route's time plus the travel time. The $/hr, $/mile and $/delivery columns stay the route's own. Tab moves between fields; Enter moves on, and adds the route once you are on Fit.
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `y` / `X` / `P` copy, cut and paste a route (see below), `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, net pay, pay, posted (newest first), miles, dur, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `1` `2` `3` choose the panel tab (`b` is Working), `PgUp` `PgDn` scroll it, `v` make it taller, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `y` / `X` / `P` copy, cut and paste a route (see below), `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, net pay, pay, posted (newest first), miles, dur, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `1` `2` `3` choose the panel tab (`3` is Working), `PgUp` `PgDn` scroll it, `v` make it taller, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help.
 
@@ -118,12 +118,16 @@ The **cost basis** is how net pay charges the driving, and `x` steps through the
 
 ## Bids
 
-Two flags you set by hand for a route: you **offered a bid**, and the bid was **accepted**. They are saved with the route as `bidOffered` and `bidAccepted`, and shown three ways:
-- **In the table**, as alerts in the `⚠` column: a blue `⚑` for an offered bid and a green `⚑` once accepted (the same flag in two colours), each with a line in the Alerts tab, and a note (`🙋 bid offered`, `🤝 bid accepted`).
-- **In the form**, as flags after the Vendor value: nothing set is two dim flags (`⚑⚑`); an offered bid is a blue flag and the word `offered`; an accepted bid is a blue flag, a green flag and `accepted` (it was offered, so that is not repeated). The flag that has the keys is reversed, and the second flag shows while it does. A flag is read-only: Tab or the arrows reach it (they sit between Vendor and Pay, so the form still starts on Pay), and **Space** toggles it. In the table they read out the highlighted route.
-- **By key in the table**: **`B`** toggles the offer and **`G`** the acceptance.
+Flags you set by hand for a route: you **offered a bid**, and then the bid was **accepted** or **denied**. Each is the time it was marked, saved with the route as `bidOfferedAt`, `bidAcceptedAt` and `bidDeniedAt` (UTC, like the other times); a time is a flag that is set, so for everything else they are true or false. Sets saved when they were `bidOffered` and `bidAccepted` true/false still load, as flags with no time to show.
 
-The flags are linked a little: accepting also marks the bid offered, since an accepted bid was offered; clearing the offer clears an acceptance too. Editing a route keeps its marks (and shows them in the form), a copy keeps them, and `B` and `G` are refused (read-only) while several sets are shown. Setting them in the table is an unsaved change until you save, like closing a route; in the form they are saved with the route when you add or update it.
+**The rules:** a bid is marked after the route was **posted**; an acceptance or a denial is **at or after the offer** (marking either on a route with no offer offers at the same time); a bid is **accepted or denied, never both** (marking one clears the other); and a **closed route takes no bid** (`u` reopens it). A time you type is on the day the route was posted unless you give a date (`11/3 15:45` or `Nov 3 15:45`).
+
+They are shown three ways:
+- **In the table**, as alerts in the `⚠` column: a blue `⚑` for an offered bid, a green `⚑` once accepted and a red `⚑` once denied (the same flag in three colours), each with a line in the Alerts tab ("you offered a bid on this gig at 15:45") and a note (`🙋 bid offered 15:45`, `🤝 bid accepted 16:10`, `🙅 bid denied 16:10`).
+- **In the form**, after the Vendor value, one time at a time with no date unless it is another day (the Posted time gives the day): nothing set is two dim flags (`⚑⚑`); an offered bid is a blue flag and `offer 15:45`; once accepted, a blue flag, a green flag and `accept 16:10`, the offer time hidden; once denied, a blue flag, a red flag and `deny 16:10` (the second flag is the acceptance or the denial, never both). **Tab (or Shift+Tab) to a flag** and it shows its own time, editable: the offer flag shows the offer time, the next Tab hides it and shows the acceptance time, the next the denial time. Type to change a time (it is shown back as `16:10` when you leave the field), clear the text to clear the flag (clearing the offer clears the acceptance and the denial; taking one answer replaces the other), and press **Space** on an empty flag to set it to now. The flags sit between Vendor and Pay, so the form still starts on Pay. In the table the form reads out the highlighted route.
+- **By key in the table**: **`b`** is the offer, **`B`** the acceptance and **`z`** the denial. On a flag that is not set, the key asks for the time ("Offered at: 15:45", prefilled with now; Enter takes it, or type another, or Esc cancels). On a flag that is set, the key asks before clearing anything ("Clear the offer (15:45)?"): Enter or `y` clears it, `Esc` or `n` keeps it, and any other key is ignored, so a stray key never deletes a time. In the form, `Esc` while editing a route cancels all of the edits.
+
+Editing a route keeps its marks and their times (and shows them in the form), a copy keeps them, and `b`, `B` and `z` are refused (read-only) while several sets are shown. Setting them in the table is an unsaved change until you save, like closing a route; in the form they are saved with the route when you add or update it.
 
 ## Copy, cut and paste
 
@@ -162,7 +166,7 @@ The table is titled "Routes (testdata:3 files,21 routes): ranked by …": what i
 
 ## How the net pay is worked out
 
-The **Working** tab of the panel under the table (`3`, or `b`; the same key again goes back to Alerts) shows the numbers behind the highlighted route's Net Pay and Net/hr (or, while typing a route, the route as far as it is typed): the headline from the paid $/hr to the net $/hr, the pay and time, the miles and time with the travel added (or left out, on the route-only basis), what the miles cost on the chosen basis, then net pay and net per hour with their divisions. It is always eight lines. The screen is kept to the terminal's height: when the routes don't fit, the rows scroll to keep the highlighted one in view (the title says which rows are shown); the panel's body shrinks first, then the form's legend goes, then the body.
+The **Working** tab of the panel under the table (`3`; the same key again goes back to Alerts) shows the numbers behind the highlighted route's Net Pay and Net/hr (or, while typing a route, the route as far as it is typed): the headline from the paid $/hr to the net $/hr, the pay and time, the miles and time with the travel added (or left out, on the route-only basis), what the miles cost on the chosen basis, then net pay and net per hour with their divisions. It is always eight lines. The screen is kept to the terminal's height: when the routes don't fit, the rows scroll to keep the highlighted one in view (the title says which rows are shown); the panel's body shrinks first, then the form's legend goes, then the body.
 
 ## Dim columns
 
@@ -199,7 +203,7 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 | `☍` | heavy item | the heaviest item is 50 lb or more (`HeavyLb`): yellow, red over 100 lb (`RedHeavyLb`) |
 | `⧉` | possible duplicate | 3 of pay, miles, duration and deliveries match (`DuplicateMatches`), with a $0.50 delta on pay and 5 minutes on duration |
 | `↯` | implausible speed | miles ÷ time is over 65 mph or under 5 mph |
-| `$` | low net pay | net pay per hour (on your chosen cost basis: travel included on all but route only) is under $14 (`NetPerHourWarn`): yellow; under $10 (`NetPerHourBad`): **red**. A route that loses money is far under $10. The Net/hr cell is coloured the same way |
+| `$` | low net pay | net pay per hour (on your chosen cost basis: travel included on all but route only) is under $14 (`NetPerHourWarn`): yellow; under $10 (`NetPerHourBad`): **red**. A route that loses money is far under $10. The Net/hr cell is coloured the same way; with no money alert, a **tight fit** that is not yet confirmed makes the cell yellow too, and confirming the fit (`F`) removes that colour |
 | `⧖` | too few minutes per delivery | under 4 minutes each |
 | `⋮` | many deliveries | more than 8 (`ManyDeliveries`, the same threshold as the yellow count in the Del column) |
 | `☈` | fit contradicts the load | an easy fit or a multi-pickup route with an item over 100 lb; or more items than a Prius v holds (`MaxItemsInCar`, 60, counting the items given, or else the deliveries); or more than 740 lb in all (`MaxCargoLb`); or an item longer than 89 in (`MaxLengthIn`). Not raised for a route already marked as not fitting |
@@ -208,12 +212,14 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 | `⇢` | travel eats the pay | the travel leaves less than 70% (`TravelWarnKept`) of the route's hourly pay or pay per mile: yellow under 70%, **red under 50%** (`TravelBadKept`). A 60-minute route with 40 minutes of travel keeps 60% |
 | `☍` (red) | details that cannot be true | the heaviest item is more than the total weight. It is the same barbell as the heavy flag but always red, since something has to change; a row can show both |
 | `↻` | origin and destination are the same | `Sterling, VA` and `Sterling Virginia` count as the same place |
-| `⊟` | tight fit | the fit is `tight` (yellow) |
+| `⊟` | tight fit | the fit is `tight` (yellow); green once you have confirmed it (`F`, or the flag after Fit in the form) |
+| `⊟` (magenta) | fit not known | the fit is `?`; magenta until you confirm it (`F`, or the flag after Fit), then it is the green tight-fit alert. Net/hr is magenta too until then |
 | `⊘` | does not fit | the fit is `no` (**red**); the route ranks below every other, closed or not |
-| `⚑` (blue) | bid offered | you marked a bid offered on the route (`B`, or Space on the form's flag); informational, set by hand |
-| `⚑` (green) | bid accepted | the bid was accepted (`G`, or the form's second flag); the same flag, in green |
+| `⚑` (blue) | bid offered | you marked a bid offered on the route (`b`, or Space on the form's flag); informational, set by hand |
+| `⚑` (green) | bid accepted | the bid was accepted (`B`, or the form's second flag); the same flag, in green |
+| `⚑` (red) | bid denied | the bid was denied (`z`, or the form's third flag); the same flag, in a softer red than the red alerts, and informational |
 | `?` | missing info | a top-3 route has no fit or no heaviest item |
-| `∅` | missing required info | a required field has no value: today only Posted, for a route saved before it was kept (yellow) |
+| `∅` | missing required info | a required field has no value: Posted, for a route saved before it was kept, or Fit (yellow) |
 
 Every alert is yellow unless `LevelFor` in `warnings.go` gives it a reason to be gold (pay far above the others: too much money to be true, so check it) or red: net pay under $10 an hour (the `$`, which includes losing money), a heaviest item over 100 lb (`RedHeavyLb`), travel that leaves under half the pay (`⇢`), and weights that cannot be true (the red `☍`). A new alert is yellow without an entry. In the selected row the symbols are just bold. Every threshold above is a variable at the top of `warnings.go`.
 
@@ -233,7 +239,7 @@ Under the table is a strip of three tabs, each with its count after a dot (`1 Al
 |---|---|---|
 | `1 Alerts` (the default) | one line for every alert, in row order, as the `⚠` column explains them; the highlighted row's are set in bold and scrolled into view as you move | the number of alerts; after adding or editing a route, a `◆2` after it counts the alerts about that route (red if any is red, yellow otherwise, dim `◆0` for none), until you add another, move the highlight or the routes change |
 | `2 Activity` | every message the app has said, newest first, each with its time | the number of messages; a yellow `◆3` counts those that arrived while another tab was showing, and the tab blinks when a new one comes |
-| `3 Working` (`b`) | how the highlighted route's net pay is worked out (below) | none: it is about one route |
+| `3 Working` | how the highlighted route's net pay is worked out (below) | none: it is about one route |
 
 The last thing the app said is always on the line under the panel, until something newer replaces it, so it is not lost when you press a key. A question (`Save the travel?`) shows what was just said above it. The log is kept between runs in `.activity.jsonl` beside the saved sets, limited to the newest 200 messages and 64 KB so it loads at once.
 

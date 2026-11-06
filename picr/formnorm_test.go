@@ -91,9 +91,9 @@ func TestTheDurationFieldIsCalledDuration(t *testing.T) {
 func TestTheFormSavesTheOpenSetOnceItHasBeenSavedByHand(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
 	add := func(m model, pay string) model {
-		m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+		m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 		m.inputs[fPay].SetValue(pay)
-		m.focus = fDeliveries
+		m.focus = fFit
 		return press(m, tea.KeyEnter)
 	}
 	m = add(m, "40")
@@ -116,7 +116,7 @@ func TestTheFormSavesTheOpenSetOnceItHasBeenSavedByHand(t *testing.T) {
 	m.editing = 0
 	m.loadForm(m.routes[0])
 	m.inputs[fPay].SetValue("41")
-	m.focus = fDeliveries
+	m.focus = fFit
 	m = press(m, tea.KeyEnter)
 	if got, _ := m.store.Load("today"); got[0].Pay != 41 {
 		t.Errorf("the edit was saved: %+v", got)
@@ -124,15 +124,15 @@ func TestTheFormSavesTheOpenSetOnceItHasBeenSavedByHand(t *testing.T) {
 	if m.status != `Saved "today" in `+displayDir(m.store.Dir)+`: updated Route 1, $41.00, 10 mi, 1h:00m` {
 		t.Errorf("the message says which listing: %q", m.status)
 	}
-	m.loadForm(Route{Pay: 30, Miles: 4.5, Duration: 45 * time.Minute, Deliveries: 1, Vendor: "CVS", Origin: "Bowie, MD"})
-	m.focus = fDeliveries
+	m.loadForm(Route{Fit: FitEasy, Pay: 30, Miles: 4.5, Duration: 45 * time.Minute, Deliveries: 1, Vendor: "CVS", Origin: "Bowie, MD"})
+	m.focus = fFit
 	m = press(m, tea.KeyEnter)
 	if !strings.Contains(m.status, "added BM→CVS") && !strings.Contains(m.status, "added B→CVS") {
 		t.Errorf("a listing with a vendor is named as the table names it: %q", m.status)
 	}
 	m.editing = -1
 	m.inputs[fPay].SetValue("lots")
-	m.focus = fDeliveries
+	m.focus = fFit
 	m = press(m, tea.KeyEnter)
 	if got, _ := m.store.Load("today"); len(got) != 3 || m.err == nil {
 		t.Errorf("a bad form saves nothing: %+v, err %v", got, m.err)
@@ -141,7 +141,7 @@ func TestTheFormSavesTheOpenSetOnceItHasBeenSavedByHand(t *testing.T) {
 
 func TestAFieldIsEnteredWithTheCursorAtItsStart(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
-	m.loadForm(Route{Pay: 40, Miles: 12, Duration: time.Hour, Deliveries: 2, Vendor: "CVS", Origin: "Largo, MD"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 12, Duration: time.Hour, Deliveries: 2, Vendor: "CVS", Origin: "Largo, MD"})
 	for _, f := range []int{fMiles, fVendor, fOrigin} {
 		if m.inputs[f].Position() == 0 {
 			t.Fatalf("test setup: %s should start with the cursor at the end after SetValue", fieldLabels[f])

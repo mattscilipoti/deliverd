@@ -44,6 +44,22 @@ func (m *model) normalizeField(i int) {
 		} else {
 			out = strconv.Itoa(n)
 		}
+	case fFitConfirmed:
+		posted := m.postedOfForm()
+		var t time.Time
+		if t, err = bidTime(v, bidBase(posted, m.now())); err == nil {
+			out = flagText(t, posted)
+		} else {
+			err = fmt.Errorf("confirmed time: %w", err)
+		}
+	case fBidOffered, fBidAccepted, fBidDenied:
+		posted := m.postedOfForm()
+		var t time.Time
+		if t, err = bidTime(v, bidBase(posted, m.now())); err == nil {
+			out = flagText(t, posted)
+		} else {
+			err = fmt.Errorf("%s time: %w", map[int]string{fBidOffered: "offer", fBidAccepted: "accept", fBidDenied: "deny"}[i], err)
+		}
 	case fPosted, fClosed:
 		base := m.now()
 		if i == fClosed {

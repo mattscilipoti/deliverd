@@ -53,7 +53,7 @@ func TestEnteringARouteIsRecordedAndAnEditCountsOnlyWhatChanged(t *testing.T) {
 	dir := t.TempDir()
 	m := newModel(Store{Dir: dir})
 	m.now = func() time.Time { return posted }
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Carrier: "Roadie", Vendor: "CVS", Origin: "Bowie", Destination: "Largo"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Carrier: "Roadie", Vendor: "CVS", Origin: "Bowie", Destination: "Largo"})
 	m.submit()
 	h := (Store{Dir: dir}).LoadHistory()
 	if h.Vendors["cvs"].Count != 1 || h.Carriers["roadie"].Count != 1 || h.Places["bowie, md"].Count != 1 || h.Places["largo, md"].Count != 1 || h.LastCarrier != "Roadie" {
@@ -73,7 +73,7 @@ func TestEnteringARouteIsRecordedAndAnEditCountsOnlyWhatChanged(t *testing.T) {
 		t.Errorf("an edit counts what changed: %+v", h.Vendors)
 	}
 	// The ranking in the field follows: used twice beats once.
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Walmart"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Walmart"})
 	m.submit()
 	if got := m.savedVendors; len(got) < 2 || got[0] != "Walmart" {
 		t.Errorf("most used first: %v", got)
@@ -130,9 +130,9 @@ func TestLeavingTheVendorFieldStartsOriginWithWhereThatVendorWasLastPickedUp(t *
 	dir := t.TempDir()
 	m := newModel(Store{Dir: dir})
 	m.now = func() time.Time { return posted }
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "CVS", Origin: "Largo"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "CVS", Origin: "Largo"})
 	m.submit()
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Walmart", Origin: "Bowie"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Walmart", Origin: "Bowie"})
 	m.submit() // the next form starts with Walmart and Bowie, carried over
 	m.setFocus(fVendor)
 	m = typeInto(m, "cvs") // replaces the carried-over Walmart

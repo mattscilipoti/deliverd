@@ -91,7 +91,7 @@ func vendorModel() (model, *vendorTravel) {
 	m := newModel(Store{})
 	m.travel = vt
 	m.settings.HomeCity = "Crownsville, MD"
-	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Glen Burnie, MD", Vendor: "Walmart"}}
+	m.routes = []Route{{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Glen Burnie, MD", Vendor: "Walmart"}}
 	return m, vt
 }
 

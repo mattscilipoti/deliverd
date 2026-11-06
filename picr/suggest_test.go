@@ -56,7 +56,7 @@ func TestTheVendorFieldSuggestsAndTabTakesIt(t *testing.T) {
 
 func TestAVendorTypedOnceIsSuggestedBeforeAnythingIsSaved(t *testing.T) {
 	m := newModel(Store{})
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Walmart"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Walmart"})
 	m.submit()
 	m.inputs[fVendor].SetValue("wal")
 	if got := m.inputs[fVendor].CurrentSuggestion(); got != "Walmart" {
@@ -133,7 +133,7 @@ func TestCarrierSuggestsFromSavedSetsAndStartsWithTheLatestUsed(t *testing.T) {
 		t.Errorf("Tab takes it: %q", m.inputs[fCarrier].Value())
 	}
 	// Adding a route makes its carrier the one the next form starts with, and it is saved with the route.
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Carrier: "DoorDash"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Carrier: "DoorDash"})
 	m.submit()
 	if m.routes[0].Carrier != "DoorDash" || m.inputs[fCarrier].Value() != "DoorDash" {
 		t.Errorf("route %+v, next form carrier %q", m.routes[0], m.inputs[fCarrier].Value())

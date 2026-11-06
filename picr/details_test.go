@@ -34,8 +34,8 @@ func TestTheOptionalFieldsFollowTheDestinationInTheRequestedOrder(t *testing.T) 
 	if fHeaviest != fItems+1 {
 		t.Error("Heaviest lb belongs just after the item count")
 	}
-	if isRequired(fVendor) || !isRequired(fPay) || !isRequired(fDeliveries) || isRequired(fFit) {
-		t.Error("only pay, miles, time, deliveries (and Posted) are required")
+	if isRequired(fVendor) || !isRequired(fPay) || !isRequired(fDeliveries) || !isRequired(fFit) || isRequired(fFitConfirmed) {
+		t.Error("only pay, miles, time, deliveries, fit (and Posted) are required")
 	}
 	for i, l := range fieldLabels {
 		if l == "" {
@@ -108,7 +108,7 @@ func TestTheOptionalFieldsRoundTripThroughTheFormAndASavedSet(t *testing.T) {
 		t.Fatalf("form round trip: %+v, %v", got, err)
 	}
 	// Blank again when a route has none.
-	m.loadForm(Route{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1})
+	m.loadForm(Route{Fit: FitEasy, Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1})
 	for _, f := range []int{fItems, fHeaviest, fTotalLb, fMaxDim, fTravelMiles, fTravelDuration} {
 		if m.inputs[f].Value() != "" {
 			t.Errorf("%s should be blank, is %q", fieldLabels[f], m.inputs[f].Value())
@@ -338,7 +338,7 @@ func TestTheFormTakesTheNewFieldsAndAddsTheRoute(t *testing.T) {
 	m := newModel(Store{})
 	m = fill(m, map[int]string{fPay: "60", fMiles: "14", fDuration: "1h:15m", fDeliveries: "4",
 		fItems: "9", fHeaviest: "40", fTravelMiles: "6", fTravelDuration: "20m"})
-	m.focus = fDeliveries
+	m.focus = fFit
 	m = press(m, tea.KeyEnter) // past Deliveries, Enter adds the route
 	if m.err != nil || len(m.routes) != 1 {
 		t.Fatalf("err=%v routes=%d", m.err, len(m.routes))
@@ -763,20 +763,42 @@ func TestGoldIsADifferentColourFromYellowRedAnd(t *testing.T) {
 func TestMoneyCellLevelFollowsTheRowsMoneyAlerts(t *testing.T) {
 	s := DefaultSettings()
 	poor, losing, rich := netRoute(12), netRoute(-20), netRoute(40)
+	tight := func(r Route, confirmed bool) Route {
+		r.Fit = FitTight
+		if confirmed {
+			r.FitConfirmedAt = posted
+		}
+		return r
+	}
+	withFit := func(r Route, f Fit, confirmed bool) Route {
+		r.Fit = f
+		if confirmed {
+			r.FitConfirmedAt = posted
+		}
+		return r
+	}
 	for name, c := range map[string]struct {
 		kinds []AlertKind
 		r     Route
 		want  AlertLevel
 		ok    bool
 	}{
-		"no money alert":                {[]AlertKind{AlertDuplicate, AlertSpeed}, rich, 0, false},
-		"nothing at all":                {nil, rich, 0, false},
-		"low net pay is yellow":         {[]AlertKind{AlertLowNet}, poor, LevelReview, true},
-		"losing money is red":           {[]AlertKind{AlertLowNet}, losing, LevelBad, true},
-		"pay far above is gold":         {[]AlertKind{AlertOutlier}, rich, LevelCheck, true},
-		"red wins over gold":            {[]AlertKind{AlertOutlier, AlertLowNet}, losing, LevelBad, true},
-		"yellow low net before gold":    {[]AlertKind{AlertLowNet, AlertOutlier}, poor, LevelReview, true},
-		"other alerts do not colour it": {[]AlertKind{AlertTravel, AlertDeviation, AlertOutlier}, rich, LevelCheck, true},
+		"no money alert":                 {[]AlertKind{AlertDuplicate, AlertSpeed}, rich, 0, false},
+		"nothing at all":                 {nil, rich, 0, false},
+		"low net pay is yellow":          {[]AlertKind{AlertLowNet}, poor, LevelReview, true},
+		"losing money is red":            {[]AlertKind{AlertLowNet}, losing, LevelBad, true},
+		"pay far above is gold":          {[]AlertKind{AlertOutlier}, rich, LevelCheck, true},
+		"red wins over gold":             {[]AlertKind{AlertOutlier, AlertLowNet}, losing, LevelBad, true},
+		"yellow low net before gold":     {[]AlertKind{AlertLowNet, AlertOutlier}, poor, LevelReview, true},
+		"other alerts do not colour it":  {[]AlertKind{AlertTravel, AlertDeviation, AlertOutlier}, rich, LevelCheck, true},
+		"a tight fit is yellow":          {[]AlertKind{AlertTight}, tight(rich, false), LevelReview, true},
+		"a confirmed tight fit is plain": {[]AlertKind{AlertTight}, tight(rich, true), 0, false},
+		"a money alert wins over tight":  {[]AlertKind{AlertOutlier, AlertTight}, tight(rich, false), LevelCheck, true},
+		"a blank fit is plain":           {nil, withFit(rich, FitUnknown, false), 0, false},
+		"a ? fit is magenta":             {[]AlertKind{AlertFitUnsure}, withFit(rich, FitUnchecked, false), LevelUnsure, true},
+		"a confirmed ? fit is plain":     {nil, withFit(rich, FitUnchecked, true), 0, false},
+		"an easy fit is plain":           {nil, withFit(rich, FitEasy, false), 0, false},
+		"red wins over tight":            {[]AlertKind{AlertLowNet, AlertTight}, tight(losing, false), LevelBad, true},
 	} {
 		got, ok := MoneyCellLevel(c.kinds, c.r, s)
 		if ok != c.ok || (ok && got != c.want) {
@@ -840,7 +862,7 @@ func TestTheGoldNetPerHourCellStaysGoldInTheSelectedRow(t *testing.T) {
 
 func TestVendorIsSavedWithTheRoute(t *testing.T) {
 	m := newModel(Store{})
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Omaha Steaks"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Omaha Steaks"})
 	if m.inputs[fVendor].Value() != "Omaha Steaks" {
 		t.Fatalf("the form shows %q", m.inputs[fVendor].Value())
 	}
@@ -851,7 +873,7 @@ func TestVendorIsSavedWithTheRoute(t *testing.T) {
 	}
 	m.inputs[fVendor].SetValue("")
 	m.inputs[fPay].SetValue("40")
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.submit()
 	if m.routes[1].Vendor != "" {
 		t.Errorf("vendor is optional: %+v", m.routes[1])
@@ -860,7 +882,7 @@ func TestVendorIsSavedWithTheRoute(t *testing.T) {
 
 func TestANewFormStartsWithTheLastRoutesOriginAndVendorAndTypingReplacesThem(t *testing.T) {
 	m := newModel(Store{})
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie", Vendor: "Walmart"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie", Vendor: "Walmart"})
 	m.submit()
 	if m.inputs[fOrigin].Value() != "Bowie, MD" || m.inputs[fVendor].Value() != "Walmart" {
 		t.Fatalf("the new form has origin %q, vendor %q", m.inputs[fOrigin].Value(), m.inputs[fVendor].Value())
@@ -891,7 +913,7 @@ func TestANewFormStartsWithTheLastRoutesOriginAndVendorAndTypingReplacesThem(t *
 		t.Errorf("backspace edits: %q", got)
 	}
 	// Editing a route, and a new session, start from what is there.
-	m.loadForm(Route{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, Origin: "Largo"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, Origin: "Largo"})
 	m = typeInto(m, "z")
 	if got := m.inputs[fOrigin].Value(); got != "Largoz" {
 		t.Errorf("editing keeps the route's own origin: %q", got)
@@ -899,8 +921,8 @@ func TestANewFormStartsWithTheLastRoutesOriginAndVendorAndTypingReplacesThem(t *
 }
 
 func TestCarrierAndVendorAreFirstInTheFormButANewFormStartsOnPay(t *testing.T) {
-	if fCarrier != 0 || fVendor != 1 || fBidOffered != 2 || fBidAccepted != 3 || fPay != 4 {
-		t.Errorf("Carrier %d, Vendor %d, flags %d %d, Pay %d", fCarrier, fVendor, fBidOffered, fBidAccepted, fPay)
+	if fCarrier != 0 || fVendor != 1 || fBidOffered != 2 || fBidAccepted != 3 || fBidDenied != 4 || fPay != 5 {
+		t.Errorf("Carrier %d, Vendor %d, flags %d %d %d, Pay %d", fCarrier, fVendor, fBidOffered, fBidAccepted, fBidDenied, fPay)
 	}
 	if fieldLabels[fCarrier] != "Carrier" || !strings.Contains(fieldHints[fCarrier], "Roadie") ||
 		fieldLabels[fVendor] != "Vendor" || !strings.Contains(fieldHints[fVendor], "Walmart") || !strings.Contains(fieldHints[fOrigin], "city") {
@@ -914,13 +936,13 @@ func TestCarrierAndVendorAreFirstInTheFormButANewFormStartsOnPay(t *testing.T) {
 	if m.inputs[fPay].Value() != "40" || m.inputs[fVendor].Value() != "" || m.inputs[fCarrier].Value() != "" {
 		t.Errorf("typing goes to Pay: %q", m.inputs[fPay].Value())
 	}
-	for _, want := range []int{fBidAccepted, fBidOffered, fVendor, fCarrier} { // the flags sit between Vendor and Pay
+	for _, want := range []int{fBidDenied, fBidAccepted, fBidOffered, fVendor, fCarrier} { // the flags sit between Vendor and Pay
 		m = press(m, tea.KeyShiftTab)
 		if m.focus != want {
 			t.Errorf("up from Pay: at %d, want %d", m.focus, want)
 		}
 	}
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.submit()
 	if m.focus != fPay {
 		t.Errorf("after adding, the form starts on Pay again: %d", m.focus)

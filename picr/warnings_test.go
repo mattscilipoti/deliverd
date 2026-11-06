@@ -258,7 +258,7 @@ func TestMissingInfoOnlyOnTopRoutes(t *testing.T) {
 	}
 	// What is missing is named.
 	text := Warnings([]Route{bare(50)}, []int{0}, s)
-	if len(text) != 1 || !strings.Contains(text[0].Text, "no fit or heaviest item") {
+	if len(text) != 2 || !strings.Contains(text[0].Text, "no fit or heaviest item") || text[1].Kind != AlertRequired { // and a blank fit is missing required info
 		t.Errorf("warnings = %v", text)
 	}
 }
@@ -285,13 +285,14 @@ func TestSeveralAlertsOnOneRowShowInKindOrder(t *testing.T) {
 func TestAlertSymbolsAreOneCellAndOnlyTheTwoPairsShareOne(t *testing.T) {
 	weight := func(k AlertKind) bool { return k == AlertHeavy || k == AlertInconsistent }
 	money := func(k AlertKind) bool { return k == AlertLowNet || k == AlertOutlier }
-	bid := func(k AlertKind) bool { return k == AlertBidOffered || k == AlertBidAccepted } // one flag, told apart by colour
+	bid := func(k AlertKind) bool { return k == AlertBidOffered || k == AlertBidAccepted || k == AlertBidDenied }
+	unsure := func(k AlertKind) bool { return k == AlertTight || k == AlertFitUnsure } // the ⊟, yellow or green or magenta // one flag, told apart by colour
 	seen := map[string]AlertKind{}
 	for k := AlertKind(0); k < numAlertKinds; k++ {
 		sym := k.Symbol()
 		// The weight alerts share the barbell and the money alerts share the $, told apart by colour;
 		// every other kind has a symbol of its own.
-		if other, dupSym := seen[sym]; dupSym && !(weight(k) && weight(other)) && !(money(k) && money(other)) && !(bid(k) && bid(other)) {
+		if other, dupSym := seen[sym]; dupSym && !(weight(k) && weight(other)) && !(money(k) && money(other)) && !(bid(k) && bid(other)) && !(unsure(k) && unsure(other)) {
 			t.Errorf("%v and %v share the symbol %q", k, other, sym)
 		}
 		seen[sym] = k
@@ -419,7 +420,7 @@ func TestAlertsDemoSet(t *testing.T) {
 	}
 	want := map[string][]AlertKind{
 		"Odenton, MD > Fort Meade":                  {AlertPace, AlertMany, AlertOutlier, AlertDeviation},
-		"Rockville, MD > Frederick Fairgrounds":     {AlertOutlier, AlertMissing}, // its pay is far off, which is $'s job and not ⇅'s
+		"Rockville, MD > Frederick Fairgrounds":     {AlertOutlier, AlertMissing, AlertFitUnsure}, // no fit entered: magenta ⊟; and its pay is far off, which is $'s job and not ⇅'s
 		"Hanover, MD > BWI Airport":                 {AlertHeavy, AlertFit},
 		"Pasadena, MD > Severna Park":               {AlertHeavy, AlertFit, AlertTight},
 		"Sterling, VA > Dulles Airport":             {AlertDuplicate, AlertDuplicate}, // both halves of the pair
@@ -437,7 +438,7 @@ func TestAlertsDemoSet(t *testing.T) {
 		"Bowie, MD > Largo Town Center":             nil,
 		"Columbia, MD > Ellicott City":              {AlertHeavy, AlertTight, AlertBidOffered}, // a bid offered; 60 lb: flagged, nothing to review
 		"Laurel, MD > College Park":                 {AlertNoFit},                              // marked not to fit
-		"Towson, MD > Baltimore Inner Harbor":       {AlertTight},
+		"Towson, MD > Baltimore Inner Harbor":       {AlertTight, AlertBidDenied},              // a bid denied, marked by hand
 	}
 	if len(got) != len(want) {
 		t.Errorf("%d distinct demo routes, expected %d", len(got), len(want))
@@ -585,6 +586,10 @@ func TestLevelForIsYellowUnlessThereIsAReasonToBeRed(t *testing.T) {
 				want = LevelOffered
 			case k == AlertBidAccepted:
 				want = LevelAccepted
+			case k == AlertBidDenied:
+				want = LevelDenied
+			case k == AlertFitUnsure:
+				want = LevelUnsure
 			case k == AlertOutlier:
 				want = LevelCheck // pay that looks too good: gold
 			}

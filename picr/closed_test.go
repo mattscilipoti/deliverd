@@ -55,7 +55,7 @@ func TestFormatWhenLeavesOutTheDateOnTheSameDay(t *testing.T) {
 func TestARouteGetsItsDateTimeWhenAddedAndKeepsItWhenEdited(t *testing.T) {
 	m := newModel(Store{})
 	m.now = func() time.Time { return posted }
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.submit()
 	if len(m.routes) != 1 || !m.routes[0].PostedAt.Equal(posted) {
 		t.Fatalf("routes = %+v", m.routes)
@@ -63,7 +63,7 @@ func TestARouteGetsItsDateTimeWhenAddedAndKeepsItWhenEdited(t *testing.T) {
 	m.routes[0].ClosedAt = posted.Add(time.Hour)
 	m.now = func() time.Time { return posted.Add(48 * time.Hour) }
 	m.editing = 0
-	m.loadForm(Route{Pay: 45, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, ClosedAt: posted.Add(time.Hour)})
+	m.loadForm(Route{Fit: FitEasy, Pay: 45, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, ClosedAt: posted.Add(time.Hour)})
 	m.submit()
 	if r := m.routes[0]; r.Pay != 45 || !r.PostedAt.Equal(posted) || !r.ClosedAt.Equal(posted.Add(time.Hour)) {
 		t.Errorf("an edit should keep when it was posted and when it went: %+v", r)
@@ -72,7 +72,7 @@ func TestARouteGetsItsDateTimeWhenAddedAndKeepsItWhenEdited(t *testing.T) {
 
 func TestTheTimesSurviveSavingAndOpening(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
-	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, ClosedAt: posted.Add(time.Hour)},
+	m.routes = []Route{{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, ClosedAt: posted.Add(time.Hour)},
 		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2}}
 	if err := m.saveTo("x"); err != nil {
 		t.Fatal(err)
@@ -198,19 +198,19 @@ func TestTheBreakdownSaysWhenItWasPostedAndClosed(t *testing.T) {
 	}
 }
 
-func TestPostedIsAFormFieldJustAfterDeliveries(t *testing.T) {
-	if fPosted != fDeliveries+1 {
-		t.Fatalf("Posted is field %d, Deliveries %d", fPosted, fDeliveries)
+func TestPostedIsAFormFieldJustAfterFit(t *testing.T) {
+	if fFit != fDeliveries+1 || fPosted != fFitConfirmed+1 {
+		t.Fatalf("Fit is field %d, Confirmed %d, Posted %d, Deliveries %d", fFit, fFitConfirmed, fPosted, fDeliveries)
 	}
 	if fieldLabels[fPosted] != "Posted" || isRequired(fPosted) == false {
 		t.Errorf("Posted is optional and labelled %q", fieldLabels[fPosted])
 	}
 	m := newModel(Store{})
-	if v := plainText(m.formView()); strings.Index(v, "Deliveries") > strings.Index(v, "Posted") || strings.Index(v, "Posted") > strings.Index(v, "Fit") {
-		t.Errorf("Posted should sit between Deliveries and Fit:\n%s", v)
+	if v := plainText(m.formView()); strings.Index(v, "Fit") > strings.Index(v, "Posted") || strings.Index(v, "Deliveries") > strings.Index(v, "Fit") {
+		t.Errorf("Fit should sit between Deliveries and Posted:\n%s", v)
 	}
-	// Tab from Deliveries lands on it.
-	m = m.withFocus(fDeliveries)
+	// Tab from the fit's confirmation lands on it.
+	m = m.withFocus(fFitConfirmed)
 	if m = press(m, tea.KeyTab); m.focus != fPosted {
 		t.Errorf("focus = %d", m.focus)
 	}
@@ -221,7 +221,7 @@ func (m model) withFocus(i int) model { m.setFocus(i); return m }
 func TestThePostedFieldShowsAndChangesWhenARouteWasAdded(t *testing.T) {
 	m := newModel(Store{})
 	m.now = func() time.Time { return posted.Add(5 * time.Hour) }
-	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted.Add(30 * time.Second)}}
+	m.routes = []Route{{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted.Add(30 * time.Second)}}
 	m.enterCommandMode()
 	if v := plainText(m.formView()); !strings.Contains(v, "2026-11-02 2:10pm") {
 		t.Errorf("the highlighted route's posted time should show:\n%s", v)
@@ -241,10 +241,10 @@ func TestThePostedFieldShowsAndChangesWhenARouteWasAdded(t *testing.T) {
 		t.Errorf("PostedAt = %v, want %v", m.routes[0].PostedAt, want)
 	}
 	// A new route: typed, else now.
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.inputs[fPosted].SetValue("11/1 9am")
 	m.submit()
-	m.loadForm(Route{Pay: 41, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 41, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.submit()
 	if got := m.routes[1].PostedAt; !got.Equal(time.Date(2026, 11, 1, 9, 0, 0, 0, time.Local)) {
 		t.Errorf("typed Posted = %v", got)
@@ -252,7 +252,7 @@ func TestThePostedFieldShowsAndChangesWhenARouteWasAdded(t *testing.T) {
 	if got := m.routes[2].PostedAt; !got.Equal(m.now()) {
 		t.Errorf("blank Posted should be now: %v", got)
 	}
-	m.loadForm(Route{Pay: 42, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 42, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.inputs[fPosted].SetValue("lunchtime")
 	m.submit()
 	if m.err == nil || !strings.Contains(m.err.Error(), "posted:") || len(m.routes) != 3 {
@@ -260,22 +260,27 @@ func TestThePostedFieldShowsAndChangesWhenARouteWasAdded(t *testing.T) {
 	}
 }
 
-func TestFitStartsAsEasyForANewRouteAndCanBeCleared(t *testing.T) {
+func TestFitStartsAsEasyForANewRouteAndIsRequired(t *testing.T) {
 	m := newModel(Store{})
 	if m.inputs[fFit].Value() != "easy" {
 		t.Errorf("a new form's fit = %q", m.inputs[fFit].Value())
 	}
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.inputs[fFit].SetValue("tight")
 	m.submit()
 	if m.inputs[fFit].Value() != "easy" {
 		t.Errorf("after adding, the form starts over with easy: %q", m.inputs[fFit].Value())
 	}
-	m.loadForm(Route{Pay: 41, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 41, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.inputs[fFit].SetValue("")
 	m.submit()
-	if m.routes[0].Fit != FitTight || m.routes[1].Fit != FitUnknown {
-		t.Errorf("fits = %v, %v", m.routes[0].Fit, m.routes[1].Fit)
+	if len(m.routes) != 1 || m.routes[0].Fit != FitTight || m.err == nil || !strings.Contains(m.err.Error(), "fit is required") {
+		t.Errorf("a blank fit is refused: %d routes, err %v", len(m.routes), m.err)
+	}
+	m.inputs[fFit].SetValue("?")
+	m.submit()
+	if len(m.routes) != 2 || m.routes[1].Fit != FitUnchecked {
+		t.Errorf("? is the unknown fit: %+v (err %v)", m.routes, m.err)
 	}
 	m.loadForm(Route{Pay: 43, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitUnknown})
 	if m.inputs[fFit].Value() != "" {
@@ -517,7 +522,7 @@ func TestTheFormShowsAndEditsWhenARouteClosed(t *testing.T) {
 	if fieldLabels[fClosed] != "Closed" || fClosed != fPosted+1 || isRequired(fClosed) {
 		t.Fatalf("Closed is field %d labelled %q", fClosed, fieldLabels[fClosed])
 	}
-	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, ClosedAt: posted.Add(30 * time.Minute)}}
+	m.routes = []Route{{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, ClosedAt: posted.Add(30 * time.Minute)}}
 	m.loadForm(m.routes[0])
 	if got := m.inputs[fClosed].Value(); got != "2026-11-02 2:40pm UTC" {
 		t.Errorf("Closed shows %q", got)
@@ -548,7 +553,7 @@ func TestCtrlXInTheFormClosesNowAddsAndSaves(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
 	m.now = func() time.Time { return posted }
 	m.setName = "today"
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.mode = modeForm
 	m.closeNowAndSave()
 	if len(m.routes) != 1 || !m.routes[0].ClosedAt.Equal(posted) || m.err != nil {
@@ -567,7 +572,7 @@ func TestCtrlXInCommandModeClosesTheHighlightedRouteNowAndSaves(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
 	m.now = func() time.Time { return posted.Add(time.Hour) }
 	m.setName = "today"
-	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted}}
+	m.routes = []Route{{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted}}
 	m.enterCommandMode()
 	m = press(m, tea.KeyCtrlX)
 	if !m.routes[0].ClosedAt.Equal(posted.Add(time.Hour)) {

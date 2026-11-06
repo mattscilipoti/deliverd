@@ -79,6 +79,8 @@ const (
 	AlertNoFit                         // the fit is marked no: it does not fit in the car
 	AlertBidOffered                    // you offered a bid on the gig (set by hand)
 	AlertBidAccepted                   // and the bid was accepted
+	AlertBidDenied                     // or denied
+	AlertFitUnsure                     // the fit is not entered or "?", and not confirmed
 	numAlertKinds
 )
 
@@ -90,12 +92,12 @@ const FitMark = "☈"
 // colour: the two weight alerts are both the barbell, and the two money alerts are both a $
 // (yellow or red for low net pay, gold for pay far above the others).
 func (k AlertKind) Symbol() string {
-	return [...]string{HeavyMark, "⧉", "↯", "$", "⧖", "⋮", FitMark, "$", "⇅", "⇢", HeavyMark, "↻", "?", "∅", "⊟", "⊘", BidFlag, BidFlag}[k]
+	return [...]string{HeavyMark, "⧉", "↯", "$", "⧖", "⋮", FitMark, "$", "⇅", "⇢", HeavyMark, "↻", "?", "∅", "⊟", "⊘", BidFlag, BidFlag, BidFlag, "⊟"}[k]
 }
 
 func (k AlertKind) String() string {
 	return [...]string{"heavy item", "possible duplicate", "implausible speed", "low net pay", "too few minutes per delivery", "many deliveries",
-		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "origin and destination are the same", "missing info on a top route", "missing required info", "tight fit", "does not fit", "bid offered", "bid accepted"}[k]
+		"fit contradicts the load", "pay far above the others", "outside the norm", "travel eats the pay", "details that do not add up", "origin and destination are the same", "missing info on a top route", "missing required info", "tight fit", "does not fit", "bid offered", "bid accepted", "bid denied", "fit not known"}[k]
 }
 
 // An AlertLevel is how an alert is drawn. Every alert is yellow (worth a look)
@@ -108,6 +110,8 @@ const (
 	LevelCheck                      // gold: too much money to be true, so check it (pay far above the others)
 	LevelOffered                    // blue: a bid you offered
 	LevelAccepted                   // green: a bid that was accepted
+	LevelUnsure                     // magenta: the fit is not known, or could not be checked
+	LevelDenied                     // dull red: a bid that was denied (informational, so not the red of LevelBad)
 )
 
 // LevelFor is the only place that decides an alert's colour; the table, the
@@ -127,6 +131,12 @@ func LevelFor(k AlertKind, r Route, s Settings) AlertLevel {
 		return LevelOffered
 	case k == AlertBidAccepted:
 		return LevelAccepted
+	case k == AlertBidDenied:
+		return LevelDenied
+	case k == AlertFitUnsure:
+		return LevelUnsure
+	case k == AlertTight && r.FitConfirmed():
+		return LevelAccepted // checked, and it fits: green instead of yellow
 	case k == AlertNoFit:
 		return LevelBad // it will not go in the car
 	case k == AlertInconsistent:
@@ -148,8 +158,9 @@ func hasKind(kinds []AlertKind, want AlertKind) bool {
 
 // MoneyCellLevel is the colour the Net/hr cell takes from the money alerts on its row, so the cell
 // and the $ always agree: the alert's own colour, with red winning if there is a red one, and
-// otherwise low net pay (yellow) before pay far above the others (gold). ok is false when the row
-// has neither.
+// otherwise low net pay (yellow) before pay far above the others (gold). With neither, a tight fit
+// that is not yet confirmed makes it yellow, so the squeeze is hard to miss, and a fit that is not entered or
+// is "?" makes it magenta; once confirmed the colour goes. ok is false when the row has none of these.
 func MoneyCellLevel(kinds []AlertKind, r Route, s Settings) (level AlertLevel, ok bool) {
 	for _, k := range []AlertKind{AlertLowNet, AlertOutlier} {
 		if !hasKind(kinds, k) {
@@ -161,6 +172,14 @@ func MoneyCellLevel(kinds []AlertKind, r Route, s Settings) (level AlertLevel, o
 		}
 		if !ok {
 			level, ok = lv, true
+		}
+	}
+	if !ok && !r.FitConfirmed() {
+		switch r.Fit {
+		case FitTight:
+			return LevelReview, true
+		case FitUnchecked:
+			return LevelUnsure, true
 		}
 	}
 	return level, ok
@@ -365,14 +384,26 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 	for p, i := range order {
 		r := routes[i]
 		switch {
-		case r.BidAccepted:
-			add(AlertBidAccepted, p, "your bid was accepted.")
-		case r.BidOffered:
-			add(AlertBidOffered, p, "you offered a bid on this gig.")
+		case r.Accepted():
+			add(AlertBidAccepted, p, "your bid was accepted"+atClock(r.BidAcceptedAt)+".")
+		case r.Denied():
+			add(AlertBidDenied, p, "your bid was denied"+atClock(r.BidDeniedAt)+".")
+		case r.Offered():
+			add(AlertBidOffered, p, "you offered a bid on this gig"+atClock(r.BidOfferedAt)+".")
 		}
 		switch r.Fit {
+		case FitUnchecked:
+			if r.FitConfirmed() {
+				add(AlertTight, p, "has an unknown fit, but it was confirmed to fit"+atClock(r.FitConfirmedAt)+".")
+			} else {
+				add(AlertFitUnsure, p, "has an unknown fit (?): check that it fits (F confirms it).")
+			}
 		case FitTight:
-			add(AlertTight, p, "is a tight fit: it will be a squeeze.")
+			if r.FitConfirmed() {
+				add(AlertTight, p, "is a tight fit, confirmed to fit"+atClock(r.FitConfirmedAt)+".")
+			} else {
+				add(AlertTight, p, "is a tight fit: it will be a squeeze.")
+			}
 		case FitNo:
 			add(AlertNoFit, p, "does not fit in the car.")
 		}

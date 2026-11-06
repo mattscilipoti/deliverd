@@ -129,7 +129,7 @@ func TestWithHomeStateAddsItOnlyWhereThereIsNone(t *testing.T) {
 func TestTheHomeStateIsAddedOnEntryAndSavedWithTheSet(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
 	m.settings.HomeState = "MD"
-	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie", Destination: "Reston, VA"})
+	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie", Destination: "Reston, VA"})
 	m.submit()
 	if len(m.routes) != 1 || m.routes[0].Origin != "Bowie, MD" || m.routes[0].Destination != "Reston, VA" {
 		t.Fatalf("routes = %+v, err %v", m.routes, m.err)

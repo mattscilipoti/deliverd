@@ -22,7 +22,8 @@ const (
 	FitUnknown Fit = iota
 	FitEasy
 	FitTight
-	FitNo // does not fit; last so saved files keep their values
+	FitNo        // does not fit; added after easy and tight so saved files keep their values
+	FitUnchecked // the fit could not be checked (shown "?"); different from unknown, which is not entered
 )
 
 func (f Fit) String() string {
@@ -33,6 +34,8 @@ func (f Fit) String() string {
 		return "tight"
 	case FitNo:
 		return "no"
+	case FitUnchecked:
+		return "?"
 	}
 	return ""
 }
@@ -82,10 +85,17 @@ type Route struct {
 	TravelTo      string `json:"travelTo,omitempty"`
 	TravelAddress string `json:"travelAddress,omitempty"`
 	VendorPick    int    `json:"vendorPick,omitempty"`
-	// BidOffered and BidAccepted are two flags you set by hand: you offered a bid on the gig, and the
-	// bid was accepted. An accepted bid was offered, so accepting sets both and clearing the offer clears both.
-	BidOffered  bool `json:"bidOffered,omitempty"`
-	BidAccepted bool `json:"bidAccepted,omitempty"`
+	// BidOfferedAt and BidAcceptedAt are when you offered a bid on the gig and when it was accepted, set by
+	// hand; a non-zero time is the flag being set (see Offered and Accepted). An accepted bid was offered, so
+	// accepting sets both and clearing the offer clears both. Saved in UTC, held in local time.
+	// FitConfirmedAt is when the fit was checked and confirmed (set by hand); any fit can be.
+	// Saved in UTC, held in local time.
+	FitConfirmedAt time.Time `json:"fitConfirmedAt,omitzero"`
+	// BidDeniedAt is the other answer to an offered bid: when it was denied. A bid is accepted or denied, never
+	// both, so setting one clears the other.
+	BidOfferedAt  time.Time `json:"bidOfferedAt,omitzero"`
+	BidAcceptedAt time.Time `json:"bidAcceptedAt,omitzero"`
+	BidDeniedAt   time.Time `json:"bidDeniedAt,omitzero"`
 	// PostedAt is when the route was posted. It is a required field; zero means it is missing (a set
 	// saved before it was kept), which is an alert. Saved in UTC, held in local time.
 	PostedAt time.Time `json:"postedAt,omitzero"`
@@ -136,6 +146,9 @@ func (r Route) Missing() []string {
 	if RequirePosted && r.PostedAt.IsZero() {
 		missing = append(missing, "Posted")
 	}
+	if r.Fit == FitUnknown { // blank: a fit is required, and "?" says it is not known
+		missing = append(missing, "Fit")
+	}
 	return missing
 }
 
@@ -154,6 +167,9 @@ func (r *Route) UnmarshalJSON(data []byte) error {
 		// A duration is read from either name; it is saved as duration and travelDuration.
 		Time       time.Duration `json:"time"`
 		TravelTime time.Duration `json:"travelTime"`
+		// The bid flags were booleans before they were times.
+		BidOffered  bool `json:"bidOffered"`
+		BidAccepted bool `json:"bidAccepted"`
 	}{plain: (*plain)(r)}
 	if err := json.Unmarshal(data, &old); err != nil {
 		return err
@@ -163,6 +179,12 @@ func (r *Route) UnmarshalJSON(data []byte) error {
 	}
 	if r.TravelDuration == 0 {
 		r.TravelDuration = old.TravelTime
+	}
+	if old.BidOffered && r.BidOfferedAt.IsZero() {
+		r.BidOfferedAt = BidUnknownTime
+	}
+	if old.BidAccepted && r.BidAcceptedAt.IsZero() {
+		r.BidAcceptedAt = BidUnknownTime
 	}
 	if r.Origin == "" {
 		r.Origin = old.Start
@@ -185,11 +207,35 @@ const (
 	TravelToVendor = "vendor"
 )
 
+// Offered, Accepted and Denied are the bid flags: set when their time is. An offered bid is then either
+// accepted or denied.
+func (r Route) Offered() bool  { return !r.BidOfferedAt.IsZero() }
+func (r Route) Accepted() bool { return !r.BidAcceptedAt.IsZero() }
+func (r Route) Denied() bool   { return !r.BidDeniedAt.IsZero() }
+
+// FitConfirmed is a fit that was confirmed: any fit can be. A confirmed tight or "?" fit loses its colour; an easy
+// fit has no alert to lose, and one that is no stays an alert.
+func (r Route) FitConfirmed() bool { return !r.FitConfirmedAt.IsZero() }
+
+// BidUnknownTime stands for a bid marked before its time was kept: set, but with no time to show.
+var BidUnknownTime = time.Unix(0, 0)
+
+// BidClock is a bid time as shown, "3:45pm": the date is left off since the Posted time gives it. Blank
+// for a bid marked before the time was kept.
+func BidClock(t time.Time) string {
+	if t.IsZero() || t.Year() <= 1970 {
+		return ""
+	}
+	return t.Local().Format(clockLayout())
+}
+
 // The icons for the bid flags.
 const (
-	BidOfferedMark  = "🙋" // you offered a bid
-	BidAcceptedMark = "🤝" // and it was accepted
-	// BidFlag is the flag symbol of both bid alerts and of the form's flags: blue for an offered bid, green once accepted.
+	BidOfferedMark   = "🙋" // you offered a bid
+	BidAcceptedMark  = "🤝" // and it was accepted
+	BidDeniedMark    = "🙅" // or it was denied
+	FitConfirmedMark = "✔" // a fit that was confirmed to fit
+	// BidFlag is the flag symbol of both bid alerts and of the form's flags: blue for an offered bid, green once accepted, red once denied.
 	BidFlag = "⚑"
 )
 
@@ -327,7 +373,8 @@ func FormatDuration(d time.Duration) string {
 	return fmt.Sprintf("%dh:%02dm", mins/60, mins%60)
 }
 
-// ParseFit reads "", "easy"/"e", "tight"/"t" or "no"/"n" (does not fit).
+// ParseFit reads "" (unknown), "easy"/"e", "tight"/"t", "no"/"n" (does not fit) or "?"/"n/a"
+// (the fit check is not available).
 func ParseFit(s string) (Fit, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "":
@@ -338,8 +385,10 @@ func ParseFit(s string) (Fit, error) {
 		return FitTight, nil
 	case "n", "no":
 		return FitNo, nil
+	case "?", "n/a", "na":
+		return FitUnchecked, nil
 	}
-	return FitUnknown, errors.New("fit must be easy, tight or no (e, t, n)")
+	return FitUnknown, errors.New("fit must be easy, tight, no or ? (e, t, n, ?)")
 }
 
 // ParseBool reads "", "y"/"yes" or "n"/"no"; blank means no.

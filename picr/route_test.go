@@ -92,7 +92,7 @@ func TestFlags(t *testing.T) {
 }
 
 func TestParseFit(t *testing.T) {
-	for in, want := range map[string]Fit{"": FitUnknown, "e": FitEasy, "E": FitEasy, "easy": FitEasy, "t": FitTight, "Tight": FitTight, "n": FitNo, "No": FitNo} {
+	for in, want := range map[string]Fit{"": FitUnknown, "e": FitEasy, "E": FitEasy, "easy": FitEasy, "t": FitTight, "Tight": FitTight, "n": FitNo, "No": FitNo, "?": FitUnchecked, "n/a": FitUnchecked} {
 		if got, err := ParseFit(in); err != nil || got != want {
 			t.Errorf("ParseFit(%q) = %v, %v; want %v", in, got, err, want)
 		}
@@ -170,7 +170,8 @@ func TestFormFlow(t *testing.T) {
 	m = typeInto(m, "1h:30m")
 	m = press(m, tea.KeyEnter)
 	m = typeInto(m, "4")
-	m = press(m, tea.KeyEnter) // on Deliveries: adds
+	m = press(m, tea.KeyEnter) // on Deliveries: on to Fit
+	m = press(m, tea.KeyEnter) // on Fit, the last required field: adds
 	if m.err != nil || len(m.routes) != 1 {
 		t.Fatalf("err=%v routes=%d", m.err, len(m.routes))
 	}
@@ -261,6 +262,7 @@ func TestFormRejectsBadInput(t *testing.T) {
 	m = press(m, tea.KeyTab)
 	m = typeInto(m, "2")
 	m = press(m, tea.KeyEnter)
+	m = press(m, tea.KeyEnter) // past Fit
 	if m.err == nil || len(m.routes) != 0 {
 		t.Errorf("zero miles should be rejected: err=%v routes=%d", m.err, len(m.routes))
 	}

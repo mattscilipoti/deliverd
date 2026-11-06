@@ -76,7 +76,7 @@ func TestEditingAndSavingAreOffWhileAllTheSetsAreShown(t *testing.T) {
 		t.Error("u must not mark anything gone")
 	}
 	// Underneath, the same: the form and save refuse.
-	m.loadForm(Route{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1})
+	m.loadForm(Route{Fit: FitEasy, Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1})
 	m.submit()
 	if len(m.routes) != before || m.err == nil {
 		t.Errorf("submit must refuse: %d routes, err %v", len(m.routes), m.err)
