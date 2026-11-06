@@ -9,6 +9,18 @@ go run .                 # from the picr directory
 go run . -dir ./sets     # keep saved sets somewhere else
 ```
 
+## Install (Ubuntu / Linux)
+
+The target machine needs neither Go nor Docker. Build the executable where Docker is available, then install it:
+
+```
+./build.sh [amd64|arm64]   # compiles in the golang Docker image -> ../dist/picr-linux-<arch>
+./install.sh               # copies it to ~/.local/bin/picr
+./install.sh --system      # copies it to /usr/local/bin/picr (sudo)
+```
+
+To install on another machine, copy `install.sh` and `picr-linux-<arch>` (or the `dist/` folder, with `install.sh` beside it) there and run `./install.sh`, or pass the binary's path: `./install.sh ./picr-linux-amd64`. The binary is static (no libc, no other packages; the ZIP table and time zones are built in). `build.sh` uses the `golang` image tagged with the version in `go.mod`; set `GO_IMAGE` to use another. Saved sets are kept in `~/.config/deliverd/picr`; installing never touches them. Use a UTF-8 terminal.
+
 Press `?` for the key list and field formats. The help is cut to the terminal's height, so it never runs off the top; if it is taller, `↑` `↓` (or `k` `j`), `PgUp` `PgDn`, `Home` and `End` scroll it and any other key goes back.
 
 ## All the sets together
