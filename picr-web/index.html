@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>picr</title>
+  <meta name="description" content="Pick between delivery routes: ranked by net pay per hour, with the ones to review flagged. Works offline; your data stays on this device.">
+  <meta name="theme-color" content="#1f5f4a">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1>picr</h1>
+    <nav>
+      <button type="button" id="btn-import" title="Import picr files (o), or drop them on the page">Import</button>
+      <button type="button" id="btn-export" title="Export all routes as one picr file (w)">Export</button>
+      <button type="button" id="btn-costs" title="Costs (g)">Costs</button>
+      <button type="button" id="btn-help" title="Help (?)">Help</button>
+    </nav>
+  </header>
+  <p id="status" role="status" aria-live="polite"></p>
+  <input id="import-file" type="file" accept=".json,application/json" multiple hidden>
+
+  <button type="button" id="toggle-form" class="primary" aria-expanded="true" aria-controls="form-root">+ Add a route</button>
+  <section id="form-root" aria-label="Route form"></section>
+
+  <section class="toolbar" aria-label="View">
+    <div class="range">
+      <label>Posted <select id="range"><option value="today">Today</option><option value="range">Date range</option><option value="all">All dates</option></select></label>
+      <span id="range-today" class="dim"></span>
+      <span id="range-dates" hidden>
+        <label>from <input id="from" type="date"></label>
+        <label>to <input id="to" type="date"></label>
+      </span>
+      <span id="range-error" class="error" role="alert"></span>
+    </div>
+    <label>Rank by <select id="sort"></select></label>
+    <label>Typical <select id="norm"></select></label>
+    <label>Shorter than <input id="maxdur" type="text" size="7" placeholder="1h:30m"></label>
+    <label class="tick"><input id="dups" type="checkbox"> duplicates only</label>
+    <label>Net basis <button type="button" id="basis" title="Next basis (x)"></button></label>
+    <label>Route <button type="button" id="layout" title="Switch layout (r)"></button></label>
+  </section>
+
+  <h2 id="table-title" class="table-title"></h2>
+  <div id="table-root" class="table-wrap"></div>
+  <div id="alerts-root"></div>
+
+  <footer>Data stays in this browser. <a href="README.md">About picr-web</a></footer>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

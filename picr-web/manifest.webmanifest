@@ -1,0 +1,11 @@
+{
+  "name": "picr: pick a delivery route",
+  "short_name": "picr",
+  "description": "Rank delivery routes by net pay per hour. Works offline.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fafaf7",
+  "theme_color": "#1f5f4a",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
