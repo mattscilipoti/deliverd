@@ -1,0 +1,223 @@
+{
+  "name": "alerts-demo",
+  "routes": [
+    {
+      "pay": 48,
+      "miles": 14,
+      "duration": 5400000000000,
+      "deliveries": 4,
+      "fit": 1,
+      "start": "Glen Burnie, MD",
+      "end": "Annapolis Mall",
+      "heaviestLb": 25
+    },
+    {
+      "pay": 36,
+      "miles": 11,
+      "duration": 3600000000000,
+      "deliveries": 3,
+      "fit": 2,
+      "start": "Silver Spring, MD",
+      "end": "Rockville Town Center",
+      "heaviestLb": 40
+    },
+    {
+      "pay": 42,
+      "miles": 9,
+      "duration": 4500000000000,
+      "deliveries": 5,
+      "fit": 1,
+      "start": "Bowie, MD",
+      "end": "Largo Town Center",
+      "heaviestLb": 15
+    },
+    {
+      "pay": 55,
+      "miles": 16,
+      "duration": 6000000000000,
+      "deliveries": 4,
+      "fit": 2,
+      "start": "Columbia, MD",
+      "end": "Ellicott City",
+      "heaviestLb": 60
+    },
+    {
+      "pay": 30,
+      "miles": 8,
+      "duration": 3300000000000,
+      "deliveries": 2,
+      "fit": 3,
+      "start": "Laurel, MD",
+      "end": "College Park",
+      "heaviestLb": 20
+    },
+    {
+      "pay": 62,
+      "miles": 18,
+      "duration": 6600000000000,
+      "deliveries": 6,
+      "fit": 2,
+      "start": "Towson, MD",
+      "end": "Baltimore Inner Harbor",
+      "heaviestLb": 35
+    },
+    {
+      "pay": 52,
+      "miles": 17.5,
+      "duration": 4800000000000,
+      "deliveries": 3,
+      "fit": 1,
+      "start": "Sterling, VA",
+      "end": "Dulles Airport",
+      "heaviestLb": 30
+    },
+    {
+      "pay": 52.75,
+      "miles": 17.5,
+      "duration": 4980000000000,
+      "deliveries": 3,
+      "fit": 1,
+      "start": "Sterling, VA",
+      "end": "Dulles Airport",
+      "heaviestLb": 30
+    },
+    {
+      "pay": 58,
+      "miles": 15,
+      "duration": 5400000000000,
+      "deliveries": 4,
+      "fit": 1,
+      "start": "Hanover, MD",
+      "end": "BWI Airport",
+      "heaviestLb": 140
+    },
+    {
+      "pay": 50,
+      "miles": 12,
+      "duration": 4800000000000,
+      "deliveries": 3,
+      "fit": 2,
+      "multiPickup": true,
+      "start": "Pasadena, MD",
+      "end": "Severna Park",
+      "heaviestLb": 130
+    },
+    {
+      "pay": 35,
+      "miles": 10,
+      "duration": 4200000000000,
+      "deliveries": 3,
+      "fit": 1,
+      "start": "Sterling, VA",
+      "end": "Sterling Virginia",
+      "heaviestLb": 20
+    },
+    {
+      "pay": 45,
+      "miles": 180,
+      "duration": 5400000000000,
+      "deliveries": 3,
+      "fit": 1,
+      "start": "Frederick, MD",
+      "end": "Gaithersburg",
+      "heaviestLb": 20
+    },
+    {
+      "pay": 70,
+      "miles": 12,
+      "duration": 1800000000000,
+      "deliveries": 12,
+      "fit": 1,
+      "start": "Odenton, MD",
+      "end": "Fort Meade",
+      "heaviestLb": 20
+    },
+    {
+      "pay": 100,
+      "miles": 20,
+      "duration": 4200000000000,
+      "deliveries": 4,
+      "start": "Rockville, MD",
+      "end": "Frederick Fairgrounds"
+    },
+    {
+      "pay": 4,
+      "miles": 90,
+      "duration": 900000000000,
+      "deliveries": 14,
+      "fit": 1,
+      "multiPickup": true,
+      "start": "Arlington, VA",
+      "end": "Arlington Virginia",
+      "heaviestLb": 150
+    },
+    {
+      "pay": 140,
+      "miles": 45,
+      "duration": 25200000000000,
+      "deliveries": 75,
+      "fit": 1,
+      "start": "Elkridge, MD",
+      "end": "Hunt Valley Warehouse",
+      "heaviestLb": 30
+    },
+    {
+      "pay": 60,
+      "miles": 14,
+      "duration": 4500000000000,
+      "deliveries": 4,
+      "fit": 1,
+      "start": "Bowie, MD",
+      "end": "Camp Springs",
+      "heaviestLb": 25,
+      "travelMiles": 20,
+      "travelTime": 3000000000000
+    },
+    {
+      "pay": 55,
+      "miles": 16,
+      "duration": 5400000000000,
+      "deliveries": 3,
+      "fit": 1,
+      "start": "Laurel, MD",
+      "end": "Savage Mill",
+      "heaviestLb": 20,
+      "travelMiles": 8,
+      "travelTime": 1200000000000
+    },
+    {
+      "pay": 80,
+      "miles": 20,
+      "duration": 10800000000000,
+      "deliveries": 5,
+      "fit": 2,
+      "start": "Annapolis, MD",
+      "end": "Wholesale Club",
+      "items": 70,
+      "heaviestLb": 90,
+      "totalLb": 800,
+      "maxDimIn": 100
+    },
+    {
+      "pay": 40,
+      "miles": 22,
+      "duration": 9000000000000,
+      "deliveries": 6,
+      "fit": 1,
+      "start": "Waldorf, MD",
+      "end": "Charlotte Hall",
+      "heaviestLb": 20
+    },
+    {
+      "pay": 34,
+      "miles": 13,
+      "duration": 3900000000000,
+      "deliveries": 2,
+      "fit": 1,
+      "start": "Severn, MD",
+      "end": "Glen Burnie Mall",
+      "heaviestLb": 60,
+      "totalLb": 40
+    }
+  ]
+}
