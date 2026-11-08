@@ -16,11 +16,11 @@
         --c-hi:#14391f; --c-hi-t:#9be7b3; --c-md:#4a3d10; --c-md-t:#f3dc7a; --c-lo:#4f2e0c; --c-lo-t:#ffbd7a; --c-bad:#5a1e19; --c-bad-t:#ffa79d; }
 }
 * { box-sizing:border-box }
-body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,sans-serif }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,sans-serif; height:100vh; display:flex; flex-direction:column }
 header { display:flex; gap:12px; align-items:center; padding:8px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap }
 header h1 { font-size:15px; margin:0 8px 0 0 }
-main { display:grid; grid-template-columns:minmax(300px,42%) 1fr; height:calc(100vh - 49px) }
-@media (max-width:800px) { main { grid-template-columns:1fr; height:auto } #scan { height:50vh } }
+main { display:grid; grid-template-columns:minmax(300px,42%) 1fr; flex:1; min-height:0 }
+@media (max-width:800px) { body { height:auto } main { grid-template-columns:1fr } #scan { height:50vh } }
 #scan { overflow:auto; border-right:1px solid var(--line); background:#888; position:relative }
 #zoom { position:sticky; top:0; z-index:2; display:flex; gap:4px; padding:4px; background:var(--panel) }
 #wrap { position:relative; margin:0 auto }
@@ -73,7 +73,7 @@ input.inferred, select.inferred { outline:2px dashed var(--accent); outline-offs
 .mark.sel { background:rgba(255,226,0,.55); border-color:rgba(214,170,0,.95); color:#3d3000; z-index:1 }
 .row .head { display:flex; justify-content:space-between; gap:8px; align-items:baseline }
 .badge { font-size:11px; border-radius:10px; padding:0 7px; background:var(--doubt); border:1px solid var(--doubt-line) }
-#totals { display:flex; gap:16px; flex-wrap:wrap }
+#totals { display:flex; gap:4px 14px; flex-wrap:wrap; flex:1; font-size:12px; min-width:0 }
 #totals b { font-variant-numeric:tabular-nums }
 .gap { background:var(--doubt); border:1px dashed var(--doubt-line); border-radius:6px; padding:3px 8px; margin-bottom:6px; font-size:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap }
 .gap.excl { background:transparent; border-style:solid; color:var(--dim) }
@@ -96,7 +96,7 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
   <select id="pages" aria-label="Page"></select>
   <span id="status" class="dim"></span>
   <span id="saved" class="dim"></span>
-  <span style="flex:1"></span>
+  <div id="totals" aria-label="Page totals"></div>
   <button id="approve" class="primary">Mark page reviewed</button>
 </header>
 <main>
@@ -110,7 +110,6 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
     <section class="box"><h2>To check <span id="openCount"></span> <span style="text-transform:none">(click an item to jump to its entry)</span> <button id="nextOpen" style="text-transform:none">Next open ▶</button></h2>
       <div class="legend">Entry colour = how much it needs you: <span class="sw" style="background:var(--s1)">minor</span><span class="sw" style="background:var(--s2)">check</span><span class="sw" style="background:var(--s3)">likely wrong</span> ·
         confidence: <span class="conf c-hi">85+</span><span class="conf c-md">65+</span><span class="conf c-lo">40+</span><span class="conf c-bad">&lt;40</span></div><div id="checks"></div></section>
-    <section class="box"><h2>Totals</h2><div id="totals"></div></section>
     <h2>Entries</h2>
     <div id="rows"></div>
     <button id="addRow">+ Add entry at end</button>
@@ -145,10 +144,13 @@ async function loadPages() {
 async function openPage(n) {
   name = n; selected = null;
   doc = await (await fetch("/api/pages/" + n)).json();
+  await loadVendors();
+  const filledByVendor = applyVendors();
   $("img").src = "/api/pages/" + n + "/image";
   $("img").onload = () => { natH = $("img").naturalHeight; placeBand(); placeMarks(); };
   $("pages").value = n;
   renderAll();
+  if (filledByVendor) changed();
 }
 function changed() {
   syncAuto();
@@ -188,6 +190,36 @@ function syncAuto() {
     const r = doc.rows.find((x) => x.id === c.row), fs = fieldsOf(c);
     const ok = !!r && fs.length > 0 && fs.every((f) => filled(r, f));
     if (!!c.resolved !== ok) { c.resolved = ok; c.resolved_by = ok ? "auto" : null; n++; }
+  }
+  return n;
+}
+// Vendor -> carrier memory. If every earlier entry for a vendor (on other pages' saved drafts and on this
+// page, not counting guesses) had the same carrier, an entry for that vendor with no carrier gets it,
+// marked inferred and queued for confirmation. A vendor seen with two carriers is never guessed.
+let otherVendors = {};
+const vkey = (v) => (v || "").trim().toLowerCase();
+async function loadVendors() {
+  try { otherVendors = await (await fetch("/api/vendors?exclude=" + encodeURIComponent(name))).json(); } catch (_) { otherVendors = {}; }
+}
+function vendorCounts() {
+  const m = {};
+  for (const [v, cs] of Object.entries(otherVendors)) for (const [c, n] of Object.entries(cs)) ((m[v] ||= {})[c] = (m[v][c] || 0) + n);
+  for (const r of doc.rows) if (vkey(r.vendor) && r.carrier && !(r.inferred || []).includes("carrier")) ((m[vkey(r.vendor)] ||= {})[r.carrier] = (m[vkey(r.vendor)][r.carrier] || 0) + 1);
+  return m;
+}
+function applyVendors() {
+  const m = vendorCounts(); let n = 0;
+  for (const r of doc.rows) {
+    if (r.carrier || !vkey(r.vendor)) continue;
+    const cs = m[vkey(r.vendor)] || {}, names = Object.keys(cs);
+    if (names.length !== 1) continue;
+    const c = names[0];
+    r.carrier = c; r.inferred = [...new Set([...(r.inferred || []), "carrier"])]; n++;
+    if (!doc.checks.some((x) => x.row === r.id && x.kind === "inferred" && !x.resolved)) {
+      const id = "c" + (Math.max(0, ...doc.checks.map((x) => +x.id.replace(/\D/g, "") || 0)) + 1);
+      doc.checks.push({ id, row: r.id, kind: "inferred", fields: ["carrier"], resolved: false, answer: "",
+        text: cs[c] === 1 ? `Carrier filled in as ${c}: the earlier "${r.vendor}" entry was ${c}. Confirm.` : `Carrier filled in as ${c}: all ${cs[c]} earlier "${r.vendor}" entries were ${c}. Confirm.` });
+    }
   }
   return n;
 }
@@ -313,13 +345,15 @@ function renderSession() {
 function edited(r, key) {
   r.verified = false;
   if (r.inferred) r.inferred = r.inferred.filter((f) => f !== key);
+  if (key === "carrier" && applyVendors()) { renderRows(); }
   changed();
 }
 function renderRows() {
   const box = $("rows"); box.replaceChildren();
   for (const [i, r] of doc.rows.entries()) {
     const inp = (key, label, size, opts = {}) => field(label, h("input", { value: r[key] ?? "", size, "data-f": key, ...opts, oninput(e) {
-      const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); edited(r, key); } }));
+      const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); edited(r, key); },
+      onchange() { if (key === "vendor" && applyVendors()) { renderRows(); changed(); } } }));
     const sel = (key, label, list) => field(label, h("select", { "data-f": key, onchange(e) { r[key] = e.target.value || null; edited(r, key); } },
       ...list.map((o) => h("option", { value: o, textContent: o || "—", selected: (r[key] || "") === o }))));
     const money_ = (key, field_, label) => field(label, h("input", { value: r[key] ? money(r[key]) : "", size: 7, "data-f": field_, oninput(e) {
@@ -447,12 +481,12 @@ function refresh() {
   const t = totals(), T = $("totals"); T.replaceChildren();
   const stat = (k, v) => T.append(h("span", {}, k + " ", h("b", { textContent: v })));
   stat("deliveries", t.deliveries); stat("gross $", money(t.gross)); stat("expenses $", money(t.exp)); stat("net $", money(t.net));
-  const noCarrier = Object.keys(warns).length; if (noCarrier) stat("deliveries without carrier", noCarrier);
+  const noCarrier = Object.keys(warns).length; if (noCarrier) stat("no carrier", noCarrier);
   const fu = doc.rows.filter((r) => r.follow_up).length; if (fu) stat("follow-ups", fu);
-  if (t.exMin) stat("gaps excluded", `${hm(t.exMin)}, ${t.exMiles} mi`);
+  if (t.exMin) stat("gaps out", `${hm(t.exMin)}, ${t.exMiles} mi`);
   stat("miles", t.miles ?? "?"); stat("hours", t.hours != null ? t.hours.toFixed(2) : "?");
   stat("$/hr", t.hours ? (t.net / 100 / t.hours).toFixed(2) : "none"); stat("$/mi", t.miles ? (t.net / 100 / t.miles).toFixed(2) : "none");
-  if (page.length) T.append(h("div", { class: "bad", textContent: page.join("; ") }));
+  if (page.length) T.append(h("span", { class: "bad", textContent: page.join("; ") }));
   const nErr = Object.values(errs).flat().length + page.length;
   const ready = nOpen === 0 && nErr === 0 && nUnver === 0;
   $("approve").textContent = doc.status === "reviewed" ? "Reviewed ✓ (edit to reopen)" : ready ? "Mark page reviewed" : `${nOpen} open, ${nUnver} to verify, ${nErr} errors`;

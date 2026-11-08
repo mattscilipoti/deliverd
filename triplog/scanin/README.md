@@ -95,3 +95,13 @@ A delivery with no carrier gets its pickup's carrier when the link is clear: the
 delivery, or a delivery for the same vendor as a pickup that has a carrier. The field gets a dashed
 outline, `inferred: ["carrier"]` is stored, and an ordinary check asks the reviewer to confirm. Editing
 the field removes the mark. Pickups are never inferred.
+
+## Vendor and carrier memory
+
+If every earlier entry for a vendor had the same carrier, an entry for that vendor with no carrier gets
+it, outlined as inferred with an item asking you to confirm. "Earlier" means the other pages' saved
+drafts plus this page (`GET /api/vendors` counts the others), so choosing Roadie for one CVS fills the
+other blank CVS entries now, and later pages pick it up. Guesses never count as evidence, and a vendor
+seen with two carriers is never guessed. Matching is on the vendor text, ignoring case and spaces.
+
+The totals sit in the fixed header so they stay visible while the entries scroll.

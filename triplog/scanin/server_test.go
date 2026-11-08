@@ -65,3 +65,27 @@ func TestServerRoundTrip(t *testing.T) {
 		t.Errorf("PUT without rows gave %d", resp.StatusCode)
 	}
 }
+
+func TestVendors(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "drafts"), 0o755)
+	write := func(name, body string) { os.WriteFile(filepath.Join(dir, "drafts", name+".json"), []byte(body), 0o644) }
+	write("a", `{"rows":[{"vendor":"CVS ","carrier":"roadie"},{"vendor":"cvs","carrier":"roadie"},
+	  {"vendor":"cvs","carrier":"doordash","inferred":["carrier"]},{"vendor":"Tractor"},{"carrier":"roadie"}]}`)
+	write("b", `{"rows":[{"vendor":"CVS","carrier":"doordash"}]}`)
+	write("skipme", `{"rows":[{"vendor":"CVS","carrier":"other"}]}`)
+	srv := httptest.NewServer((&Server{Drafts: filepath.Join(dir, "drafts")}).Handler())
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/api/vendors?exclude=skipme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got map[string]map[string]int
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["cvs"]["roadie"] != 2 || got["cvs"]["doordash"] != 1 || got["cvs"]["other"] != 0 {
+		t.Errorf("vendors = %v", got)
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 )
 
 //go:embed web
@@ -28,6 +29,7 @@ func (s *Server) Handler() http.Handler {
 	sub, _ := fs.Sub(webFS, "web")
 	mux.Handle("/", http.FileServerFS(sub))
 	mux.HandleFunc("POST /api/rescan", s.rescan)
+	mux.HandleFunc("GET /api/vendors", s.vendors)
 	mux.HandleFunc("GET /api/pages", s.list)
 	mux.HandleFunc("GET /api/pages/{name}", s.getDraft)
 	mux.HandleFunc("PUT /api/pages/{name}", s.putDraft)
@@ -159,4 +161,54 @@ func (s *Server) rescan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
+}
+
+// vendors answers: for each vendor (lower-cased), how many entries on the saved drafts had each carrier.
+// The page being edited is excluded (the page itself knows its live state). Entries whose carrier was
+// itself inferred do not count, so a guess never reinforces itself.
+func (s *Server) vendors(w http.ResponseWriter, r *http.Request) {
+	skip := r.URL.Query().Get("exclude")
+	files, _ := filepath.Glob(filepath.Join(s.Drafts, "*.json"))
+	out := map[string]map[string]int{}
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), ".json")
+		if name == skip {
+			continue
+		}
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		var doc obj
+		if json.Unmarshal(raw, &doc) != nil {
+			continue
+		}
+		rows, _ := doc["rows"].([]any)
+		for _, rr := range rows {
+			m, ok := rr.(obj)
+			if !ok {
+				continue
+			}
+			vendor := strings.ToLower(strings.TrimSpace(str(m, "vendor")))
+			carrier := str(m, "carrier")
+			if vendor == "" || carrier == "" || contains(strList(m, "inferred"), "carrier") {
+				continue
+			}
+			if out[vendor] == nil {
+				out[vendor] = map[string]int{}
+			}
+			out[vendor][carrier]++
+		}
+	}
+	json.NewEncoder(w).Encode(out)
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
