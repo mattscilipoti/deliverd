@@ -1,0 +1,22 @@
+# obdx canmap 2026-11-07T22:44:49-05:00 perID=3s
+# note: dash odometer = 261324 mi, ignition ON, stationary
+> ATZ -> ELM327 v2.2
+> ATE0 -> ATE0 OK
+> ATL0 -> OK
+> ATH1 -> OK
+> ATSP6 -> OK
+
+=== active IDs found (3): 020 024 025 ===
+
+=== per-ID captures ===
+020 frames=251 distinct=1
+    00 00 07 01 00 00 2F  x251
+024 frames=251 distinct=2
+    02 00 02  x84
+    02 01 02  x167
+025 frames=251 distinct=3
+    0F 4C 0F FD 78 78 78 FC  x232
+    0F 4C 0F FD 82 82 82 1A  x17
+    0F 4C 0F FD 6E 6E 6E DE  x2
+
+# done

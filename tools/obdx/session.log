@@ -1,0 +1,18 @@
+# obdx session 2026-11-07T22:09:13-05:00
+# note: dash odometer = 261324 mi
+> ATZ -> ELM327 v2.2
+> ATE0 -> ATE0 OK
+> ATL0 -> OK
+> ATH1 -> OK
+> ATSP6 -> OK
+
+=== session 1001 -> 7C8 03 7F 10 11 ===
+(not accepted, skipping sweeps)
+
+=== session 1003 -> 7C8 03 7F 10 11 ===
+(not accepted, skipping sweeps)
+
+=== session 1081 -> 7C8 03 7F 10 11 ===
+(not accepted, skipping sweeps)
+
+# done
