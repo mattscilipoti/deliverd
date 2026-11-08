@@ -36,6 +36,9 @@ an ingested one is refused, so rename it. `scanin ingest <pdf>...` does just tha
    - Each card shows its read **confidence** (0-100, colour-coded) and is tinted pale yellow, orange or
      red while something on it is open or invalid; its open items sit inside the card, with the same
      checkboxes as the "To check" list. "Next open" jumps to the next row that needs you.
+   - Verifying a row selects the very next row, so rows are eyeballed in order.
+   - A time typed into an entry that had none adds the note "time approximated by user" (edit or delete it
+     like any note).
    - A row with an item or gap to decide must be **verified** (button at the card's bottom right); other
      rows may be. Verify is only possible once its items are ticked and it has no validation errors.
      Verified rows are dimmed, and editing one or unticking an item reopens it.

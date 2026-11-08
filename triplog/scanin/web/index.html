@@ -361,6 +361,18 @@ function renderSession() {
   if (doc.header_note) b.append(h("div", { class: "where", textContent: "Page layout: " + doc.header_note }));
   b.append(h("div", { id: "pagechecks" }));
 }
+// A time typed into an entry that had none is an estimate, so say so in the note. Like any note it can be
+// edited or deleted afterwards.
+const TIME_NOTE = "time approximated by user";
+function timeNote(r) {
+  const filledNow = r._timeBefore === "" && tmin(r.time) != null;
+  r._timeBefore = undefined;
+  if (!filledNow || (r.note || "").includes(TIME_NOTE)) return;
+  r.note = [r.note, TIME_NOTE].filter(Boolean).join("; ");
+  const el = document.querySelector("#row-" + r.id + ' [data-f="note"]');
+  if (el) el.value = r.note;
+  changed();
+}
 function edited(r, key) {
   r.verified = false;
   if (r.inferred) r.inferred = r.inferred.filter((f) => f !== key);
@@ -372,7 +384,11 @@ function renderRows() {
   for (const [i, r] of doc.rows.entries()) {
     const inp = (key, label, size, opts = {}) => field(label, h("input", { value: r[key] ?? "", size, "data-f": key, ...opts, oninput(e) {
       const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); edited(r, key); },
-      onchange() { if (key === "vendor" && applyVendors()) { renderRows(); changed(); } } }));
+      onfocus() { if (key === "time") r._timeBefore = r.time ? r.time : ""; },
+      onchange() {
+        if (key === "vendor" && applyVendors()) { renderRows(); changed(); }
+        if (key === "time") timeNote(r);
+      } }));
     const sel = (key, label, list) => field(label, h("select", { "data-f": key, onchange(e) { r[key] = e.target.value || null; edited(r, key); } },
       ...list.map((o) => h("option", { value: o, textContent: o || "—", selected: (r[key] || "") === o }))));
     const money_ = (key, field_, label) => field(label, h("input", { value: r[key] ? money(r[key]) : "", size: 7, "data-f": field_, oninput(e) {
@@ -385,8 +401,8 @@ function renderRows() {
       h("div", { class: "cardmain" },
         h("div", { class: "fields" },
           h("div", { class: "head" }, h("span", {}, h("span", { class: "rownum", textContent: "#" + (i + 1) }), h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "raw", textContent: "scan → " + raw }))),
-          h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS)),
-          h("div", { class: "line" }, inp("vendor", "vendor", 14), money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), inp("note", "note", 28)),
+          h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS), inp("vendor", "vendor", 14)),
+          h("div", { class: "line" }, money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), inp("note", "note", 28)),
           h("div", { class: "line" }, inp("follow_up", "follow up (decide later in triplog)", 40), h("span", { id: "toll-" + r.id })),
           h("div", { class: "err", id: "err-" + r.id }),
           h("div", { class: "warn", id: "warn-" + r.id })),
@@ -486,7 +502,12 @@ function refresh() {
     vb.className = "btn-ver" + (r.verified ? " on" : "");
     vb.disabled = !r.verified && !canVerify;
     vb.title = r.verified ? "Click to reopen this row" : canVerify ? "Mark this row as checked" : "Resolve its open items and errors first";
-    vb.onclick = (e) => { e.stopPropagation(); r.verified = !r.verified; changed(); };
+    vb.onclick = (e) => {
+      e.stopPropagation(); r.verified = !r.verified; changed();
+      // Verifying moves on to the very next row, so rows get eyeballed in order rather than only the doubtful ones.
+      const next = doc.rows[doc.rows.indexOf(r) + 1];
+      if (r.verified && next) select(next.id, true);
+    };
     const tb = $("toll-" + r.id); tb.replaceChildren();
     if (tollOnPickup(r) && !r.follow_up) {
       const to = tollTarget(r);
