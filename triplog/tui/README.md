@@ -41,6 +41,28 @@ ended_at, start/end odometer. Entry: id, session_id, occurred_at, odometer, acti
 pay_cents, expense_cents, note. Times are stored in UTC and shown in local 24-hour time. `carrier` is
 called `vendor` in `api/` and `mobile/`, and they have no store field, `cancel` action or reason yet; reconcile when sync is built.
 
+## Optional entry fields
+
+Seven more nullable columns on an entry, none of which an entry logged live needs: `ended_at` (when an
+entry that lasted stopped; none means it ends at the next entry), `gap_before` (true: the time and miles
+since the previous entry are not worked time; false: confirmed worked; none: undecided), `expense_kind`
+(`gas` or `toll`), `follow_up` (free text: why the entry needs a later look, such as a toll to assign to a
+delivery), and for entries imported from handwritten logs `source` (`scan`), `source_ref` (such as
+`20261102_log#r7`) and `read_confidence` (0-100). Existing databases gain the columns on open.
+The rate math does not use `gap_before` or `ended_at` yet.
+
+## Import
+
+`triplog -import file.json` reads a file written by `scanin export` (format `triplog-import/1`) and prints
+what it would do: one line per new or changed entry (with the fields that changed), the stored entries the
+file no longer has (kept, never deleted), and any errors. It writes nothing until you add `-apply`, and a
+file with any error imports nothing. Ids come from the file, so importing it again changes nothing, and
+re-exporting a corrected page updates its entries in place. An imported entry that was deleted in triplog
+comes back on the next apply. Unknown fields in the file are refused.
+
+    triplog -db ~/some.db -import ../scanin/export/import.json
+    triplog -db ~/some.db -import ../scanin/export/import.json -apply
+
 ## Rate math
 
 `summary.go` ports `triplog/api/summary.go`, and `summary_test.go` is the same table of cases. There

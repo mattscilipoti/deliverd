@@ -1,5 +1,5 @@
 // Entry point: picks the database file (default in the user config dir), opens the SQLite store
-// and runs the Bubble Tea program.
+// and runs the Bubble Tea program, or with -import reads a file of reviewed sessions instead.
 
 package main
 
@@ -26,6 +26,8 @@ func DefaultDBPath() (string, error) {
 func main() {
 	dbPath := flag.String("db", "", "path to the database file (default: <user config dir>/triplog/triplog.db)")
 	obdx := flag.String("obdx", "", "obdx executable that reads the car's odometer (default: obdx on PATH or beside triplog; \"off\" disables)")
+	importPath := flag.String("import", "", "import a file of reviewed sessions (from scanin) and print what it would do; add -apply to write it")
+	apply := flag.Bool("apply", false, "with -import: write the import (without it, only a dry run is shown)")
 	flag.Parse()
 
 	path := *dbPath
@@ -43,6 +45,13 @@ func main() {
 	}
 	defer store.Close()
 
+	if *importPath != "" {
+		if err := runImport(store, *importPath, *apply, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	m := newModel(store, time.Now)
 	exe, _ := os.Executable()
 	if p := findObdx(*obdx, filepath.Dir(exe)); p != "" {
