@@ -151,6 +151,22 @@ async function save() {
 }
 
 // ---- validation and totals ----
+// Toll rule: a toll belongs to the delivery that needed it, not to the pickup. A pickup followed by
+// exactly one delivery (before any other pickup) can have its toll moved there. Any other pickup (stacked
+// pickups, several deliveries) cannot be decided from the log: the toll stays on the pickup with
+// follow_up set, and triplog's reports and review will assign it later.
+function tollTarget(r) {
+  const after = doc.rows.slice(doc.rows.indexOf(r) + 1).filter((x) => x.action === "pickup" || x.action === "deliver");
+  return after[0]?.action === "deliver" && after[1]?.action !== "deliver" ? after[0] : null;
+}
+const tollOnPickup = (r) => r.action === "pickup" && r.expense_kind === "toll" && (r.expense_cents || 0) > 0;
+function moveToll(r) {
+  const to = tollTarget(r); if (!to) return;
+  to.expense_cents = (to.expense_cents || 0) + r.expense_cents; to.expense_kind = "toll";
+  r.note = [r.note, "toll $" + money(r.expense_cents) + " moved to the delivery at row " + (doc.rows.indexOf(to) + 1)].filter(Boolean).join("; ");
+  r.expense_cents = 0; r.expense_kind = null; r.verified = false; to.verified = false;
+  renderRows(); changed();
+}
 function validate() {
   const errs = {}, page = [];
   const add = (id, m) => (errs[id] ||= []).push(m);
@@ -163,6 +179,10 @@ function validate() {
     const id = r.id;
     if (!r.action && !(r.flags || []).includes("session_start")) add(id, "no action");
     if (r.action && !ACTIONS.includes(r.action)) add(id, "unknown action");
+    if (tollOnPickup(r) && !r.follow_up) {
+      const to = tollTarget(r);
+      add(id, to ? "toll on a pickup: move it to its delivery (row " + (doc.rows.indexOf(to) + 1) + ") or set follow up" : "toll on a pickup with no single delivery: set follow up so it can be assigned later");
+    }
     if (r.carrier && !CARRIERS.includes(r.carrier)) add(id, "unknown carrier");
     if (r.time == null) add(id, "no time");
     else {
@@ -262,7 +282,8 @@ function renderRows() {
         h("div", { class: "fields" },
           h("div", { class: "head" }, h("span", {}, h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "raw", textContent: "scan → " + raw }))),
           h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS)),
-          h("div", { class: "line" }, inp("vendor", "vendor", 14), money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), inp("note", "note", 28)),
+          h("div", { class: "line" }, inp("vendor", "vendor", 14), money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), inp("note", "note", 28)),
+          h("div", { class: "line" }, inp("follow_up", "follow up (decide later in triplog)", 40), h("span", { id: "toll-" + r.id })),
           h("div", { class: "err", id: "err-" + r.id })),
         h("div", { class: "side" },
           h("button", { textContent: "delete", onclick(e) { e.stopPropagation(); delRow(r.id); } }),
@@ -342,6 +363,12 @@ function refresh() {
     vb.disabled = !r.verified && !canVerify;
     vb.title = r.verified ? "Click to reopen this row" : canVerify ? "Mark this row as checked" : "Resolve its open items and errors first";
     vb.onclick = (e) => { e.stopPropagation(); r.verified = !r.verified; changed(); };
+    const tb = $("toll-" + r.id); tb.replaceChildren();
+    if (tollOnPickup(r) && !r.follow_up) {
+      const to = tollTarget(r);
+      tb.append(to ? h("button", { textContent: "Move toll to its delivery (row " + (doc.rows.indexOf(to) + 1) + ")", onclick(e) { e.stopPropagation(); moveToll(r); } })
+        : h("button", { textContent: "Flag toll for follow-up", onclick(e) { e.stopPropagation(); r.follow_up = "toll on a pickup with several or unclear deliveries: assign to the right delivery"; r.verified = false; renderRows(); changed(); } }));
+    }
     const rc = $("chk-" + r.id); rc.replaceChildren();
     for (const c of doc.checks) if (c.row === r.id) rc.append(item(c));
   }
@@ -349,6 +376,7 @@ function refresh() {
   const t = totals(), T = $("totals"); T.replaceChildren();
   const stat = (k, v) => T.append(h("span", {}, k + " ", h("b", { textContent: v })));
   stat("deliveries", t.deliveries); stat("gross $", money(t.gross)); stat("expenses $", money(t.exp)); stat("net $", money(t.net));
+  const fu = doc.rows.filter((r) => r.follow_up).length; if (fu) stat("follow-ups", fu);
   if (t.exMin) stat("gaps excluded", `${hm(t.exMin)}, ${t.exMiles} mi`);
   stat("miles", t.miles ?? "?"); stat("hours", t.hours != null ? t.hours.toFixed(2) : "?");
   stat("$/hr", t.hours ? (t.net / 100 / t.hours).toFixed(2) : "none"); stat("$/mi", t.miles ? (t.net / 100 / t.miles).toFixed(2) : "none");

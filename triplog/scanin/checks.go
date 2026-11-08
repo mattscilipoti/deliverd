@@ -29,7 +29,7 @@ func strList(m obj, k string) []string {
 var flagText = map[string]string{
 	"x":                "X entry: a cancellation, or something else (such as a delayed pickup)?",
 	"cancel":           "Cancelled job: how many, and does an entry belong here?",
-	"toll":             "Toll written on this row: kept as an expense on this entry; receipt needed later.",
+	"toll":             "Toll on this entry: it belongs on the delivery that needed it; receipt needed later.",
 	"time_missing":     "No time written: give an estimate.",
 	"expense_missing":  "No amount written.",
 	"odometer_missing": "No odometer written: give an estimate.",

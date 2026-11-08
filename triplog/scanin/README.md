@@ -43,7 +43,7 @@ an ingested one is refused, so rename it. `scanin ingest <pdf>...` does just tha
 
 Per row: `time` (HH:MM), `ended_at` (optional, any entry), `odometer` (full number), `action`
 (`pickup deliver break gas home`), `carrier`, `vendor`, `pay_cents`, `expense_cents`, `note`, plus review
-fields (`raw`, `y` scan pixel, `confidence`, `verified`, `flags`, `doubt`, `doubt_note`). `toll` flags mark rows to match with a
+fields (`raw`, `y` scan pixel, `confidence`, `verified`, `expense_kind`, `follow_up`, `flags`, `doubt`, `doubt_note`). `toll` flags mark rows to match with a
 receipt later in triplog. `x` flags mark every X entry for a decision.
 
 ## Gaps
@@ -55,3 +55,14 @@ the time and mile totals. The app proposes every interval of 90 minutes or more 
 excluded, `false` confirmed worked, unset unanswered (blocks marking the page reviewed). A break with
 no `ended_at` runs to the next entry and is never a candidate. Excluded gaps also drop the odometer
 miles between the two entries. This will need a matching field in the shared contract.
+
+## Tolls
+
+A toll belongs to the delivery that needed it, not to its pickup. Mark an expense as a toll with
+`expense_kind` = `toll`. For a toll on a pickup the app applies the rule: if the pickup has exactly one
+delivery (the next delivery, with no other pickup first) there is a "Move toll to its delivery" button.
+Otherwise (stacked pickups, several deliveries) the toll stays on the pickup and `follow_up` is set
+("Flag toll for follow-up"), because the log cannot say which delivery it was for. A toll on a pickup
+with neither is a validation error. `follow_up` is free text meaning "decide later": triplog's reports
+and review will list those entries so the toll can be assigned to a delivery and a receipt attached.
+scanin only records the toll and the flag; it does not do that processing.
