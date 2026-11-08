@@ -129,7 +129,8 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
 </main>
 <script>
 "use strict";
-const ACTIONS = ["", "pickup", "deliver", "break", "gas", "home"];
+const ACTIONS = ["", "pickup", "deliver", "break", "gas", "home", "cancel"];
+const REASONS = ["", "customer", "no-show", "unavailable", "closed", "address", "other"]; // why a cancel was canceled
 const CARRIERS = ["", "roadie", "doordash", "other"];
 let doc = null, name = null, selected = null, saveTimer = null, natH = 3510;
 
@@ -273,6 +274,7 @@ function validate() {
     const id = r.id;
     if (!r.action && !(r.flags || []).includes("session_start")) add(id, "no action");
     if (r.action && !ACTIONS.includes(r.action)) add(id, "unknown action");
+    if (r.reason && r.action !== "cancel") add(id, "a reason is only for a cancel");
     if (tollOnPickup(r) && !r.follow_up) {
       const to = tollTarget(r);
       add(id, to ? "toll on a pickup: move it to its delivery (row " + (doc.rows.indexOf(to) + 1) + ") or set follow up" : "toll on a pickup with no single delivery: set follow up so it can be assigned later");
@@ -402,9 +404,9 @@ function renderRows() {
       h("div", { id: "gap-" + r.id }),
       h("div", { class: "cardmain" },
         h("div", { class: "fields" },
-          h("div", { class: "head" }, h("span", {}, h("span", { class: "rownum", textContent: "#" + (i + 1) }), h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "raw", textContent: "scan → " + raw }))),
+          h("div", { class: "head" }, h("span", {}, h("span", { class: "rownum", textContent: "#" + (i + 1) }), h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "tag", id: "edit-" + r.id, style: "margin-right:8px" }), h("span", { class: "raw", textContent: "scan → " + raw }))),
           h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS), inp("vendor", "vendor", 14)),
-          h("div", { class: "line" }, money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), inp("note", "note", 28)),
+          h("div", { class: "line" }, money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), sel("reason", "cancel reason", REASONS), inp("note", "note", 28)),
           h("div", { class: "line" }, inp("follow_up", "follow up (decide later in triplog)", 40), h("span", { id: "toll-" + r.id })),
           h("div", { class: "err", id: "err-" + r.id }),
           h("div", { class: "warn", id: "warn-" + r.id })),
@@ -488,6 +490,11 @@ function refresh() {
     let sev = 0;
     if (nOpenRow || nErrRow) sev = nErrRow || (cf != null && cf < 50) ? 3 : cf == null || cf < 75 ? 2 : 1;
     card.classList.remove("sev1", "sev2", "sev3"); if (sev) card.classList.add("sev" + sev);
+    // what review changed from the reading the row started with (the original is kept in the draft)
+    const was = r.orig, edit = $("edit-" + r.id);
+    const changedFields = was ? Object.keys(was).filter((k) => (was[k] ?? null) !== (r[k] ?? null)) : [];
+    edit.textContent = was ? (changedFields.length ? "✎ " + changedFields.map((k) => k.replace("_cents", "")).join(", ") : "as read") : "added";
+    edit.title = was ? (changedFields.length ? "corrected in review: " + changedFields.join(", ") : "accepted as first read") : "added by hand";
     const badge = $("conf-" + r.id);
     badge.textContent = cf == null ? "—" : cf;
     badge.title = "confidence in this row's reading (0-100)";
@@ -562,7 +569,7 @@ function delRow(id) {
 }
 $("addRow").onclick = () => {
   const n = Math.max(0, ...doc.rows.map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
-  doc.rows.push({ id: "r" + n, time: null, odometer: null, action: null });
+  doc.rows.push({ id: "r" + n, time: null, odometer: null, action: null, added: true }); // by hand: no original reading
   renderRows(); changed();
 };
 $("nextOpen").onclick = () => {

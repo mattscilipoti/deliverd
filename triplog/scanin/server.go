@@ -109,8 +109,10 @@ func (s *Server) getDraft(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	if _, had := doc["checks"]; !had {
-		EnsureChecks(doc)
+	_, hadChecks := doc["checks"]
+	EnsureChecks(doc)
+	origs := EnsureOriginals(doc)
+	if !hadChecks || origs {
 		if _, err := os.Stat(s.draftPath(name)); err == nil {
 			if err := s.writeDraft(name, doc); err != nil {
 				fail(w, 500, err)
@@ -118,7 +120,6 @@ func (s *Server) getDraft(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	EnsureChecks(doc)
 	json.NewEncoder(w).Encode(doc)
 }
 

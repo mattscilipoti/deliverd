@@ -49,3 +49,30 @@ func TestEnsureChecks(t *testing.T) {
 		t.Error("checks regenerated")
 	}
 }
+
+func TestEnsureOriginalsKeepsTheFirstReadingOnly(t *testing.T) {
+	var doc obj
+	src := `{"rows":[{"id":"r1","time":"12:18","pay_cents":1762,"note":"x"},{"id":"r2","added":true,"time":"13:00"}]}`
+	if err := json.Unmarshal([]byte(src), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !EnsureOriginals(doc) {
+		t.Fatal("nothing recorded")
+	}
+	rows := doc["rows"].([]any)
+	r1, r2 := rows[0].(obj), rows[1].(obj)
+	orig, _ := r1["orig"].(obj)
+	if orig["time"] != "12:18" || orig["pay_cents"] != float64(1762) || orig["odometer"] != nil {
+		t.Errorf("orig = %v", orig)
+	}
+	if _, has := r2["orig"]; has {
+		t.Error("a row added by hand has no original reading")
+	}
+	r1["time"] = "12:10" // a correction made in review
+	if EnsureOriginals(doc) {
+		t.Error("recorded again")
+	}
+	if r1["orig"].(obj)["time"] != "12:18" {
+		t.Errorf("the original changed with the edit: %v", r1["orig"])
+	}
+}

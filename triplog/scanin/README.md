@@ -45,7 +45,8 @@ an ingested one is refused, so rename it. `scanin ingest <pdf>...` does just tha
    - A page can be marked reviewed when every item is ticked, every decision row is verified, and
      validation passes (times and odometers in order, inside the session, money not negative). Any later
      edit reopens the page.
-4. **Import** (not built yet): reviewed pages into the triplog SQLite store.
+4. **Export and import**: `scanin export` writes the reviewed pages as `export/import.json`; `triplog -import`
+   shows what it would do and, with `-apply`, writes it. See below.
 
 ## Draft format
 
@@ -115,3 +116,26 @@ The totals sit in the fixed header so they stay visible while the entries scroll
 For the handwritten logs made before 2026-11-08, a toll is unlikely to appear on both a pickup and its
 delivery. A toll written in the gray area between a delivery and the next pickup belongs to the pickup
 below, and is then recorded on that pickup's delivery.
+
+## Export and import
+
+`scanin export [file]` (default `export/import.json`) writes every page whose status is `reviewed` as a
+session with its entries, in the format `triplog -import` reads, and lists the pages it left out. Times are
+converted from New York time (`logZone`) to UTC, so daylight saving is right: 12:18 on 10/29 is 16:18Z,
+09:26 on 11/2 is 14:26Z. Ids are version 5 UUIDs of `<page>#<row id>` (the session's is `<page>#session`), so
+exporting again after a correction updates the same entries; never change the namespace in `export.go`.
+Each entry carries `source` = `scan`, `source_ref` = `<page>#<row id>` and `read_confidence`. The session
+start row is not an entry; a session that ends before it starts is taken to end the next day. `verified`,
+`inferred`, `orig` and the flags stay in the draft and are not exported.
+
+## Originals
+
+The first time a draft is opened, each row's values are copied to `orig` (not for rows added by hand, which
+show "added"). Each entry shows "as read" while it matches that reading and "✎ time, pay…" once review has
+changed it, so corrected entries can be told from accepted ones. A draft that was already edited before this
+existed has its originals taken from what it held at that first opening, not from the transcription.
+
+## Cancels
+
+Actions are `pickup deliver break gas home cancel`, as in triplog. A cancel can carry a reason
+(`customer no-show unavailable closed address other`), which is only valid on a cancel.

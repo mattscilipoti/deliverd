@@ -1,5 +1,6 @@
 // scanin: turns scanned handwritten trip logs into reviewed triplog data.
 // Usage: scanin ingest <file.pdf>...   extracts each page image into data/pages/
+//        scanin export [file]          writes the reviewed pages as a file for `triplog -import`
 //        scanin serve [addr]           ingests any new scans/*.pdf, then serves the review app
 //                                      on http://127.0.0.1:8099 (default)
 
@@ -32,8 +33,19 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "export" {
+		path := "export/import.json"
+		if len(os.Args) > 2 {
+			path = os.Args[2]
+		}
+		if err := runExport(draftsDir, path); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) < 3 || os.Args[1] != "ingest" {
-		fmt.Fprintln(os.Stderr, "usage: scanin ingest <file.pdf>... | scanin serve [addr]  (run in triplog/scanin)")
+		fmt.Fprintln(os.Stderr, "usage: scanin ingest <file.pdf>... | scanin serve [addr] | scanin export [file]  (run in triplog/scanin)")
 		os.Exit(2)
 	}
 	failed := !ingestAll(os.Args[2:])

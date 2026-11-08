@@ -136,3 +136,30 @@ func EnsureChecks(doc obj) {
 	}
 	doc["checks"] = checks
 }
+
+// origFields are the values of a row that review can change; their first reading is kept as "orig".
+var origFields = []string{"time", "ended_at", "odometer", "action", "carrier", "vendor", "pay_cents", "expense_cents", "expense_kind", "reason", "note"}
+
+// EnsureOriginals records, once per row, what the row held when it was first opened, so a later edit can be
+// told from a reading that was accepted as it stood. Rows the reviewer added by hand ("added") have no
+// original. It reports whether it changed anything.
+func EnsureOriginals(doc obj) bool {
+	changed := false
+	rows, _ := doc["rows"].([]any)
+	for _, r := range rows {
+		m, ok := r.(obj)
+		if !ok || m["added"] == true {
+			continue
+		}
+		if _, has := m["orig"]; has {
+			continue
+		}
+		o := obj{}
+		for _, f := range origFields {
+			o[f] = m[f] // nil when the row has no such value, which is itself the original
+		}
+		m["orig"] = o
+		changed = true
+	}
+	return changed
+}
