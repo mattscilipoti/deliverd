@@ -15,7 +15,7 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   for pickup, deliver, break, gas, home. `e` edits the selected entry (same form, saved over the same entry; its position and address are kept). `S` ends the session. `x` deletes the selected entry (asks
   first). `↑↓` select, `q` quit.
 - Entry form: opens on Action. `tab`/`↓` and `↑` move between fields; `↑` from Action reaches Time.
-  - Time: defaults to now. Type another (`3:45 PM`, `15:45`, `6/2 9:05 AM`, `2026-11-02 09:05`) to
+  - Time: defaults to now. Type another (`15:45`, `3:45 PM`, `6/2 15:45`, `2026-11-02 09:05`) to
     backdate; it must be inside the session and not in the future. A bare time means the latest such
     moment not in the future.
   - Action: `←/→`, or press `p d b g h`.
@@ -34,7 +34,7 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 Matches `triplog/api/types.go` (the contract shared with `mobile/`). Session: id, started_at,
 ended_at, start/end odometer. Entry: id, session_id, occurred_at, odometer, action (`pickup`,
 `deliver`, `break`, `gas`, `home`), carrier (`roadie`, `doordash`, `other` or none), vendor (free text), lat/lon, address,
-pay_cents, expense_cents, note. Times are UTC in the database and local on screen. `carrier` is
+pay_cents, expense_cents, note. Times are stored in UTC and shown in local 24-hour time. `carrier` is
 called `vendor` in `api/` and `mobile/`, and they have no store field yet; reconcile when sync is built.
 
 ## Rate math

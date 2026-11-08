@@ -63,7 +63,7 @@ func TestFmtWhenRoundTrips(t *testing.T) {
 			t.Errorf("%v -> %q -> %v, %v", tm, s, got, err)
 		}
 	}
-	if got := fmtWhen(ref.Add(-time.Hour), ref); got != "2:00 PM" {
+	if got := fmtWhen(ref.Add(-time.Hour), ref); got != "14:00" {
 		t.Errorf("same day = %q", got)
 	}
 }

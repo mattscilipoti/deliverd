@@ -1,4 +1,4 @@
-// When: parses the entry form's time field ("3:45 PM", "15:45", "6/2 9:05am", "2026-11-02 09:05")
+// When: parses the entry form's time field ("15:45", "3:45 PM", "6/2 9:05am", "2026-11-02 09:05")
 // into an instant, formats the default, and ranks vendor names for suggestions.
 
 package main
@@ -23,9 +23,9 @@ var (
 func fmtWhen(t, ref time.Time) string {
 	t = t.In(ref.Location())
 	if t.Year() == ref.Year() && t.YearDay() == ref.YearDay() {
-		return t.Format("3:04 PM")
+		return t.Format("15:04")
 	}
-	return t.Format("2006-01-02 3:04 PM")
+	return t.Format("2006-01-02 15:04")
 }
 
 // parseWhen reads s in the zone of ref, relative to ref (when the form opened). A time with no date
@@ -56,7 +56,7 @@ func parseWhen(s string, ref time.Time) (time.Time, error) {
 			return t, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("%q is not a time (try 3:45 PM, 15:45 or 6/2 9:05 AM)", s)
+	return time.Time{}, fmt.Errorf("%q is not a time (try 15:45, 3:45 PM or 6/2 15:45)", s)
 }
 
 // rankByUse is the distinct non-blank names in all, most used first (ties alphabetical). Names that

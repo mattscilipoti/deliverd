@@ -108,7 +108,7 @@ func newModel(store Store, now func() time.Time) model {
 	m := model{
 		store:   store,
 		now:     now,
-		when:    input("3:45 PM"),
+		when:    input("15:45"),
 		vendor:  input("store or place"),
 		odo:     input("odometer"),
 		pay:     input("0.00"),
@@ -649,7 +649,7 @@ func (m model) sessionView() string {
 	s := summarize(*m.session, m.entries, now)
 	var b strings.Builder
 	local := m.session.StartedAt.In(time.Local)
-	fmt.Fprintf(&b, "Session since %s (%s)\n", local.Format("Mon 3:04 PM"), fmtDuration(s.DurationSec))
+	fmt.Fprintf(&b, "Session since %s (%s)\n", local.Format("Mon 15:04"), fmtDuration(s.DurationSec))
 	if m.extra > 0 {
 		b.WriteString(errStyle.Render(fmt.Sprintf("%d more open session(s) on this device; end this one to see the next.", m.extra)) + "\n")
 	}
@@ -717,7 +717,7 @@ func entryLine(e Entry) string {
 		vendor = string(r[:15]) + "…"
 	}
 	return fmt.Sprintf("%-8s %-8s %-9s %-16s %9s %9s  %s",
-		e.OccurredAt.In(time.Local).Format("3:04 PM"), e.Action, carrier, vendor, odo, money, note)
+		e.OccurredAt.In(time.Local).Format("15:04"), e.Action, carrier, vendor, odo, money, note)
 }
 
 // odoView is the odometer input, with where its default came from while that default is untouched.
