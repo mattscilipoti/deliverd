@@ -275,21 +275,21 @@ function refresh() {
   const { errs, page } = validate();
   const open = doc.checks.filter((c) => !c.resolved);
   const allGaps = gaps(), newGaps = allGaps.filter((g) => g.row.gap_before !== true && g.row.gap_before !== false);
-  // Decide list: numbered, informational. Clicking anywhere jumps to the entry; it is crossed out once
-  // that entry is verified. Ticking happens on the entry itself (or, for page-wide items, below).
+  // Decide list: numbered, informational. Clicking anywhere jumps to the entry; an item is crossed out
+  // once its own checkbox is ticked (a gap, once answered). An entry can have several items. Ticking happens on the entry itself (or, for page-wide items, below).
   const rowIdx = (id) => doc.rows.findIndex((r) => r.id === id);
   const num = new Map(doc.checks.filter((c) => c.row && rowIdx(c.row) >= 0).map((c, i) => [c.id, i + 1]));
   const gnum = new Map(allGaps.map((g, i) => [g.row.id, "G" + (i + 1)]));
   const KIND_FIELDS = { x: ["action"], cancel: ["action"], toll: ["expense"], time_missing: ["time"], odometer_missing: ["odometer"], expense_missing: ["expense"], delayed_pickup: ["vendor", "note"] };
   const fieldsOf = (c) => c.fields && c.fields.length ? c.fields : KIND_FIELDS[c.kind] || [];
-  const info = (rowId, badge, text, where) => h("div", { class: "check info" + (doc.rows[rowIdx(rowId)]?.verified ? " done" : ""), onclick() { select(rowId, true); } },
+  const info = (rowId, badge, text, where, done) => h("div", { class: "check info" + (done ? " done" : ""), onclick() { select(rowId, true); } },
     h("span", { class: "num", textContent: badge }), h("div", { class: "t" }, h("div", { textContent: text }), h("div", { class: "where", textContent: where })));
   const entries = [];
   for (const g of allGaps) {
     const decision = g.row.gap_before === true ? "not contiguous, excluded" : g.row.gap_before === false ? "contiguous, worked" : "undecided";
-    entries.push([rowIdx(g.row.id) * 2, info(g.row.id, gnum.get(g.row.id), `Gap of ${hm(g.mins)}, ${g.miles} mi (${g.prev.ended_at || g.prev.time} → ${g.row.time}): ${decision}`, `row ${rowIdx(g.row.id) + 1} · ${rowSummary(g.row.id)}`)]);
+    entries.push([rowIdx(g.row.id) * 2, info(g.row.id, gnum.get(g.row.id), `Gap of ${hm(g.mins)}, ${g.miles} mi (${g.prev.ended_at || g.prev.time} → ${g.row.time}): ${decision}`, `row ${rowIdx(g.row.id) + 1} · ${rowSummary(g.row.id)}`, g.row.gap_before === true || g.row.gap_before === false)]);
   }
-  for (const c of doc.checks) if (num.has(c.id)) entries.push([rowIdx(c.row) * 2 + 1, info(c.row, num.get(c.id), c.text, `row ${rowIdx(c.row) + 1} · ${rowSummary(c.row)}`)]);
+  for (const c of doc.checks) if (num.has(c.id)) entries.push([rowIdx(c.row) * 2 + 1, info(c.row, num.get(c.id), c.text, `row ${rowIdx(c.row) + 1} · ${rowSummary(c.row)}`, c.resolved)]);
   entries.sort((x, y) => x[0] - y[0]);
   const box = $("checks"); box.replaceChildren(...entries.map((e) => e[1]));
   // A tickable item: the checkbox and its text are one click target.

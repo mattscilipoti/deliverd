@@ -24,7 +24,7 @@ an ingested one is refused, so rename it. `scanin ingest <pdf>...` does just tha
 3. **Review** (the app): the scan on the left with the selected row highlighted. On the right, a triage
    section (session, "To check" list, totals) above one editable card per entry.
    - The "To check" list is **informational**: numbered items (and G1, G2… for gaps), each crossed out
-     once its entry is verified. Click anywhere on one to jump to its entry (the cursor changes to the
+     once its own checkbox is ticked (a gap, once answered). Click anywhere on one to jump to its entry (the cursor changes to the
      "alias" arrow). Ticking happens on the entry itself, where the checkbox and its text are one
      click target (hand cursor). Page-wide items (date, abbreviation legend) have their checkbox in the
      session box.
