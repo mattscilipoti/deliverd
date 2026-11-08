@@ -1,0 +1,5 @@
+# Handwritten logs are personal (when and where the user worked, pay): keep them out of the repo.
+# Only code is committed.
+scans/
+drafts/
+data/
