@@ -183,3 +183,101 @@ func TestStoreCancelWithReason(t *testing.T) {
 		t.Errorf("entries = %+v", got)
 	}
 }
+
+func TestStoreKeepsTheOptionalEntryFields(t *testing.T) {
+	s, _ := testStore(t)
+	sid := NewID()
+	end, yes, conf := at(40), true, 35
+	e := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionDeliver, ExpenseCents: 300,
+		EndedAt: &end, GapBefore: &yes, ExpenseKind: sp("toll"), FollowUp: sp("assign the toll to a delivery"),
+		Source: sp("scan"), SourceRef: sp("20261029_log#r3"), ReadConfidence: &conf}
+	if err := s.PutEntry(e); err != nil {
+		t.Fatal(err)
+	}
+	plain := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(20), Action: ActionPickup}
+	if err := s.PutEntry(plain); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Entries(sid)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("entries = %+v, %v", got, err)
+	}
+	g := got[0]
+	if g.EndedAt == nil || !g.EndedAt.Equal(end) || g.GapBefore == nil || !*g.GapBefore || *g.ExpenseKind != "toll" ||
+		*g.FollowUp != "assign the toll to a delivery" || *g.Source != "scan" || *g.SourceRef != "20261029_log#r3" || *g.ReadConfidence != 35 {
+		t.Errorf("optional fields lost: %+v", g)
+	}
+	p := got[1]
+	if p.EndedAt != nil || p.GapBefore != nil || p.ExpenseKind != nil || p.FollowUp != nil || p.Source != nil || p.SourceRef != nil || p.ReadConfidence != nil {
+		t.Errorf("an entry logged live should have none of them: %+v", p)
+	}
+	// A false gap (confirmed worked) is different from none (undecided).
+	no := false
+	e.GapBefore = &no
+	if err := s.PutEntry(e); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Entries(sid)
+	if got[0].GapBefore == nil || *got[0].GapBefore {
+		t.Errorf("gap_before = %v, want false", got[0].GapBefore)
+	}
+}
+
+func TestMigrateAddsTheOptionalEntryColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The entries table as it was before ended_at, gap_before, expense_kind, follow_up and the source fields.
+	if _, err := db.Exec(`CREATE TABLE entries (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, occurred_at TEXT NOT NULL,
+		odometer REAL, action TEXT NOT NULL, carrier TEXT, vendor TEXT, reason TEXT, latitude REAL, longitude REAL, address TEXT,
+		pay_cents INTEGER NOT NULL DEFAULT 0, expense_cents INTEGER NOT NULL DEFAULT 0, note TEXT, hlc TEXT NOT NULL,
+		deleted INTEGER NOT NULL DEFAULT 0)`); err != nil {
+		t.Fatal(err)
+	}
+	id, sid := NewID(), NewID()
+	if _, err := db.Exec(`INSERT INTO entries (id, session_id, occurred_at, action, hlc) VALUES (?, ?, '2026-10-30T09:00:00.000Z', 'pickup', 'h')`, id, sid); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	s, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.Entries(sid)
+	if err != nil || len(got) != 1 || got[0].EndedAt != nil || got[0].Source != nil {
+		t.Fatalf("old entry after migrating = %+v, %v", got, err)
+	}
+	conf := 80
+	if err := s.PutEntry(Entry{ID: id, SessionID: sid, OccurredAt: t0, Action: ActionPickup, Source: sp("scan"), ReadConfidence: &conf}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = s.Entries(sid); got[0].ReadConfidence == nil || *got[0].ReadConfidence != 80 {
+		t.Errorf("new columns do not work after migrating: %+v", got[0])
+	}
+}
+
+func TestValidateRejectsBadOptionalFields(t *testing.T) {
+	base := Entry{ID: NewID(), SessionID: NewID(), OccurredAt: t0, Action: ActionDeliver}
+	bad, early := 101, t0.Add(-time.Minute)
+	for name, mut := range map[string]func(*Entry){
+		"expense kind": func(e *Entry) { e.ExpenseKind = sp("parking") },
+		"source":       func(e *Entry) { e.Source = sp("phone") },
+		"confidence":   func(e *Entry) { e.ReadConfidence = &bad },
+		"ended before": func(e *Entry) { e.EndedAt = &early },
+	} {
+		e := base
+		mut(&e)
+		if validateEntry(e) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	ok := base
+	ok.ExpenseKind, ok.Source = sp("toll"), sp("scan")
+	if err := validateEntry(ok); err != nil {
+		t.Errorf("valid optional fields rejected: %v", err)
+	}
+}

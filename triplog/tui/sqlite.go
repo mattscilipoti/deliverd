@@ -41,6 +41,13 @@ CREATE TABLE IF NOT EXISTS entries (
 	pay_cents     INTEGER NOT NULL DEFAULT 0,
 	expense_cents INTEGER NOT NULL DEFAULT 0,
 	note          TEXT,
+	ended_at        TEXT,
+	gap_before      INTEGER,
+	expense_kind    TEXT,
+	follow_up       TEXT,
+	source          TEXT,
+	source_ref      TEXT,
+	read_confidence INTEGER,
 	hlc           TEXT NOT NULL,
 	deleted       INTEGER NOT NULL DEFAULT 0
 );
@@ -99,11 +106,17 @@ func migrate(db *sql.DB) error {
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
-	var hasReason int
-	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name = 'reason'`).Scan(&hasReason)
-	if hasReason == 0 {
-		if _, err := db.Exec(`ALTER TABLE entries ADD COLUMN reason TEXT`); err != nil {
-			return fmt.Errorf("add reason: %w", err)
+	// Columns added after the first release: each is added to a database that lacks it.
+	for _, c := range []struct{ name, typ string }{
+		{"reason", "TEXT"}, {"ended_at", "TEXT"}, {"gap_before", "INTEGER"}, {"expense_kind", "TEXT"},
+		{"follow_up", "TEXT"}, {"source", "TEXT"}, {"source_ref", "TEXT"}, {"read_confidence", "INTEGER"},
+	} {
+		var has int
+		db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name = ?`, c.name).Scan(&has)
+		if has == 0 {
+			if _, err := db.Exec(`ALTER TABLE entries ADD COLUMN ` + c.name + ` ` + c.typ); err != nil {
+				return fmt.Errorf("add %s: %w", c.name, err)
+			}
 		}
 	}
 	return nil
@@ -198,24 +211,33 @@ func (s *SQLiteStore) PutEntry(e Entry) error {
 		return err
 	}
 	return s.write(func(tx *sql.Tx, hlc string) error {
+		var gap any
+		if e.GapBefore != nil {
+			gap = *e.GapBefore
+		}
 		_, err := tx.Exec(`INSERT INTO entries (id, session_id, occurred_at, odometer, action, carrier, vendor, reason,
-				latitude, longitude, address, pay_cents, expense_cents, note, hlc, deleted)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+				latitude, longitude, address, pay_cents, expense_cents, note,
+				ended_at, gap_before, expense_kind, follow_up, source, source_ref, read_confidence, hlc, deleted)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 			ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, occurred_at = excluded.occurred_at,
 				odometer = excluded.odometer, action = excluded.action, carrier = excluded.carrier, vendor = excluded.vendor,
 				reason = excluded.reason,
 				latitude = excluded.latitude, longitude = excluded.longitude, address = excluded.address,
 				pay_cents = excluded.pay_cents, expense_cents = excluded.expense_cents, note = excluded.note,
+				ended_at = excluded.ended_at, gap_before = excluded.gap_before, expense_kind = excluded.expense_kind,
+				follow_up = excluded.follow_up, source = excluded.source, source_ref = excluded.source_ref,
+				read_confidence = excluded.read_confidence,
 				hlc = excluded.hlc, deleted = 0`,
 			e.ID, e.SessionID, fmtTime(e.OccurredAt), e.Odometer, e.Action, e.Carrier, e.Vendor, e.Reason,
-			e.Latitude, e.Longitude, e.Address, e.PayCents, e.ExpenseCents, e.Note, hlc)
+			e.Latitude, e.Longitude, e.Address, e.PayCents, e.ExpenseCents, e.Note,
+			fmtTimePtr(e.EndedAt), gap, e.ExpenseKind, e.FollowUp, e.Source, e.SourceRef, e.ReadConfidence, hlc)
 		return err
 	})
 }
 
 func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
 	rows, err := s.db.Query(`SELECT id, session_id, occurred_at, odometer, action, carrier, vendor, reason, latitude, longitude,
-			address, pay_cents, expense_cents, note
+			address, pay_cents, expense_cents, note, ended_at, gap_before, expense_kind, follow_up, source, source_ref, read_confidence
 		FROM entries WHERE session_id = ? AND deleted = 0 ORDER BY occurred_at, hlc`, sessionID)
 	if err != nil {
 		return nil, err
@@ -226,11 +248,28 @@ func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
 		var e Entry
 		var at string
 		var odo, lat, lon sql.NullFloat64
-		var carrier, vendor, reason, addr, note sql.NullString
+		var carrier, vendor, reason, addr, note, endedAt, expKind, followUp, source, sourceRef sql.NullString
+		var gap, conf sql.NullInt64
 		if err := rows.Scan(&e.ID, &e.SessionID, &at, &odo, &e.Action, &carrier, &vendor, &reason, &lat, &lon,
-			&addr, &e.PayCents, &e.ExpenseCents, &note); err != nil {
+			&addr, &e.PayCents, &e.ExpenseCents, &note, &endedAt, &gap, &expKind, &followUp, &source, &sourceRef, &conf); err != nil {
 			return nil, err
 		}
+		if endedAt.Valid {
+			t, err := parseTime(endedAt.String)
+			if err != nil {
+				return nil, err
+			}
+			e.EndedAt = &t
+		}
+		if gap.Valid {
+			b := gap.Int64 != 0
+			e.GapBefore = &b
+		}
+		if conf.Valid {
+			n := int(conf.Int64)
+			e.ReadConfidence = &n
+		}
+		e.ExpenseKind, e.FollowUp, e.Source, e.SourceRef = stringPtr(expKind), stringPtr(followUp), stringPtr(source), stringPtr(sourceRef)
 		if e.OccurredAt, err = parseTime(at); err != nil {
 			return nil, err
 		}

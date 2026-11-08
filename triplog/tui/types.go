@@ -26,6 +26,10 @@ var (
 	carriers = []string{"roadie", "doordash", "other"} // the delivery company
 	// reasons a delivery is canceled. "other" means say why in the note.
 	reasons = []string{"customer", "no-show", "unavailable", "closed", "address", "other"}
+	// expenseKinds say what an entry's expense was for.
+	expenseKinds = []string{"gas", "toll"}
+	// sources say where an entry came from; an entry logged live has none.
+	sources = []string{"scan"}
 )
 
 // Session is one stretch of work, from StartedAt to EndedAt (nil while open).
@@ -53,6 +57,16 @@ type Entry struct {
 	ExpenseCents int
 	Reason       *string // why a cancel was canceled (optional); only on a cancel
 	Note         *string
+
+	// Optional, additive fields (none changes the meaning of the rest; all are nil on an entry logged live
+	// unless noted).
+	EndedAt        *time.Time // when the entry stopped, for one that lasted (a long pickup, a break); nil: it ends at the next entry
+	GapBefore      *bool      // true: the time and miles since the previous entry are not worked time; false: confirmed worked; nil: undecided
+	ExpenseKind    *string    // what ExpenseCents was for: gas or toll
+	FollowUp       *string    // why the entry needs a later look (such as a toll to assign to a delivery), free text
+	Source         *string    // where the entry came from: "scan" for one imported from a handwritten log
+	SourceRef      *string    // which scan row, such as 20261102_log#r7
+	ReadConfidence *int       // 0-100: how sure the reading of a scanned row was
 }
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -94,6 +108,14 @@ func validateEntry(e Entry) error {
 		return errors.New("reason is only for a cancel")
 	case e.Reason != nil && !contains(reasons, *e.Reason):
 		return errors.New("reason must be one of customer, no-show, unavailable, closed, address, other")
+	case e.ExpenseKind != nil && !contains(expenseKinds, *e.ExpenseKind):
+		return errors.New("expense_kind must be one of gas, toll")
+	case e.Source != nil && !contains(sources, *e.Source):
+		return errors.New("source must be scan")
+	case e.ReadConfidence != nil && (*e.ReadConfidence < 0 || *e.ReadConfidence > 100):
+		return errors.New("read_confidence must be 0 to 100")
+	case e.EndedAt != nil && e.EndedAt.Before(e.OccurredAt):
+		return errors.New("ended_at must not be before occurred_at")
 	case e.PayCents < 0 || e.ExpenseCents < 0:
 		return errors.New("pay_cents and expense_cents must not be negative")
 	case e.Odometer != nil && *e.Odometer < 0:
