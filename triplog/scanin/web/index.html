@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scan Review</title>
+<style>
+:root { --bg:#f6f5f2; --panel:#fff; --ink:#1d1d1b; --dim:#6b6a66; --line:#dcdad4; --accent:#2457c5;
+        --doubt:#fff1c2; --doubt-line:#d9a400; --bad:#c0392b; --ok:#1f7a3d; --band:rgba(36,87,197,.22);
+        --s1:#fff8d6; --s1b:#e6c200; --s2:#ffe3c2; --s2b:#e8830c; --s3:#ffd2cc; --s3b:#c0392b;
+        --c-hi:#cdeed7; --c-hi-t:#14532d; --c-md:#fdf0b8; --c-md-t:#5c4600; --c-lo:#ffd9b0; --c-lo-t:#7a3300; --c-bad:#ffc9c4; --c-bad-t:#7f1d1d; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#171717; --panel:#222; --ink:#ecebe7; --dim:#9a9890; --line:#3a3a38;
+        --accent:#7fa6ff; --doubt:#4a3d10; --doubt-line:#d9a400; --bad:#ff7b6b; --ok:#5fcf86; --band:rgba(127,166,255,.28);
+        --s1:#3d3510; --s1b:#e6c200; --s2:#4a2f10; --s2b:#e8830c; --s3:#4d1f1a; --s3b:#ff7b6b;
+        --c-hi:#14391f; --c-hi-t:#9be7b3; --c-md:#4a3d10; --c-md-t:#f3dc7a; --c-lo:#4f2e0c; --c-lo-t:#ffbd7a; --c-bad:#5a1e19; --c-bad-t:#ffa79d; }
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,sans-serif }
+header { display:flex; gap:12px; align-items:center; padding:8px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap }
+header h1 { font-size:15px; margin:0 8px 0 0 }
+main { display:grid; grid-template-columns:minmax(300px,42%) 1fr; height:calc(100vh - 49px) }
+@media (max-width:800px) { main { grid-template-columns:1fr; height:auto } #scan { height:50vh } }
+#scan { overflow:auto; border-right:1px solid var(--line); background:#888; position:relative }
+#zoom { position:sticky; top:0; z-index:2; display:flex; gap:4px; padding:4px; background:var(--panel) }
+#wrap { position:relative; margin:0 auto }
+#wrap img { display:block; width:100%; background:#fff }
+#band { position:absolute; left:0; right:0; background:var(--band); border-top:2px solid var(--accent); border-bottom:2px solid var(--accent); pointer-events:none; display:none }
+#work { overflow:auto; padding:12px 16px 60px }
+button, select, input { font:inherit; color:var(--ink) }
+button { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:3px 10px; cursor:pointer }
+button:disabled { opacity:.45; cursor:default }
+button.primary { background:var(--accent); color:#fff; border-color:var(--accent) }
+input, select { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:3px 5px; min-width:0 }
+input.doubt, select.doubt { background:var(--doubt); border-color:var(--doubt-line) }
+input.bad { border-color:var(--bad) }
+section.box { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px }
+h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); margin:0 0 8px }
+.check { display:flex; gap:8px; align-items:flex-start; padding:5px 0; border-top:1px solid var(--line) }
+.check:first-of-type { border-top:0 }
+.check .t { flex:1; cursor:pointer }
+.check.done .t { color:var(--dim); text-decoration:line-through }
+.check input[type=text] { width:30%; min-width:100px }
+.where { color:var(--dim); font-size:12px }
+.row { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:8px; background:var(--panel) }
+.row.sel { outline:2px solid var(--accent) }
+.row .line { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; align-items:center }
+.row label { display:flex; flex-direction:column; font-size:11px; color:var(--dim) }
+.row .raw { font-size:12px; color:var(--dim); font-family:ui-monospace,monospace }
+.row .err { color:var(--bad); font-size:12px }
+.cardmain { display:flex; gap:10px }
+.cardmain .fields { flex:1; min-width:0 }
+.cardmain .side { display:flex; flex-direction:column; justify-content:space-between; align-items:stretch; gap:8px }
+.row.verified { opacity:.5 }
+.row.verified.sel, .row.verified:hover, .row.verified:focus-within { opacity:1 }
+.check.rowdone { opacity:.55 }
+.row .head { display:flex; justify-content:space-between; gap:8px; align-items:baseline }
+.badge { font-size:11px; border-radius:10px; padding:0 7px; background:var(--doubt); border:1px solid var(--doubt-line) }
+#totals { display:flex; gap:16px; flex-wrap:wrap }
+#totals b { font-variant-numeric:tabular-nums }
+.gap { background:var(--doubt); border:1px dashed var(--doubt-line); border-radius:6px; padding:3px 8px; margin-bottom:6px; font-size:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+.gap.excl { background:transparent; border-style:solid; color:var(--dim) }
+button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
+.row.sev1 { background:var(--s1); border-left:6px solid var(--s1b) }
+.row.sev2 { background:var(--s2); border-left:6px solid var(--s2b) }
+.row.sev3 { background:var(--s3); border-left:6px solid var(--s3b) }
+.conf { display:inline-block; min-width:3.2em; text-align:center; border-radius:10px; padding:0 8px; margin-right:8px; font-weight:600; font-variant-numeric:tabular-nums }
+.c-hi { background:var(--c-hi); color:var(--c-hi-t) } .c-md { background:var(--c-md); color:var(--c-md-t) }
+.c-lo { background:var(--c-lo); color:var(--c-lo-t) } .c-bad { background:var(--c-bad); color:var(--c-bad-t) } .c-na { background:var(--line); color:var(--dim) }
+.rowchecks .check { border-top:1px dashed var(--line) }
+.legend { font-size:12px; color:var(--dim); margin-bottom:8px; display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+.legend span.sw { padding:0 8px; border-radius:4px; color:var(--ink) }
+.ok { color:var(--ok) } .bad { color:var(--bad) } .dim { color:var(--dim) }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scan Review</h1>
+  <select id="pages" aria-label="Page"></select>
+  <span id="status" class="dim"></span>
+  <span id="saved" class="dim"></span>
+  <span style="flex:1"></span>
+  <button id="approve" class="primary">Mark page reviewed</button>
+</header>
+<main>
+  <div id="scan">
+    <div id="zoom"><button data-z="100">Fit</button><button data-z="150">150%</button><button data-z="200">200%</button><button data-z="300">300%</button></div>
+    <div id="wrap"><img id="img" alt="Scanned trip log page"><div id="band"></div></div>
+  </div>
+  <div id="work">
+    <section class="box" id="sessionBox"></section>
+    <section class="box"><h2>To check <span id="openCount"></span> <button id="nextOpen" style="text-transform:none">Next open ▶</button></h2>
+      <div class="legend">Entry colour = how much it needs you: <span class="sw" style="background:var(--s1)">minor</span><span class="sw" style="background:var(--s2)">check</span><span class="sw" style="background:var(--s3)">likely wrong</span> ·
+        confidence: <span class="conf c-hi">85+</span><span class="conf c-md">65+</span><span class="conf c-lo">40+</span><span class="conf c-bad">&lt;40</span></div><div id="checks"></div></section>
+    <section class="box"><h2>Totals</h2><div id="totals"></div></section>
+    <h2>Entries</h2>
+    <div id="rows"></div>
+    <button id="addRow">+ Add entry at end</button>
+  </div>
+</main>
+<script>
+"use strict";
+const ACTIONS = ["", "pickup", "deliver", "break", "gas", "home"];
+const CARRIERS = ["", "roadie", "doordash", "other"];
+let doc = null, name = null, selected = null, saveTimer = null, natH = 3510;
+
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k.startsWith("data-")) e.setAttribute(k, v); else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e[k] = v;
+  }
+  for (const k of kids) e.append(k);
+  return e;
+}
+const tmin = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ""); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
+const cents = (s) => { if (s === "" || s == null) return 0; const n = Number(s); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN; };
+const money = (c) => (c / 100).toFixed(2);
+
+// ---- load / save ----
+async function loadPages() {
+  const list = await (await fetch("/api/pages")).json();
+  const sel = $("pages"); sel.replaceChildren();
+  for (const p of list) sel.append(h("option", { value: p.name, textContent: `${p.name} (${p.status || "new"}, ${p.open} open)` }));
+  return list;
+}
+async function openPage(n) {
+  name = n; selected = null;
+  doc = await (await fetch("/api/pages/" + n)).json();
+  $("img").src = "/api/pages/" + n + "/image";
+  $("img").onload = () => { natH = $("img").naturalHeight; placeBand(); };
+  $("pages").value = n;
+  renderAll();
+}
+function changed() {
+  if (doc.status === "reviewed") doc.status = "draft";
+  refresh();
+  $("saved").textContent = "unsaved…";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 500);
+}
+async function save() {
+  const r = await fetch("/api/pages/" + name, { method: "PUT", body: JSON.stringify(doc, (k, v) => (k[0] === "_" ? undefined : v)) });
+  $("saved").textContent = r.ok ? "saved" : "SAVE FAILED: " + await r.text();
+  loadPages().then(() => ($("pages").value = name));
+}
+
+// ---- validation and totals ----
+function validate() {
+  const errs = {}, page = [];
+  const add = (id, m) => (errs[id] ||= []).push(m);
+  const s = doc.session || {};
+  const sMin = tmin(s.started_at), eMin = tmin(s.ended_at);
+  if (sMin == null) page.push("session start time missing or not HH:MM");
+  if (s.ended_at && eMin == null) page.push("session end time is not HH:MM");
+  let lastT = sMin, lastO = s.start_odometer ?? null;
+  for (const r of doc.rows) {
+    const id = r.id;
+    if (!r.action && !(r.flags || []).includes("session_start")) add(id, "no action");
+    if (r.action && !ACTIONS.includes(r.action)) add(id, "unknown action");
+    if (r.carrier && !CARRIERS.includes(r.carrier)) add(id, "unknown carrier");
+    if (r.time == null) add(id, "no time");
+    else {
+      const t = tmin(r.time);
+      if (t == null) add(id, "time is not HH:MM");
+      else {
+        if (lastT != null && t < lastT) add(id, `time ${r.time} is before the row above`);
+        if (sMin != null && t < sMin) add(id, "before session start");
+        if (eMin != null && t > eMin) add(id, "after session end");
+        lastT = t;
+        if (r.ended_at) { const e = tmin(r.ended_at); if (e == null) add(id, "ended_at is not HH:MM"); else if (e < t) add(id, "ended_at is before time"); }
+      }
+    }
+    if (r.odometer == null) add(id, "no odometer");
+    else {
+      if (lastO != null && r.odometer < lastO) add(id, `odometer ${r.odometer} is below the row above (${lastO})`);
+      lastO = r.odometer;
+    }
+    if (r._bad && Object.values(r._bad).some(Boolean)) add(id, "pay/expense must be a number >= 0");
+  }
+  return { errs, page };
+}
+// A gap is a stretch between consecutive entries that is not worked time, like a refuel: kept on record,
+// left out of time and miles. Candidates are intervals of GAP_MIN or more (measured from the earlier
+// entry's ended_at when it has one); the reviewer answers each. row.gap_before: true = not contiguous
+// (excluded), false = confirmed contiguous, unset = unanswered. A break with no ended_at runs to the
+// next entry, so it is never a candidate by itself.
+const GAP_MIN = 90;
+const hm = (m) => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
+function gaps() {
+  const out = [], s = doc.session || {};
+  let prev = null, lastOdo = s.start_odometer ?? null;
+  for (const r of doc.rows) {
+    const t = tmin(r.time);
+    if (prev && t != null) {
+      const from = tmin(prev.ended_at) ?? tmin(prev.time);
+      const openBreak = prev.action === "break" && !prev.ended_at;
+      if (from != null && t > from && ((!openBreak && t - from >= GAP_MIN) || r.gap_before === true))
+        out.push({ row: r, prev, mins: t - from, miles: r.odometer != null && lastOdo != null ? Math.max(0, r.odometer - lastOdo) : 0 });
+    }
+    if (t != null) prev = r;
+    if (r.odometer != null) lastOdo = r.odometer;
+  }
+  return out;
+}
+function gapButtons(g) {
+  const set = (v) => () => { g.row.gap_before = v; changed(); };
+  return h("span", {}, h("button", { class: g.row.gap_before === false ? "on" : "", textContent: "contiguous (worked)", onclick: set(false) }), " ",
+    h("button", { class: g.row.gap_before === true ? "on" : "", textContent: "not contiguous (exclude)", onclick: set(true) }));
+}
+function totals() {
+  let gross = 0, exp = 0, deliveries = 0, lo = null, hi = null;
+  const s = doc.session || {};
+  const odos = doc.rows.map((r) => r.odometer).concat([s.start_odometer, s.end_odometer]).filter((x) => x != null);
+  if (odos.length) { lo = Math.min(...odos); hi = Math.max(...odos); }
+  for (const r of doc.rows) { gross += r.pay_cents || 0; exp += r.expense_cents || 0; if (r.action === "deliver") deliveries++; }
+  const a = tmin(s.started_at), b = tmin(s.ended_at);
+  const ex = gaps().filter((g) => g.row.gap_before === true);
+  const exMin = ex.reduce((n, g) => n + g.mins, 0), exMiles = ex.reduce((n, g) => n + g.miles, 0);
+  const hours = a != null && b != null && b > a ? (b - a - exMin) / 60 : null;
+  const miles = lo != null ? hi - lo - exMiles : null;
+  return { gross, exp, deliveries, miles, hours, net: gross - exp, exMin, exMiles };
+}
+
+// ---- rendering ----
+function renderAll() {
+  $("status").textContent = doc.status || "draft";
+  renderSession(); renderRows(); refresh();
+  if (doc.transcriber) $("saved").textContent = "draft by " + doc.transcriber;
+}
+function field(label, input) { return h("label", {}, label, input); }
+function renderSession() {
+  const s = (doc.session ||= {}), b = $("sessionBox"); b.replaceChildren(h("h2", { textContent: "Session — " + (doc.date || "?") }));
+  const mk = (key, label, num) => field(label, h("input", { value: s[key] ?? "", size: 8, oninput(e) {
+    const v = e.target.value.trim(); s[key] = v === "" ? null : (num ? Number(v) : v); changed(); } }));
+  b.append(h("div", { class: "line", style: "display:flex;gap:8px;flex-wrap:wrap" },
+    field("date", h("input", { value: doc.date || "", size: 10, oninput(e) { doc.date = e.target.value.trim(); changed(); } })),
+    mk("started_at", "start time"), mk("start_odometer", "start odometer", true), mk("ended_at", "end time"), mk("end_odometer", "end odometer", true)));
+  if (doc.header_note) b.append(h("div", { class: "where", textContent: "Page layout: " + doc.header_note }));
+}
+function renderRows() {
+  const box = $("rows"); box.replaceChildren();
+  for (const r of doc.rows) {
+    const inp = (key, label, size, opts = {}) => field(label, h("input", { value: r[key] ?? "", size, "data-f": key, ...opts, oninput(e) {
+      const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); r.verified = false; changed(); } }));
+    const sel = (key, label, list) => field(label, h("select", { "data-f": key, onchange(e) { r[key] = e.target.value || null; r.verified = false; changed(); } },
+      ...list.map((o) => h("option", { value: o, textContent: o || "—", selected: (r[key] || "") === o }))));
+    const money_ = (key, field_, label) => field(label, h("input", { value: r[key] ? money(r[key]) : "", size: 7, "data-f": field_, oninput(e) {
+      const c = cents(e.target.value); r._bad = r._bad || {}; r._bad[key] = Number.isNaN(c); if (!Number.isNaN(c)) r[key] = c; e.target.classList.toggle("bad", Number.isNaN(c)); r.verified = false; changed(); } }));
+    const raw = r.raw ? Object.entries(r.raw).map(([k, v]) => `${k}: ${v}`).join("  ·  ") : "";
+    const card = h("div", { class: "row", id: "row-" + r.id,
+      onclick(e) { if (!e.target.closest("input,select,button,label")) select(r.id, false); },
+      onfocusin(e) { if (e.target.dataset.f) select(r.id, false); } },
+      h("div", { id: "gap-" + r.id }),
+      h("div", { class: "cardmain" },
+        h("div", { class: "fields" },
+          h("div", { class: "head" }, h("span", {}, h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "raw", textContent: "scan → " + raw }))),
+          h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS)),
+          h("div", { class: "line" }, inp("vendor", "vendor", 14), money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), inp("note", "note", 28)),
+          h("div", { class: "err", id: "err-" + r.id })),
+        h("div", { class: "side" },
+          h("button", { textContent: "delete", onclick(e) { e.stopPropagation(); delRow(r.id); } }),
+          h("button", { id: "ver-" + r.id }))),
+      h("div", { class: "rowchecks", id: "chk-" + r.id }));
+    box.append(card);
+  }
+}
+function refresh() {
+  const { errs, page } = validate();
+  const open = doc.checks.filter((c) => !c.resolved);
+  const allGaps = gaps(), newGaps = allGaps.filter((g) => g.row.gap_before !== true && g.row.gap_before !== false);
+  // checklist
+  const box = $("checks"); box.replaceChildren();
+  for (const g of newGaps) {
+    box.append(h("div", { class: "check" }, h("span", { textContent: "⏱" }),
+      h("div", { class: "t", onclick() { select(g.row.id, true); } },
+        h("div", { textContent: `Gap of ${hm(g.mins)} and ${g.miles} mi: worked time, or a gap to exclude?` }),
+        h("div", { class: "where", textContent: `${g.prev.ended_at || g.prev.time} → ${g.row.time}, before row ${doc.rows.indexOf(g.row) + 1} · ${rowSummary(g.row.id)}` })),
+      gapButtons(g)));
+  }
+  const KIND_FIELDS = { x: ["action"], cancel: ["action"], toll: ["expense"], time_missing: ["time"], odometer_missing: ["odometer"], expense_missing: ["expense"], delayed_pickup: ["vendor", "note"] };
+  const fieldsOf = (c) => c.fields && c.fields.length ? c.fields : KIND_FIELDS[c.kind] || [];
+  const label = (c) => c.row ? `row ${doc.rows.findIndex((r) => r.id === c.row) + 1} · ${rowSummary(c.row)}` : "page";
+  const item = (c, withLabel) => h("div", { class: "check" + (c.resolved ? " done" : "") + (doc.rows.find((x) => x.id === c.row)?.verified ? " rowdone" : "") },
+    h("input", { type: "checkbox", checked: c.resolved, onchange(e) { c.resolved = e.target.checked; changed(); } }),
+    h("div", { class: "t", onclick() { if (c.row) select(c.row, withLabel); } }, h("div", { textContent: c.text }), withLabel ? h("div", { class: "where", textContent: label(c) }) : ""),
+    h("input", { type: "text", placeholder: "note (optional)", value: c.answer || "", onchange(e) { c.answer = e.target.value; changed(); } }));
+  for (const c of doc.checks) box.append(item(c, true));
+  const nOpen = open.length + newGaps.length;
+  $("openCount").textContent = `(${nOpen} open of ${doc.checks.length + newGaps.length})`;
+  // doubt highlighting
+  const doubtFields = {};
+  for (const c of open) if (c.row) for (const f of fieldsOf(c)) (doubtFields[c.row] ||= new Set()).add(f);
+  let nUnver = 0; // rows with a decision that are not yet verified
+  for (const r of doc.rows) {
+    const card = $("row-" + r.id); if (!card) continue;
+    for (const el of card.querySelectorAll("[data-f]")) {
+      el.classList.toggle("doubt", !!doubtFields[r.id]?.has(el.dataset.f));
+    }
+    const g = allGaps.find((x) => x.row === r), strip = $("gap-" + r.id);
+    strip.replaceChildren(); strip.className = g ? "gap" + (r.gap_before === true ? " excl" : "") : "";
+    if (g) strip.append(`⏱ ${hm(g.mins)}, ${g.miles} mi since ${g.prev.ended_at || g.prev.time}`, gapButtons(g));
+    $("err-" + r.id).textContent = (errs[r.id] || []).join("; ");
+    card.classList.toggle("sel", r.id === selected);
+    // severity tint: only while something on the row is open or wrong; the confidence badge always shows
+    const nOpenRow = open.filter((c) => c.row === r.id).length + newGaps.filter((g) => g.row === r).length;
+    const nErrRow = (errs[r.id] || []).length, cf = r.confidence;
+    let sev = 0;
+    if (nOpenRow || nErrRow) sev = nErrRow || (cf != null && cf < 50) ? 3 : cf == null || cf < 75 ? 2 : 1;
+    card.classList.remove("sev1", "sev2", "sev3"); if (sev) card.classList.add("sev" + sev);
+    const badge = $("conf-" + r.id);
+    badge.textContent = cf == null ? "—" : cf;
+    badge.title = "confidence in this row's reading (0-100)";
+    badge.className = "conf " + (cf == null ? "c-na" : cf >= 85 ? "c-hi" : cf >= 65 ? "c-md" : cf >= 40 ? "c-lo" : "c-bad");
+    // verify: optional for rows with nothing to decide, required for rows with a check or gap. Only
+    // possible when nothing on the row is open or wrong; losing that (an unticked check) unverifies.
+    const hasDecision = doc.checks.some((c) => c.row === r.id) || allGaps.some((g) => g.row === r);
+    const canVerify = !nOpenRow && !nErrRow;
+    if (r.verified && !canVerify) r.verified = false;
+    if (hasDecision && !r.verified) nUnver++;
+    card.classList.toggle("verified", !!r.verified);
+    const vb = $("ver-" + r.id);
+    vb.textContent = r.verified ? "✓ Verified" : hasDecision ? "Verify (required)" : "Verify";
+    vb.className = r.verified ? "on" : "";
+    vb.disabled = !r.verified && !canVerify;
+    vb.title = r.verified ? "Click to reopen this row" : canVerify ? "Mark this row as checked" : "Resolve its open items and errors first";
+    vb.onclick = (e) => { e.stopPropagation(); r.verified = !r.verified; changed(); };
+    const rc = $("chk-" + r.id); rc.replaceChildren();
+    for (const c of doc.checks) if (c.row === r.id) rc.append(item(c, false));
+  }
+  // totals
+  const t = totals(), T = $("totals"); T.replaceChildren();
+  const stat = (k, v) => T.append(h("span", {}, k + " ", h("b", { textContent: v })));
+  stat("deliveries", t.deliveries); stat("gross $", money(t.gross)); stat("expenses $", money(t.exp)); stat("net $", money(t.net));
+  if (t.exMin) stat("gaps excluded", `${hm(t.exMin)}, ${t.exMiles} mi`);
+  stat("miles", t.miles ?? "?"); stat("hours", t.hours != null ? t.hours.toFixed(2) : "?");
+  stat("$/hr", t.hours ? (t.net / 100 / t.hours).toFixed(2) : "none"); stat("$/mi", t.miles ? (t.net / 100 / t.miles).toFixed(2) : "none");
+  if (page.length) T.append(h("div", { class: "bad", textContent: page.join("; ") }));
+  const nErr = Object.values(errs).flat().length + page.length;
+  const ready = nOpen === 0 && nErr === 0 && nUnver === 0;
+  $("approve").textContent = doc.status === "reviewed" ? "Reviewed ✓ (edit to reopen)" : ready ? "Mark page reviewed" : `${nOpen} open, ${nUnver} to verify, ${nErr} errors`;
+  $("approve").disabled = doc.status === "reviewed" || !ready;
+  $("status").textContent = doc.status || "draft";
+}
+function rowSummary(id) {
+  const r = doc.rows.find((x) => x.id === id); if (!r) return "(deleted)";
+  return [r.time, r.odometer, r.action, r.vendor].filter((x) => x != null && x !== "").join(" ");
+}
+function placeBand(scroll) {
+  const band = $("band"), r = doc.rows.find((x) => x.id === selected);
+  if (!r || !r.y) { band.style.display = "none"; return; }
+  const half = 70;
+  band.style.display = "block";
+  band.style.top = ((r.y - half) / natH * 100) + "%";
+  band.style.height = (2 * half / natH * 100) + "%";
+  if (scroll) { const wrap = $("wrap"), pane = $("scan"); pane.scrollTop = wrap.offsetTop + band.offsetTop - pane.clientHeight / 3; }
+}
+function select(id, scrollWork) {
+  if (selected === id && !scrollWork) return;
+  selected = id; placeBand(true); refresh();
+  if (scrollWork) $("row-" + id)?.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+function delRow(id) {
+  const r = doc.rows.find((x) => x.id === id);
+  if (!confirm("Delete this entry? (" + rowSummary(id) + ")")) return;
+  doc.rows = doc.rows.filter((x) => x.id !== id);
+  doc.checks = doc.checks.filter((c) => c.row !== id);
+  renderRows(); changed();
+}
+$("addRow").onclick = () => {
+  const n = Math.max(0, ...doc.rows.map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
+  doc.rows.push({ id: "r" + n, time: null, odometer: null, action: null });
+  renderRows(); changed();
+};
+$("nextOpen").onclick = () => {
+  const { errs } = validate();
+  const open = doc.checks.filter((c) => !c.resolved), newGaps = gaps().filter((g) => g.row.gap_before !== true && g.row.gap_before !== false);
+  const ag = gaps();
+  const decides = (x) => doc.checks.some((c) => c.row === x.id) || ag.some((g) => g.row === x);
+  const r = doc.rows.find((x) => open.some((c) => c.row === x.id) || newGaps.some((g) => g.row === x) || (errs[x.id] || []).length || (decides(x) && !x.verified));
+  if (r) select(r.id, true); else $("checks").scrollIntoView({ behavior: "smooth" });
+};
+$("approve").onclick = () => { doc.status = "reviewed"; refresh(); save(); };
+$("pages").onchange = (e) => openPage(e.target.value);
+for (const b of document.querySelectorAll("#zoom button")) b.onclick = () => { $("wrap").style.width = b.dataset.z + "%"; };
+
+(async () => {
+  await fetch("/api/rescan", { method: "POST" }); // pick up any scan added since the server started
+  const list = await loadPages();
+  if (list.length) await openPage(list[0].name); else $("work").textContent = "No pages. Run: scanin ingest <file.pdf>";
+})();
+</script>
+</body>
+</html>
