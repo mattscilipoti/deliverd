@@ -6,12 +6,12 @@
 <title>Scan Review</title>
 <style>
 :root { --bg:#f6f5f2; --panel:#fff; --ink:#1d1d1b; --dim:#6b6a66; --line:#dcdad4; --accent:#2457c5;
-        --doubt:#fff1c2; --doubt-line:#d9a400; --bad:#c0392b; --ok:#1f7a3d; --band:rgba(36,87,197,.22);
+        --doubt:#fff1c2; --doubt-line:#d9a400; --bad:#c0392b; --ok:#1f7a3d; --band:rgba(36,87,197,.22); --warn:#a85d00;
         --s1:#fff8d6; --s1b:#e6c200; --s2:#ffe3c2; --s2b:#e8830c; --s3:#ffd2cc; --s3b:#c0392b;
         --c-hi:#cdeed7; --c-hi-t:#14532d; --c-md:#fdf0b8; --c-md-t:#5c4600; --c-lo:#ffd9b0; --c-lo-t:#7a3300; --c-bad:#ffc9c4; --c-bad-t:#7f1d1d; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { --bg:#171717; --panel:#222; --ink:#ecebe7; --dim:#9a9890; --line:#3a3a38;
-        --accent:#7fa6ff; --doubt:#4a3d10; --doubt-line:#d9a400; --bad:#ff7b6b; --ok:#5fcf86; --band:rgba(127,166,255,.28);
+        --accent:#7fa6ff; --doubt:#4a3d10; --doubt-line:#d9a400; --bad:#ff7b6b; --ok:#5fcf86; --band:rgba(127,166,255,.28); --warn:#ffb25c;
         --s1:#3d3510; --s1b:#e6c200; --s2:#4a2f10; --s2b:#e8830c; --s3:#4d1f1a; --s3b:#ff7b6b;
         --c-hi:#14391f; --c-hi-t:#9be7b3; --c-md:#4a3d10; --c-md-t:#f3dc7a; --c-lo:#4f2e0c; --c-lo-t:#ffbd7a; --c-bad:#5a1e19; --c-bad-t:#ffa79d; }
 }
@@ -59,6 +59,7 @@ button:disabled { cursor:not-allowed }
 .cardmain .side { display:flex; flex-direction:column; justify-content:space-between; align-items:stretch; gap:8px }
 .row.verified { opacity:.5 }
 .row.verified.sel, .row.verified:hover, .row.verified:focus-within { opacity:1 }
+.row .warn { color:var(--warn); font-size:12px }
 .rownum { font-weight:700; margin-right:8px; font-variant-numeric:tabular-nums }
 #marks { position:absolute; inset:0; pointer-events:none }
 .mark { position:absolute; right:6px; transform:translateY(-50%); min-width:28px; height:28px; line-height:28px; text-align:center; border-radius:14px;
@@ -175,8 +176,9 @@ function moveToll(r) {
   renderRows(); changed();
 }
 function validate() {
-  const errs = {}, page = [];
+  const errs = {}, warns = {}, page = [];
   const add = (id, m) => (errs[id] ||= []).push(m);
+  const warn = (id, m) => (warns[id] ||= []).push(m);
   const s = doc.session || {};
   const sMin = tmin(s.started_at), eMin = tmin(s.ended_at);
   if (sMin == null) page.push("session start time missing or not HH:MM");
@@ -191,6 +193,10 @@ function validate() {
       add(id, to ? "toll on a pickup: move it to its delivery (row " + (doc.rows.indexOf(to) + 1) + ") or set follow up" : "toll on a pickup with no single delivery: set follow up so it can be assigned later");
     }
     if (r.carrier && !CARRIERS.includes(r.carrier)) add(id, "unknown carrier");
+    // Carrier rule: a pickup must have one. A delivery should (it links the delivery to its pickup), but
+    // that is only flagged until imports and reports show whether to require it.
+    if (r.action === "pickup" && !r.carrier) add(id, "a pickup needs a carrier");
+    if (r.action === "deliver" && !r.carrier) warn(id, "no carrier: it helps link this delivery to its pickup");
     if (r.time == null) add(id, "no time");
     else {
       const t = tmin(r.time);
@@ -210,7 +216,7 @@ function validate() {
     }
     if (r._bad && Object.values(r._bad).some(Boolean)) add(id, "pay/expense must be a number >= 0");
   }
-  return { errs, page };
+  return { errs, warns, page };
 }
 // A gap is a stretch between consecutive entries that is not worked time, like a refuel: kept on record,
 // left out of time and miles. Candidates are intervals of GAP_MIN or more (measured from the earlier
@@ -291,7 +297,8 @@ function renderRows() {
           h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS)),
           h("div", { class: "line" }, inp("vendor", "vendor", 14), money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), inp("note", "note", 28)),
           h("div", { class: "line" }, inp("follow_up", "follow up (decide later in triplog)", 40), h("span", { id: "toll-" + r.id })),
-          h("div", { class: "err", id: "err-" + r.id })),
+          h("div", { class: "err", id: "err-" + r.id }),
+          h("div", { class: "warn", id: "warn-" + r.id })),
         h("div", { class: "side" },
           h("button", { textContent: "delete", onclick(e) { e.stopPropagation(); delRow(r.id); } }),
           h("button", { id: "ver-" + r.id }))),
@@ -311,7 +318,7 @@ function placeMarks() {
   if (typeof refresh === "function" && doc.checks) refresh();
 }
 function refresh() {
-  const { errs, page } = validate();
+  const { errs, warns, page } = validate();
   const open = doc.checks.filter((c) => !c.resolved);
   const allGaps = gaps(), newGaps = allGaps.filter((g) => g.row.gap_before !== true && g.row.gap_before !== false);
   // Decide list: numbered, informational. Clicking anywhere jumps to the entry; an item is crossed out
@@ -357,6 +364,7 @@ function refresh() {
     strip.replaceChildren(); strip.className = g ? "gap" + (r.gap_before === true ? " excl" : "") : "";
     if (g) strip.append(`⏱ ${gnum.get(r.id)} · ${hm(g.mins)}, ${g.miles} mi since ${g.prev.ended_at || g.prev.time}`, gapButtons(g));
     $("err-" + r.id).textContent = (errs[r.id] || []).join("; ");
+    $("warn-" + r.id).textContent = (warns[r.id] || []).map((w) => "⚠ " + w).join("; ");
     card.classList.toggle("sel", r.id === selected);
     const mk = $("mark-" + r.id); if (mk) { mk.classList.toggle("sel", r.id === selected); mk.classList.toggle("verified", !!r.verified); }
     // severity tint: only while something on the row is open or wrong; the confidence badge always shows
@@ -395,6 +403,7 @@ function refresh() {
   const t = totals(), T = $("totals"); T.replaceChildren();
   const stat = (k, v) => T.append(h("span", {}, k + " ", h("b", { textContent: v })));
   stat("deliveries", t.deliveries); stat("gross $", money(t.gross)); stat("expenses $", money(t.exp)); stat("net $", money(t.net));
+  const noCarrier = Object.keys(warns).length; if (noCarrier) stat("deliveries without carrier", noCarrier);
   const fu = doc.rows.filter((r) => r.follow_up).length; if (fu) stat("follow-ups", fu);
   if (t.exMin) stat("gaps excluded", `${hm(t.exMin)}, ${t.exMiles} mi`);
   stat("miles", t.miles ?? "?"); stat("hours", t.hours != null ? t.hours.toFixed(2) : "?");

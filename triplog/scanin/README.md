@@ -69,3 +69,9 @@ Otherwise (stacked pickups, several deliveries) the toll stays on the pickup and
 with neither is a validation error. `follow_up` is free text meaning "decide later": triplog's reports
 and review will list those entries so the toll can be assigned to a delivery and a receipt attached.
 scanin only records the toll and the flag; it does not do that processing.
+
+## Carrier
+
+A pickup must have a carrier (validation error, blocks verifying). A delivery should have one, because
+it links the delivery to its pickup, but for now that is only a warning (shown on the entry and counted
+in the totals). Revisit once imports and reports show whether to require it.
