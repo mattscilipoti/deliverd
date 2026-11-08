@@ -10,21 +10,25 @@ import (
 
 // formValues are the entry form's fields as typed.
 type formValues struct {
-	Action, Vendor, Odometer, Pay, Expense, Note string
+	Action, Carrier, Vendor, Odometer, Pay, Expense, Note string
 }
 
-// buildEntry parses the form into an Entry. Pay counts only on a deliver and expense only on gas,
-// as on the phone.
-func buildEntry(id, sessionID string, now time.Time, v formValues) (Entry, error) {
-	e := Entry{ID: id, SessionID: sessionID, OccurredAt: now, Action: v.Action}
+// buildEntry parses the form into an Entry at time at. Pay is kept on a pickup or a deliver (the
+// driver often knows it at pickup) and expense only on gas. The summary adds up pay on every entry,
+// so enter a delivery's pay once.
+func buildEntry(id, sessionID string, at time.Time, v formValues) (Entry, error) {
+	e := Entry{ID: id, SessionID: sessionID, OccurredAt: at, Action: v.Action}
 	var err error
 	if e.Odometer, err = parseOdometer(v.Odometer); err != nil {
 		return Entry{}, err
 	}
-	if v.Vendor != "" {
-		e.Vendor = &v.Vendor
+	if v.Carrier != "" {
+		e.Carrier = &v.Carrier
 	}
-	if v.Action == ActionDeliver {
+	if vendor := strings.TrimSpace(v.Vendor); vendor != "" {
+		e.Vendor = &vendor
+	}
+	if v.Action == ActionDeliver || v.Action == ActionPickup {
 		if e.PayCents, err = parseMoney(v.Pay); err != nil {
 			return Entry{}, err
 		}

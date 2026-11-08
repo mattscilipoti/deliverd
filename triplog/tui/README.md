@@ -14,17 +14,26 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 - Session: `n` next entry (deliver after a pickup, else pickup), `p` `d` `b` `g` `h` open the form
   for pickup, deliver, break, gas, home. `e` ends the session. `x` deletes the selected entry (asks
   first). `↑↓` select, `q` quit.
-- Entry form: `tab`/`↑↓` move between fields, `←/→` change a choice (or press `p d b g h` on the
-  Action field), `enter` saves, `esc` cancels. Pay shows on a deliver, expense on gas. Odometer and
-  vendor are prefilled from the last entry.
+- Entry form: opens on Action. `tab`/`↓` and `↑` move between fields; `↑` from Action reaches Time.
+  - Time: defaults to now. Type another (`3:45 PM`, `15:45`, `6/2 9:05 AM`, `2026-11-02 09:05`) to
+    backdate; it must be inside the session and not in the future. A bare time means the latest such
+    moment not in the future.
+  - Action: `←/→`, or press `p d b g h`.
+  - Carrier: the delivery company (`roadie`, `doordash`, `other`, or none), `←/→`. Prefilled from the last entry.
+  - Vendor: the store or place, free text. Grayed suggestions come from vendors you used before, most
+    used first; `tab` takes one, and with none showing it moves on.
+  - Odometer (prefilled), Pay (on pickup and deliver, in case you know it at pickup; enter a
+    delivery's pay once, because the totals add up every entry), Expense (gas), Note.
+  - `enter` saves, `esc` cancels.
 - Logging `home` offers to end the session.
 
 ## Data model
 
 Matches `triplog/api/types.go` (the contract shared with `mobile/`). Session: id, started_at,
 ended_at, start/end odometer. Entry: id, session_id, occurred_at, odometer, action (`pickup`,
-`deliver`, `break`, `gas`, `home`), vendor (`roadie`, `doordash`, `other` or none), lat/lon, address,
-pay_cents, expense_cents, note. Times are UTC in the database and local on screen.
+`deliver`, `break`, `gas`, `home`), carrier (`roadie`, `doordash`, `other` or none), vendor (free text), lat/lon, address,
+pay_cents, expense_cents, note. Times are UTC in the database and local on screen. `carrier` is
+called `vendor` in `api/` and `mobile/`, and they have no store field yet; reconcile when sync is built.
 
 ## Rate math
 

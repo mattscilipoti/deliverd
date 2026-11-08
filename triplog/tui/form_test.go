@@ -15,11 +15,12 @@ func TestBuildEntry(t *testing.T) {
 	}{
 		{"deliver takes pay", formValues{Action: ActionDeliver, Pay: "12.50", Expense: "9"}, true, 1250, 0},
 		{"gas takes expense", formValues{Action: ActionGas, Pay: "5", Expense: "20"}, true, 0, 2000},
-		{"pickup ignores money", formValues{Action: ActionPickup, Pay: "5", Expense: "5"}, true, 0, 0},
+		{"pickup keeps pay", formValues{Action: ActionPickup, Pay: "5", Expense: "5"}, true, 500, 0},
+		{"break ignores money", formValues{Action: ActionBreak, Pay: "5", Expense: "5"}, true, 0, 0},
 		{"bad pay", formValues{Action: ActionDeliver, Pay: "x"}, false, 0, 0},
 		{"bad odometer", formValues{Action: ActionPickup, Odometer: "-4"}, false, 0, 0},
 		{"bad action", formValues{Action: "nap"}, false, 0, 0},
-		{"bad vendor", formValues{Action: ActionPickup, Vendor: "uber"}, false, 0, 0},
+		{"bad carrier", formValues{Action: ActionPickup, Carrier: "uber"}, false, 0, 0},
 	}
 	for _, tt := range tests {
 		e, err := buildEntry(NewID(), sid, t0, tt.v)
@@ -34,15 +35,15 @@ func TestBuildEntry(t *testing.T) {
 }
 
 func TestBuildEntryOptionalFields(t *testing.T) {
-	e, err := buildEntry(NewID(), NewID(), t0, formValues{Action: ActionPickup, Vendor: "roadie", Odometer: "1,000.5", Note: "  back door "})
+	e, err := buildEntry(NewID(), NewID(), t0, formValues{Action: ActionPickup, Carrier: "roadie", Vendor: " Chipotle ", Odometer: "1,000.5", Note: "  back door "})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *e.Vendor != "roadie" || *e.Odometer != 1000.5 || *e.Note != "back door" {
+	if *e.Carrier != "roadie" || *e.Vendor != "Chipotle" || *e.Odometer != 1000.5 || *e.Note != "back door" {
 		t.Errorf("%+v", e)
 	}
 	e, _ = buildEntry(NewID(), NewID(), t0, formValues{Action: ActionPickup})
-	if e.Vendor != nil || e.Odometer != nil || e.Note != nil {
+	if e.Carrier != nil || e.Vendor != nil || e.Odometer != nil || e.Note != nil {
 		t.Errorf("empty fields should be nil: %+v", e)
 	}
 }

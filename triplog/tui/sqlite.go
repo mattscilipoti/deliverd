@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS entries (
 	occurred_at   TEXT NOT NULL,
 	odometer      REAL,
 	action        TEXT NOT NULL,
+	carrier       TEXT,
 	vendor        TEXT,
 	latitude      REAL,
 	longitude     REAL,
@@ -63,9 +64,9 @@ func OpenSQLite(path string) (*SQLiteStore, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // one writer; keeps a single connection's pragmas in force
-	if _, err := db.Exec(schema); err != nil {
+	if err := migrate(db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("create schema: %w", err)
+		return nil, err
 	}
 	node, err := metaValue(db, "node_id", NewID)
 	if err != nil {
@@ -78,6 +79,26 @@ func OpenSQLite(path string) (*SQLiteStore, error) {
 		return nil, err
 	}
 	return &SQLiteStore{db: db, clock: NewClock(node, last), now: time.Now}, nil
+}
+
+// migrate creates the tables, first renaming the old entries.vendor column (which held the
+// delivery company) to carrier, so the new vendor column can hold the store.
+func migrate(db *sql.DB) error {
+	var oldVendor, hasCarrier int
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name = 'vendor'`).Scan(&oldVendor)
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name = 'carrier'`).Scan(&hasCarrier)
+	if oldVendor > 0 && hasCarrier == 0 {
+		if _, err := db.Exec(`ALTER TABLE entries RENAME COLUMN vendor TO carrier`); err != nil {
+			return fmt.Errorf("rename vendor to carrier: %w", err)
+		}
+		if _, err := db.Exec(`ALTER TABLE entries ADD COLUMN vendor TEXT`); err != nil {
+			return fmt.Errorf("add vendor: %w", err)
+		}
+	}
+	if _, err := db.Exec(schema); err != nil {
+		return fmt.Errorf("create schema: %w", err)
+	}
+	return nil
 }
 
 // metaValue reads a meta key, storing and returning def() when it is missing.
@@ -169,22 +190,22 @@ func (s *SQLiteStore) PutEntry(e Entry) error {
 		return err
 	}
 	return s.write(func(tx *sql.Tx, hlc string) error {
-		_, err := tx.Exec(`INSERT INTO entries (id, session_id, occurred_at, odometer, action, vendor,
+		_, err := tx.Exec(`INSERT INTO entries (id, session_id, occurred_at, odometer, action, carrier, vendor,
 				latitude, longitude, address, pay_cents, expense_cents, note, hlc, deleted)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 			ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, occurred_at = excluded.occurred_at,
-				odometer = excluded.odometer, action = excluded.action, vendor = excluded.vendor,
+				odometer = excluded.odometer, action = excluded.action, carrier = excluded.carrier, vendor = excluded.vendor,
 				latitude = excluded.latitude, longitude = excluded.longitude, address = excluded.address,
 				pay_cents = excluded.pay_cents, expense_cents = excluded.expense_cents, note = excluded.note,
 				hlc = excluded.hlc, deleted = 0`,
-			e.ID, e.SessionID, fmtTime(e.OccurredAt), e.Odometer, e.Action, e.Vendor,
+			e.ID, e.SessionID, fmtTime(e.OccurredAt), e.Odometer, e.Action, e.Carrier, e.Vendor,
 			e.Latitude, e.Longitude, e.Address, e.PayCents, e.ExpenseCents, e.Note, hlc)
 		return err
 	})
 }
 
 func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
-	rows, err := s.db.Query(`SELECT id, session_id, occurred_at, odometer, action, vendor, latitude, longitude,
+	rows, err := s.db.Query(`SELECT id, session_id, occurred_at, odometer, action, carrier, vendor, latitude, longitude,
 			address, pay_cents, expense_cents, note
 		FROM entries WHERE session_id = ? AND deleted = 0 ORDER BY occurred_at, hlc`, sessionID)
 	if err != nil {
@@ -196,8 +217,8 @@ func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
 		var e Entry
 		var at string
 		var odo, lat, lon sql.NullFloat64
-		var vendor, addr, note sql.NullString
-		if err := rows.Scan(&e.ID, &e.SessionID, &at, &odo, &e.Action, &vendor, &lat, &lon,
+		var carrier, vendor, addr, note sql.NullString
+		if err := rows.Scan(&e.ID, &e.SessionID, &at, &odo, &e.Action, &carrier, &vendor, &lat, &lon,
 			&addr, &e.PayCents, &e.ExpenseCents, &note); err != nil {
 			return nil, err
 		}
@@ -205,7 +226,8 @@ func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
 			return nil, err
 		}
 		e.Odometer, e.Latitude, e.Longitude = floatPtr(odo), floatPtr(lat), floatPtr(lon)
-		e.Vendor, e.Address, e.Note = stringPtr(vendor), stringPtr(addr), stringPtr(note)
+		e.Carrier, e.Vendor = stringPtr(carrier), stringPtr(vendor)
+		e.Address, e.Note = stringPtr(addr), stringPtr(note)
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -231,14 +253,31 @@ func (s *SQLiteStore) LastReading() (*float64, error) {
 	return floatPtr(v), err
 }
 
-func (s *SQLiteStore) LastVendor() (*string, error) {
+func (s *SQLiteStore) LastCarrier() (*string, error) {
 	var v sql.NullString
-	err := s.db.QueryRow(`SELECT vendor FROM entries WHERE deleted = 0 AND vendor IS NOT NULL
+	err := s.db.QueryRow(`SELECT carrier FROM entries WHERE deleted = 0 AND carrier IS NOT NULL
 		ORDER BY occurred_at DESC LIMIT 1`).Scan(&v)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	return stringPtr(v), err
+}
+
+func (s *SQLiteStore) Vendors() ([]string, error) {
+	rows, err := s.db.Query(`SELECT vendor FROM entries WHERE deleted = 0 AND vendor IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 func floatPtr(n sql.NullFloat64) *float64 {

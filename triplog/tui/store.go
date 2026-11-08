@@ -19,7 +19,9 @@ type Store interface {
 	DeleteEntry(id string) error
 	// LastReading is the most recent odometer reading anywhere (entry or session), or nil.
 	LastReading() (*float64, error)
-	// LastVendor is the vendor of the most recent entry that had one, or nil.
-	LastVendor() (*string, error)
+	// LastCarrier is the carrier of the most recent entry that had one, or nil.
+	LastCarrier() (*string, error)
+	// Vendors lists the vendor of every live entry that has one, for suggestions (repeats kept).
+	Vendors() ([]string, error)
 	Close() error
 }

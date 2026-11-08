@@ -4,7 +4,9 @@
 package main
 
 import (
+	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,7 +59,7 @@ func TestStoreTwoOpenSessionsNewestFirst(t *testing.T) {
 func TestStoreEntries(t *testing.T) {
 	s, _ := testStore(t)
 	sid := NewID()
-	late := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(20), Action: ActionDeliver, PayCents: 1500, Odometer: f(10), Vendor: sp("roadie"), Note: sp("hi")}
+	late := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(20), Action: ActionDeliver, PayCents: 1500, Odometer: f(10), Carrier: sp("roadie"), Vendor: sp("Chipotle"), Note: sp("hi")}
 	early := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionPickup}
 	other := Entry{ID: NewID(), SessionID: NewID(), OccurredAt: at(5), Action: ActionGas}
 	for _, e := range []Entry{late, early, other} {
@@ -71,7 +73,7 @@ func TestStoreEntries(t *testing.T) {
 		t.Fatalf("entries = %+v, %v", got, err)
 	}
 	g := got[1]
-	if g.PayCents != 1500 || *g.Odometer != 10 || *g.Vendor != "roadie" || *g.Note != "hi" || g.Address != nil {
+	if g.PayCents != 1500 || *g.Odometer != 10 || *g.Carrier != "roadie" || *g.Vendor != "Chipotle" || *g.Note != "hi" || g.Address != nil {
 		t.Errorf("round trip lost data: %+v", g)
 	}
 	if err := s.PutEntry(Entry{ID: "x"}); err == nil {
@@ -96,24 +98,27 @@ func TestStoreDeleteIsTombstone(t *testing.T) {
 	}
 }
 
-func TestStoreLastReadingAndVendor(t *testing.T) {
+func TestStoreLastReadingAndCarrier(t *testing.T) {
 	s, _ := testStore(t)
 	if v, err := s.LastReading(); v != nil || err != nil {
 		t.Errorf("empty store: %v %v", v, err)
 	}
-	if v, err := s.LastVendor(); v != nil || err != nil {
+	if v, err := s.LastCarrier(); v != nil || err != nil {
 		t.Errorf("empty store: %v %v", v, err)
 	}
 	sid := NewID()
 	end := at(100)
 	s.PutSession(Session{ID: sid, StartedAt: t0, StartOdometer: f(100), EndedAt: &end, EndOdometer: f(150)})
-	s.PutEntry(Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionDeliver, Odometer: f(120), Vendor: sp("doordash")})
+	s.PutEntry(Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionDeliver, Odometer: f(120), Carrier: sp("doordash"), Vendor: sp("Wendys")})
 	s.PutEntry(Entry{ID: NewID(), SessionID: sid, OccurredAt: at(20), Action: ActionGas})
 	if v, _ := s.LastReading(); v == nil || *v != 150 {
 		t.Errorf("last reading = %v, want the session end 150", v)
 	}
-	if v, _ := s.LastVendor(); v == nil || *v != "doordash" {
-		t.Errorf("last vendor = %v", v)
+	if v, _ := s.LastCarrier(); v == nil || *v != "doordash" {
+		t.Errorf("last carrier = %v", v)
+	}
+	if v, _ := s.Vendors(); len(v) != 1 || v[0] != "Wendys" {
+		t.Errorf("vendors = %v", v)
 	}
 }
 
@@ -133,5 +138,34 @@ func TestStoreHLCSurvivesReopen(t *testing.T) {
 	defer s2.Close()
 	if got := s2.clock.Next(time.Now()); got <= before {
 		t.Errorf("hlc %s not above %s after reopen", got, before)
+	}
+}
+
+// A database made before the carrier/vendor split has the delivery company in entries.vendor.
+func TestMigrateOldVendorColumnToCarrier(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := strings.Replace(schema, "	carrier       TEXT,\n", "", 1)
+	if _, err := db.Exec(old); err != nil {
+		t.Fatal(err)
+	}
+	id, sid := NewID(), NewID()
+	if _, err := db.Exec(`INSERT INTO entries (id, session_id, occurred_at, action, vendor, hlc)
+		VALUES (?, ?, '2026-10-30T09:00:00.000Z', 'pickup', 'roadie', 'h')`, id, sid); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	s, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.Entries(sid)
+	if err != nil || len(got) != 1 || got[0].Carrier == nil || *got[0].Carrier != "roadie" || got[0].Vendor != nil {
+		t.Errorf("entries = %+v, %v", got, err)
 	}
 }

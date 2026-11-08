@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -27,7 +28,9 @@ const (
 type field int
 
 const (
-	fAction field = iota
+	fTime field = iota
+	fAction
+	fCarrier
 	fVendor
 	fOdometer
 	fPay
@@ -62,9 +65,12 @@ type model struct {
 
 	// Entry form.
 	entryID string
+	opened  time.Time // when the form opened: the default time, and the reference for a bare time
 	action  string
-	vendor  string
+	carrier string
 	focus   field
+	when    textinput.Model
+	vendor  textinput.Model // suggests the store names used before
 	odo     textinput.Model // also the odometer prompt for start and end
 	pay     textinput.Model
 	expense textinput.Model
@@ -83,11 +89,14 @@ func newModel(store Store, now func() time.Time) model {
 	m := model{
 		store:   store,
 		now:     now,
+		when:    input("3:45 PM"),
+		vendor:  input("store or place"),
 		odo:     input("odometer"),
 		pay:     input("0.00"),
 		expense: input("0.00"),
 		note:    input("optional"),
 	}
+	m.vendor.ShowSuggestions = true
 	m.reload()
 	return m
 }
@@ -197,13 +206,13 @@ func (m model) lastOdometer() *float64 {
 	return v
 }
 
-func (m model) lastVendor() string {
+func (m model) lastCarrier() string {
 	for i := len(m.entries) - 1; i >= 0; i-- {
-		if m.entries[i].Vendor != nil {
-			return *m.entries[i].Vendor
+		if m.entries[i].Carrier != nil {
+			return *m.entries[i].Carrier
 		}
 	}
-	if v, err := m.store.LastVendor(); err == nil && v != nil {
+	if v, err := m.store.LastCarrier(); err == nil && v != nil {
 		return *v
 	}
 	return ""
@@ -253,8 +262,15 @@ func (m model) updatePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *model) openEntry(action string) {
 	m.mode = modeEntry
 	m.entryID = NewID()
+	m.opened = m.now().In(time.Local)
+	m.when.SetValue(fmtWhen(m.opened))
+	m.when.CursorEnd()
 	m.action = action
-	m.vendor = m.lastVendor()
+	m.carrier = m.lastCarrier()
+	m.vendor.SetValue("")
+	if names, err := m.store.Vendors(); err == nil {
+		m.vendor.SetSuggestions(rankByUse(names))
+	}
 	m.odo.SetValue(fmtOdometer(m.lastOdometer()))
 	m.odo.CursorEnd()
 	m.pay.SetValue("")
@@ -263,10 +279,10 @@ func (m *model) openEntry(action string) {
 	m.setFocus(fAction)
 }
 
-// visible lists the form fields in tab order; pay shows on a deliver, expense on gas.
+// visible lists the form fields in tab order; pay shows on a pickup or deliver, expense on gas.
 func (m model) visible() []field {
-	fs := []field{fAction, fVendor, fOdometer}
-	if m.action == ActionDeliver {
+	fs := []field{fTime, fAction, fCarrier, fVendor, fOdometer}
+	if m.action == ActionPickup || m.action == ActionDeliver {
 		fs = append(fs, fPay)
 	}
 	if m.action == ActionGas {
@@ -277,11 +293,17 @@ func (m model) visible() []field {
 
 func (m *model) setFocus(f field) {
 	m.focus = f
+	m.when.Blur()
+	m.vendor.Blur()
 	m.odo.Blur()
 	m.pay.Blur()
 	m.expense.Blur()
 	m.note.Blur()
 	switch f {
+	case fTime:
+		m.when.Focus()
+	case fVendor:
+		m.vendor.Focus()
 	case fOdometer:
 		m.odo.Focus()
 	case fPay:
@@ -327,6 +349,9 @@ func (m model) updateEntry(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = modeView
 		return m, nil
 	case "tab", "down":
+		if key == "tab" && m.focus == fVendor && m.acceptVendorSuggestion() {
+			return m, nil
+		}
 		m.moveFocus(1)
 		return m, nil
 	case "shift+tab", "up":
@@ -350,17 +375,21 @@ func (m model) updateEntry(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
-	case fVendor:
+	case fCarrier:
 		switch key {
 		case "left":
-			m.vendor = cycle(vendors, m.vendor, -1, true)
+			m.carrier = cycle(carriers, m.carrier, -1, true)
 		case "right", " ":
-			m.vendor = cycle(vendors, m.vendor, 1, true)
+			m.carrier = cycle(carriers, m.carrier, 1, true)
 		}
 		return m, nil
 	}
 	var cmd tea.Cmd
 	switch m.focus {
+	case fTime:
+		m.when, cmd = m.when.Update(msg)
+	case fVendor:
+		m.vendor, cmd = m.vendor.Update(msg)
 	case fOdometer:
 		m.odo, cmd = m.odo.Update(msg)
 	case fPay:
@@ -373,11 +402,45 @@ func (m model) updateEntry(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// acceptVendorSuggestion fills the vendor field with the suggestion showing, if there is one.
+func (m *model) acceptVendorSuggestion() bool {
+	s := m.vendor.CurrentSuggestion()
+	if s == "" || s == m.vendor.Value() {
+		return false
+	}
+	m.vendor.SetValue(s)
+	m.vendor.CursorEnd()
+	return true
+}
+
+// entryTime is the time field's instant: the form's opening time if left alone, else what was typed.
+// It must fall within the session and not be in the future.
+func (m model) entryTime() (time.Time, error) {
+	text := strings.TrimSpace(m.when.Value())
+	if text == fmtWhen(m.opened) {
+		return m.opened, nil
+	}
+	t, err := parseWhen(text, m.opened)
+	switch {
+	case err != nil:
+		return time.Time{}, err
+	case t.Before(m.session.StartedAt):
+		return time.Time{}, errors.New("that is before the session started")
+	case t.After(m.now().Add(time.Minute)):
+		return time.Time{}, errors.New("that time is in the future")
+	}
+	return t, nil
+}
+
 func (m model) saveEntry() (tea.Model, tea.Cmd) {
-	e, err := buildEntry(m.entryID, m.session.ID, m.now(), formValues{
-		Action: m.action, Vendor: m.vendor, Odometer: m.odo.Value(),
-		Pay: m.pay.Value(), Expense: m.expense.Value(), Note: m.note.Value(),
-	})
+	at, err := m.entryTime()
+	var e Entry
+	if err == nil {
+		e, err = buildEntry(m.entryID, m.session.ID, at, formValues{
+			Action: m.action, Carrier: m.carrier, Vendor: m.vendor.Value(), Odometer: m.odo.Value(),
+			Pay: m.pay.Value(), Expense: m.expense.Value(), Note: m.note.Value(),
+		})
+	}
 	if err == nil {
 		err = m.store.PutEntry(e)
 	}
@@ -496,7 +559,10 @@ func (m model) entryList() string {
 }
 
 func entryLine(e Entry) string {
-	vendor, odo, money, note := "", "", "", ""
+	carrier, vendor, odo, money, note := "", "", "", "", ""
+	if e.Carrier != nil {
+		carrier = *e.Carrier
+	}
 	if e.Vendor != nil {
 		vendor = *e.Vendor
 	}
@@ -512,8 +578,11 @@ func entryLine(e Entry) string {
 	if e.Note != nil {
 		note = *e.Note
 	}
-	return fmt.Sprintf("%-8s %-8s %-9s %9s %9s  %s",
-		e.OccurredAt.In(time.Local).Format("3:04 PM"), e.Action, vendor, odo, money, note)
+	if r := []rune(vendor); len(r) > 16 {
+		vendor = string(r[:15]) + "…"
+	}
+	return fmt.Sprintf("%-8s %-8s %-9s %-16s %9s %9s  %s",
+		e.OccurredAt.In(time.Local).Format("3:04 PM"), e.Action, carrier, vendor, odo, money, note)
 }
 
 func (m model) entryForm() string {
@@ -544,10 +613,12 @@ func (m model) entryForm() string {
 		}
 		return strings.Join(parts, " ")
 	}
+	row(fTime, "Time", m.when.View())
 	row(fAction, "Action", choice(actions, m.action, false))
-	row(fVendor, "Vendor", choice(vendors, m.vendor, true))
+	row(fCarrier, "Carrier", choice(carriers, m.carrier, true))
+	row(fVendor, "Vendor", m.vendor.View())
 	row(fOdometer, "Odometer", m.odo.View())
-	if m.action == ActionDeliver {
+	if m.action == ActionPickup || m.action == ActionDeliver {
 		row(fPay, "Pay $", m.pay.View())
 	}
 	if m.action == ActionGas {

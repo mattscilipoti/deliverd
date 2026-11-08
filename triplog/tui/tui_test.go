@@ -37,6 +37,8 @@ func (ss *session) press(keys ...string) {
 			msg = tea.KeyMsg{Type: tea.KeyTab}
 		case "right":
 			msg = tea.KeyMsg{Type: tea.KeyRight}
+		case "up":
+			msg = tea.KeyMsg{Type: tea.KeyUp}
 		case "backspace":
 			msg = tea.KeyMsg{Type: tea.KeyBackspace}
 		default:
@@ -69,8 +71,8 @@ func TestStartLogAndEnd(t *testing.T) {
 	}
 
 	ss.at(30)
-	ss.press("n") // pickup first, vendor none yet
-	ss.press("tab", "tab")
+	ss.press("n")                 // pickup first, no carrier yet
+	ss.press("tab", "tab", "tab") // carrier, vendor, odometer
 	ss.press("backspace", "backspace", "backspace", "backspace")
 	ss.typ("1010")
 	ss.press("enter")
@@ -86,7 +88,7 @@ func TestStartLogAndEnd(t *testing.T) {
 	if ss.m.odo.Value() != "1010" {
 		t.Errorf("odometer prefill = %q", ss.m.odo.Value())
 	}
-	ss.press("tab", "tab", "tab") // vendor, odometer, pay
+	ss.press("tab", "tab", "tab", "tab") // carrier, vendor, odometer, pay
 	ss.typ("15.50")
 	ss.press("enter")
 	if got := ss.m.entries; len(got) != 2 || got[1].PayCents != 1550 {
@@ -121,7 +123,7 @@ func TestBadInputShowsErrorAndKeepsForm(t *testing.T) {
 	ss := newSession(t)
 	ss.press("s", "enter")
 	ss.press("d")
-	ss.press("tab", "tab", "tab")
+	ss.press("tab", "tab", "tab", "tab")
 	ss.typ("abc")
 	ss.press("enter")
 	if ss.m.mode != modeEntry || !ss.m.statusIn || len(ss.m.entries) != 0 {
@@ -150,14 +152,14 @@ func TestDeleteNeedsConfirmation(t *testing.T) {
 	}
 }
 
-func TestVendorPrefillsFromLastEntry(t *testing.T) {
+func TestCarrierPrefillsFromLastEntry(t *testing.T) {
 	ss := newSession(t)
 	ss.press("s", "enter", "p")
-	ss.press("tab", "right") // vendor: none -> roadie
+	ss.press("tab", "right") // carrier: none -> roadie
 	ss.press("enter")
 	ss.press("n")
-	if ss.m.vendor != "roadie" {
-		t.Errorf("vendor = %q", ss.m.vendor)
+	if ss.m.carrier != "roadie" {
+		t.Errorf("carrier = %q", ss.m.carrier)
 	}
 }
 
@@ -190,7 +192,7 @@ func TestSecondOpenSessionIsSurfaced(t *testing.T) {
 func TestViewShowsRates(t *testing.T) {
 	ss := newSession(t)
 	ss.press("s", "enter", "d")
-	ss.press("tab", "tab", "tab")
+	ss.press("tab", "tab", "tab", "tab")
 	ss.typ("20")
 	ss.press("enter")
 	ss.at(120)
@@ -199,4 +201,111 @@ func TestViewShowsRates(t *testing.T) {
 	if v := ss.m.View(); !strings.Contains(v, "$20.00") {
 		t.Errorf("view lacks gross:\n%s", v)
 	}
+}
+
+func TestFormStartsOnActionAndUpReachesTime(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter", "n")
+	if ss.m.focus != fAction {
+		t.Fatalf("focus = %v, want action", ss.m.focus)
+	}
+	ss.press("up")
+	if ss.m.focus != fTime {
+		t.Errorf("focus = %v, want time", ss.m.focus)
+	}
+}
+
+func TestEditedTimeIsSaved(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.at(90) // 10:30
+	ss.press("p", "up")
+	for range ss.m.when.Value() {
+		ss.press("backspace")
+	}
+	ss.typ("9:45 AM") // t0 is 9:00 UTC; the test zone is UTC
+	ss.press("enter")
+	if len(ss.m.entries) != 1 || !ss.m.entries[0].OccurredAt.Equal(at(45)) {
+		t.Errorf("entries = %+v", ss.m.entries)
+	}
+}
+
+func TestUntouchedTimeUsesOpeningInstant(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.cur = at(30).Add(17 * time.Second)
+	ss.press("p")
+	ss.cur = at(32) // typing took a while
+	ss.press("enter")
+	if got := ss.m.entries[0].OccurredAt; !got.Equal(at(30).Add(17 * time.Second)) {
+		t.Errorf("occurred_at = %v", got)
+	}
+}
+
+func TestTimeMustBeInsideSession(t *testing.T) {
+	for _, tc := range []struct{ name, typed string }{
+		{"before start", "8:00 AM"},
+		{"future", "2026-11-30 10:00"},
+		{"junk", "later"},
+	} {
+		ss := newSession(t)
+		ss.cur = at(30)
+		ss.press("s", "enter")
+		ss.cur = at(60)
+		ss.press("p", "up")
+		for range ss.m.when.Value() {
+			ss.press("backspace")
+		}
+		ss.typ(tc.typed)
+		ss.press("enter")
+		if ss.m.mode != modeEntry || !ss.m.statusIn || len(ss.m.entries) != 0 {
+			t.Errorf("%s: mode %v status %q entries %d", tc.name, ss.m.mode, ss.m.status, len(ss.m.entries))
+		}
+	}
+}
+
+func TestVendorSuggestionTakenWithTab(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	for _, name := range []string{"Chipotle", "Wendys", "Chipotle"} {
+		ss.press("p", "tab", "tab") // vendor
+		ss.typ(name)
+		ss.press("enter")
+	}
+	ss.press("p", "tab", "tab") // vendor
+	ss.typ("c")
+	if got := ss.m.vendor.CurrentSuggestion(); got != "Chipotle" {
+		t.Fatalf("suggestion = %q", got)
+	}
+	ss.press("tab") // takes it and stays on the field
+	if ss.m.vendor.Value() != "Chipotle" || ss.m.focus != fVendor {
+		t.Errorf("value %q focus %v", ss.m.vendor.Value(), ss.m.focus)
+	}
+	ss.press("tab") // nothing more to suggest: moves on
+	if ss.m.focus != fOdometer {
+		t.Errorf("focus = %v", ss.m.focus)
+	}
+}
+
+func TestPickupCanCarryPay(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter", "p")
+	if v := ss.m.visible(); !contains2(v, fPay) {
+		t.Fatalf("pay not shown on a pickup: %v", v)
+	}
+	ss.press("tab", "tab", "tab", "tab") // carrier, vendor, odometer, pay
+	ss.typ("11.25")
+	ss.press("enter")
+	if len(ss.m.entries) != 1 || ss.m.entries[0].PayCents != 1125 {
+		t.Errorf("entries = %+v", ss.m.entries)
+	}
+}
+
+func contains2(fs []field, f field) bool {
+	for _, x := range fs {
+		if x == f {
+			return true
+		}
+	}
+	return false
 }

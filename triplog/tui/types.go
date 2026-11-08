@@ -1,5 +1,5 @@
-// Types: the Session and Entry records (the contract shared with triplog/api and mobile), their
-// action and vendor values, id generation and entry validation.
+// Types: the Session and Entry records (the contract shared with triplog/api and mobile, where the
+// carrier is still called vendor), their action and carrier values, id generation and entry validation.
 
 package main
 
@@ -21,8 +21,8 @@ const (
 )
 
 var (
-	actions = []string{ActionPickup, ActionDeliver, ActionBreak, ActionGas, ActionHome}
-	vendors = []string{"roadie", "doordash", "other"}
+	actions  = []string{ActionPickup, ActionDeliver, ActionBreak, ActionGas, ActionHome}
+	carriers = []string{"roadie", "doordash", "other"} // the delivery company
 )
 
 // Session is one stretch of work, from StartedAt to EndedAt (nil while open).
@@ -41,7 +41,8 @@ type Entry struct {
 	OccurredAt   time.Time
 	Odometer     *float64
 	Action       string
-	Vendor       *string
+	Carrier      *string // the delivery company: roadie, doordash or other
+	Vendor       *string // the store or place, free text (api and mobile have no such field yet)
 	Latitude     *float64
 	Longitude    *float64
 	Address      *string
@@ -83,8 +84,8 @@ func validateEntry(e Entry) error {
 		return errors.New("occurred_at is required")
 	case !contains(actions, e.Action):
 		return errors.New("action must be one of pickup, deliver, break, gas, home")
-	case e.Vendor != nil && !contains(vendors, *e.Vendor):
-		return errors.New("vendor must be one of roadie, doordash, other")
+	case e.Carrier != nil && !contains(carriers, *e.Carrier):
+		return errors.New("carrier must be one of roadie, doordash, other")
 	case e.PayCents < 0 || e.ExpenseCents < 0:
 		return errors.New("pay_cents and expense_cents must not be negative")
 	case e.Odometer != nil && *e.Odometer < 0:
