@@ -36,6 +36,38 @@ var flagText = map[string]string{
 	"delayed_pickup":   "Delayed pickup (assigned earlier, store closed): link or annotate the related rows.",
 }
 
+// Fill-in items (a required field is empty) are "auto": the app marks them done itself once the field
+// holds a value, and keeps them listed as an audit trail. Only these fields count as fill-in; a doubt
+// about anything else is a judgment the reviewer must tick.
+var (
+	autoFields   = map[string]string{"time": "time", "odometer": "odometer", "carrier": "carrier", "expense": "expense_cents"}
+	missingKinds = map[string]string{"time_missing": "time", "odometer_missing": "odometer", "expense_missing": "expense"}
+)
+
+// allBlank reports whether every named field is a fill-in field that is empty on the row.
+func allBlank(row obj, fields []string) bool {
+	for _, f := range fields {
+		key, ok := autoFields[f]
+		if !ok {
+			return false
+		}
+		switch v := row[key].(type) {
+		case nil:
+		case string:
+			if v != "" {
+				return false
+			}
+		case float64:
+			if v != 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return len(fields) > 0
+}
+
 // EnsureChecks gives every row an id and, if the draft has no checklist yet, builds one.
 func EnsureChecks(doc obj) {
 	rows, _ := doc["rows"].([]any)
@@ -48,13 +80,15 @@ func EnsureChecks(doc obj) {
 		return
 	}
 	checks := []any{}
-	add := func(row, kind, text string, fields []string) {
+	add := func(row, kind, text string, fields []string) obj {
 		f := make([]any, len(fields))
 		for i, s := range fields {
 			f[i] = s
 		}
-		checks = append(checks, obj{"id": fmt.Sprintf("c%d", len(checks)+1), "row": row, "kind": kind,
-			"text": text, "fields": f, "resolved": false, "answer": ""})
+		c := obj{"id": fmt.Sprintf("c%d", len(checks)+1), "row": row, "kind": kind,
+			"text": text, "fields": f, "resolved": false, "answer": ""}
+		checks = append(checks, c)
+		return c
 	}
 	if s := str(doc, "date_doubt"); s != "" {
 		add("", "date", "Date: "+s, nil)
@@ -83,13 +117,20 @@ func EnsureChecks(doc obj) {
 			if text == "" {
 				text = "Check " + strings.Join(doubts, ", ")
 			}
-			add(id, "doubt", text, doubts)
+			c := add(id, "doubt", text, doubts)
+			if allBlank(m, doubts) {
+				c["auto"] = true
+			}
 		}
 		for _, f := range strList(m, "flags") {
 			if f == "needs_review" && len(doubts) == 0 {
 				add(id, "review", "Needs review", nil)
 			} else if t, ok := flagText[f]; ok {
-				add(id, f, t, nil)
+				if field, fill := missingKinds[f]; fill {
+					add(id, f, t, []string{field})["auto"] = true
+				} else {
+					add(id, f, t, nil)
+				}
 			}
 		}
 	}

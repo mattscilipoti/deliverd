@@ -29,6 +29,13 @@ func TestEnsureChecks(t *testing.T) {
 			t.Fatalf("kinds %v, want %v", kinds, want)
 		}
 	}
+	// A doubt about an empty fill-in field, and a "missing" flag, are auto items; a plain review is not.
+	if checks[2].(obj)["auto"] != true || checks[3].(obj)["auto"] != true || checks[4].(obj)["auto"] == true {
+		t.Errorf("auto flags: %v %v %v", checks[2], checks[3], checks[4])
+	}
+	if f := strList(checks[3].(obj), "fields"); len(f) != 1 || f[0] != "time" {
+		t.Errorf("time_missing fields %v", f)
+	}
 	if got := str(checks[1].(obj), "text"); got != "Confirm abbreviations: HD = Home Depot, R = roadie" {
 		t.Errorf("legend text %q", got)
 	}

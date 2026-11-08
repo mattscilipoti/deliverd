@@ -60,6 +60,11 @@ button:disabled { cursor:not-allowed }
 .row.verified { opacity:.5 }
 .row.verified.sel, .row.verified:hover, .row.verified:focus-within { opacity:1 }
 .row .warn { color:var(--warn); font-size:12px }
+.tag { font-size:11px; border:1px solid var(--line); border-radius:8px; padding:0 6px; color:var(--dim); flex:none; align-self:center }
+.autoline { cursor:default }
+.autoline.need .t { color:var(--bad); font-weight:600 }
+.autoline.done .t { color:var(--dim); text-decoration:line-through }
+input.inferred, select.inferred { outline:2px dashed var(--accent); outline-offset:1px }
 .rownum { font-weight:700; margin-right:8px; font-variant-numeric:tabular-nums }
 #marks { position:absolute; inset:0; pointer-events:none }
 .mark { position:absolute; right:6px; transform:translateY(-50%); min-width:28px; height:28px; line-height:24px; text-align:center; border-radius:14px;
@@ -146,6 +151,7 @@ async function openPage(n) {
   renderAll();
 }
 function changed() {
+  syncAuto();
   if (doc.status === "reviewed") doc.status = "draft";
   refresh();
   $("saved").textContent = "unsaved…";
@@ -159,6 +165,32 @@ async function save() {
 }
 
 // ---- validation and totals ----
+// Fill-in ("auto") items: the app, not the reviewer, decides they are done: the item's fields all hold a
+// value. The result is stored on the check (resolved, resolved_by "auto") so it stays in the audit trail.
+const KIND_FIELDS = { x: ["action"], cancel: ["action"], toll: ["expense"], time_missing: ["time"], odometer_missing: ["odometer"], expense_missing: ["expense"], delayed_pickup: ["vendor", "note"] };
+const fieldsOf = (c) => c.fields && c.fields.length ? c.fields : KIND_FIELDS[c.kind] || [];
+function filled(r, f) {
+  switch (f) {
+    case "time": return tmin(r.time) != null;
+    case "odometer": return r.odometer != null;
+    case "action": return !!r.action;
+    case "carrier": return !!r.carrier;
+    case "expense": return (r.expense_cents || 0) > 0;
+    case "vendor": return !!r.vendor;
+    case "note": return !!r.note;
+    default: return false;
+  }
+}
+function syncAuto() {
+  let n = 0;
+  for (const c of doc.checks) {
+    if (!c.auto) continue;
+    const r = doc.rows.find((x) => x.id === c.row), fs = fieldsOf(c);
+    const ok = !!r && fs.length > 0 && fs.every((f) => filled(r, f));
+    if (!!c.resolved !== ok) { c.resolved = ok; c.resolved_by = ok ? "auto" : null; n++; }
+  }
+  return n;
+}
 // Toll rule: a toll belongs to the delivery that needed it, not to the pickup. A pickup followed by
 // exactly one delivery (before any other pickup) can have its toll moved there. Any other pickup (stacked
 // pickups, several deliveries) cannot be decided from the log: the toll stays on the pickup with
@@ -262,6 +294,7 @@ function totals() {
 
 // ---- rendering ----
 function renderAll() {
+  if (syncAuto()) { $("saved").textContent = "unsaved…"; clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); }
   $("status").textContent = doc.status || "draft";
   renderSession(); renderRows(); refresh();
   if (doc.transcriber) $("saved").textContent = "draft by " + doc.transcriber;
@@ -277,15 +310,20 @@ function renderSession() {
   if (doc.header_note) b.append(h("div", { class: "where", textContent: "Page layout: " + doc.header_note }));
   b.append(h("div", { id: "pagechecks" }));
 }
+function edited(r, key) {
+  r.verified = false;
+  if (r.inferred) r.inferred = r.inferred.filter((f) => f !== key);
+  changed();
+}
 function renderRows() {
   const box = $("rows"); box.replaceChildren();
   for (const [i, r] of doc.rows.entries()) {
     const inp = (key, label, size, opts = {}) => field(label, h("input", { value: r[key] ?? "", size, "data-f": key, ...opts, oninput(e) {
-      const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); r.verified = false; changed(); } }));
-    const sel = (key, label, list) => field(label, h("select", { "data-f": key, onchange(e) { r[key] = e.target.value || null; r.verified = false; changed(); } },
+      const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); edited(r, key); } }));
+    const sel = (key, label, list) => field(label, h("select", { "data-f": key, onchange(e) { r[key] = e.target.value || null; edited(r, key); } },
       ...list.map((o) => h("option", { value: o, textContent: o || "—", selected: (r[key] || "") === o }))));
     const money_ = (key, field_, label) => field(label, h("input", { value: r[key] ? money(r[key]) : "", size: 7, "data-f": field_, oninput(e) {
-      const c = cents(e.target.value); r._bad = r._bad || {}; r._bad[key] = Number.isNaN(c); if (!Number.isNaN(c)) r[key] = c; e.target.classList.toggle("bad", Number.isNaN(c)); r.verified = false; changed(); } }));
+      const c = cents(e.target.value); r._bad = r._bad || {}; r._bad[key] = Number.isNaN(c); if (!Number.isNaN(c)) r[key] = c; e.target.classList.toggle("bad", Number.isNaN(c)); edited(r, key); } }));
     const raw = r.raw ? Object.entries(r.raw).map(([k, v]) => `${k}: ${v}`).join("  ·  ") : "";
     const card = h("div", { class: "row", id: "row-" + r.id,
       onclick(e) { if (!e.target.closest("input,select,button,label")) select(r.id, false); },
@@ -326,21 +364,25 @@ function refresh() {
   const rowIdx = (id) => doc.rows.findIndex((r) => r.id === id);
   const num = new Map(doc.checks.filter((c) => c.row && rowIdx(c.row) >= 0).map((c, i) => [c.id, i + 1]));
   const gnum = new Map(allGaps.map((g, i) => [g.row.id, "G" + (i + 1)]));
-  const KIND_FIELDS = { x: ["action"], cancel: ["action"], toll: ["expense"], time_missing: ["time"], odometer_missing: ["odometer"], expense_missing: ["expense"], delayed_pickup: ["vendor", "note"] };
-  const fieldsOf = (c) => c.fields && c.fields.length ? c.fields : KIND_FIELDS[c.kind] || [];
-  const info = (rowId, badge, text, where, done) => h("div", { class: "check info" + (done ? " done" : ""), onclick() { select(rowId, true); } },
-    h("span", { class: "num", textContent: badge }), h("div", { class: "t" }, h("div", { textContent: text }), h("div", { class: "where", textContent: where })));
+  const info = (rowId, badge, text, where, done, auto) => h("div", { class: "check info" + (done ? " done" : ""), onclick() { select(rowId, true); } },
+    h("span", { class: "num", textContent: badge }), auto ? h("span", { class: "tag", title: "filled in by the app once the field has a value", textContent: "auto" }) : "",
+    h("div", { class: "t" }, h("div", { textContent: text }), h("div", { class: "where", textContent: where })));
   const entries = [];
   for (const g of allGaps) {
     const decision = g.row.gap_before === true ? "not contiguous, excluded" : g.row.gap_before === false ? "contiguous, worked" : "undecided";
     entries.push([rowIdx(g.row.id) * 2, info(g.row.id, gnum.get(g.row.id), `Gap of ${hm(g.mins)}, ${g.miles} mi (${g.prev.ended_at || g.prev.time} → ${g.row.time}): ${decision}`, `row ${rowIdx(g.row.id) + 1} · ${rowSummary(g.row.id)}`, g.row.gap_before === true || g.row.gap_before === false)]);
   }
-  for (const c of doc.checks) if (num.has(c.id)) entries.push([rowIdx(c.row) * 2 + 1, info(c.row, num.get(c.id), c.text, `row ${rowIdx(c.row) + 1} · ${rowSummary(c.row)}`, c.resolved)]);
+  for (const c of doc.checks) if (num.has(c.id)) entries.push([rowIdx(c.row) * 2 + 1, info(c.row, num.get(c.id), c.text, `row ${rowIdx(c.row) + 1} · ${rowSummary(c.row)}`, c.resolved, c.auto)]);
   entries.sort((x, y) => x[0] - y[0]);
   const box = $("checks"); box.replaceChildren(...entries.map((e) => e[1]));
   // A tickable item: the checkbox and its text are one click target.
   const item = (c) => {
     const id = "cb-" + c.id, n = num.get(c.id);
+    if (c.auto) {
+      return h("div", { class: "check autoline " + (c.resolved ? "done" : "need") },
+        n ? h("span", { class: "num", textContent: n }) : "", h("span", { class: "tag", textContent: "auto" }),
+        h("div", { class: "t", textContent: (c.resolved ? "filled in: " : "fill in: ") + c.text }));
+    }
     return h("div", { class: "check" + (c.resolved ? " done" : "") },
       n ? h("span", { class: "num", textContent: n }) : "",
       h("input", { type: "checkbox", id, checked: c.resolved, onchange(e) { c.resolved = e.target.checked; changed(); } }),
@@ -359,6 +401,8 @@ function refresh() {
     const card = $("row-" + r.id); if (!card) continue;
     for (const el of card.querySelectorAll("[data-f]")) {
       el.classList.toggle("doubt", !!doubtFields[r.id]?.has(el.dataset.f));
+      const inf = (r.inferred || []).includes(el.dataset.f);
+      el.classList.toggle("inferred", inf); el.title = inf ? "filled in by inference: confirm it" : "";
     }
     const g = allGaps.find((x) => x.row === r), strip = $("gap-" + r.id);
     strip.replaceChildren(); strip.className = g ? "gap" + (r.gap_before === true ? " excl" : "") : "";

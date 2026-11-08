@@ -75,3 +75,23 @@ scanin only records the toll and the flag; it does not do that processing.
 A pickup must have a carrier (validation error, blocks verifying). A delivery should have one, because
 it links the delivery to its pickup, but for now that is only a warning (shown on the entry and counted
 in the totals). Revisit once imports and reports show whether to require it.
+
+## Fill-in items (auto)
+
+A "To check" item that only says a required field is empty (time, odometer, carrier, expense) is marked
+`auto`. The reviewer does not tick it: the app marks it done itself once the field holds a value (and
+undoes that if the value is cleared), and records `resolved_by: "auto"` on the item so there is an
+audit trail. It looks different in each place:
+
+- In **To check** it keeps its number and is tagged `auto`, crossed out once filled.
+- In the **entry**, while empty it is a red "fill in: …" line with no checkbox; once filled it stays as
+  a dim, crossed-out "filled in: …" line.
+
+Doubts about anything else (is that a 7? was that X a cancel?) are judgment items and need a tick.
+
+## Inferred carriers
+
+A delivery with no carrier gets its pickup's carrier when the link is clear: the pickup's only
+delivery, or a delivery for the same vendor as a pickup that has a carrier. The field gets a dashed
+outline, `inferred: ["carrier"]` is stored, and an ordinary check asks the reviewer to confirm. Editing
+the field removes the mark. Pickups are never inferred.
