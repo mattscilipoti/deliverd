@@ -68,9 +68,9 @@ Misfire and head gasket data [unverified on this car]:
 **Where:** the odometer is not available through any OBD request (`01A6`, service 21/22/1A, sessions all failed). It is in a **periodic broadcast frame, CAN ID `611`**, which the OBD port can see passively.
 
 - Frame seen: `611  21 00 00 25 00 03 FC CC` (about 1 frame per second; 3 frames in 3 s).
-- **Odometer = bytes 5–7 (0-indexed), big-endian, in miles:** `03 FC CC` = 0x03FCCC = **261,324**. The dash read **261,324 mi** at the same time, so it matches digit for digit. Source: `canmap2.log`, dash note in the same log. Read again with `obdx -odo` (`odo1.log`): 261,324 mi from 5 frames in 4 s, same value. [verified, stationary only]
+- **Odometer = bytes 5–7 (0-indexed), big-endian, in miles:** `03 FC CC` = 0x03FCCC = **261,324**. The dash read **261,324 mi** at the same time, so it matches digit for digit. Source: `canmap2.log`, dash note in the same log. Read again with `obdx -odo` (`odo1.log`): 261,324 mi from 5 frames in 4 s, same value. After a drive, `obdx -odo` (`odo2.log`, 2026-11-08 11:06) read **261,326 mi**: +2 mi, so the value tracks driving and counts in whole miles. The dash reading after the drive was not recorded. [verified; whole-mile steps, dash re-check pending]
 - How to read it: set the adapter to receive only ID 611 (`ATCRA611`), monitor (`ATMA`) for 3–4 seconds, then stop (a single CR) and parse the last frame. `obdx -odo` does this.
-- Not yet checked (needs a drive): that the value increases after driving a known distance, and whether it ever carries a tenths digit or a unit flag. Check after the next drive. The first byte `21` and byte 3 `25` may be flags; their meaning is unknown.
+- Whole miles only: the value went 261,324 to 261,326 after a short drive, with no sign of a tenths digit. Still unconfirmed against the dash after the drive, and unit flags are unknown. Check after the next drive. The first byte `21` and byte 3 `25` may be flags; their meaning is unknown.
 - The user's note: a used engine was installed, and no cluster swap is known. The broadcast value matches the dash, so the engine swap did not change it.
 
 Why diagnostic requests failed (all negative, [verified]):
@@ -122,6 +122,7 @@ The user can copy these files to wherever the other app can read them. They are 
 | `listen.log` | Unfiltered 20 s `ATMA` capture; cut short by `BUFFER FULL` (overwritten by a rerun, same result). | 2026-11-07 |
 | `canmap.log` | First broadcast map attempt; discovery failed (only 3 IDs). Kept as a record of the failed approach. | 2026-11-07 |
 | `canmap2.log` | **Broadcast map: 86 active CAN IDs, 3 s of captures each. Contains the odometer frame (ID 611).** | 2026-11-08 |
+| `odo2.log` | `obdx -odo` after a drive: 261,326 mi (+2). | 2026-11-08 |
 | `odo1.log` | `obdx -odo` result: 261,324 mi (the dash value). | 2026-11-08 |
 | `sweep3.log` | `21 00`–`21 FF` on `7C6`, `712`, `727`, `780`, `784`, `7A1`. Complete (re-run 2026-11-08; ends with `# done`). | 2026-11-08 |
 
@@ -145,5 +146,5 @@ Format notes for reading them:
 - 2026-11-08: first version. Odometer not found; 12 request IDs swept with service 21.
 - 2026-11-08: added the list of raw logs available for review.
 - 2026-11-08: **odometer found**: broadcast CAN ID 611, bytes 5–7 big-endian, miles (261,324, matches the dash). Added `-listen`, `-canmap`, `-odo` and the broadcast ID list (section 7).
-- 2026-11-08: `obdx -odo` reproduced 261,324 mi (`odo1.log`). Still to verify after a drive.
+- 2026-11-08: `obdx -odo` reproduced 261,324 mi (`odo1.log`); after a drive it read 261,326 mi (`odo2.log`, +2). Dash re-check after the drive pending.
 - 2026-11-08: service 22 is unsupported on every ECU found (`sweep22.log`, added to the raw-log table). Odometer still not found. Next: passive CAN listening (`ATMA`).
