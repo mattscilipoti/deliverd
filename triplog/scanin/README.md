@@ -31,6 +31,8 @@ an ingested one is refused, so rename it. `scanin ingest <pdf>...` does just tha
    - Entries are numbered `#1`, `#2`… (the numbers the "To check" list uses). The same numbers appear as
      badges down the right edge of the scan, next to each row (click one to jump to its entry; blue,
      green once verified, highlighter yellow for the selected row; red is kept for problems; they are translucent so handwriting shows through). A "row numbers" box above the scan hides them.
+   - The active entry has a blue ring with a halo and a 10px blue strip outside its left edge, clear of the
+     tint and severity bar.
    - Each card shows its read **confidence** (0-100, colour-coded) and is tinted pale yellow, orange or
      red while something on it is open or invalid; its open items sit inside the card, with the same
      checkboxes as the "To check" list. "Next open" jumps to the next row that needs you.
