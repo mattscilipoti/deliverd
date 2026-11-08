@@ -1,0 +1,52 @@
+# scanin
+
+Turns scanned handwritten trip logs into reviewed triplog data. Local only for now.
+
+    scanin serve    # the review app on http://127.0.0.1:8099
+
+Run from `triplog/scanin/`. Layout:
+
+- `scans/`: the scanner PDFs. Put new ones here, one page per PDF, named `YYYYMMDD_log.pdf`.
+- `drafts/`: one JSON per page: transcription plus review state.
+- `data/pages/`: page images and hashes, regenerated from `scans/`. Disposable.
+
+All three are gitignored: the logs are personal. Nothing needs managing by hand except the PDFs: the
+app rescans `scans/` whenever the page is loaded and ingests anything new. A PDF already ingested
+(same SHA-256) is skipped, so it is safe to leave old scans in place. A different scan with the name of
+an ingested one is refused, so rename it. `scanin ingest <pdf>...` does just that step by hand.
+
+## Flow
+
+1. **Ingest**: PDF to PNG plus a JSON record with the PDF's SHA-256.
+2. **Draft**: a transcription (by Claude's vision, for now) in `drafts/<page>.json`: one row per
+   entry with the raw text, parsed values, `flags`, and a `doubt` list per row. The first time a draft
+   is opened, those become a **checklist** stored in the draft.
+3. **Review** (the app): the scan on the left with the selected row highlighted. On the right, a triage
+   section (session, "To check" list, totals) above one editable card per entry.
+   - Each card shows its read **confidence** (0-100, colour-coded) and is tinted pale yellow, orange or
+     red while something on it is open or invalid; its open items sit inside the card, with the same
+     checkboxes as the "To check" list. "Next open" jumps to the next row that needs you.
+   - A row with an item or gap to decide must be **verified** (button at the card's bottom right); other
+     rows may be. Verify is only possible once its items are ticked and it has no validation errors.
+     Verified rows are dimmed, and editing one or unticking an item reopens it.
+   - A page can be marked reviewed when every item is ticked, every decision row is verified, and
+     validation passes (times and odometers in order, inside the session, money not negative). Any later
+     edit reopens the page.
+4. **Import** (not built yet): reviewed pages into the triplog SQLite store.
+
+## Draft format
+
+Per row: `time` (HH:MM), `ended_at` (optional, any entry), `odometer` (full number), `action`
+(`pickup deliver break gas home`), `carrier`, `vendor`, `pay_cents`, `expense_cents`, `note`, plus review
+fields (`raw`, `y` scan pixel, `confidence`, `verified`, `flags`, `doubt`, `doubt_note`). `toll` flags mark rows to match with a
+receipt later in triplog. `x` flags mark every X entry for a decision.
+
+## Gaps
+
+Like a refuel, a stretch between two entries that is not worked time is kept on record but left out of
+the time and mile totals. The app proposes every interval of 90 minutes or more (`GAP_MIN` in
+`web/index.html`, measured from the earlier entry's `ended_at` when it has one) and you answer
+"contiguous" or "not contiguous". The answer is stored as `gap_before` on the later entry: `true`
+excluded, `false` confirmed worked, unset unanswered (blocks marking the page reviewed). A break with
+no `ended_at` runs to the next entry and is never a candidate. Excluded gaps also drop the odometer
+miles between the two entries. This will need a matching field in the shared contract.
