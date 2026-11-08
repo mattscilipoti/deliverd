@@ -59,3 +59,24 @@ func TestNextAction(t *testing.T) {
 		t.Errorf("after deliver = %s", got)
 	}
 }
+
+func TestBuildEntryCancel(t *testing.T) {
+	e, err := buildEntry(NewID(), NewID(), t0, formValues{Action: ActionCancel, Reason: "no-show", Pay: "3", Expense: "9", Note: "waited 10 min"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *e.Reason != "no-show" || e.PayCents != 300 || e.ExpenseCents != 0 || *e.Note != "waited 10 min" {
+		t.Errorf("%+v", e)
+	}
+	e, err = buildEntry(NewID(), NewID(), t0, formValues{Action: ActionCancel})
+	if err != nil || e.Reason != nil {
+		t.Errorf("a reason is optional: %+v, %v", e, err)
+	}
+	e, err = buildEntry(NewID(), NewID(), t0, formValues{Action: ActionDeliver, Reason: "customer"})
+	if err != nil || e.Reason != nil {
+		t.Errorf("reason should be dropped off a cancel: %+v, %v", e, err)
+	}
+	if _, err := buildEntry(NewID(), NewID(), t0, formValues{Action: ActionCancel, Reason: "bored"}); err == nil {
+		t.Error("unknown reason accepted")
+	}
+}

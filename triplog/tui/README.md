@@ -11,14 +11,18 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 ## Keys
 
 - No session: `s` start (asks for the starting odometer), `q` quit.
-- Session: `n` next entry (deliver after a pickup, else pickup), `p` `d` `b` `g` `h` open the form
-  for pickup, deliver, break, gas, home. `e` edits the selected entry (same form, saved over the same entry; its position and address are kept). `S` ends the session. `x` deletes the selected entry (asks
+- Session: `n` next entry (deliver after a pickup, else pickup), `p` `d` `b` `g` `h` `c` open the form
+  for pickup, deliver, break, gas, home, cancel. `e` edits the selected entry (same form, saved over the same entry; its position and address are kept). `S` ends the session. `x` deletes the selected entry (asks
   first). `↑↓` select, `q` quit.
 - Entry form: opens on Action. `tab`/`↓` and `↑` move between fields; `↑` from Action reaches Time.
   - Time: defaults to now. Type another (`15:45`, `3:45 PM`, `6/2 15:45`, `2026-11-02 09:05`) to
     backdate; it must be inside the session and not in the future. A bare time means the latest such
     moment not in the future.
-  - Action: `←/→`, or press `p d b g h`.
+  - Action: `←/→`, or press `p d b g h c`.
+  - Reason (cancel only): why the delivery was canceled: `customer`, `no-show`, `unavailable`, `closed`,
+    `address` or `other` (then say why in Note). Optional but encouraged, so `c` opens with the
+    cursor on it. A cancel can carry pay (a cancellation fee). To cancel a delivery you already
+    logged, `e` it and press `c` on Action.
   - Carrier: the delivery company (`roadie`, `doordash`, `other`, or none), `←/→`. Prefilled from the last entry.
   - Vendor: the store or place, free text. Grayed suggestions come from vendors you used before, most
     used first; `tab` takes one, and with none showing it moves on.
@@ -33,9 +37,9 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 
 Matches `triplog/api/types.go` (the contract shared with `mobile/`). Session: id, started_at,
 ended_at, start/end odometer. Entry: id, session_id, occurred_at, odometer, action (`pickup`,
-`deliver`, `break`, `gas`, `home`), carrier (`roadie`, `doordash`, `other` or none), vendor (free text), lat/lon, address,
+`deliver`, `break`, `gas`, `home`, `cancel`), reason (cancel only), carrier (`roadie`, `doordash`, `other` or none), vendor (free text), lat/lon, address,
 pay_cents, expense_cents, note. Times are stored in UTC and shown in local 24-hour time. `carrier` is
-called `vendor` in `api/` and `mobile/`, and they have no store field yet; reconcile when sync is built.
+called `vendor` in `api/` and `mobile/`, and they have no store field, `cancel` action or reason yet; reconcile when sync is built.
 
 ## Rate math
 

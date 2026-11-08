@@ -18,11 +18,14 @@ const (
 	ActionBreak   = "break"
 	ActionGas     = "gas"
 	ActionHome    = "home"
+	ActionCancel  = "cancel" // a delivery that was canceled; Reason says why
 )
 
 var (
-	actions  = []string{ActionPickup, ActionDeliver, ActionBreak, ActionGas, ActionHome}
+	actions  = []string{ActionPickup, ActionDeliver, ActionBreak, ActionGas, ActionHome, ActionCancel}
 	carriers = []string{"roadie", "doordash", "other"} // the delivery company
+	// reasons a delivery is canceled. "other" means say why in the note.
+	reasons = []string{"customer", "no-show", "unavailable", "closed", "address", "other"}
 )
 
 // Session is one stretch of work, from StartedAt to EndedAt (nil while open).
@@ -48,6 +51,7 @@ type Entry struct {
 	Address      *string
 	PayCents     int
 	ExpenseCents int
+	Reason       *string // why a cancel was canceled (optional); only on a cancel
 	Note         *string
 }
 
@@ -83,9 +87,13 @@ func validateEntry(e Entry) error {
 	case e.OccurredAt.IsZero():
 		return errors.New("occurred_at is required")
 	case !contains(actions, e.Action):
-		return errors.New("action must be one of pickup, deliver, break, gas, home")
+		return errors.New("action must be one of pickup, deliver, break, gas, home, cancel")
 	case e.Carrier != nil && !contains(carriers, *e.Carrier):
 		return errors.New("carrier must be one of roadie, doordash, other")
+	case e.Reason != nil && e.Action != ActionCancel:
+		return errors.New("reason is only for a cancel")
+	case e.Reason != nil && !contains(reasons, *e.Reason):
+		return errors.New("reason must be one of customer, no-show, unavailable, closed, address, other")
 	case e.PayCents < 0 || e.ExpenseCents < 0:
 		return errors.New("pay_cents and expense_cents must not be negative")
 	case e.Odometer != nil && *e.Odometer < 0:

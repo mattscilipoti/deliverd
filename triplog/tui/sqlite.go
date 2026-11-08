@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS entries (
 	action        TEXT NOT NULL,
 	carrier       TEXT,
 	vendor        TEXT,
+	reason        TEXT,
 	latitude      REAL,
 	longitude     REAL,
 	address       TEXT,
@@ -97,6 +98,13 @@ func migrate(db *sql.DB) error {
 	}
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
+	}
+	var hasReason int
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name = 'reason'`).Scan(&hasReason)
+	if hasReason == 0 {
+		if _, err := db.Exec(`ALTER TABLE entries ADD COLUMN reason TEXT`); err != nil {
+			return fmt.Errorf("add reason: %w", err)
+		}
 	}
 	return nil
 }
@@ -190,22 +198,23 @@ func (s *SQLiteStore) PutEntry(e Entry) error {
 		return err
 	}
 	return s.write(func(tx *sql.Tx, hlc string) error {
-		_, err := tx.Exec(`INSERT INTO entries (id, session_id, occurred_at, odometer, action, carrier, vendor,
+		_, err := tx.Exec(`INSERT INTO entries (id, session_id, occurred_at, odometer, action, carrier, vendor, reason,
 				latitude, longitude, address, pay_cents, expense_cents, note, hlc, deleted)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 			ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, occurred_at = excluded.occurred_at,
 				odometer = excluded.odometer, action = excluded.action, carrier = excluded.carrier, vendor = excluded.vendor,
+				reason = excluded.reason,
 				latitude = excluded.latitude, longitude = excluded.longitude, address = excluded.address,
 				pay_cents = excluded.pay_cents, expense_cents = excluded.expense_cents, note = excluded.note,
 				hlc = excluded.hlc, deleted = 0`,
-			e.ID, e.SessionID, fmtTime(e.OccurredAt), e.Odometer, e.Action, e.Carrier, e.Vendor,
+			e.ID, e.SessionID, fmtTime(e.OccurredAt), e.Odometer, e.Action, e.Carrier, e.Vendor, e.Reason,
 			e.Latitude, e.Longitude, e.Address, e.PayCents, e.ExpenseCents, e.Note, hlc)
 		return err
 	})
 }
 
 func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
-	rows, err := s.db.Query(`SELECT id, session_id, occurred_at, odometer, action, carrier, vendor, latitude, longitude,
+	rows, err := s.db.Query(`SELECT id, session_id, occurred_at, odometer, action, carrier, vendor, reason, latitude, longitude,
 			address, pay_cents, expense_cents, note
 		FROM entries WHERE session_id = ? AND deleted = 0 ORDER BY occurred_at, hlc`, sessionID)
 	if err != nil {
@@ -217,8 +226,8 @@ func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
 		var e Entry
 		var at string
 		var odo, lat, lon sql.NullFloat64
-		var carrier, vendor, addr, note sql.NullString
-		if err := rows.Scan(&e.ID, &e.SessionID, &at, &odo, &e.Action, &carrier, &vendor, &lat, &lon,
+		var carrier, vendor, reason, addr, note sql.NullString
+		if err := rows.Scan(&e.ID, &e.SessionID, &at, &odo, &e.Action, &carrier, &vendor, &reason, &lat, &lon,
 			&addr, &e.PayCents, &e.ExpenseCents, &note); err != nil {
 			return nil, err
 		}
@@ -226,7 +235,7 @@ func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
 			return nil, err
 		}
 		e.Odometer, e.Latitude, e.Longitude = floatPtr(odo), floatPtr(lat), floatPtr(lon)
-		e.Carrier, e.Vendor = stringPtr(carrier), stringPtr(vendor)
+		e.Carrier, e.Vendor, e.Reason = stringPtr(carrier), stringPtr(vendor), stringPtr(reason)
 		e.Address, e.Note = stringPtr(addr), stringPtr(note)
 		out = append(out, e)
 	}

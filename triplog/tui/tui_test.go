@@ -521,3 +521,69 @@ func TestEditCursorStaysOnEditedEntry(t *testing.T) {
 		t.Errorf("cursor = %d, want 0", ss.m.cursor)
 	}
 }
+
+func TestCancelWithReason(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter", "p", "enter")
+	ss.at(30)
+	ss.press("c")
+	if ss.m.action != ActionCancel || ss.m.focus != fReason {
+		t.Fatalf("action %s focus %v, want cancel on reason", ss.m.action, ss.m.focus)
+	}
+	if v := ss.m.View(); !strings.Contains(v, "Reason") || !strings.Contains(v, "optional, but worth giving") {
+		t.Errorf("no reason row:\n%s", v)
+	}
+	ss.press("right", "right") // none -> customer -> no-show
+	ss.press("enter")
+	var got Entry
+	for _, e := range ss.m.entries {
+		if e.Action == ActionCancel {
+			got = e
+		}
+	}
+	if got.Reason == nil || *got.Reason != "no-show" {
+		t.Fatalf("entries = %+v", ss.m.entries)
+	}
+	if v := ss.m.View(); !strings.Contains(v, "(no-show)") {
+		t.Errorf("list should show the reason:\n%s", v)
+	}
+}
+
+func TestCancelWithoutReasonAndOtherHint(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter", "c", "enter")
+	if len(ss.m.entries) != 1 || ss.m.entries[0].Reason != nil {
+		t.Fatalf("a reason must be optional: %+v", ss.m.entries)
+	}
+	ss.press("c")
+	for range 6 {
+		ss.press("right") // customer, no-show, unavailable, closed, address, other
+	}
+	if ss.m.reason != "other" || !strings.Contains(ss.m.View(), "say why in Note") {
+		t.Errorf("reason %q\n%s", ss.m.reason, ss.m.View())
+	}
+}
+
+func TestReasonOnlyShownForCancelAndDroppedOnSwitch(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter", "p")
+	if contains2(ss.m.visible(), fReason) {
+		t.Error("reason shown on a pickup")
+	}
+	ss.press("c")
+	if !contains2(ss.m.visible(), fReason) {
+		t.Error("reason missing on a cancel")
+	}
+}
+
+func TestEditCanTurnADeliveryIntoACancel(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter", "d", "enter")
+	ss.press("e", "c") // focus is on Action: pick cancel
+	ss.press("tab", "right")
+	ss.press("enter")
+	got := ss.m.entries[0]
+	if got.Action != ActionCancel || got.Reason == nil || *got.Reason != "customer" {
+		t.Errorf("%+v", got)
+	}
+}

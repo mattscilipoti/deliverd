@@ -31,6 +31,7 @@ type field int
 const (
 	fTime field = iota
 	fAction
+	fReason
 	fCarrier
 	fVendor
 	fOdometer
@@ -87,6 +88,7 @@ type model struct {
 	opened     time.Time // when the form opened: the default time, and the reference for a bare time
 	action     string
 	carrier    string
+	reason     string
 	focus      field
 	when       textinput.Model
 	vendor     textinput.Model // suggests the store names used before
@@ -202,6 +204,8 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.openEntry(ActionGas)
 	case "h":
 		return m, m.openEntry(ActionHome)
+	case "c":
+		return m, m.openEntry(ActionCancel)
 	case "S":
 		return m, m.openPrompt(modeEnd)
 	case "e":
@@ -351,6 +355,7 @@ func (m *model) beginForm() {
 	m.when.SetValue(m.whenText)
 	m.when.CursorEnd()
 	m.vendor.SetValue("")
+	m.reason = ""
 	if names, err := m.store.Vendors(); err == nil {
 		m.vendor.SetSuggestions(rankByUse(names))
 	}
@@ -365,6 +370,9 @@ func (m *model) openEntry(action string) tea.Cmd {
 	m.carrier = m.lastCarrier()
 	m.setOdoDefault()
 	m.setFocus(fAction)
+	if action == ActionCancel {
+		m.setFocus(fReason) // a reason is optional but encouraged
+	}
 	return m.startRead()
 }
 
@@ -379,6 +387,7 @@ func (m *model) openEdit(e Entry) {
 	m.when.CursorEnd()
 	m.action = e.Action
 	m.carrier = deref(e.Carrier)
+	m.reason = deref(e.Reason)
 	m.vendor.SetValue(deref(e.Vendor))
 	m.odo.SetValue(fmtOdometer(e.Odometer))
 	m.odo.CursorEnd()
@@ -402,8 +411,12 @@ func deref(s *string) string {
 
 // visible lists the form fields in tab order; pay shows on a pickup or deliver, expense on gas.
 func (m model) visible() []field {
-	fs := []field{fTime, fAction, fCarrier, fVendor, fOdometer}
-	if m.action == ActionPickup || m.action == ActionDeliver {
+	fs := []field{fTime, fAction}
+	if m.action == ActionCancel {
+		fs = append(fs, fReason)
+	}
+	fs = append(fs, fCarrier, fVendor, fOdometer)
+	if m.action == ActionPickup || m.action == ActionDeliver || m.action == ActionCancel {
 		fs = append(fs, fPay)
 	}
 	if m.action == ActionGas {
@@ -496,6 +509,14 @@ func (m model) updateEntry(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	case fReason:
+		switch key {
+		case "left":
+			m.reason = cycle(reasons, m.reason, -1, true)
+		case "right", " ":
+			m.reason = cycle(reasons, m.reason, 1, true)
+		}
+		return m, nil
 	case fCarrier:
 		switch key {
 		case "left":
@@ -558,7 +579,7 @@ func (m model) saveEntry() (tea.Model, tea.Cmd) {
 	var e Entry
 	if err == nil {
 		e, err = buildEntry(m.entryID, m.session.ID, at, formValues{
-			Action: m.action, Carrier: m.carrier, Vendor: m.vendor.Value(), Odometer: m.odo.Value(),
+			Action: m.action, Reason: m.reason, Carrier: m.carrier, Vendor: m.vendor.Value(), Odometer: m.odo.Value(),
 			Pay: m.pay.Value(), Expense: m.expense.Value(), Note: m.note.Value(),
 		})
 	}
@@ -641,7 +662,7 @@ func (m model) help() string {
 	if m.session == nil {
 		return "s start session · q quit"
 	}
-	return "n next · p pickup · d deliver · b break · g gas · h home · e edit · S end session · x delete · ↑↓ select · q quit"
+	return "n next · p pickup · d deliver · b break · g gas · h home · c cancel · e edit · S end session · x delete · ↑↓ select · q quit"
 }
 
 func (m model) sessionView() string {
@@ -713,6 +734,9 @@ func entryLine(e Entry) string {
 	if e.Note != nil {
 		note = *e.Note
 	}
+	if e.Reason != nil {
+		note = strings.TrimSpace("(" + *e.Reason + ") " + note)
+	}
 	if r := []rune(vendor); len(r) > 16 {
 		vendor = string(r[:15]) + "…"
 	}
@@ -763,10 +787,19 @@ func (m model) entryForm() string {
 	}
 	row(fTime, "Time", m.when.View())
 	row(fAction, "Action", choice(actions, m.action, false))
+	if m.action == ActionCancel {
+		hint := ""
+		if m.reason == "other" {
+			hint = dimStyle.Render("  say why in Note")
+		} else if m.reason == "" {
+			hint = dimStyle.Render("  optional, but worth giving")
+		}
+		row(fReason, "Reason", choice(reasons, m.reason, true)+hint)
+	}
 	row(fCarrier, "Carrier", choice(carriers, m.carrier, true))
 	row(fVendor, "Vendor", m.vendor.View())
 	row(fOdometer, "Odometer", m.odoView())
-	if m.action == ActionPickup || m.action == ActionDeliver {
+	if m.action == ActionPickup || m.action == ActionDeliver || m.action == ActionCancel {
 		row(fPay, "Pay $", m.pay.View())
 	}
 	if m.action == ActionGas {

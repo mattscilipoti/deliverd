@@ -149,6 +149,7 @@ func TestMigrateOldVendorColumnToCarrier(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := strings.Replace(schema, "	carrier       TEXT,\n", "", 1)
+	old = strings.Replace(old, "	reason        TEXT,\n", "", 1)
 	if _, err := db.Exec(old); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +166,20 @@ func TestMigrateOldVendorColumnToCarrier(t *testing.T) {
 	}
 	defer s.Close()
 	got, err := s.Entries(sid)
-	if err != nil || len(got) != 1 || got[0].Carrier == nil || *got[0].Carrier != "roadie" || got[0].Vendor != nil {
+	if err != nil || len(got) != 1 || got[0].Carrier == nil || *got[0].Carrier != "roadie" || got[0].Vendor != nil || got[0].Reason != nil {
 		t.Errorf("entries = %+v, %v", got, err)
+	}
+}
+
+func TestStoreCancelWithReason(t *testing.T) {
+	s, _ := testStore(t)
+	sid := NewID()
+	e := Entry{ID: NewID(), SessionID: sid, OccurredAt: t0, Action: ActionCancel, Reason: sp("customer"), PayCents: 300}
+	if err := s.PutEntry(e); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Entries(sid)
+	if len(got) != 1 || got[0].Reason == nil || *got[0].Reason != "customer" || got[0].PayCents != 300 {
+		t.Errorf("entries = %+v", got)
 	}
 }

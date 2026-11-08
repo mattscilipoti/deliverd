@@ -10,11 +10,11 @@ import (
 
 // formValues are the entry form's fields as typed.
 type formValues struct {
-	Action, Carrier, Vendor, Odometer, Pay, Expense, Note string
+	Action, Carrier, Vendor, Reason, Odometer, Pay, Expense, Note string
 }
 
-// buildEntry parses the form into an Entry at time at. Pay is kept on a pickup or a deliver (the
-// driver often knows it at pickup) and expense only on gas. The summary adds up pay on every entry,
+// buildEntry parses the form into an Entry at time at. Pay is kept on a pickup, a deliver (the
+// driver often knows it at pickup) or a cancel (a fee), and the reason only on a cancel and expense only on gas. The summary adds up pay on every entry,
 // so enter a delivery's pay once.
 func buildEntry(id, sessionID string, at time.Time, v formValues) (Entry, error) {
 	e := Entry{ID: id, SessionID: sessionID, OccurredAt: at, Action: v.Action}
@@ -28,7 +28,11 @@ func buildEntry(id, sessionID string, at time.Time, v formValues) (Entry, error)
 	if vendor := strings.TrimSpace(v.Vendor); vendor != "" {
 		e.Vendor = &vendor
 	}
-	if v.Action == ActionDeliver || v.Action == ActionPickup {
+	if v.Action == ActionCancel && v.Reason != "" {
+		e.Reason = &v.Reason
+	}
+	// A cancel can carry pay too: a cancellation fee.
+	if v.Action == ActionDeliver || v.Action == ActionPickup || v.Action == ActionCancel {
 		if e.PayCents, err = parseMoney(v.Pay); err != nil {
 			return Entry{}, err
 		}
