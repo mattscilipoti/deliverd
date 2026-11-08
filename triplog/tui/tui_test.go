@@ -3,6 +3,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -196,7 +198,7 @@ func TestViewShowsRates(t *testing.T) {
 	ss.typ("20")
 	ss.press("enter")
 	ss.at(120)
-	ss.press("e") // just to be in a stable mode
+	ss.press("S") // just to be in a stable mode
 	ss.press("esc")
 	if v := ss.m.View(); !strings.Contains(v, "$20.00") {
 		t.Errorf("view lacks gross:\n%s", v)
@@ -308,4 +310,214 @@ func contains2(fs []field, f field) bool {
 		}
 	}
 	return false
+}
+
+// withOBD gives the model a fake odometer reader and returns a function that runs the command a
+// key press produced, as the Bubble Tea runtime would, feeding the result back.
+func (ss *session) withOBD(miles float64, err error) {
+	ss.m.obd = func(ctx context.Context) (float64, error) { return miles, err }
+}
+
+func (ss *session) pressCmd(k string) tea.Cmd {
+	var msg tea.KeyMsg
+	switch k {
+	case "enter":
+		msg = tea.KeyMsg{Type: tea.KeyEnter}
+	default:
+		msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+	}
+	next, cmd := ss.m.Update(msg)
+	ss.m = next.(model)
+	return cmd
+}
+
+func (ss *session) deliver(cmd tea.Cmd) {
+	if cmd == nil {
+		ss.t.Fatal("expected a command")
+	}
+	next, _ := ss.m.Update(cmd())
+	ss.m = next.(model)
+}
+
+func TestOBDReadingBecomesOdometerDefault(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.withOBD(1234, nil)
+	cmd := ss.pressCmd("p")
+	if !ss.m.reading || !strings.Contains(ss.m.View(), "reading OBD") {
+		t.Fatalf("not reading:\n%s", ss.m.View())
+	}
+	if cmd2 := ss.pressCmd("esc"); cmd2 != nil {
+		t.Error("esc started a command")
+	}
+	ss.press("p") // form reopens while the read is still running: no second read
+	if ss.m.reading != true {
+		t.Fatal("read should still be running")
+	}
+	ss.deliver(cmd)
+	if ss.m.odo.Value() != "1234" || !strings.Contains(ss.m.View(), "(OBD)") {
+		t.Errorf("odo = %q\n%s", ss.m.odo.Value(), ss.m.View())
+	}
+	// The next form starts from the reading it already has.
+	ss.press("esc")
+	ss.press("p")
+	if ss.m.odo.Value() != "1234" {
+		t.Errorf("next form odo = %q", ss.m.odo.Value())
+	}
+}
+
+func TestOBDReadingDoesNotOverwriteTypedOdometer(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.withOBD(1234, nil)
+	cmd := ss.pressCmd("p")
+	ss.press("tab", "tab", "tab")
+	ss.typ("77")
+	ss.deliver(cmd)
+	if ss.m.odo.Value() != "77" {
+		t.Errorf("odo = %q, want the typed 77", ss.m.odo.Value())
+	}
+	if ss.m.obdMiles == nil || *ss.m.obdMiles != 1234 {
+		t.Error("reading should still be remembered")
+	}
+}
+
+func TestOBDIgnoredWhenLowerThanLastRecord(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s")
+	ss.typ("5000")
+	ss.press("enter")
+	ss.withOBD(4000, nil) // a bad reading, below the start odometer
+	ss.deliver(ss.pressCmd("p"))
+	if ss.m.odo.Value() != "5000" {
+		t.Errorf("odo = %q", ss.m.odo.Value())
+	}
+}
+
+func TestOBDFailureIsShownAndKeepsDefault(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s")
+	ss.typ("5000")
+	ss.press("enter")
+	ss.withOBD(0, errors.New("no 611 frames seen"))
+	ss.deliver(ss.pressCmd("p"))
+	if ss.m.odo.Value() != "5000" || !strings.Contains(ss.m.View(), "no 611 frames seen") || ss.m.reading {
+		t.Errorf("odo %q reading %v\n%s", ss.m.odo.Value(), ss.m.reading, ss.m.View())
+	}
+}
+
+func TestOBDFillsStartAndEndPrompts(t *testing.T) {
+	ss := newSession(t)
+	ss.withOBD(900, nil)
+	ss.deliver(ss.pressCmd("s"))
+	if ss.m.odo.Value() != "900" {
+		t.Fatalf("start odo = %q", ss.m.odo.Value())
+	}
+	ss.press("enter")
+	if *ss.m.session.StartOdometer != 900 {
+		t.Errorf("start odometer = %v", ss.m.session.StartOdometer)
+	}
+}
+
+func TestEndSessionIsCapitalS(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.press("e") // edit now; with no entries it does nothing
+	if ss.m.mode != modeView {
+		t.Fatalf("e with no entries: mode %v", ss.m.mode)
+	}
+	ss.press("S")
+	if ss.m.mode != modeEnd {
+		t.Fatalf("S: mode %v", ss.m.mode)
+	}
+	ss.press("enter")
+	if ss.m.session != nil {
+		t.Error("session should have ended")
+	}
+}
+
+func TestEditEntry(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.at(30)
+	ss.press("d")
+	ss.press("tab", "right", "tab")
+	ss.typ("Wendys")
+	ss.press("tab")
+	ss.typ("1010")
+	ss.press("tab")
+	ss.typ("9.5")
+	ss.press("enter")
+	orig := ss.m.entries[0]
+	ss.s.PutEntry(Entry{ID: orig.ID, SessionID: orig.SessionID, OccurredAt: orig.OccurredAt, Action: orig.Action,
+		PayCents: orig.PayCents, Latitude: f(10), Longitude: f(20), Address: sp("1 Main St")}) // data the form can't show
+	ss.m.reload()
+
+	ss.at(60)
+	ss.press("e")
+	if ss.m.editing == nil || ss.m.action != ActionDeliver || ss.m.vendor.Value() != "" || ss.m.pay.Value() != "9.50" {
+		t.Fatalf("form not filled from the entry: %+v pay %q", ss.m.editing, ss.m.pay.Value())
+	}
+	if !strings.Contains(ss.m.View(), "Edit entry") {
+		t.Error("title should say Edit")
+	}
+	// Change pay and the vendor, leave the time alone.
+	ss.press("tab", "tab", "tab") // carrier, vendor, odometer... focus odometer
+	ss.press("tab")               // pay
+	for range ss.m.pay.Value() {
+		ss.press("backspace")
+	}
+	ss.typ("12")
+	ss.press("enter")
+
+	if len(ss.m.entries) != 1 {
+		t.Fatalf("edit made a new entry: %+v", ss.m.entries)
+	}
+	got := ss.m.entries[0]
+	if got.ID != orig.ID || got.PayCents != 1200 || !got.OccurredAt.Equal(orig.OccurredAt) {
+		t.Errorf("edited = %+v", got)
+	}
+	if got.Latitude == nil || *got.Address != "1 Main St" {
+		t.Errorf("position and address lost: %+v", got)
+	}
+	if ss.m.status != "Entry updated." || ss.m.editing != nil {
+		t.Errorf("status %q editing %v", ss.m.status, ss.m.editing)
+	}
+}
+
+func TestEditShowsDateForOtherDayAndKeepsOBDOut(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.at(30)
+	ss.press("p")
+	ss.typ("")
+	ss.press("enter")
+	ss.cur = t0.Add(26 * time.Hour) // next day
+	ss.withOBD(9999, nil)
+	ss.m.reload()
+	ss.press("e")
+	if !strings.HasPrefix(ss.m.when.Value(), "2026-10-30 ") {
+		t.Errorf("time field = %q", ss.m.when.Value())
+	}
+	ss.press("esc")
+	cmd := ss.pressCmd("e")
+	if cmd != nil {
+		t.Error("editing should not start an OBD read")
+	}
+	ss.press("esc")
+}
+
+func TestEditCursorStaysOnEditedEntry(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	for _, m := range []int{10, 20, 30} {
+		ss.at(m)
+		ss.press("p", "enter")
+	}
+	ss.press("up", "up") // first entry
+	ss.at(40)
+	ss.press("e", "enter")
+	if ss.m.cursor != 0 {
+		t.Errorf("cursor = %d, want 0", ss.m.cursor)
+	}
 }

@@ -49,3 +49,21 @@ func TestRankByUse(t *testing.T) {
 		t.Errorf("empty: %v", got)
 	}
 }
+
+func TestFmtWhenRoundTrips(t *testing.T) {
+	ref := time.Date(2026, 11, 8, 15, 0, 0, 0, time.UTC)
+	for _, tm := range []time.Time{
+		time.Date(2026, 11, 8, 9, 5, 0, 0, time.UTC),
+		time.Date(2026, 11, 7, 21, 30, 0, 0, time.UTC),
+		time.Date(2025, 12, 31, 23, 59, 0, 0, time.UTC),
+	} {
+		s := fmtWhen(tm, ref)
+		got, err := parseWhen(s, ref)
+		if err != nil || !got.Equal(tm) {
+			t.Errorf("%v -> %q -> %v, %v", tm, s, got, err)
+		}
+	}
+	if got := fmtWhen(ref.Add(-time.Hour), ref); got != "2:00 PM" {
+		t.Errorf("same day = %q", got)
+	}
+}

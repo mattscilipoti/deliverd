@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -47,6 +48,12 @@ var (
 
 type tickMsg time.Time
 
+// odoMsg is the result of a background OBD odometer read.
+type odoMsg struct {
+	miles float64
+	err   error
+}
+
 func tick() tea.Cmd {
 	return tea.Tick(30*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
@@ -63,18 +70,30 @@ type model struct {
 	status   string
 	statusIn bool // status is an error
 
+	// OBD odometer reading, read in the background by obd (nil: disabled).
+	obd      OdoReader
+	obdMiles *float64
+	reading  bool
+
 	// Entry form.
-	entryID string
-	opened  time.Time // when the form opened: the default time, and the reference for a bare time
-	action  string
-	carrier string
-	focus   field
-	when    textinput.Model
-	vendor  textinput.Model // suggests the store names used before
-	odo     textinput.Model // also the odometer prompt for start and end
-	pay     textinput.Model
-	expense textinput.Model
-	note    textinput.Model
+	editing    *Entry    // the entry being edited, nil for a new one
+	whenAt     time.Time // the instant the time field started with
+	whenText   string    // what the time field showed then; left unchanged, whenAt is kept exactly
+	odoAuto    bool      // the odometer field holds a default that an OBD reading may replace
+	odoDefault string
+	odoSource  string // where the default came from, shown beside the field
+	odoNote    string
+	entryID    string
+	opened     time.Time // when the form opened: the default time, and the reference for a bare time
+	action     string
+	carrier    string
+	focus      field
+	when       textinput.Model
+	vendor     textinput.Model // suggests the store names used before
+	odo        textinput.Model // also the odometer prompt for start and end
+	pay        textinput.Model
+	expense    textinput.Model
+	note       textinput.Model
 
 	width, height int
 }
@@ -132,6 +151,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case tickMsg:
 		return m, tick() // the View reads the clock, so redrawing is enough
+	case odoMsg:
+		m.gotReading(msg)
+		return m, nil
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
@@ -158,7 +180,8 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.session == nil {
 		if key == "s" || key == "enter" {
-			m.openPrompt(modeStart)
+			cmd := m.openPrompt(modeStart)
+			return m, cmd
 		}
 		return m, nil
 	}
@@ -168,19 +191,23 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.cursor = min(m.cursor+1, len(m.entries)-1)
 	case "n":
-		m.openEntry(nextAction(m.entries))
+		return m, m.openEntry(nextAction(m.entries))
 	case "p":
-		m.openEntry(ActionPickup)
+		return m, m.openEntry(ActionPickup)
 	case "d":
-		m.openEntry(ActionDeliver)
+		return m, m.openEntry(ActionDeliver)
 	case "b":
-		m.openEntry(ActionBreak)
+		return m, m.openEntry(ActionBreak)
 	case "g":
-		m.openEntry(ActionGas)
+		return m, m.openEntry(ActionGas)
 	case "h":
-		m.openEntry(ActionHome)
+		return m, m.openEntry(ActionHome)
+	case "S":
+		return m, m.openPrompt(modeEnd)
 	case "e":
-		m.openPrompt(modeEnd)
+		if len(m.entries) > 0 {
+			m.openEdit(m.entries[m.cursor])
+		}
 	case "x":
 		if len(m.entries) > 0 {
 			m.mode = modeDelete
@@ -218,11 +245,65 @@ func (m model) lastCarrier() string {
 	return ""
 }
 
-func (m *model) openPrompt(md mode) {
+func (m *model) openPrompt(md mode) tea.Cmd {
 	m.mode = md
-	m.odo.SetValue(fmtOdometer(m.lastOdometer()))
-	m.odo.CursorEnd()
+	m.setOdoDefault()
 	m.odo.Focus()
+	return m.startRead()
+}
+
+// setOdoDefault fills the odometer field with the OBD reading when there is one at least as high as
+// the last record (the odometer only goes up), else with the last record.
+func (m *model) setOdoDefault() {
+	last := m.lastOdometer()
+	v, src := last, "last entry"
+	if m.obdMiles != nil && (last == nil || *m.obdMiles >= *last) {
+		v, src = m.obdMiles, "OBD"
+	}
+	m.odo.SetValue(fmtOdometer(v))
+	m.odo.CursorEnd()
+	m.odoDefault, m.odoAuto, m.odoSource = m.odo.Value(), true, src
+	m.odoNote = src
+	if m.reading {
+		m.odoNote += ", reading OBD…"
+	}
+}
+
+// startRead starts a background OBD read unless one is running or OBD is off. Only one at a time:
+// the adapter takes a single connection.
+func (m *model) startRead() tea.Cmd {
+	if m.obd == nil || m.reading {
+		return nil
+	}
+	m.reading = true
+	if m.odoAuto {
+		m.odoNote = m.odoSource + ", reading OBD…"
+	}
+	read := m.obd
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		v, err := read(ctx)
+		return odoMsg{v, err}
+	}
+}
+
+// gotReading takes a finished OBD read: remember it, and use it as the odometer default if a form
+// is open and the field has not been touched.
+func (m *model) gotReading(r odoMsg) {
+	m.reading = false
+	inForm := m.mode == modeEntry || m.mode == modeStart || m.mode == modeEnd
+	if r.err != nil {
+		if inForm && m.odoAuto {
+			m.odoNote = m.odoSource + ", OBD: " + r.err.Error()
+		}
+		return
+	}
+	v := r.miles
+	m.obdMiles = &v
+	if inForm && m.odoAuto && m.odo.Value() == m.odoDefault {
+		m.setOdoDefault()
+	}
 }
 
 func (m model) updatePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -259,24 +340,64 @@ func (m model) updatePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m *model) openEntry(action string) {
+// beginForm resets the entry form: a new entry at the current time with a blank vendor, and the
+// odometer defaulted.
+func (m *model) beginForm() {
 	m.mode = modeEntry
+	m.editing = nil
 	m.entryID = NewID()
 	m.opened = m.now().In(time.Local)
-	m.when.SetValue(fmtWhen(m.opened))
+	m.whenAt, m.whenText = m.opened, fmtWhen(m.opened, m.opened)
+	m.when.SetValue(m.whenText)
 	m.when.CursorEnd()
-	m.action = action
-	m.carrier = m.lastCarrier()
 	m.vendor.SetValue("")
 	if names, err := m.store.Vendors(); err == nil {
 		m.vendor.SetSuggestions(rankByUse(names))
 	}
-	m.odo.SetValue(fmtOdometer(m.lastOdometer()))
-	m.odo.CursorEnd()
 	m.pay.SetValue("")
 	m.expense.SetValue("")
 	m.note.SetValue("")
+}
+
+func (m *model) openEntry(action string) tea.Cmd {
+	m.beginForm()
+	m.action = action
+	m.carrier = m.lastCarrier()
+	m.setOdoDefault()
 	m.setFocus(fAction)
+	return m.startRead()
+}
+
+// openEdit opens the form filled from an existing entry. Saving replaces that entry (same id), and
+// keeps its position and address, which the form does not show.
+func (m *model) openEdit(e Entry) {
+	m.beginForm()
+	m.editing = &e
+	m.entryID = e.ID
+	m.whenAt, m.whenText = e.OccurredAt, fmtWhen(e.OccurredAt.In(time.Local), m.opened)
+	m.when.SetValue(m.whenText)
+	m.when.CursorEnd()
+	m.action = e.Action
+	m.carrier = deref(e.Carrier)
+	m.vendor.SetValue(deref(e.Vendor))
+	m.odo.SetValue(fmtOdometer(e.Odometer))
+	m.odo.CursorEnd()
+	m.odoAuto = false // an OBD reading must not replace a recorded odometer
+	if e.PayCents > 0 {
+		m.pay.SetValue(fmt.Sprintf("%d.%02d", e.PayCents/100, e.PayCents%100))
+	}
+	if e.ExpenseCents > 0 {
+		m.expense.SetValue(fmt.Sprintf("%d.%02d", e.ExpenseCents/100, e.ExpenseCents%100))
+	}
+	m.note.SetValue(deref(e.Note))
+	m.setFocus(fAction)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // visible lists the form fields in tab order; pay shows on a pickup or deliver, expense on gas.
@@ -413,12 +534,12 @@ func (m *model) acceptVendorSuggestion() bool {
 	return true
 }
 
-// entryTime is the time field's instant: the form's opening time if left alone, else what was typed.
+// entryTime is the time field's instant: what it started with if left alone, else what was typed.
 // It must fall within the session and not be in the future.
 func (m model) entryTime() (time.Time, error) {
 	text := strings.TrimSpace(m.when.Value())
-	if text == fmtWhen(m.opened) {
-		return m.opened, nil
+	if text == m.whenText {
+		return m.whenAt, nil
 	}
 	t, err := parseWhen(text, m.opened)
 	switch {
@@ -441,6 +562,9 @@ func (m model) saveEntry() (tea.Model, tea.Cmd) {
 			Pay: m.pay.Value(), Expense: m.expense.Value(), Note: m.note.Value(),
 		})
 	}
+	if err == nil && m.editing != nil {
+		e.Latitude, e.Longitude, e.Address = m.editing.Latitude, m.editing.Longitude, m.editing.Address
+	}
 	if err == nil {
 		err = m.store.PutEntry(e)
 	}
@@ -448,11 +572,22 @@ func (m model) saveEntry() (tea.Model, tea.Cmd) {
 		m.fail(err)
 		return m, nil
 	}
+	editing := m.editing != nil
 	m.mode = modeView
+	m.editing = nil
 	m.reload()
-	if e.Action == ActionHome {
-		m.openPrompt(modeEnd)
+	for i, x := range m.entries {
+		if x.ID == e.ID {
+			m.cursor = i
+		}
+	}
+	switch {
+	case editing:
+		m.say("Entry updated.")
+	case e.Action == ActionHome:
+		cmd := m.openPrompt(modeEnd)
 		m.say("Home logged. Enter to end the session, esc to keep it open.")
+		return m, cmd
 	}
 	return m, nil
 }
@@ -477,7 +612,7 @@ func (m model) View() string {
 	b.WriteString(titleStyle.Render("triplog") + "\n\n")
 	switch {
 	case m.mode == modeStart:
-		b.WriteString("Start a session.\nStarting odometer: " + m.odo.View() + "\n")
+		b.WriteString("Start a session.\nStarting odometer: " + m.odoView() + "\n")
 	case m.session == nil:
 		b.WriteString("No session open.\n")
 	default:
@@ -506,7 +641,7 @@ func (m model) help() string {
 	if m.session == nil {
 		return "s start session · q quit"
 	}
-	return "n next · p pickup · d deliver · b break · g gas · h home · e end · x delete · ↑↓ select · q quit"
+	return "n next · p pickup · d deliver · b break · g gas · h home · e edit · S end session · x delete · ↑↓ select · q quit"
 }
 
 func (m model) sessionView() string {
@@ -527,7 +662,7 @@ func (m model) sessionView() string {
 	case modeEntry:
 		b.WriteString(m.entryForm())
 	case modeEnd:
-		b.WriteString("End the session.\nEnding odometer: " + m.odo.View() + "\n")
+		b.WriteString("End the session.\nEnding odometer: " + m.odoView() + "\n")
 	default:
 		b.WriteString(m.entryList())
 		if m.mode == modeDelete {
@@ -585,9 +720,22 @@ func entryLine(e Entry) string {
 		e.OccurredAt.In(time.Local).Format("3:04 PM"), e.Action, carrier, vendor, odo, money, note)
 }
 
+// odoView is the odometer input, with where its default came from while that default is untouched.
+func (m model) odoView() string {
+	v := m.odo.View()
+	if m.odoAuto && m.odo.Value() == m.odoDefault && m.odoNote != "" {
+		v += dimStyle.Render("  (" + m.odoNote + ")")
+	}
+	return v
+}
+
 func (m model) entryForm() string {
 	var b strings.Builder
-	b.WriteString("New entry\n")
+	if m.editing != nil {
+		b.WriteString("Edit entry\n")
+	} else {
+		b.WriteString("New entry\n")
+	}
 	row := func(f field, label, value string) {
 		mark, l := "  ", label
 		if f == m.focus {
@@ -617,7 +765,7 @@ func (m model) entryForm() string {
 	row(fAction, "Action", choice(actions, m.action, false))
 	row(fCarrier, "Carrier", choice(carriers, m.carrier, true))
 	row(fVendor, "Vendor", m.vendor.View())
-	row(fOdometer, "Odometer", m.odo.View())
+	row(fOdometer, "Odometer", m.odoView())
 	if m.action == ActionPickup || m.action == ActionDeliver {
 		row(fPay, "Pay $", m.pay.View())
 	}

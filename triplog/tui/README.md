@@ -12,7 +12,7 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 
 - No session: `s` start (asks for the starting odometer), `q` quit.
 - Session: `n` next entry (deliver after a pickup, else pickup), `p` `d` `b` `g` `h` open the form
-  for pickup, deliver, break, gas, home. `e` ends the session. `x` deletes the selected entry (asks
+  for pickup, deliver, break, gas, home. `e` edits the selected entry (same form, saved over the same entry; its position and address are kept). `S` ends the session. `x` deletes the selected entry (asks
   first). `↑↓` select, `q` quit.
 - Entry form: opens on Action. `tab`/`↓` and `↑` move between fields; `↑` from Action reaches Time.
   - Time: defaults to now. Type another (`3:45 PM`, `15:45`, `6/2 9:05 AM`, `2026-11-02 09:05`) to
@@ -22,7 +22,9 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   - Carrier: the delivery company (`roadie`, `doordash`, `other`, or none), `←/→`. Prefilled from the last entry.
   - Vendor: the store or place, free text. Grayed suggestions come from vendors you used before, most
     used first; `tab` takes one, and with none showing it moves on.
-  - Odometer (prefilled), Pay (on pickup and deliver, in case you know it at pickup; enter a
+  - Odometer: defaults to the car's OBD reading (see below), else the last recorded one. A reading
+    only replaces a default you haven't touched, and only if it is not below the last record.
+  - Pay (on pickup and deliver, in case you know it at pickup; enter a
     delivery's pay once, because the totals add up every entry), Expense (gas), Note.
   - `enter` saves, `esc` cancels.
 - Logging `home` offers to end the session.
@@ -55,3 +57,12 @@ the TUI shows the newest open session and warns when more are open.
 `types.go` records and validation · `summary.go` rate math · `hlc.go` clock · `store.go` the Store
 interface · `sqlite.go` its SQLite implementation · `form.go`, `format.go` input parsing and display ·
 `tui.go` the Bubble Tea model · `main.go` flags and startup.
+
+## Reading the odometer from the car
+
+When a form opens (new entry, start, end), the TUI runs `obdx -odo` in the background
+(`tools/obdx`, BLE to the OBD adapter, about 10 s) and shows "reading OBD…" beside the odometer.
+Only one read runs at a time because the adapter takes one connection. It needs the host's
+Bluetooth and the car awake. `-obdx PATH` names the executable; by default it looks for `obdx` on
+PATH, then beside `triplog`; `-obdx off` disables it. Without it the odometer defaults to the last
+recorded reading, as before.

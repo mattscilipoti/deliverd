@@ -25,6 +25,7 @@ func DefaultDBPath() (string, error) {
 
 func main() {
 	dbPath := flag.String("db", "", "path to the database file (default: <user config dir>/triplog/triplog.db)")
+	obdx := flag.String("obdx", "", "obdx executable that reads the car's odometer (default: obdx on PATH or beside triplog; \"off\" disables)")
 	flag.Parse()
 
 	path := *dbPath
@@ -42,7 +43,12 @@ func main() {
 	}
 	defer store.Close()
 
-	if _, err := tea.NewProgram(newModel(store, time.Now), tea.WithAltScreen()).Run(); err != nil {
+	m := newModel(store, time.Now)
+	exe, _ := os.Executable()
+	if p := findObdx(*obdx, filepath.Dir(exe)); p != "" {
+		m.obd = ObdxReader(p)
+	}
+	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

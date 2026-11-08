@@ -18,8 +18,15 @@ var (
 	fullLayouts     = []string{"2006-01-02 15:04", "2006-01-02 3:04 PM", "2006-01-02 3:04PM"}
 )
 
-// fmtWhen is how the time field shows a time, and a layout parseWhen accepts.
-func fmtWhen(t time.Time) string { return t.Format("3:04 PM") }
+// fmtWhen is how the time field shows t, in a layout parseWhen accepts: the time alone on the
+// same day as ref, else with the date.
+func fmtWhen(t, ref time.Time) string {
+	t = t.In(ref.Location())
+	if t.Year() == ref.Year() && t.YearDay() == ref.YearDay() {
+		return t.Format("3:04 PM")
+	}
+	return t.Format("2006-01-02 3:04 PM")
+}
 
 // parseWhen reads s in the zone of ref, relative to ref (when the form opened). A time with no date
 // is the latest such moment that is not after ref, so 11:50 PM typed just after midnight is last night.
