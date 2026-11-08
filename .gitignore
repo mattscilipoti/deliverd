@@ -1,6 +1,6 @@
 dist/
 triplog/api/.env
 triplog/api/triplog-api
-triplog/app/node_modules/
-triplog/app/.expo/
-triplog/app/.env
+triplog/mobile/node_modules/
+triplog/mobile/.expo/
+triplog/mobile/.env

@@ -3,8 +3,9 @@
 Logs delivery sessions (pickups, deliveries, breaks, gas) and computes pay, expenses, miles and rates.
 
 - `api/`: Go HTTP API backed by Postgres (Neon).
-- `app/`: Expo app. It is local-first: every action is saved on the phone first, queued, and
+- `mobile/`: Expo app. It is local-first: every action is saved on the phone first, queued, and
   replayed to the API when there is a connection. Writes are idempotent on their ids, so retries are safe.
+- `tui/`: Go terminal app. It is local-first with its own SQLite database and does not use the API (see `tui/README.md`).
 - `dev.sh` starts the Expo dev server; `api.sh` runs the API.
 
 ## Set up Neon
@@ -27,7 +28,7 @@ absorbs that.
 
 ## Point the app at the API
 
-1. `cp triplog/app/.env.example triplog/app/.env`. Set `EXPO_PUBLIC_API_TOKEN` to the same value as `API_TOKEN`.
+1. `cp triplog/mobile/.env.example triplog/mobile/.env`. Set `EXPO_PUBLIC_API_TOKEN` to the same value as `API_TOKEN`.
 2. `EXPO_PUBLIC_API_URL` must be reachable from the phone, so `localhost` won't work. Either:
    - deploy the API somewhere with HTTPS (Fly.io, Render, Cloud Run; it only needs `DATABASE_URL`,
      `API_TOKEN` and `PORT`), or

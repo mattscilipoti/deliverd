@@ -4,11 +4,11 @@
 # Usage: triplog/dev.sh [expo start flags...]   e.g. --tunnel, --web, --lan
 #
 # The app reads EXPO_PUBLIC_API_URL and EXPO_PUBLIC_API_TOKEN, from the
-# environment or triplog/app/.env. Metro listens on 8081, which the dev
+# environment or triplog/mobile/.env. Metro listens on 8081, which the dev
 # container forwards.
 set -euo pipefail
 
-app="$(cd "$(dirname "$0")" && pwd)/app"
+app="$(cd "$(dirname "$0")" && pwd)/mobile"
 cd "$app"
 
 if [ ! -d node_modules ] || [ package-lock.json -nt node_modules ]; then
