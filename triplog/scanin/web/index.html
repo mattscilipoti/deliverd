@@ -74,6 +74,13 @@ input.inferred, select.inferred { outline:2px dashed var(--accent); outline-offs
         background:rgba(36,87,197,.28); border:2px solid rgba(36,87,197,.7); color:#0b2a6b; font-size:14px; font-weight:700; pointer-events:auto; cursor:alias }
 .mark.verified { background:rgba(31,122,61,.28); border-color:rgba(31,122,61,.7); color:#0d3d1f }
 .mark.sel { background:rgba(255,226,0,.55); border-color:rgba(214,170,0,.95); color:#3d3000; z-index:1 }
+/* Entry buttons. Red marks the destructive one, blue the action to take, green a verified row. */
+.side button { border-radius:6px; padding:5px 12px; font-weight:600 }
+.side button:not(:disabled):active { transform:translateY(1px) }
+.side .btn-del { background:var(--c-bad); border:1px solid #c0392b; color:var(--c-bad-t); box-shadow:0 2px 3px rgba(0,0,0,.20) }
+.side .btn-ver { background:color-mix(in srgb, #2457c5 20%, var(--panel)); border:1px solid #2457c5; color:var(--accent); box-shadow:0 2px 3px rgba(0,0,0,.20) }
+.side .btn-ver.on { background:var(--c-hi); border-color:#1f7a3d; color:var(--c-hi-t) }
+.side button:disabled { box-shadow:none; opacity:.55; background:var(--line); color:var(--dim); border:1px solid var(--line) }
 .row .head { display:flex; justify-content:space-between; gap:8px; align-items:baseline }
 .badge { font-size:11px; border-radius:10px; padding:0 7px; background:var(--doubt); border:1px solid var(--doubt-line) }
 #totals { display:flex; gap:4px 14px; flex-wrap:wrap; flex:1; font-size:12px; min-width:0 }
@@ -384,8 +391,8 @@ function renderRows() {
           h("div", { class: "err", id: "err-" + r.id }),
           h("div", { class: "warn", id: "warn-" + r.id })),
         h("div", { class: "side" },
-          h("button", { textContent: "delete", onclick(e) { e.stopPropagation(); delRow(r.id); } }),
-          h("button", { id: "ver-" + r.id }))),
+          h("button", { class: "btn-del", textContent: "delete", onclick(e) { e.stopPropagation(); delRow(r.id); } }),
+          h("button", { class: "btn-ver", id: "ver-" + r.id }))),
       h("div", { class: "rowchecks", id: "chk-" + r.id }));
     box.append(card);
   }
@@ -476,7 +483,7 @@ function refresh() {
     card.classList.toggle("verified", !!r.verified);
     const vb = $("ver-" + r.id);
     vb.textContent = r.verified ? "✓ Verified" : hasDecision ? "Verify (required)" : "Verify";
-    vb.className = r.verified ? "on" : "";
+    vb.className = "btn-ver" + (r.verified ? " on" : "");
     vb.disabled = !r.verified && !canVerify;
     vb.title = r.verified ? "Click to reopen this row" : canVerify ? "Mark this row as checked" : "Resolve its open items and errors first";
     vb.onclick = (e) => { e.stopPropagation(); r.verified = !r.verified; changed(); };
