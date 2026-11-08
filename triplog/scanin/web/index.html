@@ -59,6 +59,12 @@ button:disabled { cursor:not-allowed }
 .cardmain .side { display:flex; flex-direction:column; justify-content:space-between; align-items:stretch; gap:8px }
 .row.verified { opacity:.5 }
 .row.verified.sel, .row.verified:hover, .row.verified:focus-within { opacity:1 }
+.rownum { font-weight:700; margin-right:8px; font-variant-numeric:tabular-nums }
+#marks { position:absolute; inset:0; pointer-events:none }
+.mark { position:absolute; right:6px; transform:translateY(-50%); min-width:28px; height:28px; line-height:28px; text-align:center; border-radius:14px;
+        background:rgba(36,87,197,.78); color:#fff; font-size:14px; font-weight:700; pointer-events:auto; cursor:alias; box-shadow:0 0 0 2px #fff }
+.mark.verified { background:rgba(31,122,61,.78) }
+.mark.sel { background:#c0392b; box-shadow:0 0 0 3px #fff; z-index:1 }
 .row .head { display:flex; justify-content:space-between; gap:8px; align-items:baseline }
 .badge { font-size:11px; border-radius:10px; padding:0 7px; background:var(--doubt); border:1px solid var(--doubt-line) }
 #totals { display:flex; gap:16px; flex-wrap:wrap }
@@ -89,8 +95,9 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
 </header>
 <main>
   <div id="scan">
-    <div id="zoom"><button data-z="100">Fit</button><button data-z="150">150%</button><button data-z="200">200%</button><button data-z="300">300%</button></div>
-    <div id="wrap"><img id="img" alt="Scanned trip log page"><div id="band"></div></div>
+    <div id="zoom"><button data-z="100">Fit</button><button data-z="150">150%</button><button data-z="200">200%</button><button data-z="300">300%</button>
+      <label style="color:var(--ink);margin-left:8px"><input type="checkbox" id="marksOn" checked> row numbers</label></div>
+    <div id="wrap"><img id="img" alt="Scanned trip log page"><div id="band"></div><div id="marks"></div></div>
   </div>
   <div id="work">
     <section class="box" id="sessionBox"></section>
@@ -133,7 +140,7 @@ async function openPage(n) {
   name = n; selected = null;
   doc = await (await fetch("/api/pages/" + n)).json();
   $("img").src = "/api/pages/" + n + "/image";
-  $("img").onload = () => { natH = $("img").naturalHeight; placeBand(); };
+  $("img").onload = () => { natH = $("img").naturalHeight; placeBand(); placeMarks(); };
   $("pages").value = n;
   renderAll();
 }
@@ -266,7 +273,7 @@ function renderSession() {
 }
 function renderRows() {
   const box = $("rows"); box.replaceChildren();
-  for (const r of doc.rows) {
+  for (const [i, r] of doc.rows.entries()) {
     const inp = (key, label, size, opts = {}) => field(label, h("input", { value: r[key] ?? "", size, "data-f": key, ...opts, oninput(e) {
       const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); r.verified = false; changed(); } }));
     const sel = (key, label, list) => field(label, h("select", { "data-f": key, onchange(e) { r[key] = e.target.value || null; r.verified = false; changed(); } },
@@ -280,7 +287,7 @@ function renderRows() {
       h("div", { id: "gap-" + r.id }),
       h("div", { class: "cardmain" },
         h("div", { class: "fields" },
-          h("div", { class: "head" }, h("span", {}, h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "raw", textContent: "scan → " + raw }))),
+          h("div", { class: "head" }, h("span", {}, h("span", { class: "rownum", textContent: "#" + (i + 1) }), h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "raw", textContent: "scan → " + raw }))),
           h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS)),
           h("div", { class: "line" }, inp("vendor", "vendor", 14), money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), inp("note", "note", 28)),
           h("div", { class: "line" }, inp("follow_up", "follow up (decide later in triplog)", 40), h("span", { id: "toll-" + r.id })),
@@ -291,6 +298,17 @@ function renderRows() {
       h("div", { class: "rowchecks", id: "chk-" + r.id }));
     box.append(card);
   }
+  placeMarks();
+}
+// Numbered badges on the scan, one per row that has a position, matching the #n on each entry card.
+function placeMarks() {
+  const m = $("marks"); m.replaceChildren();
+  doc.rows.forEach((r, i) => {
+    if (!r.y) return;
+    m.append(h("div", { class: "mark", id: "mark-" + r.id, textContent: i + 1, title: "Go to entry " + (i + 1),
+      style: "top:" + (r.y / natH * 100) + "%", onclick() { select(r.id, true); } }));
+  });
+  if (typeof refresh === "function" && doc.checks) refresh();
 }
 function refresh() {
   const { errs, page } = validate();
@@ -340,6 +358,7 @@ function refresh() {
     if (g) strip.append(`⏱ ${gnum.get(r.id)} · ${hm(g.mins)}, ${g.miles} mi since ${g.prev.ended_at || g.prev.time}`, gapButtons(g));
     $("err-" + r.id).textContent = (errs[r.id] || []).join("; ");
     card.classList.toggle("sel", r.id === selected);
+    const mk = $("mark-" + r.id); if (mk) { mk.classList.toggle("sel", r.id === selected); mk.classList.toggle("verified", !!r.verified); }
     // severity tint: only while something on the row is open or wrong; the confidence badge always shows
     const nOpenRow = open.filter((c) => c.row === r.id).length + newGaps.filter((g) => g.row === r).length;
     const nErrRow = (errs[r.id] || []).length, cf = r.confidence;
@@ -425,6 +444,11 @@ $("nextOpen").onclick = () => {
   const r = doc.rows.find((x) => open.some((c) => c.row === x.id) || newGaps.some((g) => g.row === x) || (errs[x.id] || []).length || (decides(x) && !x.verified));
   if (r) select(r.id, true); else $("checks").scrollIntoView({ behavior: "smooth" });
 };
+$("marksOn").onchange = (e) => {
+  $("marks").style.display = e.target.checked ? "" : "none";
+  try { localStorage.setItem("scanin.marks", e.target.checked ? "1" : "0"); } catch (_) { /* storage may be unavailable */ }
+};
+try { if (localStorage.getItem("scanin.marks") === "0") { $("marksOn").checked = false; $("marks").style.display = "none"; } } catch (_) { /* ignore */ }
 $("approve").onclick = () => { doc.status = "reviewed"; refresh(); save(); };
 $("pages").onchange = (e) => openPage(e.target.value);
 for (const b of document.querySelectorAll("#zoom button")) b.onclick = () => { $("wrap").style.width = b.dataset.z + "%"; };

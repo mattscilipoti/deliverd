@@ -28,6 +28,9 @@ an ingested one is refused, so rename it. `scanin ingest <pdf>...` does just tha
      "alias" arrow). Ticking happens on the entry itself, where the checkbox and its text are one
      click target (hand cursor). Page-wide items (date, abbreviation legend) have their checkbox in the
      session box.
+   - Entries are numbered `#1`, `#2`… (the numbers the "To check" list uses). The same numbers appear as
+     badges down the right edge of the scan, next to each row (click one to jump to its entry; blue,
+     green once verified, red for the selected row). A "row numbers" box above the scan hides them.
    - Each card shows its read **confidence** (0-100, colour-coded) and is tinted pale yellow, orange or
      red while something on it is open or invalid; its open items sit inside the card, with the same
      checkboxes as the "To check" list. "Next open" jumps to the next row that needs you.
