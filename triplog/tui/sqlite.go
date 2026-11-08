@@ -1,0 +1,256 @@
+// SQLite: the Store backed by a local SQLite file (modernc.org/sqlite, pure Go). Every row carries
+// a client uuid, an HLC and a deleted flag; times are stored as fixed-width UTC text.
+
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const timeLayout = "2006-01-02T15:04:05.000Z" // fixed width, so text order is time order
+
+const schema = `
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (
+	id             TEXT PRIMARY KEY,
+	started_at     TEXT NOT NULL,
+	ended_at       TEXT,
+	start_odometer REAL,
+	end_odometer   REAL,
+	hlc            TEXT NOT NULL,
+	deleted        INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS entries (
+	id            TEXT PRIMARY KEY,
+	session_id    TEXT NOT NULL,
+	occurred_at   TEXT NOT NULL,
+	odometer      REAL,
+	action        TEXT NOT NULL,
+	vendor        TEXT,
+	latitude      REAL,
+	longitude     REAL,
+	address       TEXT,
+	pay_cents     INTEGER NOT NULL DEFAULT 0,
+	expense_cents INTEGER NOT NULL DEFAULT 0,
+	note          TEXT,
+	hlc           TEXT NOT NULL,
+	deleted       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS entries_by_session ON entries (session_id, occurred_at);
+`
+
+// SQLiteStore is a Store on one SQLite database.
+type SQLiteStore struct {
+	db    *sql.DB
+	clock *Clock
+	now   func() time.Time
+}
+
+// OpenSQLite opens (creating if needed) the database at path and its parent directory.
+func OpenSQLite(path string) (*SQLiteStore, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1) // one writer; keeps a single connection's pragmas in force
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("create schema: %w", err)
+	}
+	node, err := metaValue(db, "node_id", NewID)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	last, err := metaValue(db, "last_hlc", func() string { return "" })
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &SQLiteStore{db: db, clock: NewClock(node, last), now: time.Now}, nil
+}
+
+// metaValue reads a meta key, storing and returning def() when it is missing.
+func metaValue(db *sql.DB, key string, def func() string) (string, error) {
+	var v string
+	err := db.QueryRow(`SELECT value FROM meta WHERE key = ?`, key).Scan(&v)
+	if err == sql.ErrNoRows {
+		v = def()
+		_, err = db.Exec(`INSERT INTO meta (key, value) VALUES (?, ?)`, key, v)
+	}
+	return v, err
+}
+
+func (s *SQLiteStore) Close() error { return s.db.Close() }
+
+// stamp returns a new HLC and records it as the newest issued, so a restart resumes above it.
+func (s *SQLiteStore) stamp(tx *sql.Tx) (string, error) {
+	h := s.clock.Next(s.now())
+	_, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('last_hlc', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, h)
+	return h, err
+}
+
+func (s *SQLiteStore) write(fn func(tx *sql.Tx, hlc string) error) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	h, err := s.stamp(tx)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx, h); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func fmtTime(t time.Time) string { return t.UTC().Format(timeLayout) }
+
+func fmtTimePtr(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return fmtTime(*t)
+}
+
+func parseTime(s string) (time.Time, error) { return time.Parse(timeLayout, s) }
+
+func (s *SQLiteStore) PutSession(x Session) error {
+	return s.write(func(tx *sql.Tx, hlc string) error {
+		_, err := tx.Exec(`INSERT INTO sessions (id, started_at, ended_at, start_odometer, end_odometer, hlc, deleted)
+			VALUES (?, ?, ?, ?, ?, ?, 0)
+			ON CONFLICT(id) DO UPDATE SET started_at = excluded.started_at, ended_at = excluded.ended_at,
+				start_odometer = excluded.start_odometer, end_odometer = excluded.end_odometer,
+				hlc = excluded.hlc, deleted = 0`,
+			x.ID, fmtTime(x.StartedAt), fmtTimePtr(x.EndedAt), x.StartOdometer, x.EndOdometer, hlc)
+		return err
+	})
+}
+
+func (s *SQLiteStore) OpenSessions() ([]Session, error) {
+	rows, err := s.db.Query(`SELECT id, started_at, start_odometer FROM sessions
+		WHERE ended_at IS NULL AND deleted = 0 ORDER BY started_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Session
+	for rows.Next() {
+		var x Session
+		var started string
+		var start sql.NullFloat64
+		if err := rows.Scan(&x.ID, &started, &start); err != nil {
+			return nil, err
+		}
+		if x.StartedAt, err = parseTime(started); err != nil {
+			return nil, err
+		}
+		x.StartOdometer = floatPtr(start)
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) PutEntry(e Entry) error {
+	if err := validateEntry(e); err != nil {
+		return err
+	}
+	return s.write(func(tx *sql.Tx, hlc string) error {
+		_, err := tx.Exec(`INSERT INTO entries (id, session_id, occurred_at, odometer, action, vendor,
+				latitude, longitude, address, pay_cents, expense_cents, note, hlc, deleted)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+			ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, occurred_at = excluded.occurred_at,
+				odometer = excluded.odometer, action = excluded.action, vendor = excluded.vendor,
+				latitude = excluded.latitude, longitude = excluded.longitude, address = excluded.address,
+				pay_cents = excluded.pay_cents, expense_cents = excluded.expense_cents, note = excluded.note,
+				hlc = excluded.hlc, deleted = 0`,
+			e.ID, e.SessionID, fmtTime(e.OccurredAt), e.Odometer, e.Action, e.Vendor,
+			e.Latitude, e.Longitude, e.Address, e.PayCents, e.ExpenseCents, e.Note, hlc)
+		return err
+	})
+}
+
+func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
+	rows, err := s.db.Query(`SELECT id, session_id, occurred_at, odometer, action, vendor, latitude, longitude,
+			address, pay_cents, expense_cents, note
+		FROM entries WHERE session_id = ? AND deleted = 0 ORDER BY occurred_at, hlc`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Entry
+	for rows.Next() {
+		var e Entry
+		var at string
+		var odo, lat, lon sql.NullFloat64
+		var vendor, addr, note sql.NullString
+		if err := rows.Scan(&e.ID, &e.SessionID, &at, &odo, &e.Action, &vendor, &lat, &lon,
+			&addr, &e.PayCents, &e.ExpenseCents, &note); err != nil {
+			return nil, err
+		}
+		if e.OccurredAt, err = parseTime(at); err != nil {
+			return nil, err
+		}
+		e.Odometer, e.Latitude, e.Longitude = floatPtr(odo), floatPtr(lat), floatPtr(lon)
+		e.Vendor, e.Address, e.Note = stringPtr(vendor), stringPtr(addr), stringPtr(note)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) DeleteEntry(id string) error {
+	return s.write(func(tx *sql.Tx, hlc string) error {
+		_, err := tx.Exec(`UPDATE entries SET deleted = 1, hlc = ? WHERE id = ?`, hlc, id)
+		return err
+	})
+}
+
+func (s *SQLiteStore) LastReading() (*float64, error) {
+	var v sql.NullFloat64
+	err := s.db.QueryRow(`SELECT v FROM (
+			SELECT occurred_at AS t, odometer AS v FROM entries WHERE deleted = 0 AND odometer IS NOT NULL
+			UNION ALL SELECT ended_at, end_odometer FROM sessions WHERE deleted = 0 AND end_odometer IS NOT NULL
+			UNION ALL SELECT started_at, start_odometer FROM sessions WHERE deleted = 0 AND start_odometer IS NOT NULL
+		) ORDER BY t DESC LIMIT 1`).Scan(&v)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return floatPtr(v), err
+}
+
+func (s *SQLiteStore) LastVendor() (*string, error) {
+	var v sql.NullString
+	err := s.db.QueryRow(`SELECT vendor FROM entries WHERE deleted = 0 AND vendor IS NOT NULL
+		ORDER BY occurred_at DESC LIMIT 1`).Scan(&v)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return stringPtr(v), err
+}
+
+func floatPtr(n sql.NullFloat64) *float64 {
+	if !n.Valid {
+		return nil
+	}
+	return &n.Float64
+}
+
+func stringPtr(n sql.NullString) *string {
+	if !n.Valid {
+		return nil
+	}
+	return &n.String
+}

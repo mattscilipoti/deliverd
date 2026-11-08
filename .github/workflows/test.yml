@@ -29,6 +29,19 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
 
+  triplog-tui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: triplog/tui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: triplog/tui/go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+
   picr:
     runs-on: ubuntu-latest
     defaults:
