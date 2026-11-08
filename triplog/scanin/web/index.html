@@ -28,6 +28,7 @@ main { display:grid; grid-template-columns:minmax(300px,42%) 1fr; height:calc(10
 #band { position:absolute; left:0; right:0; background:var(--band); border-top:2px solid var(--accent); border-bottom:2px solid var(--accent); pointer-events:none; display:none }
 #work { overflow:auto; padding:12px 16px 60px }
 button, select, input { font:inherit; color:var(--ink) }
+input[type=checkbox] { width:16px; height:16px; margin:2px 0 0; flex:none }
 button { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:3px 10px; cursor:pointer }
 button:disabled { opacity:.45; cursor:default }
 button.primary { background:var(--accent); color:#fff; border-color:var(--accent) }
@@ -38,7 +39,12 @@ section.box { background:var(--panel); border:1px solid var(--line); border-radi
 h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); margin:0 0 8px }
 .check { display:flex; gap:8px; align-items:flex-start; padding:5px 0; border-top:1px solid var(--line) }
 .check:first-of-type { border-top:0 }
-.check .t { flex:1; cursor:pointer }
+.check .t { flex:1 }
+.check.info { cursor:alias }
+.check.info:hover { background:var(--band) }
+.num { display:inline-block; min-width:2em; text-align:center; font-weight:600; font-variant-numeric:tabular-nums; border-radius:10px; background:var(--line); padding:0 6px; flex:none }
+input[type=checkbox], label[for], button:not(:disabled), select { cursor:pointer }
+button:disabled { cursor:not-allowed }
 .check.done .t { color:var(--dim); text-decoration:line-through }
 .check input[type=text] { width:30%; min-width:100px }
 .where { color:var(--dim); font-size:12px }
@@ -53,7 +59,6 @@ h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(-
 .cardmain .side { display:flex; flex-direction:column; justify-content:space-between; align-items:stretch; gap:8px }
 .row.verified { opacity:.5 }
 .row.verified.sel, .row.verified:hover, .row.verified:focus-within { opacity:1 }
-.check.rowdone { opacity:.55 }
 .row .head { display:flex; justify-content:space-between; gap:8px; align-items:baseline }
 .badge { font-size:11px; border-radius:10px; padding:0 7px; background:var(--doubt); border:1px solid var(--doubt-line) }
 #totals { display:flex; gap:16px; flex-wrap:wrap }
@@ -89,7 +94,7 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
   </div>
   <div id="work">
     <section class="box" id="sessionBox"></section>
-    <section class="box"><h2>To check <span id="openCount"></span> <button id="nextOpen" style="text-transform:none">Next open ▶</button></h2>
+    <section class="box"><h2>To check <span id="openCount"></span> <span style="text-transform:none">(click an item to jump to its entry)</span> <button id="nextOpen" style="text-transform:none">Next open ▶</button></h2>
       <div class="legend">Entry colour = how much it needs you: <span class="sw" style="background:var(--s1)">minor</span><span class="sw" style="background:var(--s2)">check</span><span class="sw" style="background:var(--s3)">likely wrong</span> ·
         confidence: <span class="conf c-hi">85+</span><span class="conf c-md">65+</span><span class="conf c-lo">40+</span><span class="conf c-bad">&lt;40</span></div><div id="checks"></div></section>
     <section class="box"><h2>Totals</h2><div id="totals"></div></section>
@@ -237,6 +242,7 @@ function renderSession() {
     field("date", h("input", { value: doc.date || "", size: 10, oninput(e) { doc.date = e.target.value.trim(); changed(); } })),
     mk("started_at", "start time"), mk("start_odometer", "start odometer", true), mk("ended_at", "end time"), mk("end_odometer", "end odometer", true)));
   if (doc.header_note) b.append(h("div", { class: "where", textContent: "Page layout: " + doc.header_note }));
+  b.append(h("div", { id: "pagechecks" }));
 }
 function renderRows() {
   const box = $("rows"); box.replaceChildren();
@@ -269,23 +275,34 @@ function refresh() {
   const { errs, page } = validate();
   const open = doc.checks.filter((c) => !c.resolved);
   const allGaps = gaps(), newGaps = allGaps.filter((g) => g.row.gap_before !== true && g.row.gap_before !== false);
-  // checklist
-  const box = $("checks"); box.replaceChildren();
-  for (const g of newGaps) {
-    box.append(h("div", { class: "check" }, h("span", { textContent: "⏱" }),
-      h("div", { class: "t", onclick() { select(g.row.id, true); } },
-        h("div", { textContent: `Gap of ${hm(g.mins)} and ${g.miles} mi: worked time, or a gap to exclude?` }),
-        h("div", { class: "where", textContent: `${g.prev.ended_at || g.prev.time} → ${g.row.time}, before row ${doc.rows.indexOf(g.row) + 1} · ${rowSummary(g.row.id)}` })),
-      gapButtons(g)));
-  }
+  // Decide list: numbered, informational. Clicking anywhere jumps to the entry; it is crossed out once
+  // that entry is verified. Ticking happens on the entry itself (or, for page-wide items, below).
+  const rowIdx = (id) => doc.rows.findIndex((r) => r.id === id);
+  const num = new Map(doc.checks.filter((c) => c.row && rowIdx(c.row) >= 0).map((c, i) => [c.id, i + 1]));
+  const gnum = new Map(allGaps.map((g, i) => [g.row.id, "G" + (i + 1)]));
   const KIND_FIELDS = { x: ["action"], cancel: ["action"], toll: ["expense"], time_missing: ["time"], odometer_missing: ["odometer"], expense_missing: ["expense"], delayed_pickup: ["vendor", "note"] };
   const fieldsOf = (c) => c.fields && c.fields.length ? c.fields : KIND_FIELDS[c.kind] || [];
-  const label = (c) => c.row ? `row ${doc.rows.findIndex((r) => r.id === c.row) + 1} · ${rowSummary(c.row)}` : "page";
-  const item = (c, withLabel) => h("div", { class: "check" + (c.resolved ? " done" : "") + (doc.rows.find((x) => x.id === c.row)?.verified ? " rowdone" : "") },
-    h("input", { type: "checkbox", checked: c.resolved, onchange(e) { c.resolved = e.target.checked; changed(); } }),
-    h("div", { class: "t", onclick() { if (c.row) select(c.row, withLabel); } }, h("div", { textContent: c.text }), withLabel ? h("div", { class: "where", textContent: label(c) }) : ""),
-    h("input", { type: "text", placeholder: "note (optional)", value: c.answer || "", onchange(e) { c.answer = e.target.value; changed(); } }));
-  for (const c of doc.checks) box.append(item(c, true));
+  const info = (rowId, badge, text, where) => h("div", { class: "check info" + (doc.rows[rowIdx(rowId)]?.verified ? " done" : ""), onclick() { select(rowId, true); } },
+    h("span", { class: "num", textContent: badge }), h("div", { class: "t" }, h("div", { textContent: text }), h("div", { class: "where", textContent: where })));
+  const entries = [];
+  for (const g of allGaps) {
+    const decision = g.row.gap_before === true ? "not contiguous, excluded" : g.row.gap_before === false ? "contiguous, worked" : "undecided";
+    entries.push([rowIdx(g.row.id) * 2, info(g.row.id, gnum.get(g.row.id), `Gap of ${hm(g.mins)}, ${g.miles} mi (${g.prev.ended_at || g.prev.time} → ${g.row.time}): ${decision}`, `row ${rowIdx(g.row.id) + 1} · ${rowSummary(g.row.id)}`)]);
+  }
+  for (const c of doc.checks) if (num.has(c.id)) entries.push([rowIdx(c.row) * 2 + 1, info(c.row, num.get(c.id), c.text, `row ${rowIdx(c.row) + 1} · ${rowSummary(c.row)}`)]);
+  entries.sort((x, y) => x[0] - y[0]);
+  const box = $("checks"); box.replaceChildren(...entries.map((e) => e[1]));
+  // A tickable item: the checkbox and its text are one click target.
+  const item = (c) => {
+    const id = "cb-" + c.id, n = num.get(c.id);
+    return h("div", { class: "check" + (c.resolved ? " done" : "") },
+      n ? h("span", { class: "num", textContent: n }) : "",
+      h("input", { type: "checkbox", id, checked: c.resolved, onchange(e) { c.resolved = e.target.checked; changed(); } }),
+      h("label", { class: "t", htmlFor: id, textContent: c.text }),
+      h("input", { type: "text", placeholder: "note (optional)", value: c.answer || "", onchange(e) { c.answer = e.target.value; changed(); } }));
+  };
+  const pc = $("pagechecks"); pc.replaceChildren();
+  for (const c of doc.checks) if (!c.row) pc.append(item(c));
   const nOpen = open.length + newGaps.length;
   $("openCount").textContent = `(${nOpen} open of ${doc.checks.length + newGaps.length})`;
   // doubt highlighting
@@ -299,7 +316,7 @@ function refresh() {
     }
     const g = allGaps.find((x) => x.row === r), strip = $("gap-" + r.id);
     strip.replaceChildren(); strip.className = g ? "gap" + (r.gap_before === true ? " excl" : "") : "";
-    if (g) strip.append(`⏱ ${hm(g.mins)}, ${g.miles} mi since ${g.prev.ended_at || g.prev.time}`, gapButtons(g));
+    if (g) strip.append(`⏱ ${gnum.get(r.id)} · ${hm(g.mins)}, ${g.miles} mi since ${g.prev.ended_at || g.prev.time}`, gapButtons(g));
     $("err-" + r.id).textContent = (errs[r.id] || []).join("; ");
     card.classList.toggle("sel", r.id === selected);
     // severity tint: only while something on the row is open or wrong; the confidence badge always shows
@@ -326,7 +343,7 @@ function refresh() {
     vb.title = r.verified ? "Click to reopen this row" : canVerify ? "Mark this row as checked" : "Resolve its open items and errors first";
     vb.onclick = (e) => { e.stopPropagation(); r.verified = !r.verified; changed(); };
     const rc = $("chk-" + r.id); rc.replaceChildren();
-    for (const c of doc.checks) if (c.row === r.id) rc.append(item(c, false));
+    for (const c of doc.checks) if (c.row === r.id) rc.append(item(c));
   }
   // totals
   const t = totals(), T = $("totals"); T.replaceChildren();
