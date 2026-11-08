@@ -224,12 +224,21 @@ function applyVendors() {
   return n;
 }
 // Toll rule: a toll belongs to the delivery that needed it, not to the pickup. A pickup followed by
-// exactly one delivery (before any other pickup) can have its toll moved there. Any other pickup (stacked
-// pickups, several deliveries) cannot be decided from the log: the toll stays on the pickup with
-// follow_up set, and triplog's reports and review will assign it later.
+// exactly one delivery (before any other pickup), or whose delivery is identified by the same vendor, can
+// have its toll moved there. Any other pickup cannot be decided from the log: the toll stays on the
+// pickup with follow_up set, and triplog's reports and review will assign it later.
+// A toll written in the gray area between a delivery and the next pickup belongs to the pickup below.
 function tollTarget(r) {
   const after = doc.rows.slice(doc.rows.indexOf(r) + 1).filter((x) => x.action === "pickup" || x.action === "deliver");
-  return after[0]?.action === "deliver" && after[1]?.action !== "deliver" ? after[0] : null;
+  if (after[0]?.action === "deliver" && after[1]?.action !== "deliver") return after[0];
+  // Stacked pickups: the first later delivery for the same vendor, unless another pickup of that vendor comes first.
+  const v = vkey(r.vendor);
+  if (!v) return null;
+  for (const x of after) {
+    if (x.action === "pickup" && vkey(x.vendor) === v) return null;
+    if (x.action === "deliver" && vkey(x.vendor) === v) return x;
+  }
+  return null;
 }
 const tollOnPickup = (r) => r.action === "pickup" && r.expense_kind === "toll" && (r.expense_cents || 0) > 0;
 function moveToll(r) {

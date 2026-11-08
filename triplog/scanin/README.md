@@ -64,7 +64,8 @@ miles between the two entries. This will need a matching field in the shared con
 A toll belongs to the delivery that needed it, not to its pickup. Mark an expense as a toll with
 `expense_kind` = `toll`. For a toll on a pickup the app applies the rule: if the pickup has exactly one
 delivery (the next delivery, with no other pickup first) there is a "Move toll to its delivery" button.
-Otherwise (stacked pickups, several deliveries) the toll stays on the pickup and `follow_up` is set
+Stacked pickups work too when the delivery can be told by vendor (the first later delivery for the same
+vendor). Otherwise (several deliveries, no vendor match) the toll stays on the pickup and `follow_up` is set
 ("Flag toll for follow-up"), because the log cannot say which delivery it was for. A toll on a pickup
 with neither is a validation error. `follow_up` is free text meaning "decide later": triplog's reports
 and review will list those entries so the toll can be assigned to a delivery and a receipt attached.
@@ -105,3 +106,7 @@ other blank CVS entries now, and later pages pick it up. Guesses never count as 
 seen with two carriers is never guessed. Matching is on the vendor text, ignoring case and spaces.
 
 The totals sit in the fixed header so they stay visible while the entries scroll.
+
+For the handwritten logs made before 2026-11-08, a toll is unlikely to appear on both a pickup and its
+delivery. A toll written in the gray area between a delivery and the next pickup belongs to the pickup
+below, and is then recorded on that pickup's delivery.
