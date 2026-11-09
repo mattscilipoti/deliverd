@@ -49,7 +49,7 @@ since the previous entry are not worked time; false: confirmed worked; none: und
 (`gas` or `toll`), `follow_up` (free text: why the entry needs a later look, such as a toll to assign to a
 delivery), and for entries imported from handwritten logs `source` (`scan`), `source_ref` (such as
 `20261102_log#r7`) and `read_confidence` (0-100). Existing databases gain the columns on open.
-The rate math does not use `gap_before` or `ended_at` yet.
+The rate math uses `gap_before` and `ended_at` (see Rate math).
 
 ## Import
 
@@ -69,6 +69,20 @@ comes back on the next apply. Unknown fields in the file are refused.
 are three copies (api, tui, `mobile/src/summary.ts`); the Go test cases are the shared spec.
 Hourly rates use total session time, so breaks count against $/hour. Miles are max minus min
 odometer over the entries plus the session's start and end. A rate with a zero denominator shows `-`.
+
+Two optional fields refine it (the api and mobile copies do not have them yet, so the TUI's cases are
+the spec for them):
+
+- `ended_at` is when an entry stopped. A break with none runs to the next entry, as before; one with an
+  end stops there, and the time after it is ordinary session time. No entry runs past the next one, so no
+  minute counts twice.
+- `gap_before` true marks the stretch from the end of the previous entry (or the session start) to this
+  entry as not worked. That time is left out of the hours and the odometer miles driven in it are left
+  out of the miles, so $/hour and $/mile use what remains. A gap after a break starts where the break
+  ends; after a break with no end it adds nothing, since the break already ran to it. false (worked) and
+  none (undecided) change nothing. The session view shows "Left out as gaps" when there is one.
+
+Breaks still count against $/hour. Active time is the session less breaks and gaps.
 
 ## Sync-ready storage
 

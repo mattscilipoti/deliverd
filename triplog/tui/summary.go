@@ -1,5 +1,6 @@
-// Summary: the money and time rollup for one session ($/hour, $/mile, breaks, miles). A port of
-// triplog/api/summary.go; its test cases are the shared spec.
+// Summary: the money and time rollup for one session ($/hour, $/mile, breaks, gaps, miles). A port of
+// triplog/api/summary.go; its test cases are the shared spec (extended here for ended_at and gap_before,
+// which the api and mobile copies do not have yet).
 
 package main
 
@@ -9,11 +10,13 @@ import "time"
 type Summary struct {
 	DurationSec  int64
 	BreakSec     int64
+	GapSec       int64 // time left out of the rates: stretches marked as not worked (gap_before)
 	ActiveSec    int64
 	GrossCents   int64
 	ExpenseCents int64
 	NetCents     int64
-	Miles        float64
+	Miles        float64 // odometer range, less GapMiles
+	GapMiles     float64 // miles driven in the gaps, left out of Miles
 	// Rates are nil when their denominator is zero.
 	GrossPerHour *float64
 	NetPerHour   *float64
@@ -26,6 +29,13 @@ type Summary struct {
 // the next entry (or the end of the session if it is the last one).
 // Hourly rates use total session time, so breaks count against $/hour;
 // ActiveSec is reported for drivers who want to see it without breaks.
+//
+// An entry's ended_at, when it has one, is when it stopped; a break with none runs to the next entry. No
+// entry runs past the next one, so no minute is counted twice. An entry with gap_before true marks the
+// stretch from the end of the entry before it (or the session start) to its own time as not worked: that
+// time and the odometer miles driven in it are left out of the rates (a gap after a break starts where
+// the break ends, and one after a break with no end adds nothing, since the break already ran to it).
+// Entries with neither field behave as they always did.
 func summarize(s Session, entries []Entry, now time.Time) Summary {
 	end := now
 	if s.EndedAt != nil {
@@ -34,6 +44,25 @@ func summarize(s Session, entries []Entry, now time.Time) Summary {
 	var out Summary
 	if d := end.Sub(s.StartedAt); d > 0 {
 		out.DurationSec = int64(d.Seconds())
+	}
+
+	// spanEnd is when entry i stopped.
+	spanEnd := func(i int) time.Time {
+		e := entries[i]
+		next := end
+		if i+1 < len(entries) {
+			next = entries[i+1].OccurredAt
+		}
+		switch {
+		case e.EndedAt != nil:
+			if e.EndedAt.Before(next) {
+				return *e.EndedAt
+			}
+			return next
+		case e.Action == ActionBreak:
+			return next
+		}
+		return e.OccurredAt
 	}
 
 	var minOdo, maxOdo *float64
@@ -54,26 +83,46 @@ func summarize(s Session, entries []Entry, now time.Time) Summary {
 		out.ExpenseCents += int64(e.ExpenseCents)
 		widen(e.Odometer)
 		if e.Action == ActionBreak {
-			breakEnd := end
-			if i+1 < len(entries) {
-				breakEnd = entries[i+1].OccurredAt
-			}
-			if d := breakEnd.Sub(e.OccurredAt); d > 0 {
+			if d := spanEnd(i).Sub(e.OccurredAt); d > 0 {
 				out.BreakSec += int64(d.Seconds())
 			}
 		}
 	}
+	// Gaps: from where the entry before stopped (or the session started) to the entry marked as after one.
+	lastOdo, prevEnd := s.StartOdometer, s.StartedAt
+	for i, e := range entries {
+		if e.GapBefore != nil && *e.GapBefore {
+			from, to := prevEnd, e.OccurredAt
+			if from.Before(s.StartedAt) {
+				from = s.StartedAt
+			}
+			if to.After(end) {
+				to = end
+			}
+			if d := to.Sub(from); d > 0 {
+				out.GapSec += int64(d.Seconds())
+			}
+			if e.Odometer != nil && lastOdo != nil && *e.Odometer > *lastOdo {
+				out.GapMiles += *e.Odometer - *lastOdo
+			}
+		}
+		prevEnd = spanEnd(i)
+		if e.Odometer != nil {
+			lastOdo = e.Odometer
+		}
+	}
+	out.GapSec = min(out.GapSec, out.DurationSec)
 	// Session-level odometer readings widen the range.
 	widen(s.StartOdometer)
 	widen(s.EndOdometer)
 	if minOdo != nil && maxOdo != nil {
-		out.Miles = *maxOdo - *minOdo
+		out.Miles = max(*maxOdo-*minOdo-out.GapMiles, 0)
 	}
 
 	out.NetCents = out.GrossCents - out.ExpenseCents
-	out.ActiveSec = max(out.DurationSec-out.BreakSec, 0)
+	out.ActiveSec = max(out.DurationSec-out.BreakSec-out.GapSec, 0)
 
-	hours := float64(out.DurationSec) / 3600
+	hours := float64(out.DurationSec-out.GapSec) / 3600
 	out.GrossPerHour = rate(out.GrossCents, hours)
 	out.NetPerHour = rate(out.NetCents, hours)
 	out.GrossPerMile = rate(out.GrossCents, out.Miles)

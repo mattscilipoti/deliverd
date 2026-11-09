@@ -89,3 +89,139 @@ func TestSummarizeOdometerOnSessionOnly(t *testing.T) {
 		t.Errorf("miles = %v", got.Miles)
 	}
 }
+
+// gapSession is a 4h session with two paid deliveries. The second pickup (at 150) can be marked as after a gap.
+func gapSession(gap *bool) (Session, []Entry) {
+	end := at(240)
+	s := Session{StartedAt: t0, EndedAt: &end, StartOdometer: f(1000)}
+	return s, []Entry{
+		{OccurredAt: at(30), Action: ActionPickup, Odometer: f(1010)},
+		{OccurredAt: at(60), Action: ActionDeliver, Odometer: f(1025), PayCents: 2000},
+		{OccurredAt: at(150), Action: ActionPickup, Odometer: f(1045), GapBefore: gap},
+		{OccurredAt: at(180), Action: ActionDeliver, Odometer: f(1060), PayCents: 3000},
+	}
+}
+
+func TestSummarizeAGapLeavesOutItsTimeAndMiles(t *testing.T) {
+	yes := true
+	s, entries := gapSession(&yes)
+	got := summarize(s, entries, at(999))
+	if got.GapSec != 90*60 || got.GapMiles != 20 {
+		t.Errorf("gap = %ds, %v mi; want 5400s, 20 mi (60 to 150 minutes, 1025 to 1045)", got.GapSec, got.GapMiles)
+	}
+	if got.DurationSec != 4*3600 || got.Miles != 40 {
+		t.Errorf("duration %d (still the whole session), miles %v (60 less the 20 in the gap)", got.DurationSec, got.Miles)
+	}
+	if !approx(got.GrossPerHour, 20) || !approx(got.GrossPerMile, 50.0/40) { // $50 over 2.5 h and 40 mi
+		t.Errorf("rates = %v / %v", got.GrossPerHour, got.GrossPerMile)
+	}
+	if got.ActiveSec != (240-90)*60 {
+		t.Errorf("active = %d, want the session less the gap", got.ActiveSec)
+	}
+}
+
+func TestSummarizeAGapMarkedWorkedChangesNothing(t *testing.T) {
+	no := false
+	s, entries := gapSession(&no)
+	got := summarize(s, entries, at(999))
+	if got.GapSec != 0 || got.GapMiles != 0 || got.Miles != 60 || !approx(got.GrossPerHour, 12.5) {
+		t.Errorf("a gap confirmed as worked must count: %+v", got)
+	}
+	s, entries = gapSession(nil)
+	if got := summarize(s, entries, at(999)); got.GapSec != 0 || got.Miles != 60 {
+		t.Errorf("an undecided gap must count: %+v", got)
+	}
+}
+
+func TestSummarizeABreakWithAnEndStopsThere(t *testing.T) {
+	end := at(240)
+	s := Session{StartedAt: t0, EndedAt: &end}
+	stop := at(90)
+	got := summarize(s, []Entry{
+		{OccurredAt: at(60), Action: ActionBreak, EndedAt: &stop},
+		{OccurredAt: at(150), Action: ActionPickup},
+	}, at(999))
+	if got.BreakSec != 30*60 {
+		t.Errorf("break = %d, want 1800: the 60 minutes after it ended are ordinary session time", got.BreakSec)
+	}
+	if got.GapSec != 0 || got.ActiveSec != (240-30)*60 {
+		t.Errorf("gap %d, active %d", got.GapSec, got.ActiveSec)
+	}
+}
+
+func TestSummarizeAGapAfterABreakStartsWhereTheBreakEnds(t *testing.T) {
+	yes := true
+	end := at(240)
+	s := Session{StartedAt: t0, EndedAt: &end}
+	stop := at(90)
+	got := summarize(s, []Entry{
+		{OccurredAt: at(60), Action: ActionBreak, EndedAt: &stop},
+		{OccurredAt: at(150), Action: ActionPickup, GapBefore: &yes},
+	}, at(999))
+	if got.BreakSec != 30*60 || got.GapSec != 60*60 {
+		t.Errorf("break %d, gap %d; want 1800 and 3600, with no minute counted twice", got.BreakSec, got.GapSec)
+	}
+	if got.ActiveSec != (240-30-60)*60 {
+		t.Errorf("active = %d", got.ActiveSec)
+	}
+}
+
+func TestSummarizeAGapAfterABreakWithNoEndAddsNothing(t *testing.T) {
+	yes := true
+	end := at(240)
+	s := Session{StartedAt: t0, EndedAt: &end}
+	got := summarize(s, []Entry{
+		{OccurredAt: at(60), Action: ActionBreak},
+		{OccurredAt: at(150), Action: ActionPickup, GapBefore: &yes},
+	}, at(999))
+	if got.BreakSec != 90*60 || got.GapSec != 0 {
+		t.Errorf("break %d, gap %d; a break with no end already runs to the next entry", got.BreakSec, got.GapSec)
+	}
+}
+
+func TestSummarizeAnEntryNeverRunsIntoTheNextOne(t *testing.T) {
+	end := at(240)
+	s := Session{StartedAt: t0, EndedAt: &end}
+	long := at(200)
+	got := summarize(s, []Entry{
+		{OccurredAt: at(60), Action: ActionBreak, EndedAt: &long},
+		{OccurredAt: at(150), Action: ActionPickup},
+	}, at(999))
+	if got.BreakSec != 90*60 {
+		t.Errorf("break = %d, want 5400: an end past the next entry is cut at it", got.BreakSec)
+	}
+}
+
+func TestSummarizeAGapOnTheFirstEntryStartsAtTheSessionStart(t *testing.T) {
+	yes := true
+	end := at(120)
+	s := Session{StartedAt: t0, EndedAt: &end, StartOdometer: f(500)}
+	got := summarize(s, []Entry{{OccurredAt: at(45), Action: ActionPickup, Odometer: f(530), GapBefore: &yes, PayCents: 1500}}, at(999))
+	if got.GapSec != 45*60 || got.GapMiles != 30 {
+		t.Errorf("gap = %ds, %v mi; want 2700 s, 30 mi", got.GapSec, got.GapMiles)
+	}
+}
+
+func TestSummarizeAGapWithoutOdometerReadingsLeavesMilesAlone(t *testing.T) {
+	yes := true
+	end := at(120)
+	s := Session{StartedAt: t0, EndedAt: &end}
+	got := summarize(s, []Entry{
+		{OccurredAt: at(10), Action: ActionPickup, Odometer: f(100)},
+		{OccurredAt: at(90), Action: ActionPickup, GapBefore: &yes}, // no reading here
+		{OccurredAt: at(100), Action: ActionDeliver, Odometer: f(140)},
+	}, at(999))
+	if got.GapMiles != 0 || got.Miles != 40 {
+		t.Errorf("gap miles %v, miles %v; a gap with no reading removes no miles", got.GapMiles, got.Miles)
+	}
+}
+
+func TestSummarizeNoHourlyRateWhenEveryHourIsAGap(t *testing.T) {
+	yes := true
+	end := at(60)
+	s := Session{StartedAt: t0, EndedAt: &end}
+	got := summarize(s, []Entry{{OccurredAt: at(60), Action: ActionHome, GapBefore: &yes, PayCents: 500}}, at(999))
+	if got.GapSec != 3600 || got.GrossPerHour != nil || got.NetPerHour != nil {
+		t.Errorf("all time in a gap: gap %d, rates %v / %v; want none", got.GapSec, got.GrossPerHour, got.NetPerHour)
+	}
+}

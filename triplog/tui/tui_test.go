@@ -587,3 +587,21 @@ func TestEditCanTurnADeliveryIntoACancel(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestSessionViewSaysWhatWasLeftOutAsGaps(t *testing.T) {
+	ss := newSession(t)
+	yes := true
+	ss.m.session = &Session{ID: NewID(), StartedAt: t0, StartOdometer: f(1000)}
+	ss.cur = at(240)
+	ss.m.entries = []Entry{
+		{OccurredAt: at(30), Action: ActionDeliver, Odometer: f(1010), PayCents: 1000},
+		{OccurredAt: at(150), Action: ActionPickup, Odometer: f(1040), GapBefore: &yes},
+	}
+	if view := ss.m.sessionView(); !strings.Contains(view, "Left out as gaps: 2h 00m, 30.0 mi") {
+		t.Errorf("a session with a gap should say what was left out:\n%s", view)
+	}
+	ss.m.entries[1].GapBefore = nil
+	if view := ss.m.sessionView(); strings.Contains(view, "Left out") {
+		t.Errorf("a session with no gap should not mention one:\n%s", view)
+	}
+}

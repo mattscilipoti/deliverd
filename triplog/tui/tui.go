@@ -676,8 +676,12 @@ func (m model) sessionView() string {
 	}
 	fmt.Fprintf(&b, "\n  Gross %-10s Expenses %-10s Net %s\n", fmtMoney(s.GrossCents), fmtMoney(s.ExpenseCents), fmtMoney(s.NetCents))
 	fmt.Fprintf(&b, "  Gross/h %-9s Net/h %-12s Miles %s\n", fmtRate(s.GrossPerHour, "h"), fmtRate(s.NetPerHour, "h"), fmtMiles(s.Miles))
-	fmt.Fprintf(&b, "  Gross/mi %-8s Net/mi %-11s Break %s, active %s\n\n",
+	fmt.Fprintf(&b, "  Gross/mi %-8s Net/mi %-11s Break %s, active %s\n",
 		fmtRate(s.GrossPerMile, "mi"), fmtRate(s.NetPerMile, "mi"), fmtDuration(s.BreakSec), fmtDuration(s.ActiveSec))
+	if s.GapSec > 0 || s.GapMiles > 0 { // marked as not worked: out of the hours and miles above
+		fmt.Fprintf(&b, "  %s\n", dimStyle.Render(fmt.Sprintf("Left out as gaps: %s, %s", fmtDuration(s.GapSec), fmtMiles(s.GapMiles))))
+	}
+	b.WriteString("\n")
 
 	switch m.mode {
 	case modeEntry:
