@@ -116,6 +116,20 @@ The gas price and IRS rate change, so update them on the costs screen. picr fetc
 
 The **cost basis** is how net pay charges the driving, and `x` steps through the four: **route only (gas + wear)**, the default and first, charges your vehicle's gas and wear on the route's own miles and spreads the net over the route's own time, leaving out the drive from home (or wherever you are) to the pickup, so a route's net does not depend on where you happen to be; **estimate (gas + wear)** charges the same per mile but counts the travel miles and travel time too; **IRS rate** charges the IRS mileage rate, travel included; **gas only** charges fuel alone, travel included. A settings file that already has a basis keeps it (it is saved as a number, and route only is `3`); only new settings start on route only. The travel alert (`⇢`) still reports how much the travel takes, whatever the basis.
 
+## Comparing routes
+
+Press `c` on a route to mark it **A** (an `A` shows in its row), move to another route and press `c` again: a screen shows the two side by side. Pressing `c` on A again cancels.
+
+```
+             A B→Largo·Walmart  B GB→Annapolis               B − A
+Net/hr                $34.41          $35.34      +$0.93 (+2.7%)
+Pay                   $40.00          $60.00    +$20.00 (+50.0%)
+Miles                     20              25         +5 (+25.0%)
+Fit                     easy           tight
+```
+
+Each number is shown raw for both routes, then the difference **B − A** in units and percent of A. The better value of a pair is green (more pay, fewer miles, a shorter time, fewer deliveries); a tie shows `0 (0%)`. Below the numbers are the facts that are words (fit, pickups, carrier, vendor, origin, destination, posted, bid), next to each other. In the screen `↑` `↓` step B through the other routes in the table's order (A stays), `x` swaps A and B, and `Esc`, `c` or `q` go back and clear the marks. Editing, cutting or deleting a marked route ends the comparison. Only two routes are compared: three would need about 100 columns, past the usual 80. The code is in `compare.go`.
+
 ## Bids
 
 Flags you set by hand for a route: you **offered a bid**, and then the bid was **accepted** or **denied**. Each is the time it was marked, saved with the route as `bidOfferedAt`, `bidAcceptedAt` and `bidDeniedAt` (UTC, like the other times); a time is a flag that is set, so for everything else they are true or false. Sets saved when they were `bidOffered` and `bidAccepted` true/false still load, as flags with no time to show.

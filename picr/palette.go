@@ -38,6 +38,7 @@ var paletteCommands = []paletteCommand{
 	{"Mark a bid offered on the highlighted route (again to clear)", "b", true},
 	{"Mark the bid accepted (again to clear)", "B", true},
 	{"Mark the bid denied (again to clear)", "z", true},
+	{"Compare two routes (mark one, then press again on another)", "c", true},
 	{"Confirm the highlighted route's fit (again to clear)", "F", true},
 	{"Show the Activity tab: every message, newest first", "2", false},
 	{"Show how the net pay is worked out: the Working tab (again to go back)", "3", false},

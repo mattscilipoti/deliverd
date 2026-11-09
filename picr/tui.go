@@ -137,6 +137,7 @@ const (
 	modePalette             // choosing a command by name
 	modeClose               // typing when a route stopped being available
 	modeBid                 // typing when a bid was offered or accepted
+	modeCompare             // two routes side by side
 )
 
 type model struct {
@@ -155,6 +156,7 @@ type model struct {
 	activitySeen           int         // how many of them were showing when the Activity tab was last in view
 	tabFlash               int         // frames of the unread mark's blink left
 	panelTab               panelTab    // the tab the panel shows
+	cmpA, cmpB             cmpPick     // the two routes marked for comparison (c)
 	panelTop               int         // the first line of its body shown
 	confirmContext         string      // the status line when a question was asked, shown above it
 	autosaveOff            bool        // A turned autosave off: saving is up to you
@@ -695,6 +697,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateCosts(key)
 	case modeOpen:
 		return m.updateOpen(key)
+	case modeCompare:
+		return m.updateCompare(key)
 	case modeCommand:
 		return m.updateCommand(key)
 	}
@@ -1282,6 +1286,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(order) > 0 {
 			return m.nextVendorLocation(order[m.sel])
 		}
+	case "c": // compare: mark A, then c on another route
+		m.markCompare(order)
 	case "y": // copy
 		if len(order) > 0 {
 			m.copyRoute(order[m.sel])
@@ -1573,7 +1579,7 @@ func (m model) View() string {
 			b.WriteString(styled(warnStyle, info(w)) + "\n")
 		}
 	}
-	if m.mode == modeHelp || m.mode == modePalette || m.mode == modeOpen || m.mode == modeCosts {
+	if m.mode == modeHelp || m.mode == modePalette || m.mode == modeOpen || m.mode == modeCosts || m.mode == modeCompare {
 		b.WriteString("\n")
 	} else {
 		b.WriteString(m.modeHeading() + "\n") // which of the form and the table has the keys
@@ -1590,6 +1596,10 @@ func (m model) View() string {
 		return b.String()
 	case modeCosts:
 		b.WriteString(m.costsView())
+		b.WriteString("\n" + m.footer() + "\n")
+		return b.String()
+	case modeCompare:
+		b.WriteString(m.compareView())
 		b.WriteString("\n" + m.footer() + "\n")
 		return b.String()
 	}
@@ -1743,6 +1753,8 @@ func (m model) footer() string {
 		return m.filterInput.View() + "\n" + dimStyle.Render("Enter apply  Esc cancel")
 	case modeCosts:
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+G update  Ctrl+T checked  Ctrl+R defaults  Esc cancel")
+	case modeCompare:
+		return two("↑↓ B steps through the other routes  x swap A and B", "Esc, c or q back to the table  Ctrl+C quit")
 	case modeCommand:
 		return two("↑↓ select  e edit  d delete  a add  s/S sort  f filter  "+m.paletteKeys()+" all commands",
 			"g costs  x basis  r route  w save  W save as  o open  N new  ? help  q quit")
@@ -2005,9 +2017,13 @@ func (m model) tableIn(room int) string {
 		}
 		alertCells += render(strings.Repeat(" ", alertW-alertN), false)
 
-		rankCell := render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)+"  ", false)
+		cmpMark := " " // A, the route marked to compare with another
+		if m.markedA(i) {
+			cmpMark = "A"
+		}
+		rankCell := render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)+cmpMark+" ", false)
 		if selected || pointed {
-			rankCell = lipgloss.NewStyle().Reverse(true).Render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)) + render("  ", false)
+			rankCell = lipgloss.NewStyle().Reverse(true).Render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)) + render(cmpMark+" ", false)
 		}
 		line := rankCell + route + render(strings.Repeat(" ", routeGap), false)
 		line += renderAs(dimStyle, padLeft(entryText(r), entryW)) + render(" ", false) // the order entered
