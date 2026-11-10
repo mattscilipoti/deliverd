@@ -90,7 +90,7 @@ func main() {
 		o.storeDir, _ = DefaultStoreDir()
 	}
 
-	if _, err := tea.NewProgram(newModel(o)).Run(); err != nil {
+	if _, err := tea.NewProgram(startModel(o)).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

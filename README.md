@@ -33,14 +33,16 @@ Press `Esc` for command mode, then `?` for the full key list. The essentials:
 |---|---|
 | `Tab` / `Enter` | next field / add the set |
 | `Esc` | command mode |
-| `↑` `↓`, `e`, `d`, `c` | select, edit, delete a set, clear all |
+| `↑` `↓`, `e`, `d` | select, edit, delete a set |
+| `N` | new session: clear the items and forget the open load (asks first if unsaved) |
+| `n` | change how many items the session is for. The program asks for it when it starts, and a new session (`N`) asks again; the number shows just above the item form with the count entered so far beside it (a green block when they match, a red one when over). It is not saved with a load |
 | `r`, `v`, `s` | rear seats up/down, next vehicle, custom cargo size |
 | `p` | weight limit and occupant weight |
 | `D` | dolly: off, behind the seats (not counted), or with the items (packed) |
 | `m` | merge identical sets on/off |
-| `w`, `W`, `o` | save, save as, open a saved load |
+| `w`, `W`, `o` | save, save as, open a saved load. A new session's first save starts the name with today's date (`yyyymmdd-`) |
 | `L` | layout: top, driver side, passenger side and rear views |
-| `q` | quit |
+| `q` | quit (asks first if there are unsaved item sets) |
 
 On the layout screen: `s` searches longer for a better layout (any key stops it and keeps the best so far), `t` sets how long, `i` saves the layout as an SVG image and opens it in your viewer, and `D` toggles the dolly.
 

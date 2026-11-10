@@ -25,6 +25,7 @@ const (
 	modeConfirm             // waiting for y/n
 	modeHelp                // showing the ? screen
 	modeLayout              // showing the packing layout views
+	modeCount               // asking how many items the session is for
 )
 
 var (
@@ -53,14 +54,17 @@ type model struct {
 	editing     int    // index of the set being edited, or -1
 
 	store         Store
-	loadName      string // saved load currently open, or ""
-	savedKey      string // setsKey of the items as last saved or opened
+	loadName      string           // saved load currently open, or ""
+	now           func() time.Time // the clock; tests replace it
+	savedKey      string           // setsKey of the items as last saved or opened
 	nameInput     textinput.Model
+	countInput    textinput.Model // how many items the session is for (N, n)
+	target        int             // the number of items to load, or 0 for none
 	openNames     []string
 	openSel       int
 	status        string
 	confirmPrompt string
-	confirmAction func(*model)
+	confirmAction func(*model) tea.Cmd
 	helpReturn    mode // mode to go back to when help or the layout closes
 
 	width  int // terminal size from the last WindowSizeMsg; 0 until known
@@ -121,11 +125,13 @@ func newModel(o options) model {
 		searchSeed:   o.searchSeed,
 		openImage:    o.openImage,
 		savedKey:     setsKey(nil),
+		now:          time.Now,
 	}
 	m.nameInput = textinput.New()
 	m.nameInput.Prompt = "Name: "
 	m.nameInput.CharLimit = 60
 	m.nameInput.Width = 30
+	m.countInput = newCountInput()
 	m.load.Dolly = o.dolly
 	m.usePreset()
 	for _, f := range []struct {
@@ -278,6 +284,7 @@ func (m *model) enterCommandMode() {
 	blurAll(m.spcInputs)
 	blurAll(m.occInputs)
 	m.nameInput.Blur()
+	m.countInput.Blur()
 	m.clampSel()
 }
 
@@ -414,6 +421,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateCommand(key)
 		case modeSave:
 			return m.updateSave(key)
+		case modeCount:
+			return m.updateCount(key)
 		case modeOpen:
 			return m.updateOpen(key)
 		case modeConfirm:
@@ -435,6 +444,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.nameInput, cmd = m.nameInput.Update(msg)
 		return m, cmd
 	}
+	if m.mode == modeCount {
+		var cmd tea.Cmd
+		m.countInput, cmd = m.countInput.Update(msg)
+		return m, cmd
+	}
 	group := m.active()
 	if group == nil {
 		return m, nil
@@ -447,7 +461,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key.String() {
 	case "q":
-		return m, tea.Quit
+		return m, m.quit()
 	case "up", "k":
 		m.sel--
 		m.clampSel()
@@ -461,9 +475,10 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.load.Sets = append(m.load.Sets[:m.sel], m.load.Sets[m.sel+1:]...)
 			m.clampSel()
 		}
-	case "c":
-		m.load.Sets = nil
-		m.sel = 0
+	case "N":
+		m.newSession()
+	case "n":
+		m.beginCount()
 	case "?":
 		m.showHelp()
 	case "L":
@@ -602,6 +617,9 @@ func (m model) View() string {
 	}
 	b.WriteString(dimStyle.Render(m.weightHeader()) + "\n\n")
 
+	if line := m.itemsLine(); line != "" { // just above the form, where the items are entered
+		b.WriteString(line + "\n")
+	}
 	switch m.mode {
 	case modeSpace:
 		b.WriteString("Edit cargo space (inches):\n")
@@ -611,6 +629,8 @@ func (m model) View() string {
 		b.WriteString(joinInputs(m.occInputs) + "\n")
 	case modeSave:
 		b.WriteString(m.saveView())
+	case modeCount:
+		b.WriteString(m.countView())
 	case modeOpen:
 		b.WriteString(m.openView())
 	case modeConfirm:
@@ -816,11 +836,13 @@ func (m model) weightSummary() string {
 func (m model) help() string {
 	switch m.mode {
 	case modeCommand:
-		return "? help • ↑/↓ select • e edit set • d delete set • c clear • m merge on/off • r seats up/down • v vehicle • s custom cargo space • p weight limit • L layout • D dolly • w save • W save as • o open • i/enter add • q quit"
+		return "? help • ↑/↓ select • e edit set • d delete set • N new session • n item count • m merge on/off • r seats up/down • v vehicle • s custom cargo space • p weight limit • L layout • D dolly • w save • W save as • o open • i/enter add • q quit"
 	case modeSpace, modeWeights:
 		return "? help • tab next field • enter apply • esc cancel • ctrl+c quit"
 	case modeSave:
 		return "enter save • esc cancel • ctrl+c quit"
+	case modeCount:
+		return "enter set the count and add items • esc leave it as it is • ctrl+c quit"
 	case modeOpen:
 		return "↑/↓ select • enter open • esc cancel • ctrl+c quit"
 	case modeConfirm:

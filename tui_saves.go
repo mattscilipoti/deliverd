@@ -15,6 +15,13 @@ func setsKey(sets []ItemSet) string { return fmt.Sprint(sets) }
 // dirty reports whether the item sets differ from what was last saved or opened.
 func (m model) dirty() bool { return setsKey(m.load.Sets) != m.savedKey }
 
+// unsaved is dirty with something to lose: emptying a load you have not saved loses nothing new,
+// since the items are already gone.
+func (m model) unsaved() bool { return m.dirty() && len(m.load.Sets) > 0 }
+
+// newSessionName is the name a first save starts with: today's date, then a dash to finish the name after.
+func (m model) newSessionName() string { return m.now().Format("20060102") + "-" }
+
 func (m model) storeAvailable() error {
 	if m.store.Dir == "" {
 		return errors.New("saving is unavailable: no config directory (use -dir)")
@@ -55,12 +62,13 @@ func (m *model) openLoad(name string) error {
 	}
 	m.loadName = name
 	m.savedKey = setsKey(m.load.Sets)
+	m.target = 0 // the count was for the session before
 	m.sel, m.editing = 0, -1
 	m.status = fmt.Sprintf("Opened %q", name)
 	return nil
 }
 
-func (m *model) askConfirm(prompt string, action func(*model)) {
+func (m *model) askConfirm(prompt string, action func(*model) tea.Cmd) {
 	m.mode = modeConfirm
 	m.confirmPrompt = prompt
 	m.confirmAction = action
@@ -88,7 +96,11 @@ func (m *model) beginSaveAs() {
 	}
 	m.mode = modeSave
 	m.err = nil
-	m.nameInput.SetValue(m.loadName)
+	name := m.loadName
+	if name == "" {
+		name = m.newSessionName() // a new session's first save: start with today's date
+	}
+	m.nameInput.SetValue(name)
 	m.nameInput.CursorEnd()
 	m.nameInput.Focus()
 }
@@ -128,9 +140,10 @@ func (m model) updateSave(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.err = err
 			return m, nil
 		}
-		save := func(m *model) {
+		save := func(m *model) tea.Cmd {
 			m.err = m.saveTo(name)
 			m.enterCommandMode()
+			return nil
 		}
 		// Saving over the opened load is what the user asked for; any other
 		// existing name is a different file, so confirm first.
@@ -160,9 +173,10 @@ func (m model) updateOpen(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "enter":
 		name := m.openNames[m.openSel]
-		open := func(m *model) {
+		open := func(m *model) tea.Cmd {
 			m.err = m.openLoad(name)
 			m.enterCommandMode()
+			return nil
 		}
 		if m.dirty() {
 			m.askConfirm(fmt.Sprintf("Discard unsaved changes and open %q? (y/n)", name), open)
@@ -176,15 +190,44 @@ func (m model) updateOpen(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m model) updateConfirm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	action := m.confirmAction
 	m.confirmAction = nil
+	var cmd tea.Cmd
 	if key.String() == "y" && action != nil {
-		action(&m)
+		cmd = action(&m)
 	} else {
 		m.status = "Cancelled"
 	}
 	if m.mode == modeConfirm {
 		m.enterCommandMode()
 	}
-	return m, nil
+	return m, cmd
+}
+
+// newSession is N: no load is open and there are no items, so the next save asks for a name (starting
+// with today's date) and can never overwrite the load that was open. It asks first if items would be lost.
+func (m *model) newSession() {
+	start := func(m *model) tea.Cmd {
+		m.load.Sets = nil
+		m.sel, m.editing = 0, -1
+		m.loadName, m.savedKey = "", setsKey(nil)
+		m.target = 0
+		m.beginCount() // how many items this session is for
+		m.status = "New session: no load is open, so saving asks for a name"
+		return nil
+	}
+	if m.unsaved() {
+		m.askConfirm("Discard unsaved item sets and start a new session? (y/n)", start)
+		return
+	}
+	start(m)
+}
+
+// quit is q: it asks first if items would be lost. Ctrl+C always quits.
+func (m *model) quit() tea.Cmd {
+	if m.unsaved() {
+		m.askConfirm("Quit and discard unsaved item sets? (y/n)", func(*model) tea.Cmd { return tea.Quit })
+		return nil
+	}
+	return tea.Quit
 }
 
 // displayDir is the store directory with the home directory shortened to ~.
@@ -219,6 +262,8 @@ func (m model) saveView() string {
 	b.WriteString("Save as:\n" + m.nameInput.View() + "\n")
 	if m.loadName != "" {
 		b.WriteString(dimStyle.Render("Keep the name to overwrite it, or type a new name to save a copy.") + "\n")
+	} else {
+		b.WriteString(dimStyle.Render("A new session: the name starts with today's date. Say what it is after the dash.") + "\n")
 	}
 	return b.String()
 }

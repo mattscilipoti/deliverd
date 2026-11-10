@@ -527,8 +527,8 @@ func TestSameSizeDifferentWeightStaySeparate(t *testing.T) {
 
 func TestWeightsSurviveSaveAndOpen(t *testing.T) {
 	m := saveAsName(typeSetW(newSaveModel(t), "10", "10", "10", "25", "2"), "heavy")
-	m = press(m, "c")
-	m = press(m, "o", "enter", "y")
+	m = press(m, "N", "esc")
+	m = press(m, "o", "enter")
 	if len(m.load.Sets) != 1 || m.load.Sets[0].Weight != 25 || m.load.Weight() != 50 {
 		t.Errorf("Sets = %v, want the weight kept through save and open", m.load.Sets)
 	}
