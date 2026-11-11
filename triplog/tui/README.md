@@ -44,12 +44,12 @@ called `vendor` in `api/` and `mobile/`, and they have no store field, `cancel` 
 ## Optional entry fields
 
 Seven more nullable columns on an entry, none of which an entry logged live needs: `ended_at` (when an
-entry that lasted stopped; none means it ends at the next entry), `gap_before` (true: the time and miles
-since the previous entry are not worked time; false: confirmed worked; none: undecided), `expense_kind`
+entry that lasted stopped; none means it ends at the next entry), `gap_kind` (what the stretch since the previous
+entry was: `worked`, `waiting`, `relocating` or `delay`, all worked time, or `off`, not worked; none: undecided), `expense_kind`
 (`gas` or `toll`), `follow_up` (free text: why the entry needs a later look, such as a toll to assign to a
 delivery), and for entries imported from handwritten logs `source` (`scan`), `source_ref` (such as
 `20261102_log#r7`) and `read_confidence` (0-100). Existing databases gain the columns on open.
-The rate math uses `gap_before` and `ended_at` (see Rate math).
+The rate math uses `gap_kind` and `ended_at` (see Rate math).
 
 ## Import
 
@@ -76,11 +76,13 @@ the spec for them):
 - `ended_at` is when an entry stopped. A break with none runs to the next entry, as before; one with an
   end stops there, and the time after it is ordinary session time. No entry runs past the next one, so no
   minute counts twice.
-- `gap_before` true marks the stretch from the end of the previous entry (or the session start) to this
-  entry as not worked. That time is left out of the hours and the odometer miles driven in it are left
-  out of the miles, so $/hour and $/mile use what remains. A gap after a break starts where the break
-  ends; after a break with no end it adds nothing, since the break already ran to it. false (worked) and
-  none (undecided) change nothing. The session view shows "Left out as gaps" when there is one.
+- `gap_kind` says what the stretch from the end of the previous entry (or the session start) to this
+  entry was. `off` is not worked: that time is left out of the hours and the odometer miles driven in it
+  out of the miles, so $/hour and $/mile use what remains. `worked`, `waiting`, `relocating` and `delay`
+  are worked time and stay in; the last three are also totalled and shown ("Waiting … · relocating … ·
+  delay …") so time between jobs can be reported. A gap after a break starts where the break ends; after
+  a break with no end it adds nothing, since the break already ran to it. None (undecided) changes
+  nothing. The session view shows "Left out as gaps" when there is one.
 
 Breaks still count against $/hour. Active time is the session less breaks and gaps.
 

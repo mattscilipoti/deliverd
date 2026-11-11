@@ -47,7 +47,7 @@ type importEntry struct {
 	ExpenseKind    *string    `json:"expense_kind"`
 	Note           *string    `json:"note"`
 	FollowUp       *string    `json:"follow_up"`
-	GapBefore      *bool      `json:"gap_before"`
+	GapKind        *string    `json:"gap_kind"`
 	Source         *string    `json:"source"`
 	SourceRef      *string    `json:"source_ref"`
 	ReadConfidence *int       `json:"read_confidence"`
@@ -70,7 +70,7 @@ func ReadImport(r io.Reader) (importFile, error) {
 func (e importEntry) entry(sessionID string) Entry {
 	return Entry{ID: e.ID, SessionID: sessionID, OccurredAt: e.OccurredAt, Odometer: e.Odometer, Action: e.Action,
 		Carrier: e.Carrier, Vendor: e.Vendor, PayCents: e.PayCents, ExpenseCents: e.ExpenseCents, Reason: e.Reason, Note: e.Note,
-		EndedAt: e.EndedAt, GapBefore: e.GapBefore, ExpenseKind: e.ExpenseKind, FollowUp: e.FollowUp,
+		EndedAt: e.EndedAt, GapKind: e.GapKind, ExpenseKind: e.ExpenseKind, FollowUp: e.FollowUp,
 		Source: e.Source, SourceRef: e.SourceRef, ReadConfidence: e.ReadConfidence}
 }
 
@@ -199,7 +199,7 @@ func diffEntry(a, b Entry) []string {
 	add("expense_kind", str(a.ExpenseKind, b.ExpenseKind))
 	add("note", str(a.Note, b.Note))
 	add("follow_up", str(a.FollowUp, b.FollowUp))
-	add("gap_before", (a.GapBefore == nil) != (b.GapBefore == nil) || a.GapBefore != nil && *a.GapBefore != *b.GapBefore)
+	add("gap_kind", str(a.GapKind, b.GapKind))
 	add("source", str(a.Source, b.Source))
 	add("source_ref", str(a.SourceRef, b.SourceRef))
 	add("read_confidence", (a.ReadConfidence == nil) != (b.ReadConfidence == nil) || a.ReadConfidence != nil && *a.ReadConfidence != *b.ReadConfidence)

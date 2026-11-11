@@ -590,18 +590,32 @@ func TestEditCanTurnADeliveryIntoACancel(t *testing.T) {
 
 func TestSessionViewSaysWhatWasLeftOutAsGaps(t *testing.T) {
 	ss := newSession(t)
-	yes := true
+	off := gapOff
 	ss.m.session = &Session{ID: NewID(), StartedAt: t0, StartOdometer: f(1000)}
 	ss.cur = at(240)
 	ss.m.entries = []Entry{
 		{OccurredAt: at(30), Action: ActionDeliver, Odometer: f(1010), PayCents: 1000},
-		{OccurredAt: at(150), Action: ActionPickup, Odometer: f(1040), GapBefore: &yes},
+		{OccurredAt: at(150), Action: ActionPickup, Odometer: f(1040), GapKind: &off},
 	}
 	if view := ss.m.sessionView(); !strings.Contains(view, "Left out as gaps: 2h 00m, 30.0 mi") {
 		t.Errorf("a session with a gap should say what was left out:\n%s", view)
 	}
-	ss.m.entries[1].GapBefore = nil
+	ss.m.entries[1].GapKind = nil
 	if view := ss.m.sessionView(); strings.Contains(view, "Left out") {
 		t.Errorf("a session with no gap should not mention one:\n%s", view)
+	}
+}
+
+func TestSessionViewTotalsWaitingRelocatingAndDelay(t *testing.T) {
+	ss := newSession(t)
+	waiting, delay := "waiting", "delay"
+	ss.m.session = &Session{ID: NewID(), StartedAt: t0}
+	ss.cur = at(240)
+	ss.m.entries = []Entry{
+		{OccurredAt: at(30), Action: ActionPickup, GapKind: &waiting},
+		{OccurredAt: at(150), Action: ActionDeliver, GapKind: &delay},
+	}
+	if view := ss.m.sessionView(); !strings.Contains(view, "Waiting 30m · relocating 0m · delay 2h 00m") || strings.Contains(view, "Left out") {
+		t.Errorf("view should total the kinds and leave nothing out:\n%s", view)
 	}
 }

@@ -22,7 +22,7 @@ func importJSON(pay int, action string) string {
 	{"id":"` + impPickup + `","occurred_at":"2026-10-29T16:18:00.000Z","odometer":259303,"action":"pickup","carrier":"roadie","vendor":"Omaha",
 	 "pay_cents":` + string(rune('0'+pay/1000)) + `762,"source":"scan","source_ref":"20261029_log#r2","read_confidence":70},
 	{"id":"` + impDeliver + `","occurred_at":"2026-10-29T16:44:00.000Z","odometer":259327,"action":"` + action + `","expense_cents":300,
-	 "expense_kind":"toll","follow_up":"receipt","gap_before":false,"source":"scan","source_ref":"20261029_log#r3","read_confidence":65}]}]}`
+	 "expense_kind":"toll","follow_up":"receipt","gap_kind":"worked","source":"scan","source_ref":"20261029_log#r3","read_confidence":65}]}]}`
 }
 
 func readImportString(t *testing.T, s string) importFile {
@@ -49,7 +49,7 @@ func TestImportDryRunWritesNothingAndApplyDoes(t *testing.T) {
 	}
 	got, _ := st.Entries(impSession)
 	if len(got) != 2 || got[1].ExpenseKind == nil || *got[1].ExpenseKind != "toll" || *got[1].FollowUp != "receipt" ||
-		got[1].GapBefore == nil || *got[1].GapBefore || *got[0].ReadConfidence != 70 || *got[0].SourceRef != "20261029_log#r2" {
+		got[1].GapKind == nil || *got[1].GapKind != "worked" || *got[0].ReadConfidence != 70 || *got[0].SourceRef != "20261029_log#r2" {
 		t.Errorf("stored entries = %+v", got)
 	}
 }

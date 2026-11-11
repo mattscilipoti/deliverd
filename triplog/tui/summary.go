@@ -8,15 +8,17 @@ import "time"
 
 // Summary is the money and time rollup for one session.
 type Summary struct {
-	DurationSec  int64
-	BreakSec     int64
-	GapSec       int64 // time left out of the rates: stretches marked as not worked (gap_before)
-	ActiveSec    int64
-	GrossCents   int64
-	ExpenseCents int64
-	NetCents     int64
-	Miles        float64 // odometer range, less GapMiles
-	GapMiles     float64 // miles driven in the gaps, left out of Miles
+	DurationSec int64
+	BreakSec    int64
+	GapSec      int64 // time left out of the rates: stretches of kind off (not worked)
+	// Worked time that was not a delivery, by what the reviewer called it; all of it counts in the rates.
+	WaitingSec, RelocatingSec, DelaySec int64
+	ActiveSec                           int64
+	GrossCents                          int64
+	ExpenseCents                        int64
+	NetCents                            int64
+	Miles                               float64 // odometer range, less GapMiles
+	GapMiles                            float64 // miles driven in the gaps, left out of Miles
 	// Rates are nil when their denominator is zero.
 	GrossPerHour *float64
 	NetPerHour   *float64
@@ -31,10 +33,12 @@ type Summary struct {
 // ActiveSec is reported for drivers who want to see it without breaks.
 //
 // An entry's ended_at, when it has one, is when it stopped; a break with none runs to the next entry. No
-// entry runs past the next one, so no minute is counted twice. An entry with gap_before true marks the
-// stretch from the end of the entry before it (or the session start) to its own time as not worked: that
-// time and the odometer miles driven in it are left out of the rates (a gap after a break starts where
-// the break ends, and one after a break with no end adds nothing, since the break already ran to it).
+// entry runs past the next one, so no minute is counted twice. An entry with a gap_kind says what the
+// stretch from the end of the entry before it (or the session start) to its own time was. Kind off is not
+// worked: that time and the odometer miles driven in it are left out of the rates. The other kinds
+// (worked, waiting, relocating, delay) are worked time and stay in; waiting, relocating and delay are
+// also totalled so they can be reported. A gap after a break starts where the break ends, and one after
+// a break with no end adds nothing, since the break already ran to it.
 // Entries with neither field behave as they always did.
 func summarize(s Session, entries []Entry, now time.Time) Summary {
 	end := now
@@ -91,7 +95,7 @@ func summarize(s Session, entries []Entry, now time.Time) Summary {
 	// Gaps: from where the entry before stopped (or the session started) to the entry marked as after one.
 	lastOdo, prevEnd := s.StartOdometer, s.StartedAt
 	for i, e := range entries {
-		if e.GapBefore != nil && *e.GapBefore {
+		if e.GapKind != nil {
 			from, to := prevEnd, e.OccurredAt
 			if from.Before(s.StartedAt) {
 				from = s.StartedAt
@@ -99,11 +103,19 @@ func summarize(s Session, entries []Entry, now time.Time) Summary {
 			if to.After(end) {
 				to = end
 			}
-			if d := to.Sub(from); d > 0 {
-				out.GapSec += int64(d.Seconds())
-			}
-			if e.Odometer != nil && lastOdo != nil && *e.Odometer > *lastOdo {
-				out.GapMiles += *e.Odometer - *lastOdo
+			secs := int64(max(to.Sub(from), 0).Seconds())
+			switch *e.GapKind {
+			case gapOff:
+				out.GapSec += secs
+				if e.Odometer != nil && lastOdo != nil && *e.Odometer > *lastOdo {
+					out.GapMiles += *e.Odometer - *lastOdo
+				}
+			case "waiting":
+				out.WaitingSec += secs
+			case "relocating":
+				out.RelocatingSec += secs
+			case "delay":
+				out.DelaySec += secs
 			}
 		}
 		prevEnd = spanEnd(i)

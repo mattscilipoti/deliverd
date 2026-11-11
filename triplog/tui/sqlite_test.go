@@ -187,9 +187,9 @@ func TestStoreCancelWithReason(t *testing.T) {
 func TestStoreKeepsTheOptionalEntryFields(t *testing.T) {
 	s, _ := testStore(t)
 	sid := NewID()
-	end, yes, conf := at(40), true, 35
+	end, off, conf := at(40), gapOff, 35
 	e := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionDeliver, ExpenseCents: 300,
-		EndedAt: &end, GapBefore: &yes, ExpenseKind: sp("toll"), FollowUp: sp("assign the toll to a delivery"),
+		EndedAt: &end, GapKind: &off, ExpenseKind: sp("toll"), FollowUp: sp("assign the toll to a delivery"),
 		Source: sp("scan"), SourceRef: sp("20261029_log#r3"), ReadConfidence: &conf}
 	if err := s.PutEntry(e); err != nil {
 		t.Fatal(err)
@@ -203,23 +203,23 @@ func TestStoreKeepsTheOptionalEntryFields(t *testing.T) {
 		t.Fatalf("entries = %+v, %v", got, err)
 	}
 	g := got[0]
-	if g.EndedAt == nil || !g.EndedAt.Equal(end) || g.GapBefore == nil || !*g.GapBefore || *g.ExpenseKind != "toll" ||
+	if g.EndedAt == nil || !g.EndedAt.Equal(end) || g.GapKind == nil || *g.GapKind != gapOff || *g.ExpenseKind != "toll" ||
 		*g.FollowUp != "assign the toll to a delivery" || *g.Source != "scan" || *g.SourceRef != "20261029_log#r3" || *g.ReadConfidence != 35 {
 		t.Errorf("optional fields lost: %+v", g)
 	}
 	p := got[1]
-	if p.EndedAt != nil || p.GapBefore != nil || p.ExpenseKind != nil || p.FollowUp != nil || p.Source != nil || p.SourceRef != nil || p.ReadConfidence != nil {
+	if p.EndedAt != nil || p.GapKind != nil || p.ExpenseKind != nil || p.FollowUp != nil || p.Source != nil || p.SourceRef != nil || p.ReadConfidence != nil {
 		t.Errorf("an entry logged live should have none of them: %+v", p)
 	}
-	// A false gap (confirmed worked) is different from none (undecided).
-	no := false
-	e.GapBefore = &no
+	// A gap confirmed as worked is different from none (undecided).
+	worked := "worked"
+	e.GapKind = &worked
 	if err := s.PutEntry(e); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.Entries(sid)
-	if got[0].GapBefore == nil || *got[0].GapBefore {
-		t.Errorf("gap_before = %v, want false", got[0].GapBefore)
+	if got[0].GapKind == nil || *got[0].GapKind != "worked" {
+		t.Errorf("gap_kind = %v, want worked", got[0].GapKind)
 	}
 }
 
@@ -229,7 +229,7 @@ func TestMigrateAddsTheOptionalEntryColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The entries table as it was before ended_at, gap_before, expense_kind, follow_up and the source fields.
+	// The entries table as it was before ended_at, gap_kind, expense_kind, follow_up and the source fields.
 	if _, err := db.Exec(`CREATE TABLE entries (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, occurred_at TEXT NOT NULL,
 		odometer REAL, action TEXT NOT NULL, carrier TEXT, vendor TEXT, reason TEXT, latitude REAL, longitude REAL, address TEXT,
 		pay_cents INTEGER NOT NULL DEFAULT 0, expense_cents INTEGER NOT NULL DEFAULT 0, note TEXT, hlc TEXT NOT NULL,
