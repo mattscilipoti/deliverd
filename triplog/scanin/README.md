@@ -71,6 +71,13 @@ a **category**: commute, business or personal. Click a line to see its rows on t
 - Business miles are the first job to the last job, less relocations and time not worked, plus any drive you
   called business. A relocation to another dash area is a gray area: it is listed so you can categorise it
   (commonly personal) and verify it.
+- If the day's log has no arrival-home reading (it is easy to forget), the **Day end** line says so and shows
+  a small form: the time you got home and the odometer. It offers the **next logged day's starting
+  odometer** as a one-click suggestion (the car sat overnight), with that day's date shown, and does not
+  offer it when that day started at the work area (the car had moved). "Add arrival home" adds a real
+  `home` entry (note: "arrived home; reading from …; time approximated by user") and ends the session
+  there if it had no end, so it is exported and imported like any other entry. If no later day is logged
+  yet, type the reading when you know it.
 - "Mark tax verified" needs every line verified and categorised. Changing anything it covers (a reading, a
   category, an expense) reopens it. The header shows `tax ✓` or `tax: N to do`.
 - The tab is a record, not tax advice: confirm with your tax preparer how each category is treated.

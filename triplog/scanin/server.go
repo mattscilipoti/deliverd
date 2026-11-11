@@ -30,6 +30,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/", http.FileServerFS(sub))
 	mux.HandleFunc("POST /api/rescan", s.rescan)
 	mux.HandleFunc("GET /api/vendors", s.vendors)
+	mux.HandleFunc("GET /api/next-start", s.nextStart)
 	mux.HandleFunc("GET /api/pages", s.list)
 	mux.HandleFunc("GET /api/pages/{name}", s.getDraft)
 	mux.HandleFunc("PUT /api/pages/{name}", s.putDraft)
@@ -214,4 +215,39 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// nextStart answers: where the next logged day started, so the arrival home at the end of this one can be
+// read from it (the car sat overnight). The next day is the next draft by name (names sort by date). The
+// answer is empty when there is none. place is where that day's dash was started, if it has been said:
+// "work area" means the car had moved, so its odometer is not last night's arrival.
+func (s *Server) nextStart(w http.ResponseWriter, r *http.Request) {
+	page := r.URL.Query().Get("page")
+	if !nameRe.MatchString(page) {
+		fail(w, 400, errors.New("bad page name"))
+		return
+	}
+	files, _ := filepath.Glob(filepath.Join(s.Drafts, "*.json"))
+	sort.Strings(files)
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), ".json")
+		if name <= page {
+			continue
+		}
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		var doc obj
+		if json.Unmarshal(raw, &doc) != nil {
+			continue
+		}
+		sess, _ := doc["session"].(obj)
+		tax, _ := doc["tax"].(obj)
+		json.NewEncoder(w).Encode(obj{"page": name, "date": str(doc, "date"), "time": str(sess, "started_at"),
+			"odometer": numPtr(sess, "start_odometer"), "place": str(tax, "start_place")})
+		return
+	}
+	json.NewEncoder(w).Encode(obj{})
 }

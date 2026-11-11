@@ -171,6 +171,7 @@ async function openPage(n) {
   name = n; selected = null;
   doc = await (await fetch("/api/pages/" + n)).json();
   await loadVendors();
+  await loadNextDay(n);
   const filledByVendor = applyVendors();
   $("img").src = "/api/pages/" + n + "/image";
   $("img").onload = () => { natH = $("img").naturalHeight; placeBand(); placeMarks(); };
@@ -222,6 +223,10 @@ function syncAuto() {
 // Vendor -> carrier memory. If every earlier entry for a vendor (on other pages' saved drafts and on this
 // page, not counting guesses) had the same carrier, an entry for that vendor with no carrier gets it,
 // marked inferred and queued for confirmation. A vendor seen with two carriers is never guessed.
+let nextDay = null; // where the next logged day started, to read last night's arrival home from
+async function loadNextDay(n) {
+  try { nextDay = await (await fetch("/api/next-start?page=" + encodeURIComponent(n))).json(); } catch (_) { nextDay = null; }
+}
 let otherVendors = {};
 const vkey = (v) => (v || "").trim().toLowerCase();
 async function loadVendors() {
@@ -418,6 +423,8 @@ function taxModel() {
   const startP = pt(s.started_at, s.start_odometer), endP = pt(s.ended_at || homeRow?.time, s.end_odometer ?? homeRow?.odometer);
   const miles = (a, b) => (a.odo != null && b.odo != null ? Math.max(0, Math.round((b.odo - a.odo) * 10) / 10) : null);
   const reading = (o) => (o ? pt(o.time, o.odometer) : pt(null, null));
+  // The car's arrival home is not in the log (it is often forgotten): the day's last reading is missing.
+  const needsArrival = T.end_place !== "work area" && !homeRow && endP.odo == null;
   const lines = [{ id: "start", kind: "point", title: "Day start", p: startP, placeKey: "start_place", row: startRow }];
   if (T.start_place === "work area") {
     const lh = reading(T.left_home);
@@ -440,9 +447,9 @@ function taxModel() {
       readingKey: "home_again", readingLabel: "got home", unknownKey: "home_again_unknown" });
   } else {
     const l = last ? pt(last.time, last.odometer) : pt(null, null);
-    lines.push({ id: "to_home", kind: "segment", title: "Work area → home (from the last job)", from: l, to: endP, miles: miles(l, endP), row: homeRow || last });
+    lines.push({ id: "to_home", kind: "segment", title: "Work area → home (from the last job)", from: l, to: endP, miles: miles(l, endP), row: homeRow || last, needsArrival });
   }
-  lines.push({ id: "end", kind: "point", title: "Day end", p: endP, placeKey: "end_place", row: homeRow });
+  lines.push({ id: "end", kind: "point", title: "Day end", p: endP, placeKey: "end_place", row: homeRow, needsArrival });
 
   const exp = body.filter((r) => (r.expense_cents || 0) > 0).map((r) => ({ row: r, time: r.time, kind: r.expense_kind || null, cents: r.expense_cents, follow: r.follow_up || null }));
   const startO = T.start_place === "work area" && T.left_home?.odometer != null ? T.left_home.odometer : startP.odo;
@@ -459,7 +466,8 @@ function taxModel() {
 
   // What stops a line from being verified, and what is left to do for the day.
   const why = (l) => {
-    if (l.kind === "point") return T[l.placeKey] ? "" : "say where (home or work area)";
+    if (l.kind === "point") return !T[l.placeKey] ? "say where (home or work area)" : l.needsArrival ? "the arrival-home reading is missing: add it below" : "";
+    if (l.needsArrival) return "waits on the arrival-home reading (see Day end)";
     if (l.miles == null && !(l.unknownKey && T[l.unknownKey])) return l.readingKey ? "enter the reading, or say it was not logged" : "no odometer reading to measure it";
     return T.class[l.id] ? "" : "choose commute, business or personal";
   };
@@ -703,6 +711,7 @@ function renderTax() {
     if (l.kind === "point") {
       card.append(h("div", { class: "head" }, h("span", {}, h("b", { textContent: l.title }), "  " + place(l.p)), verify),
         h("div", { class: "line" }, h("label", {}, "where", select(T[l.placeKey], PLACES, (v) => { T[l.placeKey] = v; }, "—"))));
+      if (l.needsArrival) card.append(arrivalForm(T));
     } else {
       card.append(h("div", { class: "head" }, h("span", {}, h("b", { textContent: l.title })), verify));
       card.append(h("div", { class: "line" }, h("span", {}, place(l.from) + "  →  " + place(l.to) + "   "),
@@ -748,6 +757,39 @@ function renderTax() {
   box.append(h("div", { style: "margin:8px 0" }, btn));
   if (!ready) box.append(h("ul", { class: "where" }, ...M.todo.map((t) => h("li", { textContent: t }))));
   return { M, done };
+}
+// The arrival home was not logged: add it as a home entry (so it is imported like any other) and end the
+// session there if it has no end yet. Its time is the reviewer's estimate, and says so.
+function addArrival(time, odo, source) {
+  const n = Math.max(0, ...doc.rows.map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
+  doc.rows.push({ id: "r" + n, time, odometer: odo, action: "home", added: true, flags: ["session_end"],
+    note: `arrived home; reading from ${source}; time approximated by user` });
+  const s = (doc.session ||= {});
+  if (!s.ended_at) s.ended_at = time;
+  if (s.end_odometer == null) s.end_odometer = odo;
+  if (doc.tax) doc.tax._arr = {};
+  renderRows(); changed();
+}
+function arrivalForm(T) {
+  const a = (T._arr ||= {});
+  const again = () => renderTax();
+  const nd = nextDay && nextDay.odometer != null ? nextDay : null;
+  const wrap = h("div", { class: "line" });
+  wrap.append(h("label", {}, "got home at", h("input", { size: 6, value: a.time || "", placeholder: "HH:MM", onchange(e) { a.time = e.target.value.trim(); again(); } })),
+    h("label", {}, "odometer", h("input", { size: 8, value: a.odometer ?? "", onchange(e) { const v = e.target.value.trim(); a.odometer = v === "" ? null : Number(v); a.source = "typed"; again(); } })));
+  if (nd && nd.place !== "work area") {
+    wrap.append(h("button", { textContent: `Use the next day's start: ${nd.odometer} (${nd.date} ${nd.time})`,
+      title: nd.place ? "" : "that day's start place is not set yet: check the car did not move in between",
+      onclick(e) { e.stopPropagation(); a.odometer = nd.odometer; a.source = `the next day's start (${nd.date} ${nd.time})`; again(); } }));
+  } else if (nd) {
+    wrap.append(h("span", { class: "where", textContent: `The next day (${nd.date}) started at the work area, so its odometer is not last night's arrival.` }));
+  } else {
+    wrap.append(h("span", { class: "where", textContent: "No later day is logged yet, so there is nothing to read it from: type it when you know it." }));
+  }
+  const ok = tmin(a.time) != null && a.odometer != null && Number.isFinite(a.odometer);
+  wrap.append(h("button", { class: "btn-ver", disabled: !ok, textContent: "Add arrival home", title: ok ? "Adds a home entry to the log" : "needs a time and an odometer reading",
+    onclick(e) { e.stopPropagation(); addArrival(a.time, a.odometer, a.source || "typed"); } }));
+  return wrap;
 }
 function taxStatusText() {
   if (!doc || !doc.tax) return "tax open";

@@ -89,3 +89,33 @@ func TestVendors(t *testing.T) {
 		t.Errorf("vendors = %v", got)
 	}
 }
+
+func TestNextStartIsTheNextDraftsStartOrNothing(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "drafts"), 0o755)
+	write := func(name, body string) { os.WriteFile(filepath.Join(dir, "drafts", name+".json"), []byte(body), 0o644) }
+	write("20261029_log", `{"date":"2026-10-29","session":{"started_at":"11:15","start_odometer":259291}}`)
+	write("20261102_log", `{"date":"2026-11-02","session":{"started_at":"09:26","start_odometer":259859},"tax":{"start_place":"home"}}`)
+	srv := httptest.NewServer((&Server{Drafts: filepath.Join(dir, "drafts")}).Handler())
+	defer srv.Close()
+	get := func(page string) map[string]any {
+		resp, err := http.Get(srv.URL + "/api/next-start?page=" + page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var m map[string]any
+		json.NewDecoder(resp.Body).Decode(&m)
+		return m
+	}
+	m := get("20261029_log")
+	if m["page"] != "20261102_log" || m["odometer"] != float64(259859) || m["time"] != "09:26" || m["place"] != "home" || m["date"] != "2026-11-02" {
+		t.Errorf("next after 10/29 = %v", m)
+	}
+	if m := get("20261102_log"); len(m) != 0 {
+		t.Errorf("there is no day after the last: %v", m)
+	}
+	if resp, _ := http.Get(srv.URL + "/api/next-start?page=..%2Fx"); resp.StatusCode != 400 && resp.StatusCode != 404 {
+		t.Errorf("a bad page name gave %d", resp.StatusCode)
+	}
+}
