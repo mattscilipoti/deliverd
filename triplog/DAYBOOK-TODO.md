@@ -1,12 +1,12 @@
-# Log processor (review TUI): to-do
+# Daybook: to-do
 
-Updated 2026-11-11. The log processor is a **Go TUI** (`triplog/review`, name to be chosen) that reviews and
+Updated 2026-11-11. **daybook** (`triplog/daybook`) is a **Go TUI** that reviews and
 interprets trip data that is already in the database. It takes over what was prototyped in
 `triplog/scanin/web/index.html` apart from reading handwriting. `[x]` marks what already exists.
 
 ## The boundary
 
-| scanin (web tool, stays) | log processor (TUI) |
+| scanin (web tool, stays) | daybook (TUI) |
 |---|---|
 | PDF → page image; keeps the scan files | Works on data; **never needs the scan** |
 | Handwriting → fields per line; keeps a line's data together | Validate, verify, correct, add, delete rows |
@@ -18,6 +18,20 @@ interprets trip data that is already in the database. It takes over what was pro
 scanin's review page keeps only what is about reading: the scan, row numbers on it, editing the read values,
 confidence and reading problems. Everything about interpreting the data moves here.
 
+## Chain of evidence (required)
+
+Keep the evidence trail as scans are imported and as updates are made.
+
+- [x] Every scan is registered by SHA-256 when imported (`documents`), and an append-only, hash-chained
+  log (`evidence`) records it; `VerifyEvidence` shows any tampering (triplog/core).
+- [ ] scanin registers each scan on import, refuses a scan whose bytes differ from the one registered
+  under that name, and has a `verify` command (re-hash `scans/` against the registry and verify the chain).
+- [ ] Log, with who and when: each row read from a page (page, position, the text as written, confidence),
+  every change a person makes (field, from, to), every verification, every publish.
+- [ ] Every published entry keeps its `source_ref` back to the page and row, and the page's SHA-256.
+- [ ] Scans are never edited or deleted by any program; the `scans/` directory is the originals.
+- [ ] Re-reading a page appends to the trail and shows a diff; it never overwrites.
+
 ## Data layout (decided)
 
 - One SQLite file per device, in its own **data directory** outside the code repo (default
@@ -26,7 +40,7 @@ confidence and reading problems. Everything about interpreting the data moves he
   suggested). Throwaway test databases go in temp directories.
 - A shared Go module `triplog/core` holds the schema, migrations, HLC, validation, import/apply, staging and
   rate math. `tui`, `scanin` and `review` use it through a `go.work` at `triplog/`.
-- scanin writes **staging tables only**; the processor publishes verified days to the real tables. Only the
+- scanin writes **staging tables only**; daybook publishes verified days to the real tables. Only the
   real tables sync between devices later.
 
 ## Foundations (do first)
@@ -44,7 +58,8 @@ confidence and reading problems. Everything about interpreting the data moves he
 - [x] `triplog -import` with a dry run (to be replaced by publish).
 - [ ] Tax columns once agreed: `tax_class` on entries; `start_place`, `end_place` and the leaving-home and
   got-home readings on sessions.
-- [ ] Data directory setting (`-dir` / env) for every program; move the scan files into `scans/`.
+- [x] Data directory setting (`-dir` / `TRIPLOG_DIR`) in core and the TUI (`triplog -where`); scanin next; then
+  move the scan files into `scans/`.
 - [ ] Backup and restore (method to be decided).
 
 ## Review core
@@ -108,19 +123,17 @@ confidence and reading problems. Everything about interpreting the data moves he
 
 - [ ] Table-driven tests for each rule; CI jobs for core, review and scanin.
 - [ ] Update the api and mobile copies of the rate math when sync is built.
-- [ ] Decide whether the processor also edits live-logged days.
+- [ ] Decide whether daybook also edits live-logged days.
 
 ## Open decisions
 
-1. The processor's name (see the shortlist in the conversation; the directory stays `triplog/review` until
-   chosen).
-2. The exact data directory (default `<user config dir>/triplog/`) and its backup method.
-3. The tax columns, and what a tax-only import carries.
-4. Whether tax verification alone counts a day as reviewed.
+1. The backup method for the data directory.
+2. The tax columns, and what a tax-only import carries.
+3. Whether tax verification alone counts a day as reviewed.
 
 ## Prototype code to port from scanin, then remove
 
 `triplog/scanin/web/index.html` and `checks.go`: `validate`, `syncAuto`, `gaps` / `guessGap`, `applyVendors`,
-`tollTarget`, `taxModel`, the originals snapshot. They are the reference. Until the processor does the same,
+`tollTarget`, `taxModel`, the originals snapshot. They are the reference. Until daybook does the same,
 scanin's page stays as the interim tool with **no new features**. After the port scanin keeps: ingest, the
 scan beside the rows, reading corrections, reading problems, staging.

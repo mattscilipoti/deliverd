@@ -289,7 +289,7 @@ func openTwo(t *testing.T) (*SQLiteStore, *SQLiteStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := OpenSQLiteAs(path, "review")
+	b, err := OpenSQLiteAs(path, "daybook")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,17 +344,17 @@ func TestTwoProgramsOnOneFileNeverIssueTheSameOrAnOlderStamp(t *testing.T) {
 
 func TestEachProgramHasItsOwnNodeIdAndTheFirstKeepsTheOldOne(t *testing.T) {
 	a, b := openTwo(t)
-	var tui, review string
+	var tui, daybook string
 	if err := a.db.QueryRow(`SELECT value FROM meta WHERE key = 'node_id'`).Scan(&tui); err != nil {
 		t.Fatalf("the tui keeps the node_id key: %v", err)
 	}
-	if err := b.db.QueryRow(`SELECT value FROM meta WHERE key = 'node_id:review'`).Scan(&review); err != nil {
+	if err := b.db.QueryRow(`SELECT value FROM meta WHERE key = 'node_id:daybook'`).Scan(&daybook); err != nil {
 		t.Fatalf("another program gets its own: %v", err)
 	}
-	if tui == review || tui == "" || review == "" {
-		t.Errorf("node ids %q and %q must be different", tui, review)
+	if tui == daybook || tui == "" || daybook == "" {
+		t.Errorf("node ids %q and %q must be different", tui, daybook)
 	}
-	if !strings.HasSuffix(a.clock.Next(time.Now()), tui) || !strings.HasSuffix(b.clock.Next(time.Now()), review) {
+	if !strings.HasSuffix(a.clock.Next(time.Now()), tui) || !strings.HasSuffix(b.clock.Next(time.Now()), daybook) {
 		t.Error("each program's stamps carry its own node id")
 	}
 }

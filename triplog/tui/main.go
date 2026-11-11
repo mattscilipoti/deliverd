@@ -6,37 +6,38 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+
 	_ "time/tzdata" // zone names work where the system has none (a container)
+	"triplog/core"
 )
 
-// DefaultDBPath is triplog/triplog.db under the user config dir.
-func DefaultDBPath() (string, error) {
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(base, "triplog", "triplog.db"), nil
-}
-
 func main() {
-	dbPath := flag.String("db", "", "path to the database file (default: <user config dir>/triplog/triplog.db)")
+	dir := flag.String("dir", "", "data directory holding triplog.db and scans/ (default: $TRIPLOG_DIR, else <user config dir>/triplog)")
+	dbPath := flag.String("db", "", "path to the database file, overriding the data directory's triplog.db")
+	where := flag.Bool("where", false, "print the data directory, database and scans locations, and exit")
 	obdx := flag.String("obdx", "", "obdx executable that reads the car's odometer (default: obdx on PATH or beside triplog; \"off\" disables)")
 	importPath := flag.String("import", "", "import a file of reviewed sessions (from scanin) and print what it would do; add -apply to write it")
 	apply := flag.Bool("apply", false, "with -import: write the import (without it, only a dry run is shown)")
 	flag.Parse()
 
+	dataDir, err := core.DataDir(*dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	path := *dbPath
 	if path == "" {
-		var err error
-		if path, err = DefaultDBPath(); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
+		path = core.DBPath(dataDir)
+	}
+	if *where {
+		printWhere(os.Stdout, dataDir, path)
+		return
 	}
 	store, err := OpenSQLite(path)
 	if err != nil {
@@ -61,4 +62,19 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// printWhere says where the data lives and what is there, so it can be moved or backed up.
+func printWhere(w io.Writer, dataDir, dbPath string) {
+	exists := func(p string) string {
+		if _, err := os.Stat(p); err != nil {
+			return "(not there yet)"
+		}
+		return "(exists)"
+	}
+	scans := core.ScansDir(dataDir)
+	pdfs, _ := filepath.Glob(filepath.Join(scans, "*.pdf"))
+	fmt.Fprintf(w, "data directory  %s %s\n", dataDir, exists(dataDir))
+	fmt.Fprintf(w, "database        %s %s\n", dbPath, exists(dbPath))
+	fmt.Fprintf(w, "scans           %s %s, %d pdf files\n", scans, exists(scans), len(pdfs))
 }

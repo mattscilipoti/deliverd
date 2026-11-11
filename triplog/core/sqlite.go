@@ -51,6 +51,23 @@ CREATE TABLE IF NOT EXISTS entries (
 	hlc           TEXT NOT NULL,
 	deleted       INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS documents (
+	sha256      TEXT PRIMARY KEY,
+	name        TEXT NOT NULL,
+	bytes       INTEGER NOT NULL,
+	relpath     TEXT NOT NULL,
+	imported_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS evidence (
+	seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+	at        TEXT NOT NULL,
+	program   TEXT NOT NULL,
+	kind      TEXT NOT NULL,
+	subject   TEXT NOT NULL,
+	detail    TEXT NOT NULL,
+	prev_hash TEXT NOT NULL,
+	hash      TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS entries_by_session ON entries (session_id, occurred_at);
 `
 
@@ -59,6 +76,8 @@ type SQLiteStore struct {
 	db    *sql.DB
 	clock *Clock
 	now   func() time.Time
+	// program is who is writing, recorded in the evidence log.
+	program string
 }
 
 // OpenSQLite opens (creating if needed) the database at path and its parent directory, as the TUI.
@@ -97,7 +116,7 @@ func OpenSQLiteAs(path, program string) (*SQLiteStore, error) {
 		db.Close()
 		return nil, err
 	}
-	return &SQLiteStore{db: db, clock: NewClock(node, last), now: time.Now}, nil
+	return &SQLiteStore{db: db, clock: NewClock(node, last), now: time.Now, program: program}, nil
 }
 
 // migrate creates the tables, first renaming the old entries.vendor column (which held the

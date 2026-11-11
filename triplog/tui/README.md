@@ -41,6 +41,13 @@ ended_at, start/end odometer. Entry: id, session_id, occurred_at, odometer, acti
 pay_cents, expense_cents, note. Times are stored in UTC and shown in local 24-hour time. `carrier` is
 called `vendor` in `api/` and `mobile/`, and they have no store field, `cancel` action or reason yet; reconcile when sync is built.
 
+## Where the data lives
+
+The database is `triplog.db` in the **data directory**, which also holds the scanned pages in `scans/`. The
+directory is chosen by `-dir`, else the `TRIPLOG_DIR` environment variable, else `<user config dir>/triplog`;
+`-db` overrides just the database file. `triplog -where` prints what it resolved and what is there. The
+data directory is outside the code repository and is backed up separately.
+
 ## Optional entry fields
 
 Seven more nullable columns on an entry, none of which an entry logged live needs: `ended_at` (when an

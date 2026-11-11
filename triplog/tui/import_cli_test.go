@@ -37,3 +37,23 @@ func TestRunImportIsADryRunUntilApplied(t *testing.T) {
 		t.Errorf("entries = %+v", got)
 	}
 }
+
+func TestWhereSaysWhatIsInTheDataDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(dir+"/scans", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"a.pdf", "b.pdf", "notes.txt"} {
+		if err := os.WriteFile(dir+"/scans/"+n, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	printWhere(&out, dir, dir+"/triplog.db")
+	got := out.String()
+	for _, want := range []string{dir + " (exists)", dir + "/triplog.db (not there yet)", "2 pdf files"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("-where is missing %q:\n%s", want, got)
+		}
+	}
+}
