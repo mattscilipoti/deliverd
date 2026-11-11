@@ -281,3 +281,116 @@ func TestValidateRejectsBadOptionalFields(t *testing.T) {
 		t.Errorf("valid optional fields rejected: %v", err)
 	}
 }
+
+func openTwo(t *testing.T) (*SQLiteStore, *SQLiteStore) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "shared.db")
+	a, err := OpenSQLiteAs(path, "tui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := OpenSQLiteAs(path, "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { a.Close(); b.Close() })
+	return a, b
+}
+
+func allHLCs(t *testing.T, s *SQLiteStore) []string {
+	t.Helper()
+	rows, err := s.db.Query(`SELECT hlc FROM entries ORDER BY rowid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// Two programs on one file, with the clock standing still: every write must still get a stamp above the
+// one before it, whichever program made it.
+func TestTwoProgramsOnOneFileNeverIssueTheSameOrAnOlderStamp(t *testing.T) {
+	a, b := openTwo(t)
+	frozen := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	a.now, b.now = func() time.Time { return frozen }, func() time.Time { return frozen }
+	sid := NewID()
+	for i := 0; i < 6; i++ {
+		w := a
+		if i%2 == 1 {
+			w = b
+		}
+		if err := w.PutEntry(Entry{ID: NewID(), SessionID: sid, OccurredAt: at(i), Action: ActionPickup}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hs := allHLCs(t, a)
+	if len(hs) != 6 {
+		t.Fatalf("%d stamps", len(hs))
+	}
+	for i := 1; i < len(hs); i++ {
+		if hs[i] <= hs[i-1] {
+			t.Errorf("stamp %d (%s) is not above stamp %d (%s)", i+1, hs[i], i, hs[i-1])
+		}
+	}
+}
+
+func TestEachProgramHasItsOwnNodeIdAndTheFirstKeepsTheOldOne(t *testing.T) {
+	a, b := openTwo(t)
+	var tui, review string
+	if err := a.db.QueryRow(`SELECT value FROM meta WHERE key = 'node_id'`).Scan(&tui); err != nil {
+		t.Fatalf("the tui keeps the node_id key: %v", err)
+	}
+	if err := b.db.QueryRow(`SELECT value FROM meta WHERE key = 'node_id:review'`).Scan(&review); err != nil {
+		t.Fatalf("another program gets its own: %v", err)
+	}
+	if tui == review || tui == "" || review == "" {
+		t.Errorf("node ids %q and %q must be different", tui, review)
+	}
+	if !strings.HasSuffix(a.clock.Next(time.Now()), tui) || !strings.HasSuffix(b.clock.Next(time.Now()), review) {
+		t.Error("each program's stamps carry its own node id")
+	}
+}
+
+func TestTwoProgramsWritingAtOnceLoseNothingAndNeverCollide(t *testing.T) {
+	a, b := openTwo(t)
+	sid := NewID()
+	done := make(chan error, 2)
+	for _, s := range []*SQLiteStore{a, b} {
+		go func(s *SQLiteStore) {
+			for i := 0; i < 40; i++ {
+				if err := s.PutEntry(Entry{ID: NewID(), SessionID: sid, OccurredAt: at(i), Action: ActionPickup}); err != nil {
+					done <- err
+					return
+				}
+			}
+			done <- nil
+		}(s)
+	}
+	for i := 0; i < 2; i++ {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	hs := allHLCs(t, a)
+	if len(hs) != 80 {
+		t.Fatalf("%d rows written, want 80", len(hs))
+	}
+	seen := map[string]bool{}
+	for i, h := range hs {
+		if seen[h] {
+			t.Errorf("stamp %s was issued twice", h)
+		}
+		seen[h] = true
+		if i > 0 && h <= hs[i-1] {
+			t.Errorf("row %d's stamp %s is not above the one before it (%s)", i+1, h, hs[i-1])
+		}
+	}
+}

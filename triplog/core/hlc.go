@@ -28,6 +28,20 @@ func NewClock(node, last string) *Clock {
 	return c
 }
 
+// Observe moves the clock up to hlc if that is newer than anything it has issued, so the next stamp is above
+// it. It is how a program learns of stamps another program wrote to the same database.
+func (c *Clock) Observe(hlc string) {
+	w, n, ok := parseHLC(hlc)
+	if !ok {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if w > c.wall || w == c.wall && n > c.counter {
+		c.wall, c.counter = w, n
+	}
+}
+
 // Next returns a new HLC for the wall time t.
 func (c *Clock) Next(t time.Time) string {
 	c.mu.Lock()

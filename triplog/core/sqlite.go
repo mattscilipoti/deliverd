@@ -61,12 +61,19 @@ type SQLiteStore struct {
 	now   func() time.Time
 }
 
-// OpenSQLite opens (creating if needed) the database at path and its parent directory.
-func OpenSQLite(path string) (*SQLiteStore, error) {
+// OpenSQLite opens (creating if needed) the database at path and its parent directory, as the TUI.
+func OpenSQLite(path string) (*SQLiteStore, error) { return OpenSQLiteAs(path, "tui") }
+
+// OpenSQLiteAs opens the database as a named program. Several programs (the TUI, scanin, the review app)
+// may open one file at once: each has its own node id, so no two ever issue the same HLC, and every write
+// takes the database's write lock first and reads the newest stamp inside it, so a stamp is always above
+// the one before it, whichever program wrote that. The "tui" program keeps the node_id an older database
+// already has.
+func OpenSQLiteAs(path, program string) (*SQLiteStore, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -76,7 +83,11 @@ func OpenSQLite(path string) (*SQLiteStore, error) {
 		db.Close()
 		return nil, err
 	}
-	node, err := metaValue(db, "node_id", NewID)
+	nodeKey := "node_id"
+	if program != "tui" {
+		nodeKey = "node_id:" + program
+	}
+	node, err := metaValue(db, nodeKey, NewID)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -135,8 +146,14 @@ func metaValue(db *sql.DB, key string, def func() string) (string, error) {
 
 func (s *SQLiteStore) Close() error { return s.db.Close() }
 
-// stamp returns a new HLC and records it as the newest issued, so a restart resumes above it.
+// stamp returns a new HLC and records it as the newest issued, so a restart resumes above it. It first reads
+// the newest stamp in the database (inside the write transaction), which another program may have written.
 func (s *SQLiteStore) stamp(tx *sql.Tx) (string, error) {
+	var last string
+	if err := tx.QueryRow(`SELECT value FROM meta WHERE key = 'last_hlc'`).Scan(&last); err != nil && err != sql.ErrNoRows {
+		return "", err
+	}
+	s.clock.Observe(last)
 	h := s.clock.Next(s.now())
 	_, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('last_hlc', ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, h)
