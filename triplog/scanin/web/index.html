@@ -68,6 +68,14 @@ button:disabled { cursor:not-allowed }
 .autoline.need .t { color:var(--bad); font-weight:600 }
 .autoline.done .t { color:var(--dim); text-decoration:line-through }
 input.inferred, select.inferred { outline:2px dashed var(--accent); outline-offset:1px }
+.tabs { display:flex; gap:6px; position:sticky; top:-12px; z-index:3; background:var(--bg); padding:8px 0; margin:-12px 0 4px }
+.tabs button { padding:5px 16px; font-weight:600 }
+[hidden] { display:none !important }
+.btn-ver { border-radius:6px; padding:5px 12px; font-weight:600 }
+.taxline .head { align-items:center }
+.taxline .miles { font-weight:700; font-variant-numeric:tabular-nums }
+.taxline .line { margin-top:6px }
+.taxsum { display:grid; grid-template-columns:auto auto; gap:2px 18px; justify-content:start; font-variant-numeric:tabular-nums }
 .rownum { font-weight:700; margin-right:8px; font-variant-numeric:tabular-nums }
 #marks { position:absolute; inset:0; pointer-events:none }
 .mark { position:absolute; right:6px; transform:translateY(-50%); min-width:28px; height:28px; line-height:24px; text-align:center; border-radius:14px;
@@ -78,11 +86,11 @@ input.inferred, select.inferred { outline:2px dashed var(--accent); outline-offs
 .side button { border-radius:6px; padding:5px 12px; font-weight:600 }
 .side button:not(:disabled):active { transform:translateY(1px) }
 .side .btn-del { background:var(--c-bad); border:1px solid #c0392b; color:var(--c-bad-t); box-shadow:0 2px 3px rgba(0,0,0,.20) }
-.side .btn-ver { background:color-mix(in srgb, #2457c5 20%, var(--panel)); border:1px solid #2457c5; color:var(--accent); box-shadow:0 2px 3px rgba(0,0,0,.20) }
-.side .btn-ver.on { background:var(--c-hi); border-color:#1f7a3d; color:var(--c-hi-t) }
+.btn-ver { background:color-mix(in srgb, #2457c5 20%, var(--panel)); border:1px solid #2457c5; color:var(--accent); box-shadow:0 2px 3px rgba(0,0,0,.20) }
+.btn-ver.on { background:var(--c-hi); border-color:#1f7a3d; color:var(--c-hi-t) }
 /* Disabled Verify stays a blue button, faded, with a lock: it is waiting on the entry's open items. */
-.side .btn-ver:disabled { background:color-mix(in srgb, #2457c5 20%, var(--panel)); border:1px solid #2457c5; color:var(--accent); opacity:.55; box-shadow:0 2px 3px rgba(0,0,0,.20) }
-.side .btn-ver:disabled::before { content:"\1F512  " }
+.btn-ver:disabled { background:color-mix(in srgb, #2457c5 20%, var(--panel)); border:1px solid #2457c5; color:var(--accent); opacity:.55; box-shadow:0 2px 3px rgba(0,0,0,.20) }
+.btn-ver:disabled::before { content:"\1F512  " }
 .row .head { display:flex; justify-content:space-between; gap:8px; align-items:baseline }
 .badge { font-size:11px; border-radius:10px; padding:0 7px; background:var(--doubt); border:1px solid var(--doubt-line) }
 #totals { display:flex; gap:4px 14px; flex-wrap:wrap; flex:1; font-size:12px; min-width:0 }
@@ -119,6 +127,9 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
     <div id="wrap"><img id="img" alt="Scanned trip log page"><div id="band"></div><div id="marks"></div></div>
   </div>
   <div id="work">
+    <div class="tabs"><button id="tabTax" data-tab="tax">Tax</button><button id="tabAnalysis" data-tab="analysis">Analysis</button></div>
+    <div id="taxTab"></div>
+    <div id="analysisTab">
     <section class="box" id="sessionBox"></section>
     <section class="box"><h2>To check <span id="openCount"></span> <span style="text-transform:none">(click an item to jump to its entry)</span> <button id="nextOpen" style="text-transform:none">Next open ▶</button></h2>
       <div class="legend">Entry colour = how much it needs you: <span class="sw" style="background:var(--s1)">minor</span><span class="sw" style="background:var(--s2)">check</span><span class="sw" style="background:var(--s3)">likely wrong</span> ·
@@ -126,6 +137,7 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
     <h2>Entries</h2>
     <div id="rows"></div>
     <button id="addRow">+ Add entry at end</button>
+    </div>
   </div>
 </main>
 <script>
@@ -152,7 +164,7 @@ const money = (c) => (c / 100).toFixed(2);
 async function loadPages() {
   const list = await (await fetch("/api/pages")).json();
   const sel = $("pages"); sel.replaceChildren();
-  for (const p of list) sel.append(h("option", { value: p.name, textContent: `${p.name} (${p.status || "new"}, ${p.open} open)` }));
+  for (const p of list) sel.append(h("option", { value: p.name, textContent: `${p.name} (${p.status || "new"}, ${p.open} open, tax ${p.tax || "open"})` }));
   return list;
 }
 async function openPage(n) {
@@ -387,6 +399,86 @@ function totals() {
   return { gross, exp, deliveries, miles, hours, net: gross - exp, exMin, exMiles, kindMin };
 }
 
+// ---- Tax model: what the Tax tab shows, worked out from the draft (pure) ----
+// The day, for tax: where the dash started, the drive to the work area, any relocation or time not worked
+// inside the session, the drive home, and where it ended; plus the expenses. Each line is verified by the
+// reviewer, and each drive takes a category (commute, business or personal). Where the dash was started at
+// the work area, the drive from home came before the log began, so its reading is entered here.
+const TAX_CLASSES = ["commute", "business", "personal"];
+const PLACES = ["home", "work area"];
+function ensureTax() { const T = (doc.tax ||= {}); T.class ||= {}; T.ok ||= {}; return T; }
+const pt = (time, odo) => ({ time: time || null, odo: odo ?? null });
+function taxModel() {
+  const T = ensureTax(), s = doc.session || {};
+  const startRow = doc.rows.find((r) => (r.flags || []).includes("session_start")) || null;
+  const body = doc.rows.filter((r) => r !== startRow);
+  const withOdo = body.filter((r) => r.action && r.action !== "home" && r.odometer != null);
+  const first = withOdo[0] || null, last = withOdo[withOdo.length - 1] || null;
+  const homeRow = [...body].reverse().find((r) => r.action === "home") || null;
+  const startP = pt(s.started_at, s.start_odometer), endP = pt(s.ended_at || homeRow?.time, s.end_odometer ?? homeRow?.odometer);
+  const miles = (a, b) => (a.odo != null && b.odo != null ? Math.max(0, Math.round((b.odo - a.odo) * 10) / 10) : null);
+  const reading = (o) => (o ? pt(o.time, o.odometer) : pt(null, null));
+  const lines = [{ id: "start", kind: "point", title: "Day start", p: startP, placeKey: "start_place", row: startRow }];
+  if (T.start_place === "work area") {
+    const lh = reading(T.left_home);
+    lines.push({ id: "to_work", kind: "segment", title: "Home → work area (before the dash was started)", from: lh, to: startP, miles: miles(lh, startP), row: startRow,
+      readingKey: "left_home", readingLabel: "left home", unknownKey: "left_home_unknown" });
+  } else {
+    const f = first ? pt(first.time, first.odometer) : pt(null, null);
+    lines.push({ id: "to_work", kind: "segment", title: "Home → work area (to the first job)", from: startP, to: f, miles: miles(startP, f), row: first });
+  }
+  let gapMiles = 0;
+  for (const g of gaps()) { // relocating to another dash area, or time not worked, during the session
+    if (!["relocating", "off"].includes(g.row.gap_kind) || g.row === first || g.row === homeRow) continue;
+    gapMiles += g.miles;
+    lines.push({ id: "gap:" + g.row.id, kind: "segment", title: (g.row.gap_kind === "off" ? "Not worked" : "Relocating") + ` (${hm(g.mins)})`,
+      from: pt(g.prev.ended_at || g.prev.time, null), to: pt(g.row.time, g.row.odometer), miles: g.miles, row: g.row });
+  }
+  if (T.end_place === "work area") {
+    const ha = reading(T.home_again);
+    lines.push({ id: "to_home", kind: "segment", title: "Work area → home (after the dash ended)", from: endP, to: ha, miles: miles(endP, ha), row: homeRow,
+      readingKey: "home_again", readingLabel: "got home", unknownKey: "home_again_unknown" });
+  } else {
+    const l = last ? pt(last.time, last.odometer) : pt(null, null);
+    lines.push({ id: "to_home", kind: "segment", title: "Work area → home (from the last job)", from: l, to: endP, miles: miles(l, endP), row: homeRow || last });
+  }
+  lines.push({ id: "end", kind: "point", title: "Day end", p: endP, placeKey: "end_place", row: homeRow });
+
+  const exp = body.filter((r) => (r.expense_cents || 0) > 0).map((r) => ({ row: r, time: r.time, kind: r.expense_kind || null, cents: r.expense_cents, follow: r.follow_up || null }));
+  const startO = T.start_place === "work area" && T.left_home?.odometer != null ? T.left_home.odometer : startP.odo;
+  const finalO = T.end_place === "work area" && T.home_again?.odometer != null ? T.home_again.odometer : endP.odo;
+  const total = startO != null && finalO != null ? Math.round((finalO - startO) * 10) / 10 : null;
+  const by = { commute: 0, business: 0, personal: 0 }; let unclassified = 0;
+  for (const l of lines) {
+    if (l.kind !== "segment" || l.miles == null) continue;
+    const c = T.class[l.id];
+    if (c) by[c] += l.miles; else unclassified += l.miles;
+  }
+  if (first && last) by.business += Math.max(0, last.odometer - first.odometer - gapMiles); // first job to last job, less the relocations
+  for (const k of Object.keys(by)) by[k] = Math.round(by[k] * 10) / 10;
+
+  // What stops a line from being verified, and what is left to do for the day.
+  const why = (l) => {
+    if (l.kind === "point") return T[l.placeKey] ? "" : "say where (home or work area)";
+    if (l.miles == null && !(l.unknownKey && T[l.unknownKey])) return l.readingKey ? "enter the reading, or say it was not logged" : "no odometer reading to measure it";
+    return T.class[l.id] ? "" : "choose commute, business or personal";
+  };
+  const todo = [];
+  for (const l of lines) {
+    const w = why(l);
+    if (w) todo.push(`${l.title}: ${w}`);
+    else if (!T.ok[l.id]) todo.push(`${l.title}: verify`);
+  }
+  if (exp.length && !T.ok.expenses) todo.push("Expenses: verify");
+  for (const e of exp) if (!e.kind) todo.push(`Expense at ${e.time || "?"}: say what it was for (gas or toll)`);
+  return { lines, exp, total, by, unclassified: Math.round(unclassified * 10) / 10, todo, why };
+}
+// Anything that changes what was verified reopens the tax check.
+function taxFingerprint(M) {
+  const T = ensureTax();
+  return JSON.stringify([T.start_place, T.end_place, T.left_home, T.home_again, T.class, M.lines.map((l) => [l.id, l.miles, l.from, l.to, l.p]), M.exp.map((e) => [e.time, e.kind, e.cents]), M.total]);
+}
+
 // ---- rendering ----
 function renderAll() {
   if (syncAuto()) { $("saved").textContent = "unsaved…"; clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); }
@@ -588,8 +680,89 @@ function refresh() {
   const ready = nOpen === 0 && nErr === 0 && nUnver === 0;
   $("approve").textContent = doc.status === "reviewed" ? "Reviewed ✓ (edit to reopen)" : ready ? "Mark page reviewed" : `${nOpen} open, ${nUnver} to verify, ${nErr} errors`;
   $("approve").disabled = doc.status === "reviewed" || !ready;
-  $("status").textContent = doc.status || "draft";
+  renderTax();
+  $("status").textContent = (doc.status || "draft") + " · " + taxStatusText();
 }
+// ---- Tax tab ----
+function renderTax() {
+  const box = $("taxTab"); if (!box || !doc) return;
+  const T = ensureTax(), M = taxModel();
+  const fp = taxFingerprint(M);
+  if (T.status === "verified" && T.fingerprint !== fp) T.status = null; // something it covers changed
+  box.replaceChildren();
+  box.append(h("p", { class: "where", textContent: "Check these against the scan (click a line to see its rows). Only these few readings need verifying for tax; the rest is on the Analysis tab." }));
+  const set = (fn) => (e) => { fn(e.target); changed(); };
+  const select = (cur, opts, onch, blank) => h("select", { onchange: set((el) => onch(el.value || null)) },
+    ...[blank, ...opts].map((o) => h("option", { value: o === blank ? "" : o, textContent: o, selected: (cur || "") === (o === blank ? "" : o) })));
+  const place = (p) => `${p.time || "—"}  ${p.odo != null ? p.odo : "—"} mi`;
+  for (const l of M.lines) {
+    const w = M.why(l), ok = !!T.ok[l.id];
+    const card = h("div", { class: "row taxline" + (ok ? " verified" : ""), onclick(e) { if (l.row && !e.target.closest("input,select,button,label")) select_row(l.row.id); } });
+    const verify = h("button", { class: "btn-ver" + (ok ? " on" : ""), disabled: !ok && !!w, textContent: ok ? "✓ Verified" : "Verify",
+      title: ok ? "Click to reopen" : (w || "Mark this as checked"), onclick(e) { e.stopPropagation(); T.ok[l.id] = !ok; changed(); } });
+    if (l.kind === "point") {
+      card.append(h("div", { class: "head" }, h("span", {}, h("b", { textContent: l.title }), "  " + place(l.p)), verify),
+        h("div", { class: "line" }, h("label", {}, "where", select(T[l.placeKey], PLACES, (v) => { T[l.placeKey] = v; }, "—"))));
+    } else {
+      card.append(h("div", { class: "head" }, h("span", {}, h("b", { textContent: l.title })), verify));
+      card.append(h("div", { class: "line" }, h("span", {}, place(l.from) + "  →  " + place(l.to) + "   "),
+        h("span", { class: "miles", textContent: l.miles != null ? l.miles + " mi" : "unknown" })));
+      if (l.readingKey) { // the reading from before (or after) the log
+        const cur = T[l.readingKey] || {};
+        card.append(h("div", { class: "line" },
+          h("label", {}, l.readingLabel + " at", h("input", { size: 6, value: cur.time || "", placeholder: "HH:MM", onchange: set((el) => { (T[l.readingKey] ||= {}).time = el.value.trim() || null; }) })),
+          h("label", {}, "odometer", h("input", { size: 8, value: cur.odometer ?? "", onchange: set((el) => { const v = el.value.trim(); (T[l.readingKey] ||= {}).odometer = v === "" ? null : Number(v); }) })),
+          h("label", { style: "flex-direction:row;gap:4px;align-items:center" }, h("input", { type: "checkbox", checked: !!T[l.unknownKey], onchange: set((el) => { T[l.unknownKey] = el.checked; }) }), "not logged (estimate later)")));
+      }
+      card.append(h("div", { class: "line" }, h("label", {}, "category", select(T.class[l.id], TAX_CLASSES, (v) => { T.class[l.id] = v; }, "—"))));
+    }
+    if (w && !ok) card.append(h("div", { class: "warn", textContent: "⚠ " + w }));
+    box.append(card);
+  }
+  // expenses: tolls and gas need verifying too (a toll needs a receipt, later, in triplog)
+  const okE = !!T.ok.expenses;
+  const ex = h("div", { class: "row taxline" + (okE ? " verified" : "") },
+    h("div", { class: "head" }, h("span", {}, h("b", { textContent: "Expenses" }), `  ${M.exp.length} on this page, $${(M.exp.reduce((n, e) => n + e.cents, 0) / 100).toFixed(2)}`),
+      h("button", { class: "btn-ver" + (okE ? " on" : ""), disabled: !okE && (M.exp.some((e) => !e.kind)), textContent: okE ? "✓ Verified" : "Verify",
+        title: M.exp.some((e) => !e.kind) ? "Say what each expense was for first" : "", onclick() { T.ok.expenses = !okE; changed(); } })));
+  if (!M.exp.length) ex.append(h("div", { class: "where", textContent: "No expenses written on this page." }));
+  for (const e of M.exp) {
+    ex.append(h("div", { class: "line", onclick() { select_row(e.row.id); } }, h("span", {}, `${e.time || "?"}  $${(e.cents / 100).toFixed(2)}  `),
+      h("label", {}, "for", select(e.kind, ["gas", "toll"], (v) => { e.row.expense_kind = v; e.row.verified = false; }, "—")),
+      e.follow ? h("span", { class: "tag", textContent: "follow up: " + e.follow }) : ""));
+  }
+  box.append(ex);
+  // the day in miles
+  const sum = h("div", { class: "box" }, h("h2", { textContent: "The day in miles" }));
+  const grid = h("div", { class: "taxsum" });
+  const row = (k, v) => grid.append(h("span", { textContent: k }), h("b", { textContent: v }));
+  row("total (start to home)", M.total != null ? M.total + " mi" : "unknown");
+  row("business", M.by.business + " mi"); row("commute", M.by.commute + " mi"); row("personal", M.by.personal + " mi");
+  if (M.unclassified) row("not yet categorised", M.unclassified + " mi");
+  sum.append(grid, h("div", { class: "where", textContent: "Business counts the first job to the last job, less relocations, plus any drive you called business. This is a record, not tax advice: confirm how each category is treated with your preparer." }));
+  box.append(sum);
+  const ready = M.todo.length === 0;
+  const done = T.status === "verified";
+  const btn = h("button", { class: "primary", disabled: !ready && !done, textContent: done ? "Tax verified ✓ (change anything to reopen)" : ready ? "Mark tax verified" : `${M.todo.length} to do`,
+    onclick() { if (done) return; T.status = "verified"; T.verified_at = new Date().toISOString(); T.fingerprint = fp; changed(); } });
+  box.append(h("div", { style: "margin:8px 0" }, btn));
+  if (!ready) box.append(h("ul", { class: "where" }, ...M.todo.map((t) => h("li", { textContent: t }))));
+  return { M, done };
+}
+function taxStatusText() {
+  if (!doc || !doc.tax) return "tax open";
+  const M = taxModel();
+  return doc.tax.status === "verified" ? "tax ✓" : `tax: ${M.todo.length} to do`;
+}
+function select_row(id) { selected = id; placeBand(true); refresh(); }
+function setTab(t) {
+  $("taxTab").hidden = t !== "tax"; $("analysisTab").hidden = t !== "analysis";
+  $("tabTax").classList.toggle("on", t === "tax"); $("tabAnalysis").classList.toggle("on", t === "analysis");
+  try { localStorage.setItem("scanin.tab", t); } catch (_) { /* storage may be unavailable */ }
+}
+$("tabTax").onclick = () => setTab("tax"); $("tabAnalysis").onclick = () => setTab("analysis");
+let startTab = "tax";
+try { startTab = localStorage.getItem("scanin.tab") || "tax"; } catch (_) { /* ignore */ }
 function rowSummary(id) {
   const r = doc.rows.find((x) => x.id === id); if (!r) return "(deleted)";
   return [r.time, r.odometer, r.action, r.vendor].filter((x) => x != null && x !== "").join(" ");
@@ -638,6 +811,7 @@ $("pages").onchange = (e) => openPage(e.target.value);
 for (const b of document.querySelectorAll("#zoom button")) b.onclick = () => { $("wrap").style.width = b.dataset.z + "%"; };
 
 (async () => {
+  setTab(startTab);
   await fetch("/api/rescan", { method: "POST" }); // pick up any scan added since the server started
   const list = await loadPages();
   if (list.length) await openPage(list[0].name); else $("work").textContent = "No pages. Run: scanin ingest <file.pdf>";

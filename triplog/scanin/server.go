@@ -93,7 +93,8 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 				open++
 			}
 		}
-		out = append(out, obj{"name": name, "status": str(doc, "status"), "open": open, "total": total})
+		tax, _ := doc["tax"].(obj)
+		out = append(out, obj{"name": name, "status": str(doc, "status"), "open": open, "total": total, "tax": str(tax, "status")})
 	}
 	json.NewEncoder(w).Encode(out)
 }

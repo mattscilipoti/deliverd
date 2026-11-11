@@ -55,6 +55,29 @@ Per row: `time` (HH:MM), `ended_at` (optional, any entry), `odometer` (full numb
 fields (`raw`, `y` scan pixel, `confidence`, `verified`, `expense_kind`, `follow_up`, `flags`, `doubt`, `doubt_note`). `toll` flags mark rows to match with a
 receipt later in triplog. `x` flags mark every X entry for a decision.
 
+## Tax and Analysis tabs
+
+The review has two tabs. **Tax** opens first and is short: a few readings per day to verify, against the scan.
+**Analysis** is everything else (entries, gap kinds, delays, confidence, averages).
+
+The Tax tab lists, in order: **Day start**; **Home → work area**; any **relocation** (to another dash area)
+or **not worked** stretch inside the session; **Work area → home**; **Day end**; and the page's
+**Expenses**. Each has a Verify button; the two points need a place (home or work area) and each drive needs
+a **category**: commute, business or personal. Click a line to see its rows on the scan.
+
+- If the dash was started at the work area (closer to the restaurants, to be near jobs), the drive from home
+  happened before the log began: enter the leaving-home time and odometer, or tick "not logged (estimate
+  later)". The same goes for the end of the day if you stopped at the work area and drove home after.
+- Business miles are the first job to the last job, less relocations and time not worked, plus any drive you
+  called business. A relocation to another dash area is a gray area: it is listed so you can categorise it
+  (commonly personal) and verify it.
+- "Mark tax verified" needs every line verified and categorised. Changing anything it covers (a reading, a
+  category, an expense) reopens it. The header shows `tax ✓` or `tax: N to do`.
+- The tab is a record, not tax advice: confirm with your tax preparer how each category is treated.
+
+Tax verification is separate from the Analysis review, so a page can be tax-verified before its entries are
+reviewed. Exporting only the tax information is not built yet.
+
 ## Gaps
 
 A stretch between two entries is a **gap**, and the reviewer says what it was (`gap_kind` on the later entry):
