@@ -20,7 +20,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"obdx/units"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,9 +30,34 @@ import (
 	"time"
 
 	"tinygo.org/x/bluetooth"
+
+	"obdx/events"
 )
 
 var adapter = bluetooth.DefaultAdapter
+
+// quiet suppresses per-command echo; quietNoDevice makes "no adapter in range" a silent exit 0 (for cron).
+var quiet, quietNoDevice bool
+
+// runLogPath, when set (-runlog), gets one timestamped line per notable event of a
+// cold-start run: begin, scan result, connection tries, outcome. It exists so a
+// silent exit (no adapter, not a cold start) can still be explained afterwards.
+var runLogPath string
+
+func rlog(format string, a ...any) {
+	if runLogPath == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(runLogPath), 0o755); err != nil {
+		return
+	}
+	f, err := os.OpenFile(runLogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, a...))
+}
 
 // likely lists characteristic UUID fragments BLE ELM327 adapters commonly use.
 var likely = []string{"fff1", "fff2", "ffe1", "bef8d6c9"}
@@ -49,33 +76,113 @@ func main() {
 	svc := flag.String("svc", "21", "with -sweep -hdrs: service to sweep, e.g. 21 or 22")
 	canmap := flag.Bool("canmap", false, "map active CAN broadcast IDs with filtered captures, then exit (-secs = seconds per ID)")
 	odo := flag.Bool("odo", false, "read the odometer from broadcast CAN ID 611, then exit")
+	snapshot := flag.Bool("snapshot", false, "cron-friendly snapshot logger: append a JSONL row when a rule matches, then exit")
+	snapFile := flag.String("file", "", "with -snapshot: JSONL file (default ~/.local/share/obdx/snapshots.jsonl)")
+	force := flag.Bool("force", false, "with -snapshot: always write a row")
+	quietFlag := flag.Bool("quiet", false, "less output; with -snapshot exit silently if no adapter is found")
+	minC := flag.Int("minc", 70, "with -snapshot: minimum coolant degC for a warm-engine sample")
+	minRun := flag.Int("minrun", 300, "with -snapshot: minimum engine run time (s) for a warm-engine sample")
+	maxWarm := flag.Int("maxwarm", 4, "with -snapshot: max warm-engine samples per day")
+	warmGap := flag.Int("warmgap", 60, "with -snapshot: minimum minutes between warm-engine samples")
+	startup := flag.Bool("startup", false, "cold-start tracker: run just before starting the car")
+	every := flag.Int("every", 10, "with -startup: seconds between points")
+	maxMin := flag.Int("maxmin", 15, "with -startup: stop after this many minutes of logging")
+	waitMin := flag.Int("wait", 10, "with -startup: minutes to wait for the car to wake")
+	endC := flag.Int("endc", 85, "with -startup: stop when coolant reaches this degC")
+	coldOnly := flag.Bool("coldonly", false, "with -startup: log only if the first reading is a cold start (coolant within 8 degC of ambient)")
+	trigger := flag.String("trigger", "manual", "what started this run: cron, wake or manual (recorded in events.jsonl)")
+	eventsFile := flag.String("events", "", "events log path (default ~/.local/share/obdx/events.jsonl; \"off\" disables)")
+	runlog := flag.String("runlog", "", "append a timestamped line per event of this run to this file (verbose run history)")
+	hybridlog := flag.Bool("hybridlog", false, "read-only time-series log of hybrid/engine ECU blocks plus context PIDs, then exit (-rounds, -every, -note, -file)")
+	rounds := flag.Int("rounds", 12, "with -hybridlog: number of rounds")
 	listenMode := flag.Bool("listen", false, "passively monitor CAN broadcast frames (ATMA), then exit")
 	secs := flag.Int("secs", 20, "with -listen: seconds to capture")
 	out := flag.String("o", "probe.log", "probe log file")
 	note := flag.String("note", "", "free text for the log, e.g. dash odometer reading")
 	flag.Parse()
+	if err := units.Init(); err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	quiet = *quietFlag
+	runLogPath = *runlog
+	feature := "interactive"
+	switch {
+	case *probe:
+		feature = "probe"
+	case *sweeps:
+		feature = "sweep"
+	case *scan:
+		feature = "scan"
+	case *session:
+		feature = "session"
+	case *listenMode:
+		feature = "listen"
+	case *canmap:
+		feature = "canmap"
+	case *odo:
+		feature = "odo"
+	case *snapshot:
+		feature = "snapshot"
+	case *startup:
+		feature = "startup"
+	case *hybridlog:
+		feature = "hybridlog"
+	}
+	evPath := *eventsFile
+	if evPath == "" {
+		evPath = events.DefaultPath()
+	}
+	runInit(feature, *trigger, evPath)
+	defer runFinish()
+	if *startup {
+		rlog("RUN begin: -startup coldonly=%v wait=%dmin quiet=%v", *coldOnly, *waitMin, *quietFlag)
+	}
+	quietNoDevice = (*snapshot || *startup) && *quietFlag
 
 	must(adapter.Enable(), "enable adapter")
-	res := pickDevice(*addr, *probe || *sweeps || *scan || *session || *listenMode || *canmap || *odo)
+	res := pickDevice(*addr, *probe || *sweeps || *scan || *session || *listenMode || *canmap || *odo || *snapshot || *startup || *hybridlog)
+	// The first connect, or service discovery right after it, often fails or times
+	// out (especially just after a laptop resume), so retry the whole sequence.
+	run.rssi = int(res.RSSI)
 	var dev bluetooth.Device
+	var notify, write *bluetooth.DeviceCharacteristic
 	var err error
-	for try := 1; try <= 4; try++ { // first connect often fails transiently
-		fmt.Printf("Connecting to %s (try %d) ...\n", res.Address.String(), try)
+	const tries = 4
+	for try := 1; try <= tries; try++ {
+		if !quiet {
+			fmt.Printf("Connecting to %s (try %d) ...\n", res.Address.String(), try)
+		}
 		dev, err = adapter.Connect(res.Address, bluetooth.ConnectionParams{})
 		if err == nil {
-			break
+			notify, write, err = pickChars(dev, *notifyFlag, *writeFlag)
+			if err == nil {
+				run.tries = try
+				break
+			}
+			dev.Disconnect()
 		}
-		fmt.Println("  ", err)
-		time.Sleep(2 * time.Second)
+		fmt.Println(stamped(fmt.Sprintf("connect try %d/%d failed: %v", try, tries, err)))
+		rlog("connect try %d/%d failed: %v", try, tries, err)
+		time.Sleep(3 * time.Second)
 	}
-	must(err, "connect")
+	if err != nil {
+		run.tries = tries
+		runFail(events.ResultConnectFailed, err.Error())
+		if quietNoDevice { // scheduled run: log it and exit cleanly rather than "failed"
+			fmt.Println(stamped("giving up: could not connect to the adapter"))
+			rlog("RESULT connect-failed: gave up after %d tries (%v)", tries, err)
+			os.Exit(0)
+		}
+		fatal("connect: " + err.Error())
+	}
 	defer dev.Disconnect()
-
-	notify, write := pickChars(dev, *notifyFlag, *writeFlag)
+	rlog("connected to the adapter")
 	if notify == nil || write == nil {
 		fatal("could not choose notify/write characteristics; use -notify and -write")
 	}
-	fmt.Printf("\nUsing notify=%s write=%s\n", notify.UUID().String(), write.UUID().String())
+	if !quiet {
+		fmt.Printf("\nUsing notify=%s write=%s\n", notify.UUID().String(), write.UUID().String())
+	}
 
 	var mu sync.Mutex
 	var buf []byte
@@ -111,7 +218,9 @@ func main() {
 		select {
 		case <-prompt:
 		case <-time.After(timeout):
-			fmt.Println("(timeout, no '>' prompt; partial reply follows)")
+			if !quiet {
+				fmt.Println("(timeout, no '>' prompt; partial reply follows)")
+			}
 		}
 		mu.Lock()
 		text := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(string(buf), "\r", "\n"), ">", ""))
@@ -119,7 +228,9 @@ func main() {
 		if text == "" {
 			text = "(empty)"
 		}
-		fmt.Println(text)
+		if !quiet {
+			fmt.Println(text)
+		}
 		return text
 	}
 
@@ -155,6 +266,35 @@ func main() {
 		text := strings.ReplaceAll(string(buf), "\r", "\n")
 		mu.Unlock()
 		return text
+	}
+
+	if *hybridlog {
+		file := *snapFile
+		if file == "" {
+			file = filepath.Join(events.DefaultDir(), "hybridlog", "hybrid-"+time.Now().Format("20060102-150405")+".jsonl")
+		}
+		runHybridLog(send, file, *rounds, *every, *note)
+		return
+	}
+
+	if *startup {
+		file := *snapFile
+		if file == "" {
+			home, _ := os.UserHomeDir()
+			file = filepath.Join(home, ".local", "share", "obdx", "startups.jsonl")
+		}
+		runStartup(send, listen, file, *every, *maxMin, *waitMin, *endC, *coldOnly)
+		return
+	}
+
+	if *snapshot {
+		file := *snapFile
+		if file == "" {
+			home, _ := os.UserHomeDir()
+			file = filepath.Join(home, ".local", "share", "obdx", "snapshots.jsonl")
+		}
+		runSnapshot(send, listen, file, *force, *minC, *minRun, *maxWarm, *warmGap)
+		return
 	}
 
 	if *probe || *sweeps || *scan || *session || *listenMode || *canmap || *odo {
@@ -217,7 +357,9 @@ func main() {
 
 // pickDevice scans 8s, then either matches addr or lets the user choose.
 func pickDevice(addr string, auto bool) bluetooth.ScanResult {
-	fmt.Println("Scanning 8s for BLE devices...")
+	if !quiet {
+		fmt.Println("Scanning 8s for BLE devices...")
+	}
 	seen := map[string]bluetooth.ScanResult{}
 	go func() {
 		time.Sleep(8 * time.Second)
@@ -241,6 +383,11 @@ func pickDevice(addr string, auto bool) bluetooth.ScanResult {
 		fatal("address " + addr + " not seen in scan")
 	}
 	if len(devs) == 0 {
+		rlog("RESULT no-adapter: scan found no BLE devices at all")
+		runFail(events.ResultNoAdapter, "scan found no BLE devices")
+		if quietNoDevice {
+			os.Exit(0)
+		}
 		fatal("no devices found; is the adapter powered (car ignition on)?")
 	}
 	if auto { // unattended: first device whose name looks like an OBD adapter
@@ -248,9 +395,15 @@ func pickDevice(addr string, auto bool) bluetooth.ScanResult {
 			l := strings.ToLower(r.LocalName())
 			for _, h := range []string{"obd", "veepeak", "vlink", "elm", "carista"} {
 				if strings.Contains(l, h) {
+					rlog("scan: adapter %q at %s, rssi %d", r.LocalName(), r.Address.String(), r.RSSI)
 					return r
 				}
 			}
+		}
+		rlog("RESULT no-adapter: scan found %d BLE devices, none looked like the OBD adapter", len(devs))
+		runFail(events.ResultNoAdapter, fmt.Sprintf("%d BLE devices seen, none like the adapter", len(devs)))
+		if quietNoDevice {
+			os.Exit(0)
 		}
 		fatal("no OBD-looking device found; pass -a <address>")
 	}
@@ -281,20 +434,28 @@ func pickDevice(addr string, auto bool) bluetooth.ScanResult {
 // pickChars prints the GATT table and chooses notify and write characteristics.
 // The library does not expose characteristic property flags, so the choice is by
 // UUID: explicit flags first, then likely UUIDs, then (for write) the notify one.
-func pickChars(dev bluetooth.Device, notifyFrag, writeFrag string) (notify, write *bluetooth.DeviceCharacteristic) {
+func pickChars(dev bluetooth.Device, notifyFrag, writeFrag string) (notify, write *bluetooth.DeviceCharacteristic, err error) {
 	svcs, err := dev.DiscoverServices(nil)
-	must(err, "discover services")
+	if err != nil {
+		return nil, nil, fmt.Errorf("discover services: %w", err)
+	}
 	var all []bluetooth.DeviceCharacteristic
-	fmt.Println("\nGATT table:")
+	if !quiet {
+		fmt.Println("\nGATT table:")
+	}
 	for _, s := range svcs {
-		fmt.Printf("  service %s\n", s.UUID().String())
+		if !quiet {
+			fmt.Printf("  service %s\n", s.UUID().String())
+		}
 		chars, err := s.DiscoverCharacteristics(nil)
 		if err != nil {
 			fmt.Println("    (characteristics failed:", err, ")")
 			continue
 		}
 		for _, c := range chars {
-			fmt.Printf("    char %s\n", c.UUID().String())
+			if !quiet {
+				fmt.Printf("    char %s\n", c.UUID().String())
+			}
 			all = append(all, c)
 		}
 	}
@@ -331,7 +492,18 @@ func must(err error, what string) {
 	}
 }
 
+// stamped prefixes a line with a local timestamp in -quiet (cron) mode, so
+// cron.log entries can be placed in time. Interactive output stays plain.
+func stamped(msg string) string {
+	if quiet {
+		return time.Now().Format("2006-01-02 15:04:05") + " " + msg
+	}
+	return msg
+}
+
 func fatal(msg string) {
-	fmt.Fprintln(os.Stderr, "error:", msg)
+	rlog("RESULT error: %s", msg)
+	runFail(events.ResultError, msg)
+	fmt.Fprintln(os.Stderr, stamped("error: "+msg))
 	os.Exit(1)
 }

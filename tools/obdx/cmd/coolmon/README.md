@@ -25,6 +25,7 @@ Files in `~/.local/share/obdx/coolmon/`: `<session>.jsonl` (every reading with i
 
 - **Engine coolant** (`0105` on 7E0 [verified on this car, OBD-NOTES.md section 3]), with rpm, speed, load, intake air, and ambient (`0146`, hybrid ECU).
   Levels 1-5 with the driver text from the brief. Level 5 = 221 F (105 C) on two consecutive readings, or `w`.
+  Temperatures list the primary unit first, then the other in parentheses, and only the primary unit where space is tight. The primary unit defaults to Fahrenheit and is set in `~/.config/obdx/config.json` (`{"temp_unit": "C"}`); see `../../README.md`, "Temperature units".
 - **The rise bands (2/4/6/10 F per min) are provisional heuristics, not Toyota specs.** Flags `-watch -caution -high -urgent` change them.
   Rates are least-squares fits over the real timestamps (10, 30, 60 s). The 60 s fit sets the band and the 30 s fit must still show half of it.
   Context rules: ignored during cold warm-up, engine off and the first 30 s after a hybrid restart; capped at Normal below 176 F and at Watch below 203 F;

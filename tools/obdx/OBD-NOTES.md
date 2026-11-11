@@ -51,7 +51,7 @@ Mode 01 support bitmaps, decoded:
 - **Hybrid ECU (`7EA`):** 01 04 05 0B 0C 0D 0F 11 1C 1F, 21 30 31 33, 41 42 46 49 4A 4D 4E 5B, 65.
 
 Useful ones for engine-health trends:
-- `0105` coolant temperature (°C = A − 40). Both ECUs report it.
+- `0105` coolant temperature (°C = A − 40, so °F = 1.8 × (A − 40) + 32). Both ECUs report it.
 - `010C` rpm, `010D` speed, `0104` calculated load, `011F` run time since start, `0146` ambient temperature (hybrid ECU only), `0111` throttle.
 - `0106`/`0107` fuel trims (engine ECU).
 - `0131` distance since codes cleared: observed 6,670 km on `7E8` and 6,567 km on `7EA` on 2026-11-07 (`probe2.log`). This is not the odometer. The two ECUs differ, which suggests different clear or replace dates.
@@ -142,9 +142,179 @@ Format notes for reading them:
 - `620` carries `02 59 B0` = 154,032 in bytes 2–4; unknown meaning (could be a trip or other counter).
 - Many frames use a first byte as a message index (`610`: `20`, `611`: `21`, `613`: `28`, …), so treat `6xx` as a family of multiplexed status frames.
 
+## 8. Scheduled snapshots (`obdx -snapshot`, added 2026-11-09)
+
+Purpose: build up a history for the other app. Each run takes about 17 s: scan, connect, read, disconnect. It appends one JSON line to `~/.local/share/obdx/snapshots.jsonl` (host; override with `-file`) only when a rule matches, or always with `-force`. With `-quiet`, no adapter in range means a silent exit, so cron can run it every 10 minutes whether or not the car is nearby.
+
+Rules (a row is written if any matches; checked in this order):
+1. **warm-sample:** the engine is warm (rpm > 0, coolant ≥ `-minc` (a Celsius value, default 70 = 158 F), run time ≥ `-minrun` s, default 300), fewer than `-maxwarm` (default 4) warm rows exist for today, and the newest warm row is at least `-warmgap` minutes old (default 60). These are the coolant-trend samples. Up to 4 a day spread across the day gives samples in different load bands; the other app should pick the right band per day (compare at similar `load_pct`, `speed_kmh`, `ambient_c`). Older rows use `reason` `daily-warm` for the same thing. The 158 F (70 C) and 300 s defaults are guesses; tune them after the first real data.
+2. **weekly:** the odometer was read and the newest row is 7+ days old.
+3. **dtc-change:** the stored trouble codes differ from the newest row's.
+4. **forced:** `-force`, which always writes.
+
+Row fields (JSON; a missing field means the value was not read): `time`, `reason`, `odometer_mi` (broadcast ID 611), `coolant_c` (`0105` from `7E8`), `coolant_hybrid_c` (`0105` from `7EA`), `rpm`, `run_time_s` (`011F`), `speed_kmh`, `ambient_c` (`0146`, from `7EA`), `load_pct`, `voltage_v` (`0142`), `dtc_stored` (mode 03), `dtc_pending` (mode 07), `engine_warm`.
+
+Status:
+- Parsing and the rules are unit-tested (`snapshot_test.go`). First real rows, 2026-11-08 and 2026-11-09, decode sensibly [verified]:
+  - Odometer 261,428 (2026-11-08 19:14), 261,542 (2026-11-09 11:38), 261,558 (12:40). That is about 100 mi/day, as the user drives. +16 mi in the hour before the 12:40 row.
+  - Daily-warm row, 2026-11-09 12:40: coolant 190 F (88 C) on both ECUs, 2,607 rpm, 101 km/h, load 89%, run time 1,080 s, ambient 64 F (18 C), 13.6 V, no codes. This was a highway-load sample, not idle.
+  - Rows at 11:38 (READY, engine not running): rpm 0, coolant 145 F (63 C) and 142 F (61 C), 14.7 V, run time 120 and 161 s. Run time went up 41 s over 43 s of real time, so it counts seconds, **including with the engine stopped**. Treat `run_time_s` as time since READY, not since the engine started. The rpm > 0 check does the engine-running test.
+  - `coolant_c` and `coolant_hybrid_c` were identical in every row, so the hybrid ECU appears to mirror the engine value.
+  - No codes seen yet, so the decoding of an actual trouble code is still untested on this car.
+- **Comparability warning for trends:** coolant temperature depends on load and ambient temperature. A highway sample (89% load) and an idle sample are not directly comparable. The other app should compare coolant at similar `load_pct`, `speed_kmh` and `ambient_c`, or use steady cruising samples only.
+- DTC decoding (letter, digits) is standard SAE J1979, but only the "no codes" reply has been seen on this car. Multi-frame code lists are stored raw as `multiframe:<line>`.
+- Cron: `install-cron.sh` (host) installs or removes the entry (`--dry-run`, `--remove`, `--every`, `--dir`, `--file`). It runs every 10 minutes by default, wrapped in `flock -n` so a manual run and cron never fight for the single BLE connection. It replaces only its own marked line.
+
+### Cold-start rows (`obdx -startup`, added 2026-11-10)
+
+File `~/.local/share/obdx/startups.jsonl`. A manual run just before starting the car logs one `startup-point` row every 10 s (fields: `session`, `time`, `t_s` seconds since the engine ECU first answered, `coolant_c`, `coolant_hybrid_c`, `rpm`, `run_time_s`, `speed_kmh`, `load_pct`, `ambient_c`, `voltage_v`; the first point also has `odometer_mi`), then one `startup-summary` row (`start_coolant_c`, `cold_start` = starting coolant within 14 F (8 C) of ambient, `secs_to_70c`, `secs_to_80c`, `points`). Not yet run on the car. Compare `secs_to_70c` between cold starts at similar ambient temperature; the 14 F (8 C) cold-start test and the 158/176 F (70/80 C) marks are guesses to tune.
+
+## 9. Hybrid-system and inverter temperatures: investigation (started 2026-11-11)
+
+Goal: find out which of inverter coolant, MG1/MG2 inverter, upper/lower converter and inverter coolant pump temperatures can be read over OBD on this car with this adapter, and where. Read-only (services 01, 03, 07, 0A, 21). **Status: nothing is verified yet.** No address is built into coolmon and `inverter-pids.json` is unchanged.
+
+### Verified negatives (what the forum posts claimed, and what this car does)
+
+| Claim (PriusChat snippets, no pages opened) | This car | Source |
+|---|---|---|
+| Gen 2 inverter temperatures are in `21C3` on 7E2 | `7E2` `21C3` returns `7F 21 12` (service 21 exists, this ID does not) [verified] | `probe2.log`, 7E2 sweep |
+| A Gen 3 pump value is `21D7` on 7E0 | `7E0` `21D7` returns `7F 21 12` [verified]; 7E2 `21D7` also `7F 21 12` [verified] | `probe2.log` |
+| Service 22 | rejected on every ECU found [verified] | `sweep22.log` |
+| Mode 01 on the hybrid ECU | 7EA supports 01 04 05 0B 0C 0D 0F 11 1C 1F, 21 30 31 33, 41 42 46 49 4A 4D 4E 5B, 65: no inverter temperatures [verified] | section 3 |
+
+### New: `21C3` does answer, from the engine ECU (7E0), not the hybrid ECU
+
+`7E0` `21C3` returns 25 bytes: `82 5D 75 61 00 00 FF 00 FF 00 FF 8A 58 8C 55 8D 5F 86 62 00 FF 00 FF 00 FF` [verified that it answers; meaning unknown, nothing decoded] (`probe2.log` line 1256, one capture, ignition ON, engine off). `coolmon -discover` does not read it (see "Problems with `-discover`" below). 7E0 answered 57 service-21 blocks in total (`probe2.log`); they have not been examined for temperatures yet.
+
+### The 7E2 service-21 blocks (59 answered IDs, everything else `7F 21 12`)
+
+Capture A is the 7E2 sweep in `probe2.log` (2026-11-07 16:37, ignition ON, engine off). Capture B is the `712` sweep in `sweep3.log` (2026-11-07 22:17). `712` (reply `71A`) returns the same blocks as `7E2` (reply `7EA`), including the same ASCII ID in `21C1`, and 39 of the 59 blocks are byte-identical between A and B (12 of them all zero), so I treat `712` as an alias of the hybrid ECU [unverified: why it answers on two request IDs is not known]. The car's state at A and B (how long since driving, ambient temperature) is **not recorded**; I have asked the user.
+
+| Block | Bytes | State | First bytes (capture A, 2026-11-07 16:37) |
+|---|---|---|---|
+| `2100` | 4 | identical in A and B | `84 00 00 01` |
+| `2101` | 25 | changed A to B | `00 65 4A 37 65 53 00 00 00 06 30 2C 29 51 80 19 …` |
+| `2106` | 18 | identical in A and B | `00 04 00 00 01 00 00 00 04 00 00 00 00 00 00 00 …` |
+| `2120` | 4 | identical in A and B | `8C 00 7C 07` |
+| `2121` | 5 | identical in A and B | `00 00 81 00 00` |
+| `2125` | 1 | all 00 in both |  |
+| `2126` | 1 | identical in A and B | `C2` |
+| `2132` | 46 | all 00 in both |  |
+| `2133` | 46 | all 00 in both |  |
+| `2134` | 46 | all 00 in both |  |
+| `2135` | 46 | all 00 in both |  |
+| `2136` | 46 | all 00 in both |  |
+| `213E` | 39 | changed A to B | `00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 …` |
+| `213F` | 46 | changed A to B | `00 00 00 00 01 20 01 28 01 06 01 08 00 00 00 00 …` |
+| `2140` | 4 | identical in A and B | `94 00 00 01` |
+| `2141` | 11 | changed A to B | `81 80 4A 4A 38 00 00 89 10 00 00` |
+| `2144` | 3 | identical in A and B | `60 00 60` |
+| `2146` | 32 | changed A to B | `08 00 00 00 00 00 80 00 7F 82 56 00 00 80 00 80 …` |
+| `2160` | 4 | identical in A and B | `C3 01 99 99` |
+| `2161` | 5 | changed A to B | `4A 48 4A 80 00` |
+| `2162` | 5 | changed A to B | `44 46 46 80 00` |
+| `2167` | 5 | identical in A and B | `80 00 80 00 00` |
+| `2168` | 5 | identical in A and B | `80 00 80 02 00` |
+| `2170` | 4 | changed A to B | `42 43 51 00` |
+| `2171` | 4 | changed A to B | `41 43 44 00` |
+| `2174` | 11 | changed A to B | `42 41 44 4E 00 01 CB 01 CB 00 00` |
+| `2175` | 4 | changed A to B | `20 0C B2 40` |
+| `2178` | 2 | all 00 in both |  |
+| `2179` | 4 | changed A to B | `2C 78 0A 00` |
+| `217C` | 2 | identical in A and B | `4B 32` |
+| `217D` | 3 | changed A to B | `00 00 04` |
+| `2180` | 4 | identical in A and B | `82 44 49 21` |
+| `2181` | 39 | changed A to B | `34 83 34 49 34 62 34 20 34 20 34 39 34 39 34 20 …` |
+| `2187` | 11 | changed A to B | `47 A3 50 1C 54 4A 4F 8C 00 00 00` |
+| `218A` | 2 | changed A to B | `80 F7` |
+| `218E` | 2 | identical in A and B | `00 80` |
+| `2192` | 18 | changed A to B | `33 F7 03 34 83 00 0E 00 00 00 00 00 00 00 00 00 …` |
+| `2195` | 18 | identical in A and B | `19 19 19 18 19 18 18 18 17 17 18 18 19 19 00 00 …` |
+| `2198` | 11 | changed A to B | `80 CC 4E AA 00 83 84 7A 00 00 00` |
+| `219B` | 4 | identical in A and B | `00 00 00 FF` |
+| `21A0` | 4 | identical in A and B | `E4 01 F8 01` |
+| `21A1` | 60 | identical in A and B | `00 00 00 00 00 00 00 00 00 00 00 00 00 02 00 02 …` |
+| `21A2` | 32 | identical in A and B | `00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 …` |
+| `21A3` | 18 | all 00 in both |  |
+| `21A6` | 11 | all 00 in both |  |
+| `21B0` | 11 | identical in A and B | `10 00 10 08 00 00 00 00 00 00 00` |
+| `21B1` | 60 | identical in A and B | `05 3B 9D 2C 5D EB 3D 2C 2D 9E 39 04 99 51 9F 29 …` |
+| `21B2` | 60 | all 00 in both |  |
+| `21B3` | 60 | identical in A and B | `00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 …` |
+| `21B4` | 39 | all 00 in both |  |
+| `21B5` | 39 | changed A to B | `53 CD 02 07 01 E3 02 05 01 E0 01 D7 01 DD 02 18 …` |
+| `21C0` | 4 | identical in A and B | `C0 00 80 01` |
+| `21C1` | 25 | identical in A and B | `5A 56 57 34 23 20 20 50 34 31 30 20 20 04 00 41 …` |
+| `21C2` | 18 | identical in A and B | `34 37 33 34 33 00 22 05 04 00 00 00 01 00 00 00 …` |
+| `21D1` | 11 | identical in A and B | `7E 01 FF FF C8 8C 00 00 00 00 00` |
+| `21E0` | 4 | identical in A and B | `E0 00 00 00` |
+| `21E1` | 11 | changed A to B | `00 00 60 BA 00 00 40 F0 00 00 00` |
+| `21E2` | 5 | identical in A and B | `F2 F7 D9 F3 F0` |
+| `21E3` | 1 | all 00 in both |  |
+
+### Candidate temperature bytes [unverified, confidence low]
+
+Between A and B (5.7 hours apart) these bytes **only fell**, by 5 to 15 counts, and none rose. If they are temperatures with a -40 offset, as the 0105 PID uses, they went from about 77-106 F (25-41 C) to about 61-86 F (16-30 C), i.e. cooling toward ambient. That fits, but it is one comparison with no reference, so it proves nothing about which component each is.
+
+| Block | Bytes (index) | A raw | B raw | A as raw-40 | B as raw-40 |
+|---|---|---|---|---|---|
+| `2161` | [0] [1] [2] | 4A 48 4A | 44 39 44 | 93 90 93 F (34 32 34 C) | 82 63 82 F (28 17 28 C) |
+| `2162` | [0] [1] [2] | 44 46 46 | 39 38 39 | 82 86 86 F (28 30 30 C) | 63 61 63 F (17 16 17 C) |
+| `2170` | [0] [1] [2] | 42 43 51 | 3B 3A 46 | 79 81 106 F (26 27 41 C) | 66 64 86 F (19 18 30 C) |
+| `2171` | [0] [1] [2] | 41 43 44 | 3B 3A 3C | 77 81 82 F (25 27 28 C) | 66 64 68 F (19 18 20 C) |
+| `2174` | [0] [1] [2] [3] | 42 41 44 4E | 3B 3A 3A 44 | 79 77 82 100 F (26 25 28 38 C) | 66 64 64 82 F (19 18 18 28 C) |
+| `2175` | [3] | 40 | 3A | 75 F (24 C) | 64 F (18 C) |
+| `2101` | [2] [3] | 4A 37 | 44 32 | 93 59 F (34 15 C) | 82 50 F (28 10 C) |
+
+Notes: `2101[2]` equals `2161[0]` and `2161[2]` in both captures and changes the same way, so it is probably the same signal. `2101[3]` (59 to 50 F, 15 to 10 C) could be ambient temperature (the hybrid ECU reports ambient in `0146`); compare with the weather. `2187` bytes [0] [2] [4] [6] also fell by 6-8 but their neighbours changed by tens of counts, so they may be pairs of something else.
+
+Other observations, **not findings**: `2195` (14 bytes, 0x17-0x19) was identical in A and B, which would fit slow-changing pack temperatures; the `80 00` patterns in `2146`, `2167`, `2168` could be signed values centred on zero; `2146[8]` (7F to 6D) and `2146[20]` (82 to A2) changed a lot.
+
+### Problems with `coolmon -discover` (reported, coolmon code not changed)
+
+1. It reads only 7E2 blocks (plus `0105` from 7E0). It never reads 7E0's 57 blocks, including the `21C3` that answers there.
+2. It logs no rpm, speed, load or ambient, only `0105`. Separating "follows coolant" from "follows load" therefore needs the car's state to be written in `-note`.
+
+Both gaps are covered by the separate `obdx -hybridlog` below; coolmon itself is unchanged.
+3. It sends `21D7` to 7E2; the forum says 7E0. Moot here, since both reject it.
+
+### The logger for these experiments (`obdx -hybridlog`, added 2026-11-11)
+
+A new read-only mode, separate from coolmon. Each round it reads 9 context PIDs from both ECUs at once (`0105 010C 010D 0104 0111 011F 0142 0146 010F` sent to 7DF), then 47 blocks from 7E2 and 48 from 7E0 (every block that answered in `probe2.log` and was not all zero in every capture), then coolant, rpm and speed again. About 100 requests per round, roughly 15 to 20 seconds. It sends only services 01 and 21; a test checks every request in the lists, and the code refuses anything else.
+
+Output: `~/.local/share/obdx/hybridlog/hybrid-<time>.jsonl`, one line per reply, each with its own millisecond timestamp:
+```json
+{"time":"2026-11-12T08:01:02.431-05:00","session":"20261112-080058","round":1,"header":"7E2","request":"2161","from":"7EA","payload":"61 61 4A 48 4A 80 00"}
+```
+`payload` is the reassembled reply as hex, starting with the service byte (`61` for service 21, `41` for mode 01, `7F` for a rejection). The first row of a session has round 0 and the `note`. Nothing is decoded in the file, so any reader (coolmon, other apps, the analysis here) decodes it later. Whether the format becomes shared between apps is left for the planned design session.
+
+Caution for the experiments: the adapter takes one BLE connection at a time, so another app (Dr. Prius, Car Scanner) cannot read at the same moment as the laptop. Read the other app before or after a run, and write the values and the time in the note.
+
+### DTCs related to inverter cooling
+
+`P0A93` is the one named in the brief (inverter cooling system performance). `snapshots.jsonl` rows from 2026-11-08 and 2026-11-09 show stored (mode 03) and pending (mode 07) empty [verified, 4 rows]. Permanent codes (mode 0A) have not been read by `obdx`; coolmon reads 03, 07 and 0A at session start and end (`cmd/coolmon/collector.go`) but has not been run on the car. I am not listing other inverter DTCs without a source.
+
+### Next experiments (need the user; read-only; car parked safely)
+
+Run `coolmon -discover` in three states and compare which bytes track `0105` and which do not: cold parked (ignition ON, engine off, after hours of sitting), right after a 15 to 20 minute drive (hot), and again after 30 minutes of sitting. A byte is verified only after two different conditions both fit a reference. Candidates are not verified until the user reads the same value on another app or screen, or takes a measurement.
+
 ## Change log
+- 2026-11-11: temperatures shown to people now list the primary unit first with the other in parentheses (F first by default), and only the primary unit where space is tight. The primary unit is a setting in `~/.config/obdx/config.json` (`temp_unit`, default F). New `units` package; applied to coolmon and to obdx's console and run-log lines. Data files keep Celsius.
+- 2026-11-11: added `obdx -hybridlog`, a read-only time-series logger (7E2 and 7E0 service-21 blocks plus rpm, speed, load, ambient, coolant from both ECUs) for the inverter-temperature experiments. Not yet run on the car. The user does not know the car's state or the weather at the two 2026-11-07 captures, so the candidate comparison stays a hint.
+- 2026-11-11: started the hybrid-system / inverter temperature investigation (section 9). Verified: 21C3 and 21D7 are rejected on 7E2 and 21D7 on 7E0; 21C3 answers on 7E0 (25 bytes, meaning unknown). Unverified candidates: bytes in 2161, 2162, 2170, 2171, 2174, 2175 and 2101 that fell 5-15 counts between two captures 5.7 h apart. Nothing verified; inverter-pids.json unchanged.
+- 2026-11-11: added `cmd/coolmon`, a cooling-system monitor TUI (engine coolant levels and trends, post-service test report, `-discover` for hybrid-ECU blocks). Inverter temperatures are NOT verified on this car: `21C3` (forum, Gen 2) got no reply from `7E2` in `probe2.log`. Only simulated so far; not yet run on the car. See `cmd/coolmon/README.md`.
 - 2026-11-08: first version. Odometer not found; 12 request IDs swept with service 21.
 - 2026-11-08: added the list of raw logs available for review.
+- 2026-11-10: `obdx-tui` gained a Run tab to force any process (forced snapshot, snapshot as cron, cold-start manual, cold-start as wake, odometer) with live output and cancel; runs go through the shared flock.
+- 2026-11-10: added the system log (`events.jsonl`: one line per obdx run, plus install/remove records from the installers; `-trigger`, `-events` flags) and `obdx-tui`, a dashboard about the tool itself (adoption, last run, counts, trends, setup checks). The `events` Go package holds the schema and the aggregation. This is about the tool's behaviour, not vehicle data.
+- 2026-11-10: added `-runlog` (verbose run history for cold-start runs: RUN begin, scan result, connect tries, one RESULT line). The wake installer enables it by default; `--no-runlog` disables it.
+- 2026-11-10: first wake-service run (2026-11-09 23:15) reached the adapter but the first connect aborted and service discovery then timed out, so the unit failed. `obdx` now retries the whole connect + discovery sequence 4 times, and scheduled (`-quiet` snapshot/startup) runs that still cannot connect log a stamped line and exit 0.
+- 2026-11-10: `install-cron.sh` now also installs the wake service (`--no-wake` skips it, `--wait` sets the wait; `--remove` removes both).
+- 2026-11-10: added `-coldonly` and `install-wake.sh` (run the cold-start tracker on laptop resume). `-startup` and `-snapshot` exit silently with `-quiet` when no adapter is in range. Installers now resolve relative `--dir` to absolute paths.
+- 2026-11-10: added `-startup`, a manual cold-start tracker writing `startups.jsonl`. Not yet run on the car.
+- 2026-11-09: warm samples are now up to 4 a day, at least 60 minutes apart (`-maxwarm`, `-warmgap`); reason renamed `daily-warm` to `warm-sample` (older rows keep the old name).
+- 2026-11-09: added `install-cron.sh`.
+- 2026-11-09: added `-snapshot` (cron-friendly logger with daily-warm / weekly / dtc-change / forced rules) and section 8. Not yet run on the car.
 - 2026-11-08: **odometer found**: broadcast CAN ID 611, bytes 5–7 big-endian, miles (261,324, matches the dash). Added `-listen`, `-canmap`, `-odo` and the broadcast ID list (section 7).
 - 2026-11-08: `obdx -odo` reproduced 261,324 mi (`odo1.log`); after a drive it read 261,326 mi (`odo2.log`, +2). Dash re-check after the drive pending.
 - 2026-11-08: service 22 is unsupported on every ECU found (`sweep22.log`, added to the raw-log table). Odometer still not found. Next: passive CAN listening (`ATMA`).

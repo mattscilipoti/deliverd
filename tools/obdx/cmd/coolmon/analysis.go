@@ -6,8 +6,11 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"time"
+
+	"obdx/units"
 )
 
 // Toyota reference values (from the task brief; the 221 F stop value is the
@@ -325,11 +328,11 @@ func AssessEngine(e *EngineState, th Thresholds, now time.Time, factoryWarn bool
 		return a
 	}
 	if last.V >= CriticalC && consecHot >= 2 {
-		a.Level, a.Reason = 5, "coolant at or above 221 F (105 C)"
+		a.Level, a.Reason = 5, fmt.Sprintf("coolant at or above %s", units.Full(CriticalC))
 		return a
 	}
 	if prev == 5 && last.V >= CriticalC-3 { // stay critical until clearly cooling
-		a.Level, a.Reason = 5, "coolant still within 3 C of the 221 F stop limit"
+		a.Level, a.Reason = 5, fmt.Sprintf("coolant still within %s of the %s stop limit", units.Span(3), units.Full(CriticalC))
 		return a
 	}
 	if last.V > WarmMaxC {
@@ -365,7 +368,7 @@ func AssessEngine(e *EngineState, th Thresholds, now time.Time, factoryWarn bool
 		}
 	}
 	if a.AboveNormal && lvl < 2 {
-		lvl, reason = 2, "above Toyota warmed-up range (212 F)"
+		lvl, reason = 2, fmt.Sprintf("above Toyota warmed-up range (%s)", units.Full(WarmMaxC))
 	}
 	a.Level, a.Reason = lvl, reason
 	if a.Stale && prev > lvl {

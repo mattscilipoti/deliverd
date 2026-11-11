@@ -1,0 +1,145 @@
+# obdx
+
+A small Linux tool that talks to a VeePeak OBDCheck BLE+ adapter (an ELM327 clone) plugged into a 2013 Prius v. It does two jobs:
+
+1. **Explore the car** to find out what data it exposes. That work found the odometer, which is not available through any normal OBD request.
+2. **Log vehicle snapshots on a schedule** (odometer, coolant temperature, rpm, trouble codes, and a few other readings) so another app can watch for slow-developing problems, such as the Gen 3 Prius head gasket issue (rising coolant temperature over weeks, misfires).
+
+What we have learned about reading the car, and which sources helped, is in [OBD-NOTES.md](OBD-NOTES.md). This file covers how to use the tool.
+
+## Temperature units
+
+Temperatures shown to people list the user's primary unit first, then the other in parentheses, for example `190 F (88 C)`. Where space is tight (chart axes, sparkline ranges, the dashboard's intake-air and ambient line) only the primary unit is shown.
+
+The primary unit is a setting. It defaults to **Fahrenheit** and is changed in `~/.config/obdx/config.json` (the folder is `$XDG_CONFIG_HOME/obdx` if that is set):
+
+```json
+{"temp_unit": "C"}
+```
+
+Accepted values are `F`, `C`, `fahrenheit` and `celsius` in any case. A missing file, a missing `temp_unit`, or an unknown value gives Fahrenheit (an unknown value also prints a warning). It applies to `coolmon` (dashboard, trip graph, rates and changes, the Limits text, alerts and the report) and to the lines `obdx` prints and logs about coolant and ambient temperature.
+
+What does **not** change with the setting:
+- **Data files stay in Celsius** (`coolant_c`, `ambient_c`, `start_coolant_c` and so on in the JSONL files), because other programs read them.
+- **Flags keep their units:** `-minc` and `-endc` are Celsius; coolmon's `-watch`, `-caution`, `-high` and `-urgent` are Fahrenheit per minute. Their displayed values follow the setting.
+- The Toyota reference values (167, 176, 212 and 221 F) are defined in Fahrenheit and shown in both units.
+
+## Where things run
+
+- **Build** in the devcontainer: `tools/obdx/build.sh` writes `dist/obdx-linux-amd64` (the tool) and `dist/obdx-tui-linux-amd64` (the dashboard), both static with no cgo. Use `arm64` as an argument for ARM.
+- **Run** on the host laptop. The container has no Bluetooth. The adapter accepts only one BLE connection at a time, so close any phone app first.
+- The car must be awake (ignition ON or READY) for the adapter to answer. The odometer and other data come from the car's CAN bus.
+
+## Scheduled checks
+
+`install-cron.sh` puts one cron entry on the host that runs `obdx -snapshot -quiet` every 10 minutes. Each run takes about 17 seconds and exits silently when the adapter is out of range. The script itself decides whether a run is worth recording, so cron can fire often.
+
+| Check | When it records a row | Purpose |
+|---|---|---|
+| **Cron attempt** | Every 10 minutes (`--every` changes this) | Gives the checks below a chance to catch the car running. Silent when the car is away. |
+| **warm-sample** | Up to 4 a day, at least 60 minutes apart, with the engine running, coolant at or above 158 F (70 C), and 300 s or more of engine run time | The coolant-temperature trend. Several samples a day land in different load bands. Load, speed, ambient temperature and rpm are kept so the other app can compare like with like. Older rows call this `daily-warm`. |
+| **weekly** | If the newest row is 7 or more days old and the odometer was read | Mileage history for maintenance reminders, even in weeks when the engine never reached the warm threshold. |
+| **dtc-change** | When the stored trouble codes differ from the newest row's | Catches misfire codes (P0300 to P0304) and other new codes soon after they appear. |
+| **forced** | When you run `-snapshot -force` | A manual reading on demand. Ignores all rules. |
+
+Every row includes the odometer (read from broadcast CAN ID 611, in miles) and the stored and pending trouble codes.
+
+The 158 F (70 C) and 300 s thresholds are guesses. Tune them with `-minc` (a Celsius value) and `-minrun` after a few days of real data. `-maxwarm` (default 4) and `-warmgap` (default 60 minutes) control the sampling spread.
+
+## Manual use
+
+From the repo root, on the host:
+
+| Command | What it does |
+|---|---|
+| `dist/obdx-linux-amd64 -snapshot -force` | Reads everything and always saves a row. |
+| `dist/obdx-linux-amd64 -odo` | Prints the odometer only. |
+| `flock /tmp/obdx.lock dist/obdx-linux-amd64 -startup` | Cold-start tracker. Run it just before starting the car (see below). |
+| `dist/obdx-linux-amd64` | Interactive prompt for raw ELM327 commands (`:init`, `:hdr <id>`, `:quit`). |
+
+Add `-quiet` to shorten output to one timestamped result line. Add `-file PATH` to change where rows are saved.
+
+## Cold-start tracking (manual)
+
+Cold starts are where a developing coolant or head-gasket problem tends to show first, and cron only catches whatever moment a run happens to land on. `-startup` is a manual tracker for that moment.
+
+1. Run it with the car off, just before you start it. It waits up to 10 minutes (`-wait`) for the engine ECU to wake.
+2. When the car answers, it logs a point every 10 seconds (`-every`) through warm-up: coolant (both ECUs), rpm, engine run time, load, speed, ambient temperature and voltage. The odometer is read once, in the first point.
+3. It stops when coolant reaches 185 F (85 C) (`-endc`, a Celsius value), after 15 minutes of logging (`-maxmin`), or if the car stops answering for about two minutes.
+4. It ends with a summary row: starting coolant, whether it was a true cold start (within 14 F (8 C) of ambient), and the seconds taken to reach 158 F (70 C) and 176 F (80 C).
+
+Use `flock /tmp/obdx.lock` in front of the command, as in the table above. It makes the cron job skip its runs while the tracker holds the adapter. Rows go to `~/.local/share/obdx/startups.jsonl` (change with `-file`). Rows are marked `startup-point` or `startup-summary` and share a `session` id. A slower-than-usual climb to 158 F (70 C) at a similar ambient temperature is the kind of change the other app should look for.
+
+## Cold-start tracking on laptop wake
+
+`install-cron.sh` installs this service for you (use `--no-wake` to skip it). `install-wake.sh` is the same thing on its own. It installs a systemd service on the host that runs `obdx -startup -quiet -coldonly` every time the laptop resumes from suspend or hibernate. Opening the laptop in the car is the natural moment to catch a cold start.
+
+- **No adapter in range** (laptop opened at home): it scans for about 8 seconds and exits silently.
+- **Car already warm** (laptop opened mid-drive): it sees coolant well above ambient and logs nothing. `-coldonly` only records a true cold start, which is coolant within 14 F (8 C) of ambient. Cron still covers warm samples.
+- **Cold car, adapter in range:** it waits up to 5 minutes (`--wait`) for you to start the car, then tracks warm-up as described above.
+- **Two quick wakes:** the second run gives up after a minute, because the first holds the adapter.
+- It needs sudo, because user services cannot hook the suspend target. Output goes to the journal: `journalctl -u obdx-resume --since today`. Remove it with `install-wake.sh --remove`.
+- It only fires on resume. A laptop that stays awake is covered by the 10-minute cron job, not by this.
+- **Run history:** each wake run also appends timestamped lines to `~/.local/share/obdx/startup-runs.log` (turn off with `--no-runlog`). Every run starts with `RUN begin` and ends with one `RESULT` line: `no-adapter`, `connect-failed`, `never-answered`, `skipped-not-cold`, `success` or `error`, each with the numbers behind it. It is meant for the first few days, to explain why a given wake produced no data. For a manual run, add `-runlog FILE`.
+- Status: the installer's output is checked with `--dry-run`. The service has not been tried on the laptop yet.
+
+## System dashboard (`obdx-tui`)
+
+A terminal dashboard about the tool itself, not the car: which features are in use, since when, when each last ran, how runs ended, and how that trends. From the repo root on the host: `dist/obdx-tui-linux-amd64` (add `-summary` for a plain-text report, `-days N` for the trend length, `-dir` for another data folder).
+
+| Tab | Shows |
+|---|---|
+| **1 Overview** | One row per feature (snapshot logger, cold-start tracker, odometer reader, exploration, and the cron and wake triggers beneath them): when adopted (install date, or first run if no install was logged), last run, last result, and counts of runs, ok, skipped, no-adapter, no-car, failed and OK%. Below it, system totals: rows and sessions produced, last run that wrote data, how often scheduled runs saw the adapter, first-try connect reliability and retries, average run time, longest gap. |
+| **2 Trends** | Runs per day for the last 14 days (ok, nothing to do, failed), a time-of-day profile of when runs happen and when the adapter is in range, and coverage gaps of more than 30 minutes between scheduled runs in the last 7 days. |
+| **3 Events** | The event log, newest first, filterable (`f`): all, not ok, failures, cron, wake, manual. |
+| **4 Setup** | Whether the cron entry and the wake service are installed and enabled, the install and remove history, and the size, line count and age of each data file. |
+| **5 Run** | Force a run of any process from here: snapshot now (forced), snapshot as cron would (rules apply), cold-start tracker (manual), cold-start as the wake service would run it (cold starts only), and the odometer read. Output streams live, and the result also appears in the Events tab. |
+
+Keys: `1`-`5` or `tab` switch tabs, `r` refresh, `j`/`k` scroll (or choose a process on the Run tab), `enter` run the chosen process, `esc` cancel a running one, `f` filter events, `q` quit (it cancels a running process first). It refreshes itself every 5 seconds.
+
+The Run tab starts the real `obdx` binary, found beside the dashboard (`obdx-tui-linux-amd64` finds `obdx-linux-amd64`), else on `PATH`, else given with `-obdx PATH`. Runs use the dashboard's data folder. They go through `flock /tmp/obdx.lock`, the same lock cron and the wake service use, so a forced run waits up to a minute for the adapter instead of fighting for it, and cron skips while a forced run holds it. Runs started here are recorded as `manual`. The cold-start tracker waits for the car, so start the car after you press enter.
+
+### Where the dashboard's numbers come from
+
+- **`events.jsonl`** in `~/.local/share/obdx/`: every `obdx` run appends one line (feature, trigger `cron`/`wake`/`manual`, result, detail, duration, connect tries, adapter signal strength, rows written, build time). The installers add `install` and `remove` lines. Results: `ok`, `skipped`, `no-adapter`, `no-car`, `connect-failed`, `error`. Skipped, no-adapter and no-car are normal (nothing to do or nobody there). Only connect-failed and error count as failures. Use `-events off` to disable it for one run.
+- **`cron.log`**: runs from before `events.jsonl` existed are imported from it (marked with `*` in the Events tab), so the trends start from the first cron run rather than from today.
+- **`snapshots.jsonl`, `startups.jsonl`**: counted for the "produced so far" totals.
+- Scheduled runs only count as `cron` or `wake` once the installed entries carry the new `-trigger` flag, so **reinstall once** after rebuilding (`tools/obdx/install-cron.sh`). Until then they are counted as manual.
+
+## Output
+
+- Rows are appended to `~/.local/share/obdx/snapshots.jsonl`, one JSON object per line. The field list is in section 8 of [OBD-NOTES.md](OBD-NOTES.md).
+- Cron output goes to `cron.log` in the same folder, with a timestamp on each line. A line means something happened (row written, run skipped by the rules, or an error). Runs with no adapter in range write nothing.
+- View rows with `tail -1 ~/.local/share/obdx/snapshots.jsonl`, or `jq . ~/.local/share/obdx/snapshots.jsonl`.
+
+## Setup on the host
+
+1. Build in the container: `tools/obdx/build.sh`.
+2. Preview what will be installed: `tools/obdx/install-cron.sh --dry-run`.
+3. Install it: `tools/obdx/install-cron.sh`. This sets up both the cron entry and the wake service (it asks for sudo for the wake service). Skip the wake service with `--no-wake`, and remove everything with `--remove`. The default binary location is `~/develop/clients/GreatEnough/deliverd/dist`.
+
+Running `install-cron.sh` again is safe. It replaces only its own entries. `install-wake.sh` also works on its own.
+
+## Exploration modes
+
+These were used to find the odometer and are kept for finding more data.
+
+| Flag | What it does |
+|---|---|
+| `-probe` | Full survey: init, standard PID chain, VIN, candidate ECUs. |
+| `-scan` | Tries every request ID from 700 to 7F7 and lists which ECUs answer. |
+| `-sweep [-hdrs a,b] [-svc 22]` | Sweeps service IDs `00` to `FF` on the chosen ECUs. |
+| `-session` | Tries diagnostic sessions on the meter ECU. |
+| `-listen` | Passive capture of broadcast CAN frames (cut short on a busy bus). |
+| `-canmap` | Maps all active broadcast CAN IDs with filtered captures. |
+| `-hybridlog [-rounds N] [-every S] [-note TEXT] [-file PATH]` | Read-only time series of every service-21 block that answered on the hybrid ECU (7E2) and the engine ECU (7E0), plus coolant from both ECUs, rpm, speed, load, throttle, run time, voltage and ambient. Used to find where hybrid-system temperatures are. See `OBD-NOTES.md` section 9. |
+
+Each writes its log to the file given by `-o`, and **overwrites an existing log**, so give every run its own name. Logs contain the car's VIN. Do not publish them.
+
+## Status
+
+- The odometer decode (CAN ID 611, bytes 5 to 7, miles) is confirmed against the dash, and the value rose by 2 miles after a drive.
+- The snapshot logger's parsing and rules are unit-tested. Real rows from the car (2026-11-08 and 2026-11-09, including a daily-warm row at 190 F (88 C)) decode sensibly. The DTC decoding has only been seen with no codes.
+- The cold-start tracker is written and builds, but has not been run on the car yet.
+- The system log and `obdx-tui` are unit-tested (aggregation, each tab, empty data, and the Run tab's run, cancel and failure handling using a fake `obdx`) and were exercised end to end with sample data. They have not run against real scheduled runs yet.
+- Misfire counts (mode 06) are not read yet.

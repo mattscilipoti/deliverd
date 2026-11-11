@@ -7,6 +7,8 @@ package main
 
 import (
 	"fmt"
+	"obdx/units"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,7 +60,8 @@ func wrap(s string, w int) string {
 	return strings.Join(out, "\n")
 }
 
-func temp(c float64) string { return fmt.Sprintf("%3.0f F (%.0f C)", CtoF(c), c) }
+// temp shows both units, the user's primary unit first (used where there is room).
+func temp(c float64) string { return units.Full(c) }
 
 type tuiModel struct {
 	m    *Monitor
@@ -161,7 +164,7 @@ func (m *Monitor) dashboard(w int) string {
 			if !ok {
 				return label + " --"
 			}
-			return fmt.Sprintf("%s %+.1f F/min", label, v)
+			return label + " " + units.RateF(v)
 		}
 		fmt.Fprintf(&b, "  Trend: %s   %s   %s\n", tr(a.Ok10, a.R10, "10s"), tr(a.Ok30, a.R30, "30s"), tr(a.Ok60, a.R60, "60s"))
 		for _, win := range []time.Duration{10 * time.Second, 30 * time.Second, 60 * time.Second} {
@@ -174,16 +177,16 @@ func (m *Monitor) dashboard(w int) string {
 			if !ok {
 				return "--"
 			}
-			return fmt.Sprintf("%+.1f F", d*1.8)
+			return units.Delta(d)
 		}
 		fmt.Fprintf(&b, "  Change: 10 s %s   30 s %s   60 s %s\n", dl(ok10, d10), dl(ok30, d30), dl(ok60, d60))
 		if win := m.Eng.ect.window(now, 60*time.Second); len(win) > 1 {
 			v := make([]float64, len(win))
 			for i, p := range win {
-				v[i] = CtoF(p.V)
+				v[i] = units.Value(p.V)
 			}
 			lo, hi := minMax(v)
-			fmt.Fprintf(&b, "  60 s %s  %.0f-%.0f F\n", spark(v, 60, lo-1, hi+1), lo, hi)
+			fmt.Fprintf(&b, "  60 s %s  %.0f-%.0f %s\n", spark(v, 60, lo-1, hi+1), lo, hi, units.Symbol())
 		}
 		fmt.Fprintf(&b, "  Why: %s\n", a.Reason)
 		if a.Level > 0 {
@@ -200,7 +203,7 @@ func (m *Monitor) dashboard(w int) string {
 	for _, n := range []string{"rpm", "speed", "load", "iat", "ambient"} {
 		if r, ok := m.Vals[n]; ok {
 			if n == "iat" || n == "ambient" {
-				fmt.Fprintf(&b, "%s %.0f F  ", n, CtoF(r.V))
+				fmt.Fprintf(&b, "%s %s  ", n, units.Short(r.V))
 			} else {
 				fmt.Fprintf(&b, "%s %.0f  ", n, r.V)
 			}
@@ -270,10 +273,10 @@ func (m *Monitor) orderedChans() []string {
 func (m *Monitor) tripView(w int) string {
 	var b strings.Builder
 	b.WriteString("  Engine coolant for this trip (the full trip squeezed into the width)\n\n")
-	for _, l := range chart(m.tripF(), max(20, w-10), 16) {
+	for _, l := range chart(m.tripVals(), max(20, w-10), 16) {
 		b.WriteString("  " + l + "\n")
 	}
-	b.WriteString(stDim.Render("  · 176 F thermostat opens   - 212 F top of normal   = 221 F Toyota stop value") + "\n")
+	b.WriteString(stDim.Render(fmt.Sprintf("  · %s thermostat opens   - %s top of normal   = %s Toyota stop value", units.FullF(176), units.FullF(212), units.FullF(221))) + "\n")
 	return b.String()
 }
 
@@ -301,8 +304,8 @@ func (m *Monitor) limitsView(w int) string {
 		"What this monitor can and cannot do",
 		"",
 		"- OBD temperatures cannot prove that all trapped air is out of the cooling system or that coolant circulates correctly. Mechanical inspection and Toyota's bleeding procedure are still required.",
-		"- Reference values: warmed-up range 167-212 F; thermostat opens about 176-183 F; Toyota stop value 221 F (105 C). Level 5 triggers at 221 F on two consecutive readings, or when you press w for the car's own warning.",
-		"- The rise bands (2/4/6/10 F per min) are provisional software heuristics, NOT Toyota specifications. They are ignored during cold warm-up and engine-off, capped below 176 F and below 203 F, and relaxed one level under heavy load.",
+		fmt.Sprintf("- Reference values: warmed-up range %s to %s; thermostat opens about %s to %s; Toyota stop value %s. Level 5 triggers at %s on two consecutive readings, or when you press w for the car's own warning.", units.FullF(167), units.FullF(212), units.FullF(176), units.FullF(183), units.FullF(221), units.FullF(221)),
+		fmt.Sprintf("- The rise bands (%s) are provisional software heuristics, NOT Toyota specifications. They are ignored during cold warm-up and engine-off, capped below %s and below %s, and relaxed one level under heavy load.", riseBands(), units.FullF(176), units.FullF(203)),
 		"- The car's own warning lights cannot be read over OBD here. Press w or i when one comes on.",
 		"- Inverter, MG1, MG2 and converter temperatures: no verified Toyota address for this car. They appear only when listed as verified in inverter-pids.json. P0A93 is read as a trouble code.",
 		"- Trouble codes are read, never cleared.",
@@ -325,4 +328,13 @@ func minMax(v []float64) (lo, hi float64) {
 		lo, hi = min(lo, x), max(hi, x)
 	}
 	return
+}
+
+// riseBands describes the default rise-rate bands (kept in F/min internally) in the primary unit.
+func riseBands() string {
+	f := func(v float64) string {
+		return strings.TrimSuffix(strconv.FormatFloat(units.DeltaValueF(v), 'f', 1, 64), ".0")
+	}
+	th := DefaultThresholds
+	return fmt.Sprintf("%s/%s/%s/%s %s per min", f(th.Watch), f(th.Caution), f(th.High), f(th.Urgent), units.Symbol())
 }

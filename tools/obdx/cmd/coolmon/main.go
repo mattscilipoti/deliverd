@@ -18,6 +18,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"obdx/units"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,12 +40,15 @@ func main() {
 	rounds := flag.Int("rounds", 12, "with -discover: number of rounds")
 	every := flag.Int("every", 10, "with -discover: seconds between rounds")
 	note := flag.String("note", "", "with -discover: a note for the log, e.g. what the car was doing")
-	watch := flag.Float64("watch", DefaultThresholds.Watch, "rise F/min for level 2 (provisional)")
-	caution := flag.Float64("caution", DefaultThresholds.Caution, "rise F/min for level 3 (provisional)")
-	high := flag.Float64("high", DefaultThresholds.High, "rise F/min for level 4 (provisional)")
-	urgent := flag.Float64("urgent", DefaultThresholds.Urgent, "rise F/min marked urgent (provisional)")
+	watch := flag.Float64("watch", DefaultThresholds.Watch, "rise in F per minute for level 2 (provisional; always F/min whatever the display unit)")
+	caution := flag.Float64("caution", DefaultThresholds.Caution, "rise in F per minute for level 3 (provisional)")
+	high := flag.Float64("high", DefaultThresholds.High, "rise in F per minute for level 4 (provisional)")
+	urgent := flag.Float64("urgent", DefaultThresholds.Urgent, "rise in F per minute marked urgent (provisional)")
 	mute := flag.Bool("mute", false, "no spoken alerts")
 	flag.Parse()
+	if err := units.Init(); err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
 
 	d := *dir
 	if d == "" {

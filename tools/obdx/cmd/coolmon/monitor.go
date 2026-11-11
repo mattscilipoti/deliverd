@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"obdx/units"
 	"os"
 	"path/filepath"
 	"sort"
@@ -325,17 +326,17 @@ func (m *Monitor) assessInverter(now time.Time) {
 		l, why := 1, ""
 		switch {
 		case sp.StopC != nil && last.V >= *sp.StopC:
-			l, why = 5, fmt.Sprintf("%s at or above its stop limit %.0f C", sp.Label, *sp.StopC)
+			l, why = 5, fmt.Sprintf("%s at or above its stop limit %s", sp.Label, units.Full(*sp.StopC))
 		case sp.HighC != nil && last.V >= *sp.HighC:
-			l, why = 4, fmt.Sprintf("%s at or above %.0f C", sp.Label, *sp.HighC)
+			l, why = 4, fmt.Sprintf("%s at or above %s", sp.Label, units.Full(*sp.HighC))
 		case sp.WarnC != nil && last.V >= *sp.WarnC:
-			l, why = 3, fmt.Sprintf("%s at or above %.0f C", sp.Label, *sp.WarnC)
+			l, why = 3, fmt.Sprintf("%s at or above %s", sp.Label, units.Full(*sp.WarnC))
 		}
 		if sp.RiseFPerMin != nil && l < 2 {
 			r30, ok30 := ic.Series.RatePerMin(now, 30*time.Second)
 			r60, ok60 := ic.Series.RatePerMin(now, 60*time.Second)
 			if ok30 && ok60 && r30*1.8 >= *sp.RiseFPerMin && r60*1.8 >= *sp.RiseFPerMin {
-				l, why = 2, fmt.Sprintf("%s rising %.1f F/min", sp.Label, r60*1.8)
+				l, why = 2, fmt.Sprintf("%s rising %s", sp.Label, units.RateAbsF(r60*1.8))
 			}
 		}
 		if l > lvl {

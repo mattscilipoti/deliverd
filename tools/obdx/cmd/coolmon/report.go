@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"obdx/units"
 	"os"
 	"path/filepath"
 	"sort"
@@ -91,12 +92,11 @@ func (m *Monitor) BaselineNote(p Phase) string {
 	}
 	sd := math.Sqrt(v / float64(len(rows)))
 	now := ps.Sum / float64(ps.N)
-	dF := (now - mean) * 1.8
 	tag := "in line with history"
 	if now > mean+math.Max(3, 2*sd) {
 		tag = "RUNNING WARMER THAN HISTORY (information only)"
 	}
-	return fmt.Sprintf("%s: now %.0f F vs history %.0f F (%+.1f F, n=%d) %s", p, CtoF(now), CtoF(mean), dF, len(rows), tag)
+	return fmt.Sprintf("%s: now %s vs history %s (%s, n=%d) %s", p, units.Full(now), units.Full(mean), units.Delta(now-mean), len(rows), tag)
 }
 
 // Drift compares the mean of the latest sessions with the earlier ones per phase.
@@ -120,8 +120,8 @@ func driftLines(h map[string][]baseRow) []string {
 			}
 			return s / float64(len(rs))
 		}
-		d := (avg(recent) - avg(early)) * 1.8
-		out = append(out, fmt.Sprintf("%s: latest 4 sessions %+.1f F vs the %d before (ambient not corrected)", k, d, len(early)))
+		d := avg(recent) - avg(early)
+		out = append(out, fmt.Sprintf("%s: latest 4 sessions %s vs the %d before (ambient not corrected)", k, units.Delta(d), len(early)))
 	}
 	return out
 }
@@ -156,13 +156,14 @@ func spark(vals []float64, width int, lo, hi float64) string {
 	return sb.String()
 }
 
-// chart draws vals (degF) as a w x h character plot with a left axis and marks
-// for Toyota's 176 F thermostat, 212 F warmed-up top and 221 F stop value.
+// chart draws vals (in the primary unit, see tripVals) as a w x h character plot
+// with a left axis and marks for Toyota's 176 F thermostat, 212 F warmed-up top
+// and 221 F stop value (shown at their Celsius equivalents when C is primary).
 func chart(vals []float64, w, h int) []string {
 	if len(vals) == 0 {
 		return []string{"(no data)"}
 	}
-	lo, hi := 60.0, 230.0
+	lo, hi := units.ValueF(60), units.ValueF(230)
 	grid := make([][]rune, h)
 	for r := range grid {
 		grid[r] = []rune(strings.Repeat(" ", w))
@@ -173,7 +174,7 @@ func chart(vals []float64, w, h int) []string {
 	for _, ref := range []struct {
 		f float64
 		c rune
-	}{{176, '·'}, {212, '-'}, {221, '='}} {
+	}{{units.ValueF(176), '·'}, {units.ValueF(212), '-'}, {units.ValueF(221), '='}} {
 		for x := 0; x < w; x++ {
 			grid[row(ref.f)][x] = ref.c
 		}
@@ -195,15 +196,16 @@ func chart(vals []float64, w, h int) []string {
 	out := make([]string, h)
 	for r := range grid {
 		f := hi - float64(r)*(hi-lo)/float64(h-1)
-		out[r] = fmt.Sprintf("%3.0fF │%s", f, string(grid[r]))
+		out[r] = fmt.Sprintf("%3.0f%s │%s", f, units.Symbol(), string(grid[r]))
 	}
 	return out
 }
 
-func (m *Monitor) tripF() []float64 {
+// tripVals is the trip's coolant series in the user's primary unit, for the chart.
+func (m *Monitor) tripVals() []float64 {
 	v := make([]float64, len(m.Trip))
 	for i, p := range m.Trip {
-		v[i] = CtoF(p.ECT)
+		v[i] = units.Value(p.ECT)
 	}
 	return v
 }
@@ -241,7 +243,7 @@ func (m *Monitor) Report() string {
 		}
 	}
 	if m.Eng.ect.n > 0 && ectMax > WarmMaxC {
-		abnormal = append(abnormal, fmt.Sprintf("engine coolant exceeded Toyota's warmed-up range (max %.0f F)", CtoF(ectMax)))
+		abnormal = append(abnormal, fmt.Sprintf("engine coolant exceeded Toyota's warmed-up range (max %s)", units.Full(ectMax)))
 	}
 	if n := m.NewCodes(); len(n) > 0 {
 		abnormal = append(abnormal, "new trouble codes after the drive: "+strings.Join(n, ", "))
@@ -264,9 +266,9 @@ func (m *Monitor) Report() string {
 	w("## Engine coolant")
 	w("")
 	if m.Eng.ect.n > 0 {
-		w("- Initial: %.0f F (%.0f C); maximum %.0f F (%.0f C) at %s; minimum %.0f F (%.0f C)", CtoF(m.Meta.StartECT()), m.Meta.StartECT(), CtoF(ectMax), ectMax, m.Eng.ect.MaxAt.Format("15:04:05"), CtoF(ectMin), ectMin)
+		w("- Initial: %s; maximum %s at %s; minimum %s", units.Full(m.Meta.StartECT()), units.Full(ectMax), m.Eng.ect.MaxAt.Format("15:04:05"), units.Full(ectMin))
 		if m.Secs70 > 0 || m.Secs80 > 0 {
-			w("- Warm-up from %.0f F: %s to 70 C (158 F), %s to 80 C (176 F, thermostat range starts)", CtoF(m.Eng.StartECT), secsOrDash(m.Secs70), secsOrDash(m.Secs80))
+			w("- Warm-up from %s: %s to %s, %s to %s (thermostat range starts)", units.Full(m.Eng.StartECT), secsOrDash(m.Secs70), units.Full(70), secsOrDash(m.Secs80), units.Full(80))
 		} else if m.Eng.StartECT >= ColdStartC {
 			w("- Warm-up: the engine was already warm at the start, so there is no cold-start curve in this session.")
 		}
@@ -281,10 +283,10 @@ func (m *Monitor) Report() string {
 	}
 	w("")
 	w("```")
-	for _, l := range chart(m.tripF(), 72, 14) {
+	for _, l := range chart(m.tripVals(), 72, 14) {
 		w("%s", l)
 	}
-	w("      %s → %s   (· 176 F thermostat, - 212 F top of normal, = 221 F stop)", m.Meta.Start.Format("15:04"), end.Format("15:04"))
+	w("      %s → %s   (· %s thermostat, - %s top of normal, = %s stop)", m.Meta.Start.Format("15:04"), end.Format("15:04"), units.FullF(176), units.FullF(212), units.FullF(221))
 	w("```")
 	w("")
 	w("Time by phase:")
@@ -295,7 +297,7 @@ func (m *Monitor) Report() string {
 	sort.Slice(ps, func(i, j int) bool { return ps[i] < ps[j] })
 	for _, p := range ps {
 		s := m.phase[p]
-		w("- %s: %d readings, mean %.0f F, max %.0f F", p, s.N, CtoF(s.Sum/float64(s.N)), CtoF(s.Max))
+		w("- %s: %d readings, mean %s, max %s", p, s.N, units.Full(s.Sum/float64(s.N)), units.Full(s.Max))
 	}
 	w("")
 
@@ -312,7 +314,7 @@ func (m *Monitor) Report() string {
 		if !ic.Spec.Verified {
 			tag = " (UNVERIFIED parameter, not used for alerts)"
 		}
-		w("- %s: max %.0f F, min %.0f F%s", ic.Spec.Label, CtoF(ic.Series.Max), CtoF(ic.Series.Min), tag)
+		w("- %s: max %s, min %s%s", ic.Spec.Label, units.Full(ic.Series.Max), units.Full(ic.Series.Min), tag)
 	}
 	if !any {
 		w("- **Unavailable.** No inverter temperature parameter could be read. Toyota-specific addresses for this car are not verified (see README.md), so the inverter was not monitored. Only trouble codes (P0A93) and the factory warning can be used.")
@@ -422,12 +424,12 @@ func (m *Monitor) peakRise() string {
 		}
 		for j := i - 1; j >= 0 && m.Trip[i].T.Sub(m.Trip[j].T) <= 60*time.Second; j-- {
 			if m.Trip[i].T.Sub(m.Trip[j].T) >= 50*time.Second {
-				peak = math.Max(peak, (m.Trip[i].ECT-m.Trip[j].ECT)*1.8)
+				peak = math.Max(peak, m.Trip[i].ECT-m.Trip[j].ECT)
 				break
 			}
 		}
 	}
-	return fmt.Sprintf("%.1f F in 60 s (warmed-up phases only)", peak)
+	return fmt.Sprintf("%s in 60 s (warmed-up phases only)", units.Span(peak))
 }
 
 func (m *Monitor) warmBand() string {
@@ -441,5 +443,5 @@ func (m *Monitor) warmBand() string {
 	if n == 0 {
 		return "(no warmed-up readings)"
 	}
-	return fmt.Sprintf("%.0f F and %.0f F (%d readings)", CtoF(lo), CtoF(hi), n)
+	return fmt.Sprintf("%s and %s (%d readings)", units.Full(lo), units.Full(hi), n)
 }
