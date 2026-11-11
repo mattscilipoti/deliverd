@@ -6,7 +6,6 @@
 //        scanin [-dir DIR] export [file]          reviewed pages as a file for `triplog -import`
 //        scanin [-dir DIR] verify                 re-checks the scans and the chain of evidence
 //        scanin [-dir DIR] where                  prints where everything is
-//        scanin [-dir DIR] migrate                copies the old ./scans and ./drafts into the data directory
 //
 // Everything lives in the data directory (-dir, else $TRIPLOG_DIR, else <user config dir>/triplog).
 
@@ -58,18 +57,20 @@ func die(err error) {
 
 func main() {
 	args := os.Args[1:]
-	dir, dev := "", false
+	dir, dev, yes := "", false, false
 	for len(args) >= 1 {
 		if len(args) >= 2 && args[0] == "-dir" {
 			dir, args = args[1], args[2:]
 		} else if args[0] == "-dev" {
 			dev, args = true, args[1:]
+		} else if args[0] == "-yes" {
+			yes, args = true, args[1:]
 		} else {
 			break
 		}
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where | migrate")
+		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where")
 		os.Exit(2)
 	}
 	var err error
@@ -80,15 +81,6 @@ func main() {
 	switch cmd {
 	case "where":
 		printWhere(os.Stdout)
-		return
-	case "migrate":
-		if P.dev {
-			die(fmt.Errorf("migrate writes into the real scans folder; run it without -dev"))
-		}
-		if err := runMigrate(".", os.Stdout); err != nil {
-			die(err)
-		}
-		fmt.Println("next: scanin serve (or ingest), then scanin verify, then delete the old scans/ and drafts/ here")
 		return
 	case "export":
 		path := P.export
@@ -101,8 +93,11 @@ func main() {
 		return
 	case "serve", "ingest", "verify":
 	default:
-		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where | migrate")
+		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where")
 		os.Exit(2)
+	}
+	if err := firstRun(yes); err != nil {
+		die(err)
 	}
 	if evidence, err = core.OpenSQLiteAs(P.db, "scanin"); err != nil {
 		die(fmt.Errorf("open %s: %w", P.db, err))
@@ -111,7 +106,6 @@ func main() {
 	if P.dev {
 		fmt.Fprintf(os.Stderr, "DEV: database and drafts in %s; scans read from %s\n", P.dir, P.scans)
 	}
-	warnAboutOldLocations()
 
 	switch cmd {
 	case "verify":
@@ -139,19 +133,37 @@ func main() {
 	}
 }
 
-// warnAboutOldLocations says so when the old relative scans/ or drafts/ folders are sitting in the current
-// directory: before the data directory existed, scanin kept them there, and they are not read any more.
-func warnAboutOldLocations() {
-	for _, old := range []string{"scans", "drafts"} {
-		abs, err := filepath.Abs(old)
-		if err != nil {
-			continue
-		}
-		if _, err := os.Stat(old); err == nil && abs != P.scans && abs != P.drafts {
-			fmt.Fprintf(os.Stderr, "note: %s/ is in the current directory, but scanin now reads the data directory %s. "+
-				"Move it there (see README, \"Moving to the data directory\"), or pass -dir.\n", old, P.dir)
+// firstRun says what is about to be created when the data directory, the database or (outside dev) the scans
+// folder does not exist yet, and waits for a yes. Dev never creates the real scans folder: it reads it.
+func firstRun(yes bool) error {
+	items := []core.SetupItem{
+		{Path: P.dir, Kind: "directory", Why: "holds the database, drafts and caches"},
+		{Path: P.db, Kind: "database", Why: "the trip log and the evidence log"},
+	}
+	if !P.dev {
+		items = append(items, core.SetupItem{Path: P.scans, Kind: "directory", Why: "the original scanned pages: put new scans here"})
+	}
+	program := "scanin"
+	if P.dev {
+		program = "scanin (DEV)"
+	}
+	missing := core.MissingItems(items)
+	ok, err := core.ConfirmSetup(os.Stdin, os.Stderr, program, missing, yes, core.IsTerminal(os.Stdin))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("nothing was created")
+	}
+	if err := core.CreateItems(missing); err != nil {
+		return err
+	}
+	if P.dev {
+		if _, err := os.Stat(P.scans); err != nil {
+			fmt.Fprintf(os.Stderr, "note: there is no scans folder at %s yet, so there is nothing to ingest\n", P.scans)
 		}
 	}
+	return nil
 }
 
 func printWhere(w *os.File) {

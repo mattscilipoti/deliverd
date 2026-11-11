@@ -20,6 +20,7 @@ import (
 func main() {
 	dir := flag.String("dir", "", "data directory holding triplog.db and scans/ (default: $TRIPLOG_DIR, else <user config dir>/triplog)")
 	dbPath := flag.String("db", "", "path to the database file, overriding the data directory's triplog.db")
+	yes := flag.Bool("yes", false, "create the data directory and database without asking when they do not exist yet")
 	dev := flag.Bool("dev", false, "use the development database (<data directory>-dev), leaving the real one alone")
 	where := flag.Bool("where", false, "print the data directory, database and scans locations, and exit")
 	obdx := flag.String("obdx", "", "obdx executable that reads the car's odometer (default: obdx on PATH or beside triplog; \"off\" disables)")
@@ -43,6 +44,29 @@ func main() {
 	if *where {
 		printWhere(os.Stdout, dataDir, path, *dev)
 		return
+	}
+	program := "triplog"
+	if *dev {
+		program = "triplog (DEV database)"
+	}
+	// First run: say what is about to be created and wait for a yes.
+	if missing := core.MissingItems([]core.SetupItem{
+		{Path: filepath.Dir(path), Kind: "directory", Why: "holds the database"},
+		{Path: path, Kind: "database", Why: "your trip log"},
+	}); len(missing) > 0 {
+		ok, err := core.ConfirmSetup(os.Stdin, os.Stderr, program, missing, *yes, core.IsTerminal(os.Stdin))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if !ok {
+			fmt.Fprintln(os.Stderr, "nothing was created")
+			os.Exit(1)
+		}
+		if err := core.CreateItems(missing); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 	if *dev {
 		fmt.Fprintln(os.Stderr, "DEV database:", path)

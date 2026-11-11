@@ -58,8 +58,8 @@ Keep the evidence trail as scans are imported and as updates are made.
 - [x] `triplog -import` with a dry run (to be replaced by publish).
 - [ ] Tax columns once agreed: `tax_class` on entries; `start_place`, `end_place` and the leaving-home and
   got-home readings on sessions.
-- [x] Data directory setting (`-dir` / `TRIPLOG_DIR`) in core and the TUI (`triplog -where`); scanin next; then
-  move the scan files into `scans/`.
+- [x] Data directory setting (`-dir` / `TRIPLOG_DIR` / `-dev`) in core, the TUI and scanin, with a confirmed
+  first run that creates the directory and database.
 - [ ] Backup and restore (method to be decided).
 
 ## Review core

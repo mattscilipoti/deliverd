@@ -51,5 +51,8 @@ that uses it; a change to a test file rebuilds nothing. Binaries go to `dist/`.
 `-dev` added (`<data dir>-dev`), holding the database, drafts and caches. The **scans are the real ones**,
 read only, so there is still one source of scans and the dev database never holds a different copy. The
 dev directory is disposable: delete it to start over. To test against realistic data, copy the real
-`triplog.db` into it while no program has it open. `scanin migrate` refuses to run with `-dev`, since it
-writes into the real `scans/`. Tests use temporary directories.
+`triplog.db` into it while no program has it open. Dev never creates the real `scans/` folder. Tests use
+temporary directories.
+
+The first time a program needs a data directory or database that does not exist, it lists what it will create
+and asks for a yes before creating anything (`-yes` answers for you, for scripts).

@@ -37,24 +37,13 @@ and checks the chain: it reports a scan that **changed** or went **missing**, on
 anything is wrong. What happens to the data after import (rows read, values changed, verified, published) is
 appended to the same chain as those steps are built. Back up `scans/` and `triplog.db` together.
 
-## Moving to the data directory
+## First run
 
-Before the data directory existed, scanin kept `scans/`, `drafts/` and `data/pages/` inside
-`triplog/scanin/`. It no longer reads them there, and says so when it finds them. To move:
-
-1. Rebuild (`triplog/tui/build.sh`, `triplog/scanin/build.sh`). On the machine that runs the programs, from
-   `triplog/scanin/` (where the old folders are), check where the data directory is:
-   `../../dist/scanin-linux-amd64 where`.
-2. `../../dist/scanin-linux-amd64 migrate` **copies** `scans/*.pdf` to `<data dir>/scans/` and `drafts/*.json`
-   to `<data dir>/scanin/drafts/`. It never overwrites a file that differs (it reports a CONFLICT), never
-   touches the old copies, and can be run again. The drafts hold your review work.
-3. `../../dist/scanin-linux-amd64 serve` (then stop it) ingests the copied scans and registers each as
-   evidence. `../../dist/scanin-linux-amd64 verify` should then say "0 problems".
-4. Open `serve` and check the pages and your review state are all there.
-5. Only then delete the old copies in `triplog/scanin/` (`scans/`, `drafts/`, `data/`, `export/`), which
-   also silences the note.
-
-The scans registered here start the chain of evidence: nothing before the first registration is in it.
+When the data directory, the database or the `scans/` folder does not exist yet, scanin says exactly what it
+is about to create and asks `Create them? [y/N]`. Nothing is created until you answer yes. With no terminal
+to ask on it refuses and says so, and `-yes` (before the subcommand) answers for you, for scripts. In `-dev`
+mode it never creates the real `scans/` folder: it reads it, and says if it is not there. `triplog` does
+the same for its database (`triplog -yes`).
 
 ## Flow
 

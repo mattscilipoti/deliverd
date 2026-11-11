@@ -104,44 +104,6 @@ func TestADifferentScanUnderAnIngestedNameIsRefusedAndNotRegistered(t *testing.T
 	}
 }
 
-func TestMigrateCopiesTheOldFoldersAndNeverOverwritesADifferentFile(t *testing.T) {
-	withDataDir(t)
-	old := t.TempDir()
-	for name, body := range map[string]string{"scans/a.pdf": "page a", "scans/b.pdf": "page b", "drafts/a.json": `{"x":1}`} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(old, name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(old, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var out bytes.Buffer
-	if err := runMigrate(old, &out); err != nil || !strings.Contains(out.String(), "2 scans and 1 drafts copied") {
-		t.Fatalf("migrate: %v\n%s", err, out.String())
-	}
-	if got, _ := os.ReadFile(filepath.Join(P.scans, "a.pdf")); string(got) != "page a" {
-		t.Errorf("scan not copied: %q", got)
-	}
-	if _, err := os.Stat(filepath.Join(old, "scans", "a.pdf")); err != nil {
-		t.Error("migrate must leave the old copy in place")
-	}
-	out.Reset()
-	if err := runMigrate(old, &out); err != nil || !strings.Contains(out.String(), "already there") {
-		t.Errorf("a second run changes nothing: %v\n%s", err, out.String())
-	}
-	// a draft that differs from the one already in the data directory is kept, not overwritten
-	if err := os.WriteFile(filepath.Join(P.drafts, "a.json"), []byte(`{"x":2}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out.Reset()
-	if err := runMigrate(old, &out); err == nil || !strings.Contains(out.String(), "CONFLICT") {
-		t.Errorf("a differing file must be reported: %v\n%s", err, out.String())
-	}
-	if got, _ := os.ReadFile(filepath.Join(P.drafts, "a.json")); string(got) != `{"x":2}` {
-		t.Errorf("the existing draft was overwritten: %q", got)
-	}
-}
-
 func TestDevKeepsItsOwnDatabaseAndDraftsButReadsTheRealScans(t *testing.T) {
 	real := t.TempDir()
 	p, err := resolvePaths(real, true)
