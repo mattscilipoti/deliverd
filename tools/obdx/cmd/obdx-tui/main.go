@@ -287,6 +287,15 @@ func overview(s events.Summary, d events.DataStats) string {
 	if s.FirstTryN > 0 {
 		line("Connect reliability", fmt.Sprintf("%s connected on the first try (%d connects, %d retries)", pct(s.FirstTryPct), s.FirstTryN, s.TotalRetries))
 	}
+	if s.RSSIConnectedN > 0 || s.RSSIFailedN > 0 {
+		sig := func(v float64, n int) string {
+			if n == 0 {
+				return "no readings"
+			}
+			return fmt.Sprintf("avg %.0f dBm (%d runs)", v, n)
+		}
+		line("Signal strength", "connected: "+sig(s.RSSIConnected, s.RSSIConnectedN)+"; failed connects: "+sig(s.RSSIFailed, s.RSSIFailedN))
+	}
 	if s.AvgMS > 0 {
 		line("Average run time", fmt.Sprintf("%.1fs", float64(s.AvgMS)/1000))
 	}
@@ -390,28 +399,31 @@ func eventsView(evs []events.Event, filter, scroll, rows, width int) string {
 	}
 	var b strings.Builder
 	b.WriteString(dim.Render(fmt.Sprintf("filter: %s   %d events", filters[filter], len(list))) + "\n")
-	b.WriteString(headerSt.Render(pad("When", 12)+pad("Feature", 12)+pad("Trigger", 9)+pad("Result", 16)+pad("Time", 7)+pad("Tries", 6)+"Detail") + "\n")
+	b.WriteString(headerSt.Render(pad("When", 12)+pad("Feature", 12)+pad("Trigger", 9)+pad("Result", 16)+pad("Time", 7)+pad("Tries", 6)+pad("dBm", 6)+"Detail") + "\n")
 	end := min(len(list), scroll+rows)
-	dw := max(20, width-62)
+	dw := max(20, width-68)
 	for _, e := range list[scroll:end] {
 		t := e.T()
 		res := e.Result
 		if e.Kind != events.KindRun {
 			res = e.Kind
 		}
-		tm, tries := "", ""
+		tm, tries, sig := "", "", ""
 		if e.DurationMS > 0 {
 			tm = fmt.Sprintf("%.1fs", float64(e.DurationMS)/1000)
 		}
 		if e.Tries > 0 {
 			tries = fmt.Sprint(e.Tries)
 		}
+		if e.RSSI != 0 {
+			sig = fmt.Sprint(e.RSSI)
+		}
 		trig := e.Trigger
 		if e.Legacy {
 			trig += "*"
 		}
 		b.WriteString(pad(t.Format("01-02 15:04"), 12) + pad(e.Feature, 12) + pad(trig, 9) + resultStyle(res).Render(pad(res, 16)) +
-			pad(tm, 7) + pad(tries, 6) + pad(e.Detail, dw) + "\n")
+			pad(tm, 7) + pad(tries, 6) + pad(sig, 6) + pad(e.Detail, dw) + "\n")
 	}
 	if len(list) == 0 {
 		b.WriteString(dim.Render("no events match") + "\n")

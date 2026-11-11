@@ -89,9 +89,9 @@ A terminal dashboard about the tool itself, not the car: which features are in u
 
 | Tab | Shows |
 |---|---|
-| **1 Overview** | One row per feature (snapshot logger, cold-start tracker, odometer reader, exploration, and the cron and wake triggers beneath them): when adopted (install date, or first run if no install was logged), last run, last result, and counts of runs, ok, skipped, no-adapter, no-car, failed and OK%. Below it, system totals: rows and sessions produced, last run that wrote data, how often scheduled runs saw the adapter, first-try connect reliability and retries, average run time, longest gap. |
+| **1 Overview** | One row per feature (snapshot logger, cold-start tracker, odometer reader, exploration, and the cron and wake triggers beneath them): when adopted (install date, or first run if no install was logged), last run, last result, and counts of runs, ok, skipped, no-adapter, no-car, failed and OK%. Below it, system totals: rows and sessions produced, last run that wrote data, how often scheduled runs saw the adapter, first-try connect reliability and retries, signal strength (average dBm of runs that connected versus runs whose connection attempts all failed), average run time, longest gap. |
 | **2 Trends** | Runs per day for the last 14 days (ok, nothing to do, failed), a time-of-day profile of when runs happen and when the adapter is in range, and coverage gaps of more than 30 minutes between scheduled runs in the last 7 days. |
-| **3 Events** | The event log, newest first, filterable (`f`): all, not ok, failures, cron, wake, manual. |
+| **3 Events** | The event log, newest first, filterable (`f`): all, not ok, failures, cron, wake, manual. Shows each run's connect tries and the adapter's signal strength (dBm; closer to 0 is stronger). |
 | **4 Setup** | Whether the cron entry and the wake service are installed and enabled, the install and remove history, and the size, line count and age of each data file. |
 | **5 Run** | Force a run of any process from here: snapshot now (forced), snapshot as cron would (rules apply), cold-start tracker (manual), cold-start as the wake service would run it (cold starts only), and the odometer read. Output streams live, and the result also appears in the Events tab. |
 

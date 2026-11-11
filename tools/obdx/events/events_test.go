@@ -68,8 +68,8 @@ func TestSummarize(t *testing.T) {
 	evs := []Event{
 		{Time: at(1), Kind: KindInstall, Feature: "cron"},
 		{Time: at(2), Kind: KindRun, Feature: "snapshot", Trigger: TriggerCron, Result: ResultNoAdapter, DurationMS: 8000},
-		{Time: at(3), Kind: KindRun, Feature: "snapshot", Trigger: TriggerCron, Result: ResultOK, Rows: 1, Tries: 2, DurationMS: 20000},
-		{Time: at(9), Kind: KindRun, Feature: "snapshot", Trigger: TriggerCron, Result: ResultConnectFailed, Tries: 4},
+		{Time: at(3), Kind: KindRun, Feature: "snapshot", Trigger: TriggerCron, Result: ResultOK, Rows: 1, Tries: 2, DurationMS: 20000, RSSI: -60},
+		{Time: at(9), Kind: KindRun, Feature: "snapshot", Trigger: TriggerCron, Result: ResultConnectFailed, Tries: 4, RSSI: -88},
 		{Time: at(10), Kind: KindRun, Feature: "startup", Trigger: TriggerWake, Result: ResultOK, Rows: 12, Tries: 1},
 	}
 	s := Summarize(evs, now, 3)
@@ -90,6 +90,9 @@ func TestSummarize(t *testing.T) {
 	}
 	if s.FoundN != 4 || int(s.FoundPct+0.5) != 75 {
 		t.Fatalf("found pct wrong: %d %.1f", s.FoundN, s.FoundPct)
+	}
+	if s.RSSIConnectedN != 1 || s.RSSIConnected != -60 || s.RSSIFailedN != 1 || s.RSSIFailed != -88 {
+		t.Fatalf("rssi wrong: %v/%d %v/%d", s.RSSIConnected, s.RSSIConnectedN, s.RSSIFailed, s.RSSIFailedN)
 	}
 	if s.Hours[2] != 0 || s.HoursAll[2] != 1 || s.Hours[3] != 1 {
 		t.Fatalf("hour buckets wrong")

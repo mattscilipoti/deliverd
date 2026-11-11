@@ -19,8 +19,8 @@ func sampleDir(t *testing.T) string {
 	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
 	for _, e := range []events.Event{
 		{Time: at(48 * time.Hour), Kind: events.KindInstall, Feature: "cron"},
-		{Time: at(3 * time.Hour), Kind: events.KindRun, Feature: "snapshot", Trigger: events.TriggerCron, Result: events.ResultOK, Rows: 1, Detail: "warm-sample", DurationMS: 20000, Tries: 2},
-		{Time: at(2 * time.Hour), Kind: events.KindRun, Feature: "snapshot", Trigger: events.TriggerCron, Result: events.ResultConnectFailed, Detail: "discover services: timeout", Tries: 4},
+		{Time: at(3 * time.Hour), Kind: events.KindRun, Feature: "snapshot", Trigger: events.TriggerCron, Result: events.ResultOK, Rows: 1, Detail: "warm-sample", DurationMS: 20000, Tries: 2, RSSI: -61},
+		{Time: at(2 * time.Hour), Kind: events.KindRun, Feature: "snapshot", Trigger: events.TriggerCron, Result: events.ResultConnectFailed, Detail: "discover services: timeout", Tries: 4, RSSI: -89},
 		{Time: at(time.Hour), Kind: events.KindRun, Feature: "startup", Trigger: events.TriggerWake, Result: events.ResultSkipped, Detail: "not a cold start"},
 	} {
 		if err := events.Append(filepath.Join(dir, "events.jsonl"), e); err != nil {
@@ -41,9 +41,9 @@ func TestTabsRender(t *testing.T) {
 	m.load()
 	var cur tea.Model = m
 	want := map[string][]string{
-		"1": {"Snapshot logger", "via cron", "installed", "connect-failed", "System totals", "Snapshot rows saved"},
+		"1": {"Snapshot logger", "via cron", "installed", "connect-failed", "System totals", "Snapshot rows saved", "Signal strength", "avg -89 dBm"},
 		"2": {"Runs per day", "Time of day", "Coverage gaps"},
-		"3": {"filter: all", "discover services: timeout", "warm-sample"},
+		"3": {"filter: all", "discover services: timeout", "warm-sample", "dBm", "-89"},
 		"4": {"Scheduled components", "Data files", "events.jsonl"},
 	}
 	for k, subs := range want {

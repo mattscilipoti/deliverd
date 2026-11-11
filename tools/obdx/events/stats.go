@@ -92,6 +92,10 @@ type Summary struct {
 	LongestGap   Gap       // longest gap between scheduled runs, last 7 days
 	Gaps         []Gap     // gaps over 30 minutes in the last 7 days, newest first
 	LegacyRuns   int       // runs imported from cron.log
+	// Signal strength (dBm, negative; closer to 0 is stronger) of runs that got a connection
+	// versus runs whose connection attempts all failed. Runs with no reading are left out.
+	RSSIConnected, RSSIFailed   float64
+	RSSIConnectedN, RSSIFailedN int
 }
 
 type rowDef struct {
@@ -214,6 +218,15 @@ func Summarize(evs []Event, now time.Time, days int) Summary {
 		if e.Result == ResultOK && e.Rows > 0 {
 			s.LastOK = t
 		}
+		if e.RSSI != 0 {
+			if e.Result == ResultConnectFailed {
+				s.RSSIFailed += float64(e.RSSI)
+				s.RSSIFailedN++
+			} else if e.Tries > 0 {
+				s.RSSIConnected += float64(e.RSSI)
+				s.RSSIConnectedN++
+			}
+		}
 		if e.Trigger == TriggerCron || e.Trigger == TriggerWake {
 			sched = append(sched, t)
 			s.FoundN++
@@ -239,6 +252,12 @@ func Summarize(evs []Event, now time.Time, days int) Summary {
 	}
 	if s.FoundN > 0 {
 		s.FoundPct = 100 * s.FoundPct / float64(s.FoundN)
+	}
+	if s.RSSIConnectedN > 0 {
+		s.RSSIConnected /= float64(s.RSSIConnectedN)
+	}
+	if s.RSSIFailedN > 0 {
+		s.RSSIFailed /= float64(s.RSSIFailedN)
 	}
 	if triesN > 0 {
 		s.FirstTryPct, s.FirstTryN = 100*float64(tries1)/float64(triesN), int(triesN)
