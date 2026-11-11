@@ -39,7 +39,7 @@ Keep the evidence trail as scans are imported and as updates are made.
   backed up separately; the method is not chosen yet (a private git repo with text snapshots was
   suggested). Throwaway test databases go in temp directories.
 - A shared Go module `triplog/core` holds the schema, migrations, HLC, validation, import/apply, staging and
-  rate math. `tui`, `scanin` and `review` use it through a `go.work` at `triplog/`.
+  rate math. `tui`, `scanin` and `daybook` use it through a `go.work` at `triplog/`.
 - scanin writes **staging tables only**; daybook publishes verified days to the real tables. Only the
   real tables sync between devices later.
 
@@ -121,7 +121,7 @@ Keep the evidence trail as scans are imported and as updates are made.
 
 ## Housekeeping
 
-- [ ] Table-driven tests for each rule; CI jobs for core, review and scanin.
+- [ ] Table-driven tests for each rule; CI jobs for core, daybook and scanin.
 - [ ] Update the api and mobile copies of the rate math when sync is built.
 - [ ] Decide whether daybook also edits live-logged days.
 

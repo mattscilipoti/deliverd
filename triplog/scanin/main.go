@@ -1,8 +1,14 @@
-// scanin: turns scanned handwritten trip logs into reviewed triplog data.
-// Usage: scanin ingest <file.pdf>...   extracts each page image into data/pages/
-//        scanin export [file]          writes the reviewed pages as a file for `triplog -import`
-//        scanin serve [addr]           ingests any new scans/*.pdf, then serves the review app
-//                                      on http://127.0.0.1:8099 (default)
+// scanin: reads scanned handwritten trip logs into data for the rest of triplog.
+//
+// Usage: scanin [-dir DIR] ingest <file.pdf>...   page images from the given scans, registered as evidence
+//        scanin [-dir DIR] serve [addr]           ingests any new scans, then the reading/review page
+//                                                 on http://127.0.0.1:8099 (default)
+//        scanin [-dir DIR] export [file]          reviewed pages as a file for `triplog -import`
+//        scanin [-dir DIR] verify                 re-checks the scans and the chain of evidence
+//        scanin [-dir DIR] where                  prints where everything is
+//        scanin [-dir DIR] migrate                copies the old ./scans and ./drafts into the data directory
+//
+// Everything lives in the data directory (-dir, else $TRIPLOG_DIR, else <user config dir>/triplog).
 
 package main
 
@@ -11,67 +17,189 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"triplog/core"
 )
 
-const (
-	scansDir  = "scans"      // the scanner PDFs
-	pagesDir  = "data/pages" // page images, regenerated from scans/
-	draftsDir = "drafts"     // transcriptions and review state
+// paths are where scanin keeps things, all inside the data directory.
+type paths struct {
+	dir    string // the data directory
+	db     string // triplog.db
+	scans  string // the original scanned PDFs: evidence, never changed
+	drafts string // the transcriptions and review state (until staging tables replace them)
+	pages  string // page images made from the scans: a cache, safe to delete
+	export string // the default export file
+}
+
+func resolvePaths(dir string) (paths, error) {
+	d, err := core.DataDir(dir)
+	if err != nil {
+		return paths{}, err
+	}
+	return paths{dir: d, db: core.DBPath(d), scans: core.ScansDir(d), drafts: filepath.Join(d, "scanin", "drafts"),
+		pages: filepath.Join(d, "cache", "pages"), export: filepath.Join(d, "export", "import.json")}, nil
+}
+
+var (
+	P        paths             // set by main
+	evidence *core.SQLiteStore // the database; nil where nothing needs it (tests)
 )
+
+func die(err error) {
+	fmt.Fprintln(os.Stderr, "error:", err)
+	os.Exit(1)
+}
 
 func main() {
-	if len(os.Args) >= 2 && os.Args[1] == "serve" {
-		addr := "127.0.0.1:8099"
-		if len(os.Args) > 2 {
-			addr = os.Args[2]
-		}
-		ingestAll(globScans())
-		fmt.Println("review app on http://" + addr)
-		if err := http.ListenAndServe(addr, (&Server{Scans: scansDir, Pages: pagesDir, Drafts: draftsDir}).Handler()); err != nil {
-			fmt.Fprintln(os.Stderr, "error:", err)
-			os.Exit(1)
-		}
-		return
+	args := os.Args[1:]
+	dir := ""
+	for len(args) >= 2 && args[0] == "-dir" {
+		dir, args = args[1], args[2:]
 	}
-	if len(os.Args) >= 2 && os.Args[1] == "export" {
-		path := "export/import.json"
-		if len(os.Args) > 2 {
-			path = os.Args[2]
-		}
-		if err := runExport(draftsDir, path); err != nil {
-			fmt.Fprintln(os.Stderr, "error:", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) < 3 || os.Args[1] != "ingest" {
-		fmt.Fprintln(os.Stderr, "usage: scanin ingest <file.pdf>... | scanin serve [addr] | scanin export [file]  (run in triplog/scanin)")
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where | migrate")
 		os.Exit(2)
 	}
-	failed := !ingestAll(os.Args[2:])
-	if failed {
-		os.Exit(1)
+	var err error
+	if P, err = resolvePaths(dir); err != nil {
+		die(err)
 	}
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "where":
+		printWhere(os.Stdout)
+		return
+	case "migrate":
+		if err := runMigrate(".", os.Stdout); err != nil {
+			die(err)
+		}
+		fmt.Println("next: scanin serve (or ingest), then scanin verify, then delete the old scans/ and drafts/ here")
+		return
+	case "export":
+		path := P.export
+		if len(rest) > 0 {
+			path = rest[0]
+		}
+		if err := runExport(P.drafts, path); err != nil {
+			die(err)
+		}
+		return
+	case "serve", "ingest", "verify":
+	default:
+		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where | migrate")
+		os.Exit(2)
+	}
+	if evidence, err = core.OpenSQLiteAs(P.db, "scanin"); err != nil {
+		die(fmt.Errorf("open %s: %w", P.db, err))
+	}
+	defer evidence.Close()
+	warnAboutOldLocations()
+
+	switch cmd {
+	case "verify":
+		if err := runVerify(evidence, P.dir, os.Stdout); err != nil {
+			die(err)
+		}
+	case "ingest":
+		if len(rest) == 0 {
+			fmt.Fprintln(os.Stderr, "usage: scanin ingest <file.pdf>...")
+			os.Exit(2)
+		}
+		if !ingestAll(rest) {
+			os.Exit(1)
+		}
+	case "serve":
+		addr := "127.0.0.1:8099"
+		if len(rest) > 0 {
+			addr = rest[0]
+		}
+		ingestAll(globScans())
+		fmt.Println("review app on http://" + addr + "  (data directory " + P.dir + ")")
+		if err := http.ListenAndServe(addr, (&Server{Scans: P.scans, Pages: P.pages, Drafts: P.drafts}).Handler()); err != nil {
+			die(err)
+		}
+	}
+}
+
+// warnAboutOldLocations says so when the old relative scans/ or drafts/ folders are sitting in the current
+// directory: before the data directory existed, scanin kept them there, and they are not read any more.
+func warnAboutOldLocations() {
+	for _, old := range []string{"scans", "drafts"} {
+		abs, err := filepath.Abs(old)
+		if err != nil {
+			continue
+		}
+		if _, err := os.Stat(old); err == nil && abs != P.scans && abs != P.drafts {
+			fmt.Fprintf(os.Stderr, "note: %s/ is in the current directory, but scanin now reads the data directory %s. "+
+				"Move it there (see README, \"Moving to the data directory\"), or pass -dir.\n", old, P.dir)
+		}
+	}
+}
+
+func printWhere(w *os.File) {
+	count := func(glob string) int { m, _ := filepath.Glob(glob); return len(m) }
+	exists := func(p string) string {
+		if _, err := os.Stat(p); err != nil {
+			return "(not there yet)"
+		}
+		return "(exists)"
+	}
+	fmt.Fprintf(w, "data directory  %s %s\n", P.dir, exists(P.dir))
+	fmt.Fprintf(w, "database        %s %s\n", P.db, exists(P.db))
+	fmt.Fprintf(w, "scans           %s %s, %d pdf files\n", P.scans, exists(P.scans), count(filepath.Join(P.scans, "*.pdf")))
+	fmt.Fprintf(w, "drafts          %s %s, %d pages\n", P.drafts, exists(P.drafts), count(filepath.Join(P.drafts, "*.json")))
+	fmt.Fprintf(w, "page images     %s %s (a cache)\n", P.pages, exists(P.pages))
 }
 
 func globScans() []string {
-	pdfs, _ := filepath.Glob(filepath.Join(scansDir, "*.pdf"))
+	pdfs, _ := filepath.Glob(filepath.Join(P.scans, "*.pdf"))
 	return pdfs
 }
 
-// ingestAll ingests each PDF into pagesDir, printing one line each. It reports whether all succeeded.
+// relToDataDir is a path as stored in the evidence registry: relative to the data directory when inside it.
+func relToDataDir(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	if rel, err := filepath.Rel(P.dir, abs); err == nil && !strings.HasPrefix(rel, "..") {
+		return rel
+	}
+	return abs
+}
+
+// ingestAll ingests each PDF into the page cache, then registers it as evidence (by SHA-256), printing one
+// line each. A scan whose name was ingested with different bytes is refused before anything is registered.
+// It reports whether all succeeded.
 func ingestAll(pdfs []string) bool {
 	ok := true
 	for _, p := range pdfs {
-		meta, added, err := Ingest(p, pagesDir)
-		switch {
-		case err != nil:
+		meta, added, err := Ingest(p, P.pages)
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			ok = false
-		case added:
+			continue
+		}
+		if added {
 			fmt.Printf("ingested %s (%dx%d)\n", meta.Name, meta.Width, meta.Height)
-		default:
+		} else {
 			fmt.Printf("skipped %s (already ingested)\n", meta.Name)
+		}
+		if evidence == nil {
+			continue
+		}
+		data, err := os.ReadFile(p)
+		if err == nil {
+			var doc core.Document
+			var isNew bool
+			if doc, isNew, err = evidence.RegisterDocument(filepath.Base(p), relToDataDir(p), data); err == nil && isNew {
+				fmt.Printf("registered %s as evidence (sha256 %s)\n", meta.Name, doc.SHA256[:12])
+			}
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error: registering", p+":", err)
+			ok = false
 		}
 	}
 	return ok

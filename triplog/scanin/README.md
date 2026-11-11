@@ -2,23 +2,58 @@
 
 Turns scanned handwritten trip logs into reviewed triplog data. Local only for now.
 
-    scanin serve    # the review app on http://127.0.0.1:8099
+    scanin [-dir DIR] serve            # ingests new scans, then the page on http://127.0.0.1:8099
+    scanin [-dir DIR] ingest <pdf>...  # register and read particular scans
+    scanin [-dir DIR] export [file]    # reviewed pages as a file for `triplog -import`
+    scanin [-dir DIR] verify           # re-check the scans and the chain of evidence
+    scanin [-dir DIR] where            # print where everything is
 
-Run from `triplog/scanin/`. Layout:
+Everything lives in the **data directory**, shared with the other triplog programs and outside the code
+repository: `-dir`, else `$TRIPLOG_DIR`, else `<user config dir>/triplog` (`~/.config/triplog` on Linux).
+It can be run from any directory.
 
-- `scans/`: the scanner PDFs. Put new ones here, one page per PDF, named `YYYYMMDD_log.pdf`.
-- `drafts/`: one JSON per page: transcription plus review state.
-- `data/pages/`: page images and hashes, regenerated from `scans/`. Disposable.
+    <data dir>/triplog.db        the database (the TUI, daybook and scanin share it)
+    <data dir>/scans/            the original scanned PDFs: evidence, never changed by any program
+    <data dir>/scanin/drafts/    one JSON per page: transcription plus review state (until staging tables)
+    <data dir>/cache/pages/      page images made from the scans: a cache, safe to delete
+    <data dir>/export/           the default export file
 
-All three are gitignored: the logs are personal. Nothing needs managing by hand except the PDFs: the
-app rescans `scans/` whenever the page is loaded and ingests anything new. A PDF already ingested
-(same SHA-256) is skipped, so it is safe to leave old scans in place. A different scan with the name of
-an ingested one is refused, so rename it. `scanin ingest <pdf>...` does just that step by hand.
+Put new scans in `scans/`, one page per PDF, named `YYYYMMDD_log.pdf`. `serve` ingests any new one each
+time the page loads. A PDF already ingested (same SHA-256) is skipped; a different scan with the name of an
+ingested one is refused, so rename it.
+
+## Chain of evidence
+
+Importing a scan **registers it by its SHA-256** in the database and appends it to an append-only,
+hash-chained evidence log (`triplog/core`, `evidence.go`). `scanin verify` re-hashes every registered scan
+and checks the chain: it reports a scan that **changed** or went **missing**, one in `scans/` that was
+**never registered**, and any entry of the log that was altered, removed or reordered, and exits non-zero if
+anything is wrong. What happens to the data after import (rows read, values changed, verified, published) is
+appended to the same chain as those steps are built. Back up `scans/` and `triplog.db` together.
+
+## Moving to the data directory
+
+Before the data directory existed, scanin kept `scans/`, `drafts/` and `data/pages/` inside
+`triplog/scanin/`. It no longer reads them there, and says so when it finds them. To move:
+
+1. Rebuild (`triplog/tui/build.sh`, `triplog/scanin/build.sh`). On the machine that runs the programs, from
+   `triplog/scanin/` (where the old folders are), check where the data directory is:
+   `../../dist/scanin-linux-amd64 where`.
+2. `../../dist/scanin-linux-amd64 migrate` **copies** `scans/*.pdf` to `<data dir>/scans/` and `drafts/*.json`
+   to `<data dir>/scanin/drafts/`. It never overwrites a file that differs (it reports a CONFLICT), never
+   touches the old copies, and can be run again. The drafts hold your review work.
+3. `../../dist/scanin-linux-amd64 serve` (then stop it) ingests the copied scans and registers each as
+   evidence. `../../dist/scanin-linux-amd64 verify` should then say "0 problems".
+4. Open `serve` and check the pages and your review state are all there.
+5. Only then delete the old copies in `triplog/scanin/` (`scans/`, `drafts/`, `data/`, `export/`), which
+   also silences the note.
+
+The scans registered here start the chain of evidence: nothing before the first registration is in it.
 
 ## Flow
 
 1. **Ingest**: PDF to PNG plus a JSON record with the PDF's SHA-256.
-2. **Draft**: a transcription (by Claude's vision, for now) in `drafts/<page>.json`: one row per
+2. **Draft**: a transcription (by Claude's vision, for now) in `<data dir>/scanin/drafts/<page>.json`: one row per
    entry with the raw text, parsed values, `flags`, and a `doubt` list per row. The first time a draft
    is opened, those become a **checklist** stored in the draft.
 3. **Review** (the app): the scan on the left with the selected row highlighted. On the right, a triage
