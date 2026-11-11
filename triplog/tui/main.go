@@ -20,6 +20,7 @@ import (
 func main() {
 	dir := flag.String("dir", "", "data directory holding triplog.db and scans/ (default: $TRIPLOG_DIR, else <user config dir>/triplog)")
 	dbPath := flag.String("db", "", "path to the database file, overriding the data directory's triplog.db")
+	dev := flag.Bool("dev", false, "use the development database (<data directory>-dev), leaving the real one alone")
 	where := flag.Bool("where", false, "print the data directory, database and scans locations, and exit")
 	obdx := flag.String("obdx", "", "obdx executable that reads the car's odometer (default: obdx on PATH or beside triplog; \"off\" disables)")
 	importPath := flag.String("import", "", "import a file of reviewed sessions (from scanin) and print what it would do; add -apply to write it")
@@ -33,11 +34,18 @@ func main() {
 	}
 	path := *dbPath
 	if path == "" {
-		path = core.DBPath(dataDir)
+		if *dev {
+			path = core.DBPath(core.DevDir(dataDir))
+		} else {
+			path = core.DBPath(dataDir)
+		}
 	}
 	if *where {
-		printWhere(os.Stdout, dataDir, path)
+		printWhere(os.Stdout, dataDir, path, *dev)
 		return
+	}
+	if *dev {
+		fmt.Fprintln(os.Stderr, "DEV database:", path)
 	}
 	store, err := OpenSQLite(path)
 	if err != nil {
@@ -65,7 +73,7 @@ func main() {
 }
 
 // printWhere says where the data lives and what is there, so it can be moved or backed up.
-func printWhere(w io.Writer, dataDir, dbPath string) {
+func printWhere(w io.Writer, dataDir, dbPath string, dev bool) {
 	exists := func(p string) string {
 		if _, err := os.Stat(p); err != nil {
 			return "(not there yet)"
@@ -74,6 +82,9 @@ func printWhere(w io.Writer, dataDir, dbPath string) {
 	}
 	scans := core.ScansDir(dataDir)
 	pdfs, _ := filepath.Glob(filepath.Join(scans, "*.pdf"))
+	if dev {
+		fmt.Fprintln(w, "mode            DEV: the database is separate from the real one; the scans are the real ones")
+	}
 	fmt.Fprintf(w, "data directory  %s %s\n", dataDir, exists(dataDir))
 	fmt.Fprintf(w, "database        %s %s\n", dbPath, exists(dbPath))
 	fmt.Fprintf(w, "scans           %s %s, %d pdf files\n", scans, exists(scans), len(pdfs))

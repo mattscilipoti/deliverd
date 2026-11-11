@@ -15,7 +15,7 @@ import (
 )
 
 // runVerify reports on the evidence log and the scans. It returns an error if anything is wrong.
-func runVerify(st *core.SQLiteStore, dataDir string, out io.Writer) error {
+func runVerify(st *core.SQLiteStore, dataDir, scansDir string, out io.Writer) error {
 	problems := 0
 	n, err := st.VerifyEvidence()
 	if err != nil {
@@ -47,7 +47,7 @@ func runVerify(st *core.SQLiteStore, dataDir string, out io.Writer) error {
 			fmt.Fprintf(out, "ok: %s\n", d.RelPath)
 		}
 	}
-	loose, _ := filepath.Glob(filepath.Join(dataDir, "scans", "*.pdf"))
+	loose, _ := filepath.Glob(filepath.Join(scansDir, "*.pdf"))
 	for _, f := range loose {
 		if !known[f] {
 			fmt.Fprintf(out, "NOT REGISTERED: %s (run scanin ingest or serve)\n", f)

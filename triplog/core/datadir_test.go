@@ -32,3 +32,12 @@ func TestPathsInsideTheDataDirectory(t *testing.T) {
 		t.Errorf("paths: %q %q", DBPath("/d"), ScansDir("/d"))
 	}
 }
+
+func TestTheDevDirectoryIsBesideTheRealOne(t *testing.T) {
+	if got := DevDir("/home/u/.config/triplog"); got != "/home/u/.config/triplog-dev" {
+		t.Errorf("DevDir = %q", got)
+	}
+	if DevDir("/d") == "/d" || ScansDir(DevDir("/d")) == ScansDir("/d") {
+		t.Error("the dev directory must be separate, and its scans folder is not the real one (a program passes the real scans on purpose)")
+	}
+}

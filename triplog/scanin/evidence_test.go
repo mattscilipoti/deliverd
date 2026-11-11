@@ -18,7 +18,7 @@ func withDataDir(t *testing.T) string {
 	dir := t.TempDir()
 	oldP, oldE := P, evidence
 	var err error
-	if P, err = resolvePaths(dir); err != nil {
+	if P, err = resolvePaths(dir, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(P.scans, 0o755); err != nil {
@@ -58,7 +58,7 @@ func TestIngestRegistersEachScanOnceAndVerifyPasses(t *testing.T) {
 		t.Errorf("registered path %q is not relative to the data directory", docs[0].RelPath)
 	}
 	var out bytes.Buffer
-	if err := runVerify(evidence, dir, &out); err != nil || !strings.Contains(out.String(), "chain intact") || !strings.Contains(out.String(), "ok: scans") {
+	if err := runVerify(evidence, dir, P.scans, &out); err != nil || !strings.Contains(out.String(), "chain intact") || !strings.Contains(out.String(), "ok: scans") {
 		t.Errorf("verify = %v\n%s", err, out.String())
 	}
 }
@@ -78,7 +78,7 @@ func TestVerifyReportsAChangedMissingOrUnregisteredScan(t *testing.T) {
 	}
 	putScan(t, "c.pdf", []byte{0x11, 0x22}) // and one was never ingested
 	var out bytes.Buffer
-	err := runVerify(evidence, dir, &out)
+	err := runVerify(evidence, dir, P.scans, &out)
 	if err == nil {
 		t.Fatal("verify passed with a changed, a missing and an unregistered scan")
 	}
@@ -139,5 +139,25 @@ func TestMigrateCopiesTheOldFoldersAndNeverOverwritesADifferentFile(t *testing.T
 	}
 	if got, _ := os.ReadFile(filepath.Join(P.drafts, "a.json")); string(got) != `{"x":2}` {
 		t.Errorf("the existing draft was overwritten: %q", got)
+	}
+}
+
+func TestDevKeepsItsOwnDatabaseAndDraftsButReadsTheRealScans(t *testing.T) {
+	real := t.TempDir()
+	p, err := resolvePaths(real, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.scans != core.ScansDir(real) {
+		t.Errorf("dev scans = %q, want the real scans folder %q", p.scans, core.ScansDir(real))
+	}
+	for name, got := range map[string]string{"db": p.db, "drafts": p.drafts, "pages": p.pages, "export": p.export} {
+		if !strings.HasPrefix(got, core.DevDir(real)) {
+			t.Errorf("dev %s = %q, want it inside %s", name, got, core.DevDir(real))
+		}
+	}
+	prod, _ := resolvePaths(real, false)
+	if prod.db == p.db || prod.drafts == p.drafts {
+		t.Error("dev and real must not share a database or drafts")
 	}
 }

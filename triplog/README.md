@@ -37,3 +37,19 @@ absorbs that.
 
 `EXPO_PUBLIC_*` values are bundled into the app, so the token is not secret from anyone who has the
 app. It is fine for personal use.
+
+## Building
+
+`triplog/build.sh` builds every program here (any directory with a `build.sh` and a `go.mod`) whose source
+changed since it was last built, and skips the rest. `-n` shows what it would build, `-f` rebuilds
+everything, and an architecture (`amd64` or `arm64`) can be given. A change to `core` rebuilds everything
+that uses it; a change to a test file rebuilds nothing. Binaries go to `dist/`.
+
+## Developing without touching real data
+
+`go run . -dev …` (scanin) and `triplog -dev` use a **development database**: the data directory's name with
+`-dev` added (`<data dir>-dev`), holding the database, drafts and caches. The **scans are the real ones**,
+read only, so there is still one source of scans and the dev database never holds a different copy. The
+dev directory is disposable: delete it to start over. To test against realistic data, copy the real
+`triplog.db` into it while no program has it open. `scanin migrate` refuses to run with `-dev`, since it
+writes into the real `scans/`. Tests use temporary directories.

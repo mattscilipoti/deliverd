@@ -25,6 +25,11 @@ func DataDir(explicit string) (string, error) {
 	return filepath.Abs(dir)
 }
 
+// DevDir is the development data directory beside a real one: the same path with "-dev". A program run
+// with -dev keeps its database, drafts and caches there, so development never touches real data, and
+// reads the real scans (they are only ever read), so there is still one source of scans.
+func DevDir(real string) string { return real + "-dev" }
+
 // DBPath is the database file inside a data directory.
 func DBPath(dir string) string { return filepath.Join(dir, "triplog.db") }
 

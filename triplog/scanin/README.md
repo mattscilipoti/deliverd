@@ -22,6 +22,12 @@ Put new scans in `scans/`, one page per PDF, named `YYYYMMDD_log.pdf`. `serve` i
 time the page loads. A PDF already ingested (same SHA-256) is skipped; a different scan with the name of an
 ingested one is refused, so rename it.
 
+## Development
+
+`go run . -dev serve` (or any command with `-dev`, before the subcommand) keeps the database, drafts and
+caches in `<data dir>-dev` and reads the real `scans/`, so developing never changes real data. Delete the
+dev directory to start over. See `../README.md`.
+
 ## Chain of evidence
 
 Importing a scan **registers it by its SHA-256** in the database and appends it to an append-only,

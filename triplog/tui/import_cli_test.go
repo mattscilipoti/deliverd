@@ -49,11 +49,19 @@ func TestWhereSaysWhatIsInTheDataDirectory(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	printWhere(&out, dir, dir+"/triplog.db")
+	printWhere(&out, dir, dir+"/triplog.db", false)
 	got := out.String()
 	for _, want := range []string{dir + " (exists)", dir + "/triplog.db (not there yet)", "2 pdf files"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("-where is missing %q:\n%s", want, got)
 		}
+	}
+}
+
+func TestWhereMarksADevDatabase(t *testing.T) {
+	var out bytes.Buffer
+	printWhere(&out, "/real", "/real-dev/triplog.db", true)
+	if !strings.Contains(out.String(), "DEV") || !strings.Contains(out.String(), "/real-dev/triplog.db") || !strings.Contains(out.String(), "/real/scans") {
+		t.Errorf("-where in dev mode:\n%s", out.String())
 	}
 }
