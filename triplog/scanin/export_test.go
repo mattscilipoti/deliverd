@@ -20,7 +20,7 @@ func writeDraft(t *testing.T, dir, name, body string) {
 const reviewedDraft = `{"status":"reviewed","date":"2026-10-29","session":{"started_at":"11:15","start_odometer":259291,"ended_at":"22:24","end_odometer":259530},
 "rows":[
  {"id":"r1","time":"11:15","odometer":259291,"flags":["session_start"]},
- {"id":"r2","time":"12:18","odometer":259303,"action":"pickup","carrier":"roadie","vendor":"Omaha","pay_cents":1762,"confidence":70,"gap_before":false},
+ {"id":"r2","time":"12:18","odometer":259303,"action":"pickup","carrier":"roadie","vendor":"Omaha","pay_cents":1762,"confidence":70,"gap_kind":"delay"},
  {"id":"r3","time":"12:44","odometer":259327,"action":"deliver","carrier":"roadie","expense_cents":300,"expense_kind":"toll","follow_up":"receipt","ended_at":"12:50","note":"toll"}]}`
 
 func TestExportOnlyIncludesReviewedPages(t *testing.T) {
@@ -37,7 +37,7 @@ func TestExportOnlyIncludesReviewedPages(t *testing.T) {
 	}
 	p, d := s.Entries[0], s.Entries[1]
 	if p.Action != "pickup" || p.PayCents != 1762 || *p.Carrier != "roadie" || *p.Vendor != "Omaha" || *p.ReadConfidence != 70 ||
-		*p.Source != "scan" || *p.SourceRef != "20261029_log#r2" || p.GapBefore == nil || *p.GapBefore {
+		*p.Source != "scan" || *p.SourceRef != "20261029_log#r2" || p.GapKind == nil || *p.GapKind != "delay" {
 		t.Errorf("pickup = %+v", p)
 	}
 	if *d.ExpenseKind != "toll" || d.ExpenseCents != 300 || *d.FollowUp != "receipt" || d.EndedAt == nil || d.EndedAt.Sub(d.OccurredAt) != 6*time.Minute {
@@ -115,5 +115,23 @@ func TestExportNamesThePageAndRowThatCannotBeExported(t *testing.T) {
 		if !strings.Contains(err.Error(), "20261029_log") || !strings.Contains(err.Error(), "r2") {
 			t.Errorf("%s: error %q should name the page and row", name, err)
 		}
+	}
+}
+
+func TestExportMapsAnOldGapBeforeAndRefusesAnUnknownKind(t *testing.T) {
+	dir := t.TempDir()
+	writeDraft(t, dir, "a", `{"status":"reviewed","date":"2026-10-29","session":{"started_at":"09:00"},"rows":[
+	  {"id":"r1","time":"09:30","action":"pickup","gap_before":true},{"id":"r2","time":"10:00","action":"deliver","gap_before":false}]}`)
+	f, _, err := BuildExport(dir, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *f.Sessions[0].Entries[0].GapKind != "off" || *f.Sessions[0].Entries[1].GapKind != "worked" {
+		t.Errorf("kinds = %v / %v", *f.Sessions[0].Entries[0].GapKind, *f.Sessions[0].Entries[1].GapKind)
+	}
+	writeDraft(t, dir, "a", `{"status":"reviewed","date":"2026-10-29","session":{"started_at":"09:00"},"rows":[
+	  {"id":"r1","time":"09:30","action":"pickup","gap_kind":"nap"}]}`)
+	if _, _, err := BuildExport(dir, time.UTC); err == nil || !strings.Contains(err.Error(), "nap") {
+		t.Errorf("err = %v, want one naming the unknown kind", err)
 	}
 }

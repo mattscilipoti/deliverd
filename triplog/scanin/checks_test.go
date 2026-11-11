@@ -76,3 +76,28 @@ func TestEnsureOriginalsKeepsTheFirstReadingOnly(t *testing.T) {
 		t.Errorf("the original changed with the edit: %v", r1["orig"])
 	}
 }
+
+func TestEnsureGapKindsConvertsTheOldTrueFalse(t *testing.T) {
+	var doc obj
+	src := `{"rows":[{"id":"r1","gap_before":true},{"id":"r2","gap_before":false},{"id":"r3","gap_before":true,"gap_kind":"delay"},{"id":"r4"}]}`
+	if err := json.Unmarshal([]byte(src), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !EnsureGapKinds(doc) {
+		t.Fatal("nothing converted")
+	}
+	rows := doc["rows"].([]any)
+	want := []string{"off", "worked", "delay", ""}
+	for i, w := range want {
+		m := rows[i].(obj)
+		if str(m, "gap_kind") != w {
+			t.Errorf("row %d gap_kind = %q, want %q", i+1, str(m, "gap_kind"), w)
+		}
+		if _, has := m["gap_before"]; has {
+			t.Errorf("row %d still has gap_before", i+1)
+		}
+	}
+	if EnsureGapKinds(doc) {
+		t.Error("converted twice")
+	}
+}

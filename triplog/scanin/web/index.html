@@ -89,6 +89,7 @@ input.inferred, select.inferred { outline:2px dashed var(--accent); outline-offs
 #totals b { font-variant-numeric:tabular-nums }
 .gap { background:var(--doubt); border:1px dashed var(--doubt-line); border-radius:6px; padding:3px 8px; margin-bottom:6px; font-size:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap }
 .gap.excl { background:transparent; border-style:solid; color:var(--dim) }
+.gap button.guess { outline:2px dashed var(--accent); outline-offset:1px }
 button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
 .row.sev1 { background:var(--s1); border-left:6px solid var(--s1b) }
 .row.sev2 { background:var(--s2); border-left:6px solid var(--s2b) }
@@ -275,6 +276,7 @@ function validate() {
     if (!r.action && !(r.flags || []).includes("session_start")) add(id, "no action");
     if (r.action && !ACTIONS.includes(r.action)) add(id, "unknown action");
     if (r.reason && r.action !== "cancel") add(id, "a reason is only for a cancel");
+    if (r.gap_kind && !GAP_KINDS.includes(r.gap_kind)) add(id, "unknown gap kind");
     if (tollOnPickup(r) && !r.follow_up) {
       const to = tollTarget(r);
       add(id, to ? "toll on a pickup: move it to its delivery (row " + (doc.rows.indexOf(to) + 1) + ") or set follow up" : "toll on a pickup with no single delivery: set follow up so it can be assigned later");
@@ -305,33 +307,69 @@ function validate() {
   }
   return { errs, warns, page };
 }
-// A gap is a stretch between consecutive entries that is not worked time, like a refuel: kept on record,
-// left out of time and miles. Candidates are intervals of GAP_MIN or more (measured from the earlier
-// entry's ended_at when it has one); the reviewer answers each. row.gap_before: true = not contiguous
-// (excluded), false = confirmed contiguous, unset = unanswered. A break with no ended_at runs to the
-// next entry, so it is never a candidate by itself.
+// A gap is a stretch between consecutive entries. The reviewer says what it was (row.gap_kind):
+//   worked      driving or working a job (counts)
+//   waiting     waiting for a job (counts)
+//   relocating  driving to the next job with none in hand (counts)
+//   delay       a job in hand but stuck: traffic, a closure, a locked gate (counts)
+//   off         not worked, like a refuel stop: left out of the time and miles
+// unset means undecided, and counts as worked until decided. Candidates are intervals of GAP_MIN or more
+// (measured from the earlier entry's ended_at when it has one); a break with no ended_at runs to the next
+// entry, so it is never a candidate by itself. For each candidate the app GUESSES a kind with a
+// confidence and says why; a guess is only a suggestion and changes nothing until it is clicked.
 const GAP_MIN = 90;
+const GAP_KINDS = ["worked", "waiting", "relocating", "delay", "off"];
+const GAP_BUTTON = { worked: "worked", waiting: "waiting", relocating: "relocating", delay: "delay", off: "off (not worked)" };
 const hm = (m) => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
+const confClass = (n) => (n == null ? "c-na" : n >= 85 ? "c-hi" : n >= 65 ? "c-md" : n >= 40 ? "c-lo" : "c-bad");
+function guessGap(g) {
+  const text = [g.prev.note, g.row.note].filter(Boolean).join(" ").toLowerCase();
+  const closure = /shut ?down|closed|closure|accident|traffic|stuck|detour|backed up|construction|road ?work/.test(text);
+  const mi = `${g.miles} mi`, long = g.mins >= 90 ? "a long " : "";
+  if (g.jobs > 0) { // a job is in hand: picked up and not yet delivered
+    if (closure) return { kind: "delay", conf: g.mins >= 90 ? 90 : 80, why: "a job in hand, and the notes mention a closure or traffic" };
+    if (g.miles >= 10) return { kind: "worked", conf: 60, why: `a job in hand and ${mi} driven: probably a long drive to the delivery` };
+    return { kind: "delay", conf: 50, why: `a job in hand but only ${mi} in ${hm(g.mins)}: stuck or waiting` };
+  }
+  if (g.mins >= 240 && g.miles < 2) return { kind: "off", conf: 45, why: `${long}stretch with no job and almost no driving: maybe not working` };
+  if (g.miles >= 8) return { kind: "relocating", conf: 65, why: `${mi} driven with no job in hand` };
+  if (g.miles < 3) return { kind: "waiting", conf: 70, why: "no job in hand and almost no driving" };
+  return { kind: "waiting", conf: 50, why: `no job in hand and some driving (${mi}): waiting or relocating` };
+}
 function gaps() {
   const out = [], s = doc.session || {};
-  let prev = null, lastOdo = s.start_odometer ?? null;
+  let prev = null, lastOdo = s.start_odometer ?? null, jobs = 0;
   for (const r of doc.rows) {
     const t = tmin(r.time);
     if (prev && t != null) {
       const from = tmin(prev.ended_at) ?? tmin(prev.time);
       const openBreak = prev.action === "break" && !prev.ended_at;
-      if (from != null && t > from && ((!openBreak && t - from >= GAP_MIN) || r.gap_before === true))
-        out.push({ row: r, prev, mins: t - from, miles: r.odometer != null && lastOdo != null ? Math.max(0, r.odometer - lastOdo) : 0 });
+      if (from != null && t > from && ((!openBreak && t - from >= GAP_MIN) || r.gap_kind)) {
+        const g = { row: r, prev, mins: t - from, miles: r.odometer != null && lastOdo != null ? Math.max(0, r.odometer - lastOdo) : 0, jobs };
+        g.guess = guessGap(g);
+        out.push(g);
+      }
     }
     if (t != null) prev = r;
     if (r.odometer != null) lastOdo = r.odometer;
+    if (r.action === "pickup") jobs++;
+    else if (r.action === "deliver" || r.action === "cancel") jobs = Math.max(0, jobs - 1);
   }
   return out;
 }
 function gapButtons(g) {
-  const set = (v) => () => { g.row.gap_before = v; changed(); };
-  return h("span", {}, h("button", { class: g.row.gap_before === false ? "on" : "", textContent: "contiguous (worked)", onclick: set(false) }), " ",
-    h("button", { class: g.row.gap_before === true ? "on" : "", textContent: "not contiguous (exclude)", onclick: set(true) }));
+  const set = (k) => () => { g.row.gap_kind = k; changed(); };
+  const span = h("span", { class: "gapbtns" });
+  for (const k of GAP_KINDS) {
+    const guessed = !g.row.gap_kind && g.guess.kind === k;
+    span.append(h("button", { class: (g.row.gap_kind === k ? "on" : "") + (guessed ? " guess" : ""), textContent: GAP_BUTTON[k], onclick: set(k),
+      title: guessed ? `my guess (${g.guess.conf}%): ${g.guess.why}` : "" }), " ");
+  }
+  return span;
+}
+// "delay 90%": the guess as a short label with its confidence badge.
+function guessLabel(g) {
+  return h("span", {}, "guess: " + g.guess.kind + " ", h("span", { class: "conf " + confClass(g.guess.conf), textContent: g.guess.conf }));
 }
 function totals() {
   let gross = 0, exp = 0, deliveries = 0, lo = null, hi = null;
@@ -340,11 +378,13 @@ function totals() {
   if (odos.length) { lo = Math.min(...odos); hi = Math.max(...odos); }
   for (const r of doc.rows) { gross += r.pay_cents || 0; exp += r.expense_cents || 0; if (r.action === "deliver") deliveries++; }
   const a = tmin(s.started_at), b = tmin(s.ended_at);
-  const ex = gaps().filter((g) => g.row.gap_before === true);
+  const all = gaps(), ex = all.filter((g) => g.row.gap_kind === "off");
   const exMin = ex.reduce((n, g) => n + g.mins, 0), exMiles = ex.reduce((n, g) => n + g.miles, 0);
+  const kindMin = {};
+  for (const g of all) if (g.row.gap_kind && g.row.gap_kind !== "off") kindMin[g.row.gap_kind] = (kindMin[g.row.gap_kind] || 0) + g.mins;
   const hours = a != null && b != null && b > a ? (b - a - exMin) / 60 : null;
   const miles = lo != null ? hi - lo - exMiles : null;
-  return { gross, exp, deliveries, miles, hours, net: gross - exp, exMin, exMiles };
+  return { gross, exp, deliveries, miles, hours, net: gross - exp, exMin, exMiles, kindMin };
 }
 
 // ---- rendering ----
@@ -363,6 +403,7 @@ function renderSession() {
     field("date", h("input", { value: doc.date || "", size: 10, oninput(e) { doc.date = e.target.value.trim(); changed(); } })),
     mk("started_at", "start time"), mk("start_odometer", "start odometer", true), mk("ended_at", "end time"), mk("end_odometer", "end odometer", true)));
   if (doc.header_note) b.append(h("div", { class: "where", textContent: "Page layout: " + doc.header_note }));
+  b.append(h("div", { class: "where", id: "gapsum", title: "worked time between jobs, as you classified the gaps" }));
   b.append(h("div", { id: "pagechecks" }));
 }
 // A time typed into an entry that had none is an estimate, so say so in the note. Like any note it can be
@@ -431,7 +472,7 @@ function placeMarks() {
 function refresh() {
   const { errs, warns, page } = validate();
   const open = doc.checks.filter((c) => !c.resolved);
-  const allGaps = gaps(), newGaps = allGaps.filter((g) => g.row.gap_before !== true && g.row.gap_before !== false);
+  const allGaps = gaps(), newGaps = allGaps.filter((g) => !g.row.gap_kind);
   // Decide list: numbered, informational. Clicking anywhere jumps to the entry; an item is crossed out
   // once its own checkbox is ticked (a gap, once answered). An entry can have several items. Ticking happens on the entry itself (or, for page-wide items, below).
   const rowIdx = (id) => doc.rows.findIndex((r) => r.id === id);
@@ -442,8 +483,8 @@ function refresh() {
     h("div", { class: "t" }, h("div", { textContent: text }), h("div", { class: "where", textContent: where })));
   const entries = [];
   for (const g of allGaps) {
-    const decision = g.row.gap_before === true ? "not contiguous, excluded" : g.row.gap_before === false ? "contiguous, worked" : "undecided";
-    entries.push([rowIdx(g.row.id) * 2, info(g.row.id, gnum.get(g.row.id), `Gap of ${hm(g.mins)}, ${g.miles} mi (${g.prev.ended_at || g.prev.time} → ${g.row.time}): ${decision}`, `row ${rowIdx(g.row.id) + 1} · ${rowSummary(g.row.id)}`, g.row.gap_before === true || g.row.gap_before === false)]);
+    const decision = g.row.gap_kind ? "it was: " + g.row.gap_kind : `undecided; guess ${g.guess.kind} ${g.guess.conf}% (${g.guess.why})`;
+    entries.push([rowIdx(g.row.id) * 2, info(g.row.id, gnum.get(g.row.id), `Gap of ${hm(g.mins)}, ${g.miles} mi (${g.prev.ended_at || g.prev.time} → ${g.row.time}): ${decision}`, `row ${rowIdx(g.row.id) + 1} · ${rowSummary(g.row.id)}`, !!g.row.gap_kind)]);
   }
   for (const c of doc.checks) if (num.has(c.id)) entries.push([rowIdx(c.row) * 2 + 1, info(c.row, num.get(c.id), c.text, `row ${rowIdx(c.row) + 1} · ${rowSummary(c.row)}`, c.resolved, c.auto)]);
   entries.sort((x, y) => x[0] - y[0]);
@@ -478,8 +519,13 @@ function refresh() {
       el.classList.toggle("inferred", inf); el.title = inf ? "filled in by inference: confirm it" : "";
     }
     const g = allGaps.find((x) => x.row === r), strip = $("gap-" + r.id);
-    strip.replaceChildren(); strip.className = g ? "gap" + (r.gap_before === true ? " excl" : "") : "";
-    if (g) strip.append(`⏱ ${gnum.get(r.id)} · ${hm(g.mins)}, ${g.miles} mi since ${g.prev.ended_at || g.prev.time}`, gapButtons(g));
+    strip.replaceChildren(); strip.className = g ? "gap" + (r.gap_kind === "off" ? " excl" : "") : "";
+    if (g) {
+      strip.append(`⏱ ${gnum.get(r.id)} · ${hm(g.mins)}, ${g.miles} mi since ${g.prev.ended_at || g.prev.time} · `);
+      if (!r.gap_kind) strip.append(guessLabel(g), " ");
+      strip.append(gapButtons(g));
+      if (!r.gap_kind) strip.append(h("div", { class: "where", textContent: "my reasoning: " + g.guess.why }));
+    }
     $("err-" + r.id).textContent = (errs[r.id] || []).join("; ");
     $("warn-" + r.id).textContent = (warns[r.id] || []).map((w) => "⚠ " + w).join("; ");
     card.classList.toggle("sel", r.id === selected);
@@ -532,7 +578,9 @@ function refresh() {
   stat("deliveries", t.deliveries); stat("gross $", money(t.gross)); stat("expenses $", money(t.exp)); stat("net $", money(t.net));
   const noCarrier = Object.keys(warns).length; if (noCarrier) stat("no carrier", noCarrier);
   const fu = doc.rows.filter((r) => r.follow_up).length; if (fu) stat("follow-ups", fu);
-  if (t.exMin) stat("gaps out", `${hm(t.exMin)}, ${t.exMiles} mi`);
+  if (t.exMin) stat("off", `${hm(t.exMin)}, ${t.exMiles} mi`);
+  const gs = $("gapsum");
+  if (gs) gs.textContent = ["waiting", "relocating", "delay"].filter((k) => t.kindMin[k]).map((k) => `${k} ${hm(t.kindMin[k])}`).join(" · ") || "";
   stat("miles", t.miles ?? "?"); stat("hours", t.hours != null ? t.hours.toFixed(2) : "?");
   stat("$/hr", t.hours ? (t.net / 100 / t.hours).toFixed(2) : "none"); stat("$/mi", t.miles ? (t.net / 100 / t.miles).toFixed(2) : "none");
   if (page.length) T.append(h("span", { class: "bad", textContent: page.join("; ") }));
@@ -574,7 +622,7 @@ $("addRow").onclick = () => {
 };
 $("nextOpen").onclick = () => {
   const { errs } = validate();
-  const open = doc.checks.filter((c) => !c.resolved), newGaps = gaps().filter((g) => g.row.gap_before !== true && g.row.gap_before !== false);
+  const open = doc.checks.filter((c) => !c.resolved), newGaps = gaps().filter((g) => !g.row.gap_kind);
   const ag = gaps();
   const decides = (x) => doc.checks.some((c) => c.row === x.id) || ag.some((g) => g.row === x);
   const r = doc.rows.find((x) => open.some((c) => c.row === x.id) || newGaps.some((g) => g.row === x) || (errs[x.id] || []).length || (decides(x) && !x.verified));

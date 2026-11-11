@@ -57,51 +57,25 @@ receipt later in triplog. `x` flags mark every X entry for a decision.
 
 ## Gaps
 
-Like a refuel, a stretch between two entries that is not worked time is kept on record but left out of
-the time and mile totals. The app proposes every interval of 90 minutes or more (`GAP_MIN` in
-`web/index.html`, measured from the earlier entry's `ended_at` when it has one) and you answer
-"contiguous" or "not contiguous". The answer is stored as `gap_before` on the later entry: `true`
-excluded, `false` confirmed worked, unset unanswered (blocks marking the page reviewed). A break with
-no `ended_at` runs to the next entry and is never a candidate. Excluded gaps also drop the odometer
-miles between the two entries. This will need a matching field in the shared contract.
+A stretch between two entries is a **gap**, and the reviewer says what it was (`gap_kind` on the later entry):
 
-## Tolls
+- `worked`: driving or working a job. Counts.
+- `waiting`: waiting for a job. Counts.
+- `relocating`: driving to the next job with none in hand. Counts.
+- `delay`: a job in hand but stuck (traffic, a road closure, a locked gate). Counts, and is totalled so it
+  can be reported.
+- `off`: not worked, like a refuel stop. Left out of the hours, and the odometer miles in it out of the miles.
 
-A toll belongs to the delivery that needed it, not to its pickup. Mark an expense as a toll with
-`expense_kind` = `toll`. For a toll on a pickup the app applies the rule: if the pickup has exactly one
-delivery (the next delivery, with no other pickup first) there is a "Move toll to its delivery" button.
-Stacked pickups work too when the delivery can be told by vendor (the first later delivery for the same
-vendor). Otherwise (several deliveries, no vendor match) the toll stays on the pickup and `follow_up` is set
-("Flag toll for follow-up"), because the log cannot say which delivery it was for. A toll on a pickup
-with neither is a validation error. `follow_up` is free text meaning "decide later": triplog's reports
-and review will list those entries so the toll can be assigned to a delivery and a receipt attached.
-scanin only records the toll and the flag; it does not do that processing.
-
-## Carrier
-
-A pickup must have a carrier (validation error, blocks verifying). A delivery should have one, because
-it links the delivery to its pickup, but for now that is only a warning (shown on the entry and counted
-in the totals). Revisit once imports and reports show whether to require it.
-
-## Fill-in items (auto)
-
-A "To check" item that only says a required field is empty (time, odometer, carrier, expense) is marked
-`auto`. The reviewer does not tick it: the app marks it done itself once the field holds a value (and
-undoes that if the value is cleared), and records `resolved_by: "auto"` on the item so there is an
-audit trail. It looks different in each place:
-
-- In **To check** it keeps its number and is tagged `auto`, crossed out once filled.
-- In the **entry**, while empty it is a red "fill in: …" line with no checkbox; once filled it stays as
-  a dim, crossed-out "filled in: …" line.
-
-Doubts about anything else (is that a 7? was that X a cancel?) are judgment items and need a tick.
-
-## Inferred carriers
-
-A delivery with no carrier gets its pickup's carrier when the link is clear: the pickup's only
-delivery, or a delivery for the same vendor as a pickup that has a carrier. The field gets a dashed
-outline, `inferred: ["carrier"]` is stored, and an ordinary check asks the reviewer to confirm. Editing
-the field removes the mark. Pickups are never inferred.
+Unset means undecided, and counts as worked until decided (and blocks marking the page reviewed). The app
+proposes every interval of 90 minutes or more (`GAP_MIN` in `web/index.html`, measured from the earlier
+entry's `ended_at` when it has one; a break with no `ended_at` runs to the next entry and is never a
+candidate). For each it **guesses** a kind with a confidence and the reasoning, shown on the entry (the
+guess's button has a dashed outline) and in the To check list. A guess changes nothing until you click a
+kind. The rules: with a job in hand (a pickup not yet delivered) it guesses `delay` (90%) when the notes
+mention a closure or traffic, else `worked` (60%) after a long drive or `delay` (50%) if the car barely
+moved; with no job in hand it guesses `relocating` (65%) after a real drive, `waiting` (70%) with almost
+none, and `off` (45%) for a very long, motionless stretch. An old `gap_before` true/false in a draft is
+converted to `off`/`worked` when it is opened or exported.
 
 ## Vendor and carrier memory
 

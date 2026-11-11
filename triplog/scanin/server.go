@@ -112,7 +112,8 @@ func (s *Server) getDraft(w http.ResponseWriter, r *http.Request) {
 	_, hadChecks := doc["checks"]
 	EnsureChecks(doc)
 	origs := EnsureOriginals(doc)
-	if !hadChecks || origs {
+	kinds := EnsureGapKinds(doc)
+	if !hadChecks || origs || kinds {
 		if _, err := os.Stat(s.draftPath(name)); err == nil {
 			if err := s.writeDraft(name, doc); err != nil {
 				fail(w, 500, err)

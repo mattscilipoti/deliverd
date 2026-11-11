@@ -163,3 +163,37 @@ func EnsureOriginals(doc obj) bool {
 	}
 	return changed
 }
+
+// legacyKind maps the old true/false gap_before to a gap_kind: true was "not worked", false "worked".
+func legacyKind(v any) (string, bool) {
+	switch b := v.(type) {
+	case bool:
+		if b {
+			return "off", true
+		}
+		return "worked", true
+	}
+	return "", false
+}
+
+// EnsureGapKinds converts any row's old gap_before to gap_kind. It reports whether it changed anything.
+func EnsureGapKinds(doc obj) bool {
+	changed := false
+	rows, _ := doc["rows"].([]any)
+	for _, r := range rows {
+		m, ok := r.(obj)
+		if !ok {
+			continue
+		}
+		old, has := m["gap_before"]
+		if !has {
+			continue
+		}
+		if k, ok := legacyKind(old); ok && str(m, "gap_kind") == "" {
+			m["gap_kind"] = k
+		}
+		delete(m, "gap_before")
+		changed = true
+	}
+	return changed
+}

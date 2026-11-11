@@ -21,6 +21,9 @@ const (
 	logZone      = "America/New_York" // where the logs were kept; daylight saving matters for the UTC conversion
 )
 
+// gapKinds are what the stretch before an entry can be; only "off" is left out of triplog's rates.
+var gapKinds = []string{"worked", "waiting", "relocating", "delay", "off"}
+
 // scaninNamespace is the fixed namespace for the version 5 ids; never change it, or every id changes.
 var scaninNamespace = [16]byte{0xb4, 0xa1, 0xb9, 0xc2, 0x6e, 0x6f, 0x5a, 0x3e, 0x9c, 0x3b, 0x5b, 0x9d, 0x0f, 0x6a, 0x7c, 0x11}
 
@@ -65,7 +68,7 @@ type exportEntry struct {
 	ExpenseKind    *string    `json:"expense_kind"`
 	Note           *string    `json:"note"`
 	FollowUp       *string    `json:"follow_up"`
-	GapBefore      *bool      `json:"gap_before"`
+	GapKind        *string    `json:"gap_kind"`
 	Source         *string    `json:"source"`
 	SourceRef      *string    `json:"source_ref"`
 	ReadConfidence *int       `json:"read_confidence"`
@@ -176,9 +179,14 @@ func exportPage(page string, doc obj, loc *time.Location) (exportSession, error)
 		if v, ok := m["expense_cents"].(float64); ok {
 			e.ExpenseCents = int(v)
 		}
-		if v, ok := m["gap_before"].(bool); ok {
-			e.GapBefore = &v
+		kind := str(m, "gap_kind")
+		if kind == "" {
+			kind, _ = legacyKind(m["gap_before"]) // a draft that was never reopened since the change
 		}
+		if kind != "" && !contains(gapKinds, kind) {
+			return s, fmt.Errorf("row %d (%s): gap kind %q is not one of %s", i+1, ref, kind, strings.Join(gapKinds, ", "))
+		}
+		e.GapKind = strp(kind)
 		if v, ok := m["confidence"].(float64); ok {
 			n := int(v)
 			e.ReadConfidence = &n
