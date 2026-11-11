@@ -1,7 +1,7 @@
 // Types: the Session and Entry records (the contract shared with triplog/api and mobile, where the
 // carrier is still called vendor), their action and carrier values, id generation and entry validation.
 
-package main
+package core
 
 import (
 	"crypto/rand"
@@ -22,20 +22,20 @@ const (
 )
 
 var (
-	actions  = []string{ActionPickup, ActionDeliver, ActionBreak, ActionGas, ActionHome, ActionCancel}
-	carriers = []string{"roadie", "doordash", "other"} // the delivery company
+	Actions  = []string{ActionPickup, ActionDeliver, ActionBreak, ActionGas, ActionHome, ActionCancel}
+	Carriers = []string{"roadie", "doordash", "other"} // the delivery company
 	// reasons a delivery is canceled. "other" means say why in the note.
-	reasons = []string{"customer", "no-show", "unavailable", "closed", "address", "other"}
+	Reasons = []string{"customer", "no-show", "unavailable", "closed", "address", "other"}
 	// gapKinds say what the stretch before an entry was. Only gapOff is left out of the rates.
-	gapKinds = []string{"worked", "waiting", "relocating", "delay", gapOff}
+	GapKinds = []string{"worked", "waiting", "relocating", "delay", GapOff}
 	// expenseKinds say what an entry's expense was for.
-	expenseKinds = []string{"gas", "toll"}
+	ExpenseKinds = []string{"gas", "toll"}
 	// sources say where an entry came from; an entry logged live has none.
-	sources = []string{"scan"}
+	Sources = []string{"scan"}
 )
 
-// gapOff is the gap kind for time that was not worked.
-const gapOff = "off"
+// GapOff is the gap kind for time that was not worked.
+const GapOff = "off"
 
 // Session is one stretch of work, from StartedAt to EndedAt (nil while open).
 type Session struct {
@@ -96,8 +96,8 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// validateEntry mirrors validateEntry in triplog/api/types.go.
-func validateEntry(e Entry) error {
+// ValidateEntry mirrors validateEntry in triplog/api/types.go.
+func ValidateEntry(e Entry) error {
 	switch {
 	case !uuidRe.MatchString(e.ID):
 		return errors.New("id must be a uuid")
@@ -105,19 +105,19 @@ func validateEntry(e Entry) error {
 		return errors.New("session_id must be a uuid")
 	case e.OccurredAt.IsZero():
 		return errors.New("occurred_at is required")
-	case !contains(actions, e.Action):
+	case !contains(Actions, e.Action):
 		return errors.New("action must be one of pickup, deliver, break, gas, home, cancel")
-	case e.Carrier != nil && !contains(carriers, *e.Carrier):
+	case e.Carrier != nil && !contains(Carriers, *e.Carrier):
 		return errors.New("carrier must be one of roadie, doordash, other")
 	case e.Reason != nil && e.Action != ActionCancel:
 		return errors.New("reason is only for a cancel")
-	case e.Reason != nil && !contains(reasons, *e.Reason):
+	case e.Reason != nil && !contains(Reasons, *e.Reason):
 		return errors.New("reason must be one of customer, no-show, unavailable, closed, address, other")
-	case e.GapKind != nil && !contains(gapKinds, *e.GapKind):
+	case e.GapKind != nil && !contains(GapKinds, *e.GapKind):
 		return errors.New("gap_kind must be one of worked, waiting, relocating, delay, off")
-	case e.ExpenseKind != nil && !contains(expenseKinds, *e.ExpenseKind):
+	case e.ExpenseKind != nil && !contains(ExpenseKinds, *e.ExpenseKind):
 		return errors.New("expense_kind must be one of gas, toll")
-	case e.Source != nil && !contains(sources, *e.Source):
+	case e.Source != nil && !contains(Sources, *e.Source):
 		return errors.New("source must be scan")
 	case e.ReadConfidence != nil && (*e.ReadConfidence < 0 || *e.ReadConfidence > 100):
 		return errors.New("read_confidence must be 0 to 100")

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"triplog/core"
 )
 
 // session drives a model with a fake clock.
@@ -590,7 +592,7 @@ func TestEditCanTurnADeliveryIntoACancel(t *testing.T) {
 
 func TestSessionViewSaysWhatWasLeftOutAsGaps(t *testing.T) {
 	ss := newSession(t)
-	off := gapOff
+	off := core.GapOff
 	ss.m.session = &Session{ID: NewID(), StartedAt: t0, StartOdometer: f(1000)}
 	ss.cur = at(240)
 	ss.m.entries = []Entry{

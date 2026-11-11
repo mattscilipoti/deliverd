@@ -1,7 +1,7 @@
 // HLC: hybrid logical clock timestamps stamped on every written row, so a later sync can pick the
 // last writer without trusting the two devices' wall clocks to agree.
 
-package main
+package core
 
 import (
 	"fmt"

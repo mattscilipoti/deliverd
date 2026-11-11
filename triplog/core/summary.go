@@ -2,7 +2,7 @@
 // triplog/api/summary.go; its test cases are the shared spec (extended here for ended_at and gap_before,
 // which the api and mobile copies do not have yet).
 
-package main
+package core
 
 import "time"
 
@@ -26,7 +26,7 @@ type Summary struct {
 	NetPerMile   *float64
 }
 
-// summarize rolls up a session. now stands in for the end of an open session.
+// Summarize rolls up a session. now stands in for the end of an open session.
 // entries must be ordered by OccurredAt. A break runs from a break entry to
 // the next entry (or the end of the session if it is the last one).
 // Hourly rates use total session time, so breaks count against $/hour;
@@ -40,7 +40,7 @@ type Summary struct {
 // also totalled so they can be reported. A gap after a break starts where the break ends, and one after
 // a break with no end adds nothing, since the break already ran to it.
 // Entries with neither field behave as they always did.
-func summarize(s Session, entries []Entry, now time.Time) Summary {
+func Summarize(s Session, entries []Entry, now time.Time) Summary {
 	end := now
 	if s.EndedAt != nil {
 		end = *s.EndedAt
@@ -105,7 +105,7 @@ func summarize(s Session, entries []Entry, now time.Time) Summary {
 			}
 			secs := int64(max(to.Sub(from), 0).Seconds())
 			switch *e.GapKind {
-			case gapOff:
+			case GapOff:
 				out.GapSec += secs
 				if e.Odometer != nil && lastOdo != nil && *e.Odometer > *lastOdo {
 					out.GapMiles += *e.Odometer - *lastOdo

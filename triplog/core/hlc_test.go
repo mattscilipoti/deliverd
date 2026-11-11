@@ -1,6 +1,6 @@
 // Tests for the hybrid logical clock.
 
-package main
+package core
 
 import (
 	"testing"

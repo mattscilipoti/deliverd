@@ -1,7 +1,7 @@
 // SQLite: the Store backed by a local SQLite file (modernc.org/sqlite, pure Go). Every row carries
 // a client uuid, an HLC and a deleted flag; times are stored as fixed-width UTC text.
 
-package main
+package core
 
 import (
 	"database/sql"
@@ -207,7 +207,7 @@ func (s *SQLiteStore) OpenSessions() ([]Session, error) {
 }
 
 func (s *SQLiteStore) PutEntry(e Entry) error {
-	if err := validateEntry(e); err != nil {
+	if err := ValidateEntry(e); err != nil {
 		return err
 	}
 	return s.write(func(tx *sql.Tx, hlc string) error {

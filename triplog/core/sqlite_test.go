@@ -1,7 +1,7 @@
 // Tests for the SQLite store: round trips, idempotent puts, tombstones, prefill lookups, and an HLC
 // that stays monotonic across a reopen.
 
-package main
+package core
 
 import (
 	"database/sql"
@@ -187,7 +187,7 @@ func TestStoreCancelWithReason(t *testing.T) {
 func TestStoreKeepsTheOptionalEntryFields(t *testing.T) {
 	s, _ := testStore(t)
 	sid := NewID()
-	end, off, conf := at(40), gapOff, 35
+	end, off, conf := at(40), GapOff, 35
 	e := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionDeliver, ExpenseCents: 300,
 		EndedAt: &end, GapKind: &off, ExpenseKind: sp("toll"), FollowUp: sp("assign the toll to a delivery"),
 		Source: sp("scan"), SourceRef: sp("20261029_log#r3"), ReadConfidence: &conf}
@@ -203,7 +203,7 @@ func TestStoreKeepsTheOptionalEntryFields(t *testing.T) {
 		t.Fatalf("entries = %+v, %v", got, err)
 	}
 	g := got[0]
-	if g.EndedAt == nil || !g.EndedAt.Equal(end) || g.GapKind == nil || *g.GapKind != gapOff || *g.ExpenseKind != "toll" ||
+	if g.EndedAt == nil || !g.EndedAt.Equal(end) || g.GapKind == nil || *g.GapKind != GapOff || *g.ExpenseKind != "toll" ||
 		*g.FollowUp != "assign the toll to a delivery" || *g.Source != "scan" || *g.SourceRef != "20261029_log#r3" || *g.ReadConfidence != 35 {
 		t.Errorf("optional fields lost: %+v", g)
 	}
@@ -271,13 +271,13 @@ func TestValidateRejectsBadOptionalFields(t *testing.T) {
 	} {
 		e := base
 		mut(&e)
-		if validateEntry(e) == nil {
+		if ValidateEntry(e) == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	ok := base
 	ok.ExpenseKind, ok.Source = sp("toll"), sp("scan")
-	if err := validateEntry(ok); err != nil {
+	if err := ValidateEntry(ok); err != nil {
 		t.Errorf("valid optional fields rejected: %v", err)
 	}
 }

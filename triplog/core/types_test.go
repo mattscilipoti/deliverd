@@ -1,6 +1,6 @@
-// Tests for NewID and validateEntry, which follows the cases in triplog/api.
+// Tests for NewID and ValidateEntry, which follows the cases in triplog/api.
 
-package main
+package core
 
 import (
 	"testing"
@@ -51,7 +51,7 @@ func TestValidateEntry(t *testing.T) {
 	for _, tt := range tests {
 		e := good()
 		tt.mutate(&e)
-		if err := validateEntry(e); (err == nil) != tt.ok {
+		if err := ValidateEntry(e); (err == nil) != tt.ok {
 			t.Errorf("%s: err = %v", tt.name, err)
 		}
 	}

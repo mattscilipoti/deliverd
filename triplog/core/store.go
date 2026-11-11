@@ -1,7 +1,7 @@
 // Store: the interface the TUI uses for local data. Writes are upserts by id and deletes are
 // tombstones, so a later sync can merge rows without a migration.
 
-package main
+package core
 
 // Store holds sessions and entries. Implementations stamp each write with an HLC and never
 // hard-delete.

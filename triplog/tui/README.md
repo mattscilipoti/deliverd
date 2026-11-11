@@ -65,7 +65,7 @@ comes back on the next apply. Unknown fields in the file are refused.
 
 ## Rate math
 
-`summary.go` ports `triplog/api/summary.go`, and `summary_test.go` is the same table of cases. There
+`triplog/core/summary.go` ports `triplog/api/summary.go`, and its `summary_test.go` is the same table of cases. There
 are three copies (api, tui, `mobile/src/summary.ts`); the Go test cases are the shared spec.
 Hourly rates use total session time, so breaks count against $/hour. Miles are max minus min
 odometer over the entries plus the session's start and end. A rate with a zero denominator shows `-`.
@@ -88,7 +88,7 @@ Breaks still count against $/hour. Active time is the session less breaks and ga
 
 ## Sync-ready storage
 
-Every row has a client-generated UUID `id`, an HLC timestamp (`hlc.go`) and a `deleted` tombstone
+Every row has a client-generated UUID `id`, an HLC timestamp (`triplog/core/hlc.go`) and a `deleted` tombstone
 flag; nothing is hard-deleted, and writes are upserts by id. Planned sync (not built): union by id,
 last-writer-wins by HLC on editable fields, swappable transport (LAN HTTP or QR/file first, WebRTC
 later), shared with `picr-web`. "One open session" cannot be enforced across offline devices, so
@@ -96,9 +96,10 @@ the TUI shows the newest open session and warns when more are open.
 
 ## Layout
 
-`types.go` records and validation · `summary.go` rate math · `hlc.go` clock · `store.go` the Store
-interface · `sqlite.go` its SQLite implementation · `form.go`, `format.go` input parsing and display ·
-`tui.go` the Bubble Tea model · `main.go` flags and startup.
+The records, validation, rate math, HLC clock, Store interface, SQLite store and import live in the shared
+module `triplog/core` (see its README); `core.go` here aliases them so the TUI reads as before.
+`form.go`, `format.go` input parsing and display · `tui.go` the Bubble Tea model · `import_cli.go` the
+`-import` command · `main.go` flags and startup.
 
 ## Reading the odometer from the car
 

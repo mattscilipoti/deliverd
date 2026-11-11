@@ -1,0 +1,41 @@
+// The TUI's view of triplog/core: the records, the store, the rate math and validation live there and are
+// shared with the other triplog programs. These aliases keep the TUI's own code reading as before.
+
+package main
+
+import (
+	"time"
+
+	"triplog/core"
+)
+
+type (
+	Session     = core.Session
+	Entry       = core.Entry
+	Store       = core.Store
+	SQLiteStore = core.SQLiteStore
+	Summary     = core.Summary
+)
+
+// Entry actions.
+const (
+	ActionPickup  = core.ActionPickup
+	ActionDeliver = core.ActionDeliver
+	ActionBreak   = core.ActionBreak
+	ActionGas     = core.ActionGas
+	ActionHome    = core.ActionHome
+	ActionCancel  = core.ActionCancel
+)
+
+var (
+	actions  = core.Actions
+	carriers = core.Carriers
+	reasons  = core.Reasons
+)
+
+func NewID() string                                { return core.NewID() }
+func validateEntry(e Entry) error                  { return core.ValidateEntry(e) }
+func OpenSQLite(path string) (*SQLiteStore, error) { return core.OpenSQLite(path) }
+func summarize(s Session, entries []Entry, now time.Time) Summary {
+	return core.Summarize(s, entries, now)
+}

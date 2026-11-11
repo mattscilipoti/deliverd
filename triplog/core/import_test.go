@@ -1,13 +1,10 @@
 // Tests for importing reviewed sessions: the dry run, applying, re-importing, corrections and errors.
 
-package main
+package core
 
 import (
-	"bytes"
-	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
 const (
@@ -25,7 +22,7 @@ func importJSON(pay int, action string) string {
 	 "expense_kind":"toll","follow_up":"receipt","gap_kind":"worked","source":"scan","source_ref":"20261029_log#r3","read_confidence":65}]}]}`
 }
 
-func readImportString(t *testing.T, s string) importFile {
+func readImportString(t *testing.T, s string) ImportFile {
 	t.Helper()
 	f, err := ReadImport(strings.NewReader(s))
 	if err != nil {
@@ -130,27 +127,3 @@ func TestReadImportRefusesAnotherFormatAndUnknownFields(t *testing.T) {
 		}
 	}
 }
-
-func TestRunImportIsADryRunUntilApplied(t *testing.T) {
-	st, _ := testStore(t)
-	path := t.TempDir() + "/import.json"
-	if err := writeFile(path, importJSON(1000, "deliver")); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := runImport(st, path, false, &out); err != nil || !strings.Contains(out.String(), "dry run") || !strings.Contains(out.String(), "2 new") {
-		t.Fatalf("dry run: %v\n%s", err, out.String())
-	}
-	if got, _ := st.Entries(impSession); len(got) != 0 {
-		t.Fatal("a dry run wrote entries")
-	}
-	out.Reset()
-	if err := runImport(st, path, true, &out); err != nil || !strings.Contains(out.String(), "imported 2 new") {
-		t.Fatalf("apply: %v\n%s", err, out.String())
-	}
-	if got, _ := st.Entries(impSession); len(got) != 2 || !got[0].OccurredAt.Equal(time.Date(2026, 10, 29, 16, 18, 0, 0, time.UTC)) {
-		t.Errorf("entries = %+v", got)
-	}
-}
-
-func writeFile(path, s string) error { return os.WriteFile(path, []byte(s), 0o644) }

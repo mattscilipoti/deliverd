@@ -3,37 +3,36 @@
 // importing the same file again changes nothing, and an entry whose row was corrected and exported again
 // is updated in place.
 
-package main
+package core
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 )
 
-// importFormat names the file layout; a file with another name is refused.
-const importFormat = "triplog-import/1"
+// ImportFormat names the file layout; a file with another name is refused.
+const ImportFormat = "triplog-import/1"
 
-type importFile struct {
+type ImportFile struct {
 	Format   string          `json:"format"`
-	Sessions []importSession `json:"sessions"`
+	Sessions []ImportSession `json:"sessions"`
 }
 
-type importSession struct {
+type ImportSession struct {
 	ID            string        `json:"id"`
 	StartedAt     time.Time     `json:"started_at"`
 	EndedAt       *time.Time    `json:"ended_at"`
 	StartOdometer *float64      `json:"start_odometer"`
 	EndOdometer   *float64      `json:"end_odometer"`
 	SourceRef     string        `json:"source_ref"` // the scanned page, for the report
-	Entries       []importEntry `json:"entries"`
+	Entries       []ImportEntry `json:"entries"`
 }
 
-type importEntry struct {
+type ImportEntry struct {
 	ID             string     `json:"id"`
 	OccurredAt     time.Time  `json:"occurred_at"`
 	EndedAt        *time.Time `json:"ended_at"`
@@ -54,20 +53,20 @@ type importEntry struct {
 }
 
 // ReadImport decodes an import file, refusing unknown fields (a sign the two sides have drifted apart).
-func ReadImport(r io.Reader) (importFile, error) {
-	var f importFile
+func ReadImport(r io.Reader) (ImportFile, error) {
+	var f ImportFile
 	dec := json.NewDecoder(r)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&f); err != nil {
 		return f, fmt.Errorf("read import file: %w", err)
 	}
-	if f.Format != importFormat {
-		return f, fmt.Errorf("import file format is %q, want %q", f.Format, importFormat)
+	if f.Format != ImportFormat {
+		return f, fmt.Errorf("import file format is %q, want %q", f.Format, ImportFormat)
 	}
 	return f, nil
 }
 
-func (e importEntry) entry(sessionID string) Entry {
+func (e ImportEntry) entry(sessionID string) Entry {
 	return Entry{ID: e.ID, SessionID: sessionID, OccurredAt: e.OccurredAt, Odometer: e.Odometer, Action: e.Action,
 		Carrier: e.Carrier, Vendor: e.Vendor, PayCents: e.PayCents, ExpenseCents: e.ExpenseCents, Reason: e.Reason, Note: e.Note,
 		EndedAt: e.EndedAt, GapKind: e.GapKind, ExpenseKind: e.ExpenseKind, FollowUp: e.FollowUp,
@@ -102,7 +101,7 @@ func (p ImportPlan) Count(kind string) int {
 }
 
 // PlanImport compares a file with the store without writing anything.
-func PlanImport(st Store, f importFile) (ImportPlan, error) {
+func PlanImport(st Store, f ImportFile) (ImportPlan, error) {
 	var p ImportPlan
 	seen := map[string]bool{}
 	for _, s := range f.Sessions {
@@ -130,7 +129,7 @@ func PlanImport(st Store, f importFile) (ImportPlan, error) {
 				continue
 			}
 			seen[e.ID] = true
-			if err := validateEntry(e); err != nil {
+			if err := ValidateEntry(e); err != nil {
 				p.Errors = append(p.Errors, fmt.Sprintf("%s: %v", label, err))
 				continue
 			}
@@ -155,7 +154,7 @@ func PlanImport(st Store, f importFile) (ImportPlan, error) {
 
 // ApplyImport writes the new and changed entries and every session. It refuses a plan with errors, so a
 // file is imported whole or not at all.
-func ApplyImport(st Store, f importFile, p ImportPlan) error {
+func ApplyImport(st Store, f ImportFile, p ImportPlan) error {
 	if len(p.Errors) > 0 {
 		return errors.New("the file has errors; nothing was imported")
 	}
@@ -253,30 +252,3 @@ func (p ImportPlan) Report() string {
 }
 
 func cents(n int) string { return fmt.Sprintf("$%d.%02d", n/100, n%100) }
-
-// runImport is the -import command: it reads the file, prints the plan, and writes only with apply.
-func runImport(st Store, path string, apply bool, out io.Writer) error {
-	fh, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer fh.Close()
-	f, err := ReadImport(fh)
-	if err != nil {
-		return err
-	}
-	p, err := PlanImport(st, f)
-	if err != nil {
-		return err
-	}
-	fmt.Fprint(out, p.Report())
-	if !apply {
-		fmt.Fprintln(out, "dry run: nothing written (add -apply to import)")
-		return nil
-	}
-	if err := ApplyImport(st, f, p); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "imported %d new and %d changed entries\n", p.Count("new"), p.Count("changed"))
-	return nil
-}
