@@ -60,8 +60,8 @@ func TestWhereSaysWhatIsInTheDataDirectory(t *testing.T) {
 
 func TestWhereMarksADevDatabase(t *testing.T) {
 	var out bytes.Buffer
-	printWhere(&out, "/real", "/real-dev/triplog.db", true)
-	if !strings.Contains(out.String(), "DEV") || !strings.Contains(out.String(), "/real-dev/triplog.db") || !strings.Contains(out.String(), "/real/scans") {
+	printWhere(&out, "/dev/data", "/dev/data/triplog.db", true)
+	if !strings.Contains(out.String(), "DEV") || !strings.Contains(out.String(), "/dev/data/triplog.db") || !strings.Contains(out.String(), "/dev/data/scans") {
 		t.Errorf("-where in dev mode:\n%s", out.String())
 	}
 }

@@ -21,33 +21,31 @@ func main() {
 	dir := flag.String("dir", "", "data directory holding triplog.db and scans/ (default: $TRIPLOG_DIR, else <user config dir>/triplog)")
 	dbPath := flag.String("db", "", "path to the database file, overriding the data directory's triplog.db")
 	yes := flag.Bool("yes", false, "create the data directory and database without asking when they do not exist yet")
-	dev := flag.Bool("dev", false, "use the development database (<data directory>-dev), leaving the real one alone")
+	devFlag := flag.Bool("dev", false, "use development data (the default when run with go run; see -prod)")
+	prod := flag.Bool("prod", false, "use real data even when run with go run")
 	where := flag.Bool("where", false, "print the data directory, database and scans locations, and exit")
 	obdx := flag.String("obdx", "", "obdx executable that reads the car's odometer (default: obdx on PATH or beside triplog; \"off\" disables)")
 	importPath := flag.String("import", "", "import a file of reviewed sessions (from scanin) and print what it would do; add -apply to write it")
 	apply := flag.Bool("apply", false, "with -import: write the import (without it, only a dry run is shown)")
 	flag.Parse()
 
-	dataDir, err := core.DataDir(*dir)
+	dev := core.DevMode(*devFlag, *prod)
+	dataDir, err := core.DataDir(*dir, dev)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	path := *dbPath
 	if path == "" {
-		if *dev {
-			path = core.DBPath(core.DevDir(dataDir))
-		} else {
-			path = core.DBPath(dataDir)
-		}
+		path = core.DBPath(dataDir)
 	}
 	if *where {
-		printWhere(os.Stdout, dataDir, path, *dev)
+		printWhere(os.Stdout, dataDir, path, dev)
 		return
 	}
 	program := "triplog"
-	if *dev {
-		program = "triplog (DEV database)"
+	if dev {
+		program = "triplog (DEV data)"
 	}
 	// First run: say what is about to be created and wait for a yes.
 	if missing := core.MissingItems([]core.SetupItem{
@@ -68,8 +66,8 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	if *dev {
-		fmt.Fprintln(os.Stderr, "DEV database:", path)
+	if dev {
+		fmt.Fprintln(os.Stderr, "DEV database:", path, "(use -prod for real data)")
 	}
 	store, err := OpenSQLite(path)
 	if err != nil {
@@ -107,7 +105,7 @@ func printWhere(w io.Writer, dataDir, dbPath string, dev bool) {
 	scans := core.ScansDir(dataDir)
 	pdfs, _ := filepath.Glob(filepath.Join(scans, "*.pdf"))
 	if dev {
-		fmt.Fprintln(w, "mode            DEV: the database is separate from the real one; the scans are the real ones")
+		fmt.Fprintln(w, "mode            DEV: development data, separate from your real records (-prod for real data)")
 	}
 	fmt.Fprintf(w, "data directory  %s %s\n", dataDir, exists(dataDir))
 	fmt.Fprintf(w, "database        %s %s\n", dbPath, exists(dbPath))

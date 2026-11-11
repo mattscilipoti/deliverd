@@ -7,9 +7,11 @@ Turns scanned handwritten trip logs into reviewed triplog data. Local only for n
     scanin [-dir DIR] export [file]    # reviewed pages as a file for `triplog -import`
     scanin [-dir DIR] verify           # re-check the scans and the chain of evidence
     scanin [-dir DIR] where            # print where everything is
+    scanin [-dir DIR] seed             # development only: fake scans and drafts to try things on
 
 Everything lives in the **data directory**, shared with the other triplog programs and outside the code
-repository: `-dir`, else `$TRIPLOG_DIR`, else `<user config dir>/triplog` (`~/.config/triplog` on Linux).
+repository: `-dir`, else `$TRIPLOG_DIR`, else `<user config dir>/triplog` (`~/.config/triplog` on Linux). A
+`go run` build uses development data instead (see Development).
 It can be run from any directory.
 
     <data dir>/triplog.db        the database (the TUI, daybook and scanin share it)
@@ -24,9 +26,10 @@ ingested one is refused, so rename it.
 
 ## Development
 
-`go run . -dev serve` (or any command with `-dev`, before the subcommand) keeps the database, drafts and
-caches in `<data dir>-dev` and reads the real `scans/`, so developing never changes real data. Delete the
-dev directory to start over. See `../README.md`.
+`go run . serve` uses **development data** (`triplog/devdata/`, gitignored, with its own database and
+scans) and prints "DEV"; a built `scanin` from `triplog/build.sh` uses your real data directory. `-prod`
+and `-dev` (before the subcommand) switch. `go run . seed` makes fake scanned pages and drafts to try things
+on; it refuses to run on real data. See `../README.md`.
 
 ## Chain of evidence
 
@@ -41,9 +44,8 @@ appended to the same chain as those steps are built. Back up `scans/` and `tripl
 
 When the data directory, the database or the `scans/` folder does not exist yet, scanin says exactly what it
 is about to create and asks `Create them? [y/N]`. Nothing is created until you answer yes. With no terminal
-to ask on it refuses and says so, and `-yes` (before the subcommand) answers for you, for scripts. In `-dev`
-mode it never creates the real `scans/` folder: it reads it, and says if it is not there. `triplog` does
-the same for its database (`triplog -yes`).
+to ask on it refuses and says so, and `-yes` (before the subcommand) answers for you, for scripts. `triplog`
+does the same for its database (`triplog -yes`).
 
 ## Flow
 

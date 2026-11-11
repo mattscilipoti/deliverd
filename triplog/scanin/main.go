@@ -1,11 +1,12 @@
 // scanin: reads scanned handwritten trip logs into data for the rest of triplog.
 //
-// Usage: scanin [-dir DIR] [-dev] ingest <file.pdf>...   page images from the given scans, registered as evidence
+// Usage: scanin [-dir DIR] [-dev|-prod] [-yes] ingest <file.pdf>...   page images from the given scans, registered as evidence
 //        scanin [-dir DIR] serve [addr]           ingests any new scans, then the reading/review page
 //                                                 on http://127.0.0.1:8099 (default)
 //        scanin [-dir DIR] export [file]          reviewed pages as a file for `triplog -import`
 //        scanin [-dir DIR] verify                 re-checks the scans and the chain of evidence
 //        scanin [-dir DIR] where                  prints where everything is
+//        scanin [-dir DIR] seed                   (dev only) fake scans and their drafts, to try things on
 //
 // Everything lives in the data directory (-dir, else $TRIPLOG_DIR, else <user config dir>/triplog).
 
@@ -23,7 +24,7 @@ import (
 
 // paths are where scanin keeps things, all inside the data directory.
 type paths struct {
-	dev    bool   // development: the database, drafts and caches are in <dir>-dev; the scans are the real ones
+	dev    bool   // development data: separate from your real records, with fake scans
 	dir    string // the data directory
 	db     string // triplog.db
 	scans  string // the original scanned PDFs: evidence, never changed
@@ -33,15 +34,11 @@ type paths struct {
 }
 
 func resolvePaths(dir string, dev bool) (paths, error) {
-	real, err := core.DataDir(dir)
+	d, err := core.DataDir(dir, dev)
 	if err != nil {
 		return paths{}, err
 	}
-	d := real
-	if dev {
-		d = core.DevDir(real) // everything but the scans: scans are only ever read, so dev reads the real ones
-	}
-	return paths{dev: dev, dir: d, db: core.DBPath(d), scans: core.ScansDir(real), drafts: filepath.Join(d, "scanin", "drafts"),
+	return paths{dev: dev, dir: d, db: core.DBPath(d), scans: core.ScansDir(d), drafts: filepath.Join(d, "scanin", "drafts"),
 		pages: filepath.Join(d, "cache", "pages"), export: filepath.Join(d, "export", "import.json")}, nil
 }
 
@@ -57,12 +54,14 @@ func die(err error) {
 
 func main() {
 	args := os.Args[1:]
-	dir, dev, yes := "", false, false
+	dir, devFlag, prod, yes := "", false, false, false
 	for len(args) >= 1 {
 		if len(args) >= 2 && args[0] == "-dir" {
 			dir, args = args[1], args[2:]
 		} else if args[0] == "-dev" {
-			dev, args = true, args[1:]
+			devFlag, args = true, args[1:]
+		} else if args[0] == "-prod" {
+			prod, args = true, args[1:]
 		} else if args[0] == "-yes" {
 			yes, args = true, args[1:]
 		} else {
@@ -70,11 +69,11 @@ func main() {
 		}
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where")
+		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where | seed")
 		os.Exit(2)
 	}
 	var err error
-	if P, err = resolvePaths(dir, dev); err != nil {
+	if P, err = resolvePaths(dir, core.DevMode(devFlag, prod)); err != nil {
 		die(err)
 	}
 	cmd, rest := args[0], args[1:]
@@ -91,9 +90,9 @@ func main() {
 			die(err)
 		}
 		return
-	case "serve", "ingest", "verify":
+	case "serve", "ingest", "verify", "seed":
 	default:
-		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where")
+		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where | seed")
 		os.Exit(2)
 	}
 	if err := firstRun(yes); err != nil {
@@ -104,10 +103,14 @@ func main() {
 	}
 	defer evidence.Close()
 	if P.dev {
-		fmt.Fprintf(os.Stderr, "DEV: database and drafts in %s; scans read from %s\n", P.dir, P.scans)
+		fmt.Fprintf(os.Stderr, "DEV data in %s (-prod for real data; scanin seed makes fake scans and drafts)\n", P.dir)
 	}
 
 	switch cmd {
+	case "seed":
+		if err := runSeed(P, os.Stdout); err != nil {
+			die(err)
+		}
 	case "verify":
 		if err := runVerify(evidence, P.dir, P.scans, os.Stdout); err != nil {
 			die(err)
@@ -133,16 +136,14 @@ func main() {
 	}
 }
 
-// firstRun says what is about to be created when the data directory, the database or (outside dev) the scans
-// folder does not exist yet, and waits for a yes. Dev never creates the real scans folder: it reads it.
+// firstRun says what is about to be created when the data directory, the database or the scans folder does
+// not exist yet, and waits for a yes.
 func firstRun(yes bool) error {
 	items := []core.SetupItem{
 		{Path: P.dir, Kind: "directory", Why: "holds the database, drafts and caches"},
 		{Path: P.db, Kind: "database", Why: "the trip log and the evidence log"},
 	}
-	if !P.dev {
-		items = append(items, core.SetupItem{Path: P.scans, Kind: "directory", Why: "the original scanned pages: put new scans here"})
-	}
+	items = append(items, core.SetupItem{Path: P.scans, Kind: "directory", Why: "the original scanned pages: put new scans here"})
 	program := "scanin"
 	if P.dev {
 		program = "scanin (DEV)"
@@ -158,11 +159,6 @@ func firstRun(yes bool) error {
 	if err := core.CreateItems(missing); err != nil {
 		return err
 	}
-	if P.dev {
-		if _, err := os.Stat(P.scans); err != nil {
-			fmt.Fprintf(os.Stderr, "note: there is no scans folder at %s yet, so there is nothing to ingest\n", P.scans)
-		}
-	}
 	return nil
 }
 
@@ -175,7 +171,7 @@ func printWhere(w *os.File) {
 		return "(exists)"
 	}
 	if P.dev {
-		fmt.Fprintln(w, "mode            DEV: the database, drafts and caches are separate; the scans are the real ones")
+		fmt.Fprintln(w, "mode            DEV: development data, separate from your real records (-prod for real data)")
 	}
 	fmt.Fprintf(w, "data directory  %s %s\n", P.dir, exists(P.dir))
 	fmt.Fprintf(w, "database        %s %s\n", P.db, exists(P.db))

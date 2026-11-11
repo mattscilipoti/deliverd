@@ -45,7 +45,7 @@ called `vendor` in `api/` and `mobile/`, and they have no store field, `cancel` 
 
 The database is `triplog.db` in the **data directory**, which also holds the scanned pages in `scans/`. The
 directory is chosen by `-dir`, else the `TRIPLOG_DIR` environment variable, else `<user config dir>/triplog`;
-`-db` overrides just the database file, and `-dev` uses the development database `<data dir>-dev` instead. `triplog -where` prints what it resolved and what is there. The
+`-db` overrides just the database file. Built with `triplog/build.sh` it uses your real data; run with `go run .` it uses development data (`triplog/devdata/`), and `-dev` / `-prod` switch. `triplog -where` prints what it resolved and what is there. The
 data directory is outside the code repository and is backed up separately.
 
 ## Optional entry fields

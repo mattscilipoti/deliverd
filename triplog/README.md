@@ -47,12 +47,20 @@ that uses it; a change to a test file rebuilds nothing. Binaries go to `dist/`.
 
 ## Developing without touching real data
 
-`go run . -dev …` (scanin) and `triplog -dev` use a **development database**: the data directory's name with
-`-dev` added (`<data dir>-dev`), holding the database, drafts and caches. The **scans are the real ones**,
-read only, so there is still one source of scans and the dev database never holds a different copy. The
-dev directory is disposable: delete it to start over. To test against realistic data, copy the real
-`triplog.db` into it while no program has it open. Dev never creates the real `scans/` folder. Tests use
-temporary directories.
+Programs built by `triplog/build.sh` use **real data**. Everything else (`go run .`, `go test`, a plain
+`go build`) defaults to **development data**: `triplog/devdata/` in the source tree, which is gitignored and
+holds its own database, scans, drafts and caches, so developing never touches your real records. Both modes
+print which one they are in, and `where` says too. To choose explicitly: `-dev` forces development data (also
+on a built program, where it uses `<config dir>/triplog-dev`) and `-prod` forces real data from a `go run`.
+`-dir DIR` (or `TRIPLOG_DIR`) names a data directory outright and wins over both.
+
+To play with fake data, from `triplog/scanin/`: `go run . seed` makes two fake scanned pages and their drafts
+in `devdata/` (synthetic handwriting-like pages with a smudged time, a struck-out time, a missing odometer, a
+missing time, an X, a toll note and a long gap; no real handwriting), then `go run . serve`. `seed` refuses to
+run on real data and never overwrites a draft you have worked on. The dev directory is disposable: delete it to
+start over. The TUI's `go run .` uses the same dev database; log fake entries by hand, or import scanin's
+export (`go run . export`, then `go run . -import ../scanin/devdata/export/import.json` from `triplog/tui`).
+Tests use temporary directories.
 
 The first time a program needs a data directory or database that does not exist, it lists what it will create
 and asks for a yes before creating anything (`-yes` answers for you, for scripts).

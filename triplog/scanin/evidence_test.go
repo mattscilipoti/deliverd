@@ -104,22 +104,22 @@ func TestADifferentScanUnderAnIngestedNameIsRefusedAndNotRegistered(t *testing.T
 	}
 }
 
-func TestDevKeepsItsOwnDatabaseAndDraftsButReadsTheRealScans(t *testing.T) {
-	real := t.TempDir()
-	p, err := resolvePaths(real, true)
+func TestDevDataIsSeparateFromRealData(t *testing.T) {
+	t.Setenv("TRIPLOG_DIR", "")
+	dev, err := resolvePaths("", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.scans != core.ScansDir(real) {
-		t.Errorf("dev scans = %q, want the real scans folder %q", p.scans, core.ScansDir(real))
+	real, _ := resolvePaths("", false)
+	if !dev.dev || real.dev {
+		t.Error("the dev flag is carried")
 	}
-	for name, got := range map[string]string{"db": p.db, "drafts": p.drafts, "pages": p.pages, "export": p.export} {
-		if !strings.HasPrefix(got, core.DevDir(real)) {
-			t.Errorf("dev %s = %q, want it inside %s", name, got, core.DevDir(real))
+	for name, pair := range map[string][2]string{"db": {dev.db, real.db}, "scans": {dev.scans, real.scans}, "drafts": {dev.drafts, real.drafts}, "pages": {dev.pages, real.pages}} {
+		if pair[0] == pair[1] {
+			t.Errorf("dev and real share the %s: %s", name, pair[0])
 		}
 	}
-	prod, _ := resolvePaths(real, false)
-	if prod.db == p.db || prod.drafts == p.drafts {
-		t.Error("dev and real must not share a database or drafts")
+	if !strings.HasSuffix(filepath.Dir(dev.db), "devdata") || dev.scans != core.ScansDir(dev.dir) {
+		t.Errorf("dev paths = %+v; want everything, scans included, in triplog/devdata", dev)
 	}
 }
