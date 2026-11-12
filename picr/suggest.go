@@ -185,6 +185,12 @@ func (m *model) acceptSuggestion() bool {
 		return false
 	}
 	in := &m.inputs[m.focus]
+	if m.focus == fOrigin && strings.TrimSpace(in.Value()) == "" && m.originSuggest != "" {
+		in.SetValue(m.originSuggest) // the vendor's last origin, shown gray in the empty field: Tab takes it
+		in.CursorEnd()
+		m.originSuggest = ""
+		return true
+	}
 	s := in.CurrentSuggestion()
 	if s == "" || s == in.Value() {
 		return false

@@ -76,12 +76,20 @@ type Route struct {
 	MaxDimIn       float64       `json:"maxDimIn,omitempty"`       // the longest side of the largest one, inches
 	TravelMiles    float64       `json:"travelMiles,omitempty"`    // getting there (and back, if you count it) on top of Miles
 	TravelDuration time.Duration `json:"travelDuration,omitempty"` // the same, as a duration, on top of Duration
+	// Notes is anything you want to remember about the gig, in your own words.
+	Notes string `json:"notes,omitempty"`
 	// TravelFrom is set when the two travel numbers were looked up (road miles from
 	// this place to Origin) rather than typed; they are then redone if the place changes.
 	TravelFrom string `json:"travelFrom,omitempty"`
 	// TravelTo says what a looked-up travel was measured to: TravelToCity (the origin city's centre) or
 	// TravelToVendor (the vendor's shop in that city, whose street address is TravelAddress). VendorPick
 	// is which match for the vendor is used: 0 the first, 1 the next after V said the first was wrong.
+	// HomeMiles and HomeDuration are the drive home from the destination, looked up like the travel to the
+	// origin; HomeFrom is the destination they were measured from, so changing the destination looks again.
+	HomeMiles    float64       `json:"homeMiles,omitempty"`
+	HomeDuration time.Duration `json:"homeDuration,omitempty"`
+	HomeFrom     string        `json:"homeFrom,omitempty"`
+
 	TravelTo      string `json:"travelTo,omitempty"`
 	TravelAddress string `json:"travelAddress,omitempty"`
 	VendorPick    int    `json:"vendorPick,omitempty"`

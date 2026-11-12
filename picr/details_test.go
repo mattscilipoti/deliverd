@@ -921,7 +921,7 @@ func TestANewFormStartsWithTheLastRoutesOriginAndVendorAndTypingReplacesThem(t *
 }
 
 func TestCarrierAndVendorAreFirstInTheFormButANewFormStartsOnPay(t *testing.T) {
-	if fCarrier != 0 || fVendor != 1 || fBidOffered != 2 || fBidAccepted != 3 || fBidDenied != 4 || fPay != 5 {
+	if fCarrier != 0 || fBidOffered != 1 || fBidAccepted != 2 || fBidDenied != 3 || fVendor != 4 || fPay != 5 {
 		t.Errorf("Carrier %d, Vendor %d, flags %d %d %d, Pay %d", fCarrier, fVendor, fBidOffered, fBidAccepted, fBidDenied, fPay)
 	}
 	if fieldLabels[fCarrier] != "Carrier" || !strings.Contains(fieldHints[fCarrier], "Roadie") ||
@@ -936,7 +936,7 @@ func TestCarrierAndVendorAreFirstInTheFormButANewFormStartsOnPay(t *testing.T) {
 	if m.inputs[fPay].Value() != "40" || m.inputs[fVendor].Value() != "" || m.inputs[fCarrier].Value() != "" {
 		t.Errorf("typing goes to Pay: %q", m.inputs[fPay].Value())
 	}
-	for _, want := range []int{fBidDenied, fBidAccepted, fBidOffered, fVendor, fCarrier} { // the flags sit between Vendor and Pay
+	for _, want := range []int{fVendor, fBidDenied, fBidAccepted, fBidOffered, fCarrier} { // the flags sit between Carrier and Vendor
 		m = press(m, tea.KeyShiftTab)
 		if m.focus != want {
 			t.Errorf("up from Pay: at %d, want %d", m.focus, want)

@@ -91,8 +91,18 @@ func (m *model) beginSaveAs() {
 	m.err = nil
 	m.nameInput.SetValue(m.setName)
 	m.nameInput.CursorEnd()
+	m.nameInput.Placeholder, m.nameInput.ShowSuggestions = "", false
+	if m.setName == "" { // a first save: today's date is suggested in gray, and Tab takes it
+		day := m.now().Format(SetNameDayLayout)
+		m.nameInput.Placeholder = day
+		m.nameInput.SetSuggestions([]string{day})
+		m.nameInput.ShowSuggestions = true
+	}
 	m.nameInput.Focus()
 }
+
+// SetNameDayLayout is how today's date is written as the suggested name of a first save: 20261112.
+const SetNameDayLayout = "20060102"
 
 func (m model) updateSave(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key.String() {
@@ -118,6 +128,11 @@ func (m model) updateSave(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		save(&m)
+		return m, nil
+	}
+	if key.String() == "tab" && m.setName == "" && strings.TrimSpace(m.nameInput.Value()) == "" && m.nameInput.Placeholder != "" {
+		m.nameInput.SetValue(m.nameInput.Placeholder) // the empty field's gray suggestion
+		m.nameInput.CursorEnd()
 		return m, nil
 	}
 	var cmd tea.Cmd

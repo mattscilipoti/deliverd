@@ -37,10 +37,11 @@ var (
 // Form field positions. Carrier is first and Vendor next, but a new form starts on Pay.
 const (
 	fCarrier = iota
-	fVendor
-	fBidOffered  // a flag, drawn after the Vendor value; Space toggles it
+	// The bid flags follow Carrier in the Tab order and are drawn after its value. Space toggles one; b, B and z set them from the table.
+	fBidOffered
 	fBidAccepted // and the bid was accepted
 	fBidDenied   // or denied, never both
+	fVendor
 	fPay
 	fMiles
 	fDuration
@@ -58,6 +59,7 @@ const (
 	fMaxDim
 	fTravelMiles
 	fTravelDuration
+	fNotes // free text, drawn on a line of its own under the columns
 	numFields
 )
 
@@ -111,16 +113,16 @@ func (m *model) setPrompts() {
 }
 
 var fieldLabels = [numFields]string{
-	"Carrier", "Vendor", "Offered", "Accepted", "Denied", "Pay $", "Miles", "Duration", "Deliveries", "Fit", "Confirmed", "Posted", "Closed", "Multi-pickup", "Origin", "Destination",
-	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel dur",
+	"Carrier", "Offered", "Accepted", "Denied", "Vendor", "Pay $", "Miles", "Duration", "Deliveries", "Fit", "Confirmed", "Posted", "Closed", "Multi-pickup", "Origin", "Destination",
+	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel dur", "Notes",
 }
 
 var fieldHints = [numFields]string{
-	"Roadie, DoorDash (optional)", "Walmart, CVS, Omaha Steaks (optional)", "", "", "",
+	"Roadie, DoorDash (optional)", "", "", "", "Walmart, CVS, Omaha Steaks (optional)",
 	"", "", "1h:30m, 5 39 or 90m", "", "easy, tight, no or ? (unknown)", "when the fit was checked (optional)", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "y or n (optional)",
 	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
-	"longest side, inches (optional)", "getting there (optional)", "1h:30m, 5 39 or 90m (optional)",
+	"longest side, inches (optional)", "getting there (optional)", "1h:30m, 5 39 or 90m (optional)", "anything to remember about this gig (optional)",
 }
 
 type mode int
@@ -144,28 +146,31 @@ type model struct {
 	// The origin and vendor of the last route added, which a new form starts with: several in a row
 	// are often from one vendor. prefilled marks a field still holding that, which typing replaces.
 	lastOrigin, lastVendor string
-	entered                Route       // the route the form just added or updated, for saying what an autosave saved
-	enteredAt              int         // its number in the set (from 1)
-	flash                  int         // frames of the autosave indicator's flash left
-	flashAsk               bool        // a flash was just started: the clock for it is not yet
-	alertsInPanel          bool        // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
-	added                  addedAlerts // the alerts about the route just added, after the Alerts count
-	hiddenAdded            bool        // the route just added is hidden by the filter, so there is nothing to point at
-	pointer                bool        // the table points at the route just added while the form waits for the next
-	activity               []Entry     // the messages, oldest first, kept between runs
-	activitySeen           int         // how many of them were showing when the Activity tab was last in view
-	tabFlash               int         // frames of the unread mark's blink left
-	panelTab               panelTab    // the tab the panel shows
-	cmpA, cmpB             cmpPick     // the two routes marked for comparison (c)
-	panelTop               int         // the first line of its body shown
-	confirmContext         string      // the status line when a question was asked, shown above it
-	autosaveOff            bool        // A turned autosave off: saving is up to you
-	lastCarrier            string      // the carrier of the last route added, or else of the latest saved
-	history                History     // the carriers, vendors and places used before, for suggesting
-	savedCarriers          []string    // the carriers in the saved sets, for suggesting
-	savedVendors           []string    // the vendors in the saved sets, for suggesting
-	savedPlaces            []string    // and the origins and destinations
-	clipboard              []Route     // routes copied or cut, for pasting here or into another set
+	entered                Route           // the route the form just added or updated, for saying what an autosave saved
+	enteredAt              int             // its number in the set (from 1)
+	flash                  int             // frames of the autosave indicator's flash left
+	flashAsk               bool            // a flash was just started: the clock for it is not yet
+	alertsInPanel          bool            // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
+	added                  addedAlerts     // the alerts about the route just added, after the Alerts count
+	saidNoHome             bool            // the "set your home" note has been shown
+	askedHome              map[string]bool // drive-home lookups sent (in flight, done or failed), by destination
+	originSuggest          string          // the vendor's last origin, shown gray in an empty Origin field until Tab takes it
+	hiddenAdded            bool            // the route just added is hidden by the filter, so there is nothing to point at
+	pointer                bool            // the table points at the route just added while the form waits for the next
+	activity               []Entry         // the messages, oldest first, kept between runs
+	activitySeen           int             // how many of them were showing when the Activity tab was last in view
+	tabFlash               int             // frames of the unread mark's blink left
+	panelTab               panelTab        // the tab the panel shows
+	cmpA, cmpB             cmpPick         // the two routes marked for comparison (c)
+	panelTop               int             // the first line of its body shown
+	confirmContext         string          // the status line when a question was asked, shown above it
+	autosaveOff            bool            // A turned autosave off: saving is up to you
+	lastCarrier            string          // the carrier of the last route added, or else of the latest saved
+	history                History         // the carriers, vendors and places used before, for suggesting
+	savedCarriers          []string        // the carriers in the saved sets, for suggesting
+	savedVendors           []string        // the vendors in the saved sets, for suggesting
+	savedPlaces            []string        // and the origins and destinations
+	clipboard              []Route         // routes copied or cut, for pasting here or into another set
 	prefilled              [numFields]bool
 	routes                 []Route
 	sort                   SortKey
@@ -267,6 +272,7 @@ func newModel(store Store) model {
 		t.Width = 40
 		m.inputs[i] = t
 	}
+	m.inputs[fNotes].CharLimit, m.inputs[fNotes].Width = 300, 70
 	m.setPrompts()
 	for _, f := range []int{fCarrier, fVendor, fOrigin, fDestination, fFit} {
 		m.inputs[f].ShowSuggestions = true
@@ -346,6 +352,7 @@ func (m *model) clearForm() {
 		m.inputs[i].Reset()
 	}
 	m.editing = -1
+	m.originSuggest = ""
 	m.prefilled = [numFields]bool{}
 	m.inputs[fFit].SetValue(DefaultFit)
 	m.prefilled[fFit] = DefaultFit != "" // typing replaces it
@@ -412,6 +419,7 @@ func (m model) parseForm() (Route, error) {
 		return r, err
 	}
 	r.Carrier, r.Vendor = v(fCarrier), v(fVendor)
+	r.Notes = v(fNotes)
 	if r.FitConfirmedAt, err = bidTime(v(fFitConfirmed), bidBase(r.PostedAt, m.now())); err != nil {
 		return r, fmt.Errorf("confirmed time: %w", err)
 	}
@@ -471,6 +479,7 @@ func (m model) parseForm() (Route, error) {
 
 func (m *model) loadForm(r Route) {
 	set := func(i int, s string) { m.inputs[i].SetValue(s) }
+	m.originSuggest = ""
 	m.prefilled = [numFields]bool{}
 	trim := func(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 	set(fPay, trim(r.Pay))
@@ -486,6 +495,7 @@ func (m *model) loadForm(r Route) {
 	set(fDestination, r.Destination)
 	set(fCarrier, r.Carrier)
 	set(fVendor, r.Vendor)
+	set(fNotes, r.Notes)
 	set(fBidOffered, flagText(r.BidOfferedAt, r.PostedAt)) // the time it was set, blank for a flag that is not
 	set(fBidAccepted, flagText(r.BidAcceptedAt, r.PostedAt))
 	set(fBidDenied, flagText(r.BidDeniedAt, r.PostedAt))
@@ -542,6 +552,9 @@ func (m *model) submit() {
 			r.ClosedAt = old.ClosedAt // unchanged: keep the seconds (23:59:59)
 		}
 		r.Entry = old.Entry
+		if r.Destination == old.Destination { // still the destination the drive home was measured from
+			r.HomeMiles, r.HomeDuration, r.HomeFrom = old.HomeMiles, old.HomeDuration, old.HomeFrom
+		}
 		m.routes[m.editing] = r
 		m.entered, m.enteredAt = r, m.editing+1
 		m.history.Record(r, &old, m.now())
@@ -645,12 +658,19 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.finishTravel()
 		return m, more
 	}
+	if hm, ok := msg.(homeLegMsg); ok {
+		retry := m.applyHomeLeg(hm)
+		return m, tea.Batch(retry, m.estimateHomeLegs())
+	}
+	if _, ok := msg.(homeRetryMsg); ok {
+		return m, m.estimateHomeLegs()
+	}
 	if _, ok := msg.(flashMsg); ok {
 		return m, m.stepFlash()
 	}
 	next, cmd := m.update(msg)
 	if nm, ok := next.(model); ok {
-		more := nm.estimateTravel()
+		more := tea.Batch(nm.estimateTravel(), nm.estimateHomeLegs())
 		nm.askTravelSave()
 		return nm, tea.Batch(cmd, more, nm.lookupHome(), nm.flashCmd())
 	}
@@ -854,7 +874,7 @@ var formColumns = []int{9, 9}
 
 const formCellWidth = 52
 
-// vendorCellWidth is the room for the Vendor line before its flags (at most flagsCellWidth cells and a space follow it).
+// vendorCellWidth is the room for the Carrier line before its flags (at most flagsCellWidth cells and a space follow it).
 const flagsCellWidth = 21 // ⚑⚑ accept Nov 3 15:45
 const vendorCellWidth = formCellWidth - flagsCellWidth - 2
 
@@ -862,17 +882,8 @@ const vendorCellWidth = formCellWidth - flagsCellWidth - 2
 // what the travel was measured to, then the street address of the vendor's shop, or "city centre".
 // The city and state are left off; the route already names them.
 func (m model) travelInfo() string {
-	var r Route
-	switch {
-	case m.mode == modeCommand:
-		order := Ranked(m.routes, m.sort, m.filter, m.settings)
-		if m.sel < 0 || m.sel >= len(order) {
-			return ""
-		}
-		r = m.routes[order[m.sel]]
-	case m.editing >= 0 && m.editing < len(m.routes):
-		r = m.routes[m.editing]
-	default:
+	r, ok := m.shownRoute()
+	if !ok {
 		return ""
 	}
 	mark := r.TravelMark()
@@ -884,6 +895,43 @@ func (m model) travelInfo() string {
 		where = r.TravelAddress
 	}
 	return " " + dimStyle.Render(strings.TrimSpace(mark+" "+where))
+}
+
+// shownRoute is the route the form is showing: the highlighted one in command mode, or the one being edited.
+func (m model) shownRoute() (Route, bool) {
+	switch {
+	case m.mode == modeCommand:
+		order := Ranked(m.routes, m.sort, m.filter, m.settings)
+		if m.sel < 0 || m.sel >= len(order) {
+			return Route{}, false
+		}
+		return m.routes[order[m.sel]], true
+	case m.editing >= 0 && m.editing < len(m.routes):
+		return m.routes[m.editing], true
+	}
+	return Route{}, false
+}
+
+// NeedsHomeHint is shown in the travel fields, in place of their hint, while no Home is saved: travel to the
+// origin and the drive home are measured from and to it, so nothing is calculated without it.
+const NeedsHomeHint = "Home config required"
+
+// needsHome is true for a travel field that cannot be calculated yet for want of a Home: Travel dur always
+// (it also shows the drive home), Travel mi unless you are somewhere else (l), where travel can start from.
+func (m model) needsHome(field int) bool {
+	if !m.settings.Home().Empty() {
+		return false
+	}
+	return field == fTravelDuration || field == fTravelMiles && m.here == ""
+}
+
+// homeInfo is the drive home from the shown route's destination, dim, to follow the Travel dur field.
+func (m model) homeInfo() string {
+	r, ok := m.shownRoute()
+	if !ok || r.HomeLeg() == "" {
+		return ""
+	}
+	return " " + dimStyle.Render(HomeMark+" home "+r.HomeLeg())
 }
 
 // fitCellWidth is the room for the Fit line before its confirmation.
@@ -914,7 +962,10 @@ func (m model) fitFlagView(ins []textinput.Model) string {
 }
 
 // formView lays the fields out in columns side by side.
-func (m model) formView() string {
+func (m model) formView() string { return m.formViewWith(true) }
+
+// formViewWith is the form, with its Notes line unless withNotes is false: a very short terminal drops it first.
+func (m model) formViewWith(withNotes bool) string {
 	ins := append([]textinput.Model(nil), m.formInputs()...)
 	for i := range ins {
 		// The width counts the prompt for a placeholder but not for a value, so allow for both.
@@ -926,18 +977,24 @@ func (m model) formView() string {
 		if (i == fOrigin || i == fDestination) && m.settings.HomeState != "" {
 			ins[i].Placeholder = "city, ST (else " + m.settings.HomeState + ")"
 		}
+		if m.needsHome(i) {
+			ins[i].Placeholder = NeedsHomeHint
+		}
+		if i == fOrigin && m.originSuggest != "" && m.mode == modeForm {
+			ins[i].Placeholder = m.originSuggest // gray, with the cursor on its first character
+		}
 	}
-	// The fields drawn as lines: all but the flags, which are drawn after the Vendor value.
+	// The fields drawn as lines: all but the flags, which are drawn after the Carrier value.
 	var lines []int
 	for i := range ins {
-		if !isFlag(i) {
+		if !isFlag(i) && i != fNotes {
 			lines = append(lines, i)
 		}
 	}
-	// Room after the Vendor value for the flags: its width counts the prompt for a placeholder but not for a value.
-	ins[fVendor].Width = 13 + 1 + 24
-	if ins[fVendor].Value() != "" {
-		ins[fVendor].Width = 24
+	// Room after the Carrier value for the flags: its width counts the prompt for a placeholder but not for a value.
+	ins[fCarrier].Width = 13 + 1 + 24
+	if ins[fCarrier].Value() != "" {
+		ins[fCarrier].Width = 24
 	}
 	rows := 0
 	for _, n := range formColumns {
@@ -951,13 +1008,22 @@ func (m model) formView() string {
 			if r < n {
 				field := lines[first+r]
 				cell = ins[field].View()
-				if field == fVendor { // cut to a fixed width so the flags line up, then the flags
+				if field == fCarrier { // cut to a fixed width so the flags line up, then the flags
 					cell = ansi.Truncate(cell, vendorCellWidth, "…")
 					cell += strings.Repeat(" ", max(0, vendorCellWidth-lipgloss.Width(cell))) + " " + m.flagsView(ins)
 				}
 				if field == fFit { // cut to a fixed width so the confirmation lines up, then it
 					cell = ansi.Truncate(cell, fitCellWidth, "…")
 					cell += strings.Repeat(" ", max(0, fitCellWidth-lipgloss.Width(cell))) + m.fitFlagView(ins)
+				}
+				if field == fTravelDuration {
+					if info := m.homeInfo(); info != "" {
+						shown := ins[field]
+						if v := shown.Value(); v != "" {
+							shown.Width = runewidth.StringWidth(v)
+						}
+						cell = shown.View() + info
+					}
 				}
 				if field == fTravelMiles {
 					if info := m.travelInfo(); info != "" {
@@ -975,6 +1041,16 @@ func (m model) formView() string {
 		}
 		b.WriteString(strings.TrimRight(line, " ") + "\n")
 	}
+	if !withNotes {
+		return b.String()
+	}
+	// Notes: a line of its own, as wide as the two columns.
+	notes := ins[fNotes]
+	notes.Width = formCellWidth*2 - 13 - 2
+	if notes.Value() != "" {
+		notes.Width -= 14
+	}
+	b.WriteString(strings.TrimRight(notes.View(), " ") + "\n")
 	return b.String()
 }
 
@@ -1505,8 +1581,20 @@ func notes(r Route) []note {
 		}
 		n = append(n, note{text: mark + "travel " + strings.Join(t, " ")})
 	}
+	if h := r.HomeLeg(); h != "" {
+		n = append(n, note{text: HomeMark + " home " + h})
+	}
+	if r.Notes != "" { // your own, last, cut so one long note does not wreck the table; the form has all of it
+		n = append(n, note{text: NoteMark + " " + runewidth.Truncate(r.Notes, NoteMaxCells, "…")})
+	}
 	return n
 }
+
+// NoteMark leads a gig's own note in the table's Notes column, and NoteMaxCells is how much of it shows there.
+const (
+	NoteMark     = "✎"
+	NoteMaxCells = 40
+)
 
 func flags(r Route) string {
 	var parts []string
@@ -1603,16 +1691,16 @@ func (m model) View() string {
 		b.WriteString("\n" + m.footer() + "\n")
 		return b.String()
 	}
-	b.WriteString(m.formView())
-	prefix := b.String()
+	head := b.String()
+	prefix, prefixShort := head+m.formView(), head+m.formViewWith(false) // the short one drops the Notes line
 	legend := dimStyle.Render("  Pay, Miles, Duration, Deliveries, Fit and Posted are required ("+RequiredMark+"); Posted fills itself in. The rest are optional") + "\n"
 	feedback := m.formFeedback() + "\n" // the line under the form: why a field did not read, or that a route is being edited
 	// Above the table, then the table in what room is left (0 for no limit). If the table would get
 	// too little, the panel's body shrinks, then the form's legend goes, then the panel's body.
 	above := func(level, body int) (string, int) {
 		s := prefix + legend + feedback + "\n"
-		if level >= 2 { // nothing but the form: no legend or spare blank lines
-			s = prefix
+		if level >= 2 { // nothing but the form (without its Notes line): no legend or spare blank lines
+			s = prefixShort
 			if feedback != "\n" {
 				s += feedback
 			}
@@ -2149,6 +2237,7 @@ The rest is optional and shows up as notes when you compare.
   Fit            required: easy, tight, no / does not fit, or ? for unknown (e / t / n / ?); starts as easy.
                  Any fit can be confirmed (the flag after it, or F in the table)
   Multi-pickup   y or n
+  Notes          optional free text about the gig, last in the form on a line of its own; shows in the table as ✎
   Items          how many (optional); Heaviest lb comes next, flagged heavy from 50 lb
   Total lb       the weight of everything (optional)
   Max dim in     the longest side of the largest item, inches (optional)
@@ -2216,8 +2305,8 @@ Esc switches to command mode (a or Enter goes back to the form):
          offered), z it was denied (🙅, likewise; a bid is accepted or denied, never both). The key asks for the time (prefilled with now; Enter takes it, or type one on the day it was
          posted, or with a date). A bid is marked after the route was posted, an acceptance is at or after the
          offer, and a closed route takes none. A flag already set asks "Clear it?" first: Enter or y clears,
-         Esc keeps. Shown as a ⚑ alert, in the notes, and after the Vendor in the form as one time (Tab to a flag
-         to see and edit its own; Space sets now)
+         Esc keeps. Shown as a ⚑ alert, in the notes, and after the Carrier in the form as one time (Tab from Carrier
+         steps through them before Vendor; Space sets now)
   F      confirm the fit: mark that the highlighted route's fit was checked (now; F again clears it). A tight
          fit's ⊟ alert turns green and a ? (unknown) fit's, magenta with its Net/hr until then, goes green;
          an easy fit has no alert, and one that is no stays one. In the form it is the flag after Fit (Space sets now)
@@ -2265,7 +2354,7 @@ In the form, ? in an empty field (or F1) opens this help. Ctrl+C quits.
 A * after the set name means unsaved changes. A warning under the set name
 means the costs were last saved over ` + fmt.Sprint(CostsStaleMonths) + ` months ago; open g and save to clear it.
 
-Saved sets live in ` + displayDir(dir) + `
+` + hotkeyHelp() + `Saved sets live in ` + displayDir(dir) + `
 
 Press any key to go back.
 `

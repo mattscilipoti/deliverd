@@ -126,39 +126,87 @@ func TestAVendorsLastOriginIsRememberedAndBuiltFromTheSets(t *testing.T) {
 	}
 }
 
-func TestLeavingTheVendorFieldStartsOriginWithWhereThatVendorWasLastPickedUp(t *testing.T) {
-	dir := t.TempDir()
-	m := newModel(Store{Dir: dir})
+// newVendorModel is a form after saving a CVS route from Largo and then a Walmart route from Bowie, so the
+// next form starts with Walmart and Bowie carried over.
+func newVendorModel(t *testing.T) model {
+	t.Helper()
+	m := newModel(Store{Dir: t.TempDir()})
 	m.now = func() time.Time { return posted }
 	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "CVS", Origin: "Largo"})
 	m.submit()
 	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Walmart", Origin: "Bowie"})
-	m.submit() // the next form starts with Walmart and Bowie, carried over
+	m.submit()
+	return m
+}
+
+func TestSameVendorKeepsThePreviousOriginAndSavesIt(t *testing.T) {
+	m := newVendorModel(t)
 	m.setFocus(fVendor)
-	m = typeInto(m, "cvs") // replaces the carried-over Walmart
-	m = press(m, tea.KeyTab)
-	m = press(m, tea.KeyTab) // past the suggestion, out of the field
-	if got := m.inputs[fOrigin].Value(); got != "Largo, MD" || !m.prefilled[fOrigin] {
-		t.Fatalf("origin = %q (prefilled %v): CVS was last picked up in Largo", got, m.prefilled[fOrigin])
+	m.setFocus(fOrigin)
+	if got := m.inputs[fOrigin].Value(); got != "Bowie, MD" || !m.prefilled[fOrigin] || m.inputs[fOrigin].Position() != 0 {
+		t.Fatalf("origin %q prefilled %v cursor %d: want the last one, cursor at the start", got, m.prefilled[fOrigin], m.inputs[fOrigin].Position())
+	}
+	if m.originSuggest != "" {
+		t.Errorf("no suggestion when the origin carries over: %q", m.originSuggest)
+	}
+	m = typeInto(m, "R") // the first character clears it
+	if got := m.inputs[fOrigin].Value(); got != "R" {
+		t.Errorf("first character clears the carried-over origin: %q", got)
+	}
+}
+
+func TestChangedVendorStartsOriginEmptyWithAGhostOfItsLastOrigin(t *testing.T) {
+	m := newVendorModel(t)
+	m.setFocus(fVendor)
+	m = typeInto(m, "cvs")
+	m = press(m, tea.KeyTab) // takes the vendor suggestion
+	m = press(m, tea.KeyTab) // on to Origin
+	if m.focus != fOrigin && m.inputs[fOrigin].Value() != "" {
+		t.Fatalf("focus %d origin %q", m.focus, m.inputs[fOrigin].Value())
 	}
 	m.setFocus(fOrigin)
-	m = typeInto(m, "Reston") // a starting value: typing replaces it
-	if m.inputs[fOrigin].Value() != "Reston" {
-		t.Errorf("typing replaces it: %q", m.inputs[fOrigin].Value())
+	if m.inputs[fOrigin].Value() != "" || m.originSuggest != "Largo, MD" {
+		t.Fatalf("origin %q suggest %q: want empty with the Largo ghost", m.inputs[fOrigin].Value(), m.originSuggest)
 	}
-	// An origin you typed is kept when you then change the vendor.
+	if !strings.Contains(plainText(m.formView()), "Largo, MD") {
+		t.Errorf("the ghost is drawn in the empty field")
+	}
+	// Moving on without Tab does not save it.
+	m2 := m
+	m2.setFocus(fDestination)
+	if m2.inputs[fOrigin].Value() != "" {
+		t.Errorf("an unaccepted suggestion is not saved: %q", m2.inputs[fOrigin].Value())
+	}
+	// Tab takes it.
+	m = press(m, tea.KeyTab)
+	if m.inputs[fOrigin].Value() != "Largo, MD" || m.originSuggest != "" {
+		t.Errorf("tab takes the ghost: %q", m.inputs[fOrigin].Value())
+	}
+}
+
+func TestTypingInAnEmptyOriginStartsSuggestingFromThatCharacter(t *testing.T) {
+	m := newVendorModel(t)
 	m.setFocus(fVendor)
-	m = typeInto(m, "Walmart")
+	m = typeInto(m, "cvs")
+	m.setFocus(fOrigin)
+	m = typeInto(m, "L")
+	if got := m.inputs[fOrigin].Value(); got != "L" {
+		t.Errorf("typed %q", got)
+	}
+	if m.inputs[fOrigin].CurrentSuggestion() == "" {
+		t.Errorf("no suggestion from the first character")
+	}
+}
+
+func TestATypedOriginSurvivesLeavingVendorAndEditsGetNoDefault(t *testing.T) {
+	m := newVendorModel(t)
+	m.setFocus(fOrigin)
+	m = typeInto(m, "Reston")
+	m.setFocus(fVendor)
+	m = typeInto(m, "cvs")
 	m.setFocus(fPay)
 	if m.inputs[fOrigin].Value() != "Reston, MD" {
 		t.Errorf("a typed origin stays: %q", m.inputs[fOrigin].Value())
-	}
-	// An unknown vendor leaves it alone, and so does editing a route.
-	m.setFocus(fVendor)
-	m = typeInto(m, "Brand New Shop")
-	m.setFocus(fPay)
-	if m.inputs[fOrigin].Value() != "Reston, MD" {
-		t.Errorf("a vendor with no history changes nothing: %q", m.inputs[fOrigin].Value())
 	}
 	m.editing = 0
 	m.inputs[fOrigin].SetValue("")

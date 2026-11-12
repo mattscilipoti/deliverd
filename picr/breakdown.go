@@ -55,6 +55,9 @@ func breakdownLines(r Route, s Settings) []string {
 		}
 		lines = append(lines, row("Travel to", tm+" "+where, ""))
 	}
+	if h := r.HomeLeg(); h != "" { // the drive home from the destination, not counted in the net
+		lines = append(lines, row("Home from", HomeMark+" "+r.Destination+": "+h+" (not counted)", ""))
+	}
 	switch s.Basis {
 	case BasisIRS:
 		lines = append(lines,

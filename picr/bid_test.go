@@ -334,9 +334,9 @@ func TestTheFlagsShowOneTimeAtATimeTheLatestAtRestAndTheFocusedOneToEdit(t *test
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
 	m := newModel(Store{})
-	vendorLine := func() string {
+	vendorLine := func() string { // the Carrier line: the flags are drawn after the Carrier value
 		for _, l := range strings.Split(plainText(m.formView()), "\n") {
-			if strings.Contains(l, "Vendor") {
+			if strings.Contains(l, "Carrier") {
 				return l
 			}
 		}
@@ -350,7 +350,7 @@ func TestTheFlagsShowOneTimeAtATimeTheLatestAtRestAndTheFocusedOneToEdit(t *test
 	offer := time.Date(2026, 11, 2, 15, 45, 0, 0, posted.Location())
 	accept := offer.Add(25 * time.Minute)
 	// Nothing set: two dim flags, no words.
-	show(Route{Vendor: "CVS"})
+	show(Route{Carrier: "CVS"})
 	form := m.formView()
 	if line := vendorLine(); !strings.Contains(line, BidFlag+BidFlag) || strings.Contains(line, "offer") || strings.Contains(line, "pm") {
 		t.Errorf("nothing set: %q", line)
@@ -359,7 +359,7 @@ func TestTheFlagsShowOneTimeAtATimeTheLatestAtRestAndTheFocusedOneToEdit(t *test
 		t.Errorf("dim flags: %q", form)
 	}
 	// Offered only: a blue flag and "offer" with its time, no second flag.
-	show(Route{Vendor: "A Rather Long Vendor Name Indeed", BidOfferedAt: offer})
+	show(Route{Carrier: "A Rather Long Carrier Name Indeed", BidOfferedAt: offer})
 	form = m.formView()
 	line := vendorLine()
 	if !strings.Contains(line, BidFlag+" offer 3:45pm") || strings.Contains(line, BidFlag+BidFlag) || strings.Contains(line, "accept") {
@@ -368,11 +368,11 @@ func TestTheFlagsShowOneTimeAtATimeTheLatestAtRestAndTheFocusedOneToEdit(t *test
 	if !strings.Contains(form, "38;5;33m"+BidFlag+"\x1b[0m") || !strings.Contains(form, "38;5;33moffer 3:45pm") {
 		t.Errorf("blue flag and text: %q", form)
 	}
-	if i := strings.Index(line, BidFlag); lipgloss.Width(line[:i]) > vendorCellWidth+1 || !strings.Contains(line, "Origin") {
+	if i := strings.Index(line, BidFlag); lipgloss.Width(line[:i]) > vendorCellWidth+1 || !strings.Contains(line, "Multi-pickup") {
 		t.Errorf("a long vendor is cut so the flags fit before the next column: %q", line)
 	}
 	// Both set, resting: two flags and only the acceptance time; the offer time is hidden.
-	show(Route{Vendor: "CVS", BidOfferedAt: offer, BidAcceptedAt: accept})
+	show(Route{Carrier: "CVS", BidOfferedAt: offer, BidAcceptedAt: accept})
 	form = m.formView()
 	line = vendorLine()
 	if !strings.Contains(line, BidFlag+BidFlag+" accept 4:10pm") || strings.Contains(line, "3:45pm") || strings.Contains(line, "offer") {
@@ -394,7 +394,7 @@ func TestTheFlagsShowOneTimeAtATimeTheLatestAtRestAndTheFocusedOneToEdit(t *test
 	if !strings.Contains(line, "accept 4:10pm") || strings.Contains(line, "3:45pm") {
 		t.Errorf("focus on the acceptance shows its time and hides the offer's: %q", line)
 	}
-	if w := lipgloss.Width(line[strings.Index(line, BidFlag):strings.Index(line, "Origin")]); w > flagsCellWidth+2 {
+	if w := lipgloss.Width(line[strings.Index(line, BidFlag):strings.Index(line, "Multi-pickup")]); w > flagsCellWidth+2 {
 		t.Errorf("the flags fit their room: %d cells", w)
 	}
 	// Typing in the shown time edits it.
@@ -409,7 +409,7 @@ func TestTheFlagsShowOneTimeAtATimeTheLatestAtRestAndTheFocusedOneToEdit(t *test
 		t.Errorf("empty and focused: %q", line)
 	}
 	// Marked before the times were kept: the word, no time.
-	show(Route{Vendor: "CVS", BidOfferedAt: BidUnknownTime, BidAcceptedAt: BidUnknownTime})
+	show(Route{Carrier: "CVS", BidOfferedAt: BidUnknownTime, BidAcceptedAt: BidUnknownTime})
 	if line = vendorLine(); !strings.Contains(line, BidFlag+BidFlag+" accepted") {
 		t.Errorf("no time known: %q", line)
 	}

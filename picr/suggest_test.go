@@ -49,8 +49,8 @@ func TestTheVendorFieldSuggestsAndTabTakesIt(t *testing.T) {
 		t.Errorf("the first Tab takes the suggestion: %q, focus %d", m.inputs[fVendor].Value(), m.focus)
 	}
 	m = press(m, tea.KeyTab)
-	if m.focus != fBidOffered {
-		t.Errorf("the next Tab moves on, to the first flag, focus %d", m.focus)
+	if m.focus != fPay {
+		t.Errorf("the next Tab moves on, to Pay (the flags sit between Carrier and Vendor): focus %d", m.focus)
 	}
 }
 

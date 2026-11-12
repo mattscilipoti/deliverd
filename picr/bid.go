@@ -300,7 +300,7 @@ func flagClock(in string) string {
 	return BidClock(t)
 }
 
-// flagsView draws the bid flags to go after the Vendor value. It shows one time at a time. Resting, that is
+// flagsView draws the bid flags to go after the Carrier value. It shows one time at a time. Resting, that is
 // the latest: "offer 15:45" for an offered bid, "accept 16:10" or "deny 16:10" for an answered one (the offer
 // time is hidden). While a flag has the keys it shows its own time, editable: Tab to the offer flag and the
 // offer time is shown, Tab on to the acceptance and that is shown instead, then the denial. The second flag
