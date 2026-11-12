@@ -1,6 +1,6 @@
 # deliverd
 
-Tools for delivery driving in a 2013 Toyota Prius v. Each app is its own Go module (or project) in its own folder; `build.sh` in each folder puts a static Linux binary in `dist/`.
+Tools for delivery driving in a 2013 Toyota Prius v. Each app is its own Go module (or project) in its own folder; `build.sh` in each folder puts a static Linux binary in `dist/`. Run `./build.sh` here to build every app whose source changed since its last build (`-n` shows what would be built, `-f` rebuilds all, `arm64` changes the target).
 
 | Folder | App | What it does |
 |---|---|---|
