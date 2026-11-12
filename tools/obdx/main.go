@@ -95,6 +95,10 @@ func main() {
 	runlog := flag.String("runlog", "", "append a timestamped line per event of this run to this file (verbose run history)")
 	hybridlog := flag.Bool("hybridlog", false, "read-only time-series log of hybrid/engine ECU blocks plus context PIDs, then exit (-rounds, -every, -note, -file)")
 	rounds := flag.Int("rounds", 12, "with -hybridlog: number of rounds")
+	caps := flag.Bool("capabilities", false, "time the adapter's commands (needs ignition ON), then exit")
+	busWatch := flag.Bool("buswatch", false, "listen passively for CAN bus activity and log adapter voltage; sends nothing (-watchmin, -file)")
+	plain := flag.Bool("plain", false, "with -buswatch: no guided script; just watch and log lines you type as marks")
+	watchMin := flag.Int("watchmin", 150, "with -buswatch: safety limit in minutes (guided runs end with the script)")
 	showcfg := flag.Bool("showconfig", false, "print the settings in effect (temperature unit, sampling plan, request budget) and exit")
 	listenMode := flag.Bool("listen", false, "passively monitor CAN broadcast frames (ATMA), then exit")
 	secs := flag.Int("secs", 20, "with -listen: seconds to capture")
@@ -107,6 +111,10 @@ func main() {
 	if *showcfg {
 		showConfig()
 		return
+	}
+	if *hybridlog && *note == "" {
+		fmt.Println("No -note given, so a few questions first (Enter skips each).")
+		*note = "ignition ON engine off; " + NewGuide(os.Stdin, os.Stdout).ContextNote(time.Now())
 	}
 	quiet = *quietFlag
 	runLogPath = *runlog
@@ -132,6 +140,10 @@ func main() {
 		feature = "startup"
 	case *hybridlog:
 		feature = "hybridlog"
+	case *caps:
+		feature = "capabilities"
+	case *busWatch:
+		feature = "buswatch"
 	}
 	evPath := *eventsFile
 	if evPath == "" {
@@ -282,6 +294,25 @@ func main() {
 		return
 	}
 
+	if *caps {
+		f, err := os.Create(*out)
+		must(err, "create log")
+		defer f.Close()
+		runCapabilities(io.MultiWriter(os.Stdout, f), send, listen, *note, NewGuide(os.Stdin, os.Stdout))
+		fmt.Println("log written to", *out)
+		return
+	}
+	if *busWatch {
+		file := *snapFile
+		if file == "" {
+			home, _ := os.UserHomeDir()
+			dir := filepath.Join(home, ".local", "share", "obdx", "experiments")
+			os.MkdirAll(dir, 0o755)
+			file = filepath.Join(dir, "buswatch-"+time.Now().Format("20060102-150405")+".jsonl")
+		}
+		runBusWatch(os.Stdout, send, listen, file, time.Duration(*watchMin)*time.Minute, 1500*time.Millisecond, *note, os.Stdin, !*plain)
+		return
+	}
 	if *startup {
 		file := *snapFile
 		if file == "" {

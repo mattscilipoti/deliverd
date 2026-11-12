@@ -1,0 +1,93 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Reading is one decoded value.
+type Reading struct {
+	Name  string
+	Time  time.Time
+	Value float64
+}
+
+// Reader gives apps read-only access to the current month, with the previous
+// month attached so a query across a month boundary still works.
+type Reader struct {
+	db   *sql.DB
+	prev bool
+}
+
+// OpenReader opens the month containing now, read only. The file must exist.
+func OpenReader(dir string, now time.Time) (*Reader, error) {
+	cur := filepath.Join(dir, MonthFile(now))
+	if _, err := os.Stat(cur); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", dsn(cur, "ro"))
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	r := &Reader{db: db}
+	prev := filepath.Join(dir, MonthFile(now.UTC().AddDate(0, -1, 0)))
+	if _, err := os.Stat(prev); err == nil {
+		if _, err := db.Exec(`ATTACH DATABASE ? AS prev`, dsn(prev, "ro")); err == nil {
+			r.prev = true
+		}
+	}
+	return r, nil
+}
+
+// Close closes the reader.
+func (r *Reader) Close() error { return r.db.Close() }
+
+// Latest is the newest decoded value of each channel in the current month.
+func (r *Reader) Latest() (map[string]Reading, error) {
+	rows, err := r.db.Query(`SELECT name, ts, value FROM latest`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Reading{}
+	for rows.Next() {
+		var x Reading
+		var ms int64
+		if err := rows.Scan(&x.Name, &ms, &x.Value); err != nil {
+			return nil, err
+		}
+		x.Time = time.UnixMilli(ms)
+		out[x.Name] = x
+	}
+	return out, rows.Err()
+}
+
+// Series is one channel's decoded values from since onward, oldest first,
+// spanning the previous month when it is attached.
+func (r *Reader) Series(name string, since time.Time) ([]Reading, error) {
+	q := `SELECT ts, value FROM readings WHERE name=?1 AND ts>=?2`
+	if r.prev {
+		q = `SELECT ts, value FROM (SELECT d.ts, d.value FROM prev.decoded d JOIN channels c ON c.id=d.ch WHERE c.name=?1 AND d.ts>=?2
+			UNION ALL SELECT ts, value FROM readings WHERE name=?1 AND ts>=?2)`
+	}
+	rows, err := r.db.Query(q+` ORDER BY ts`, name, since.UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("series %s: %w", name, err)
+	}
+	defer rows.Close()
+	var out []Reading
+	for rows.Next() {
+		x := Reading{Name: name}
+		var ms int64
+		if err := rows.Scan(&ms, &x.Value); err != nil {
+			return nil, err
+		}
+		x.Time = time.UnixMilli(ms)
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}

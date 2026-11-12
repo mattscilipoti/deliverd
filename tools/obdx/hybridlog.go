@@ -16,10 +16,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
+	"obdx/elm"
 	"obdx/events"
 )
 
@@ -58,66 +58,8 @@ type HybridRow struct {
 	Note    string `json:"note,omitempty"`    // only on the first row of a session
 }
 
-var hexByte = regexp.MustCompile(`^[0-9A-Fa-f]{2}$`)
-
-// assemble reassembles ISO-TP replies per responding ID from ELM327 text with
-// headers on (ATH1): single frames (0n), first frames (10 ll), consecutive (2n).
-func assemble(text string) map[string][]int {
-	out := map[string][]int{}
-	want := map[string]int{} // declared length from a first frame
-	defer func() {           // drop the padding in the last consecutive frame
-		for id, n := range want {
-			if len(out[id]) > n {
-				out[id] = out[id][:n]
-			}
-		}
-	}()
-	for _, line := range strings.Split(text, "\n") {
-		f := strings.Fields(line)
-		for len(f) > 0 {
-			// A line can hold several frames when the adapter joins them: split at each 3-digit ID.
-			if len(f[0]) != 3 {
-				break
-			}
-			id, rest := f[0], f[1:]
-			end := len(rest)
-			for i, t := range rest {
-				if len(t) == 3 {
-					end = i
-					break
-				}
-			}
-			var b []int
-			for _, t := range rest[:end] {
-				if !hexByte.MatchString(t) {
-					break
-				}
-				var n int
-				fmt.Sscanf(t, "%x", &n)
-				b = append(b, n)
-			}
-			if len(b) > 0 {
-				switch b[0] >> 4 {
-				case 0:
-					if n := b[0] & 0xF; n <= len(b)-1 {
-						out[id] = append(out[id], b[1:1+n]...)
-					} else {
-						out[id] = append(out[id], b[1:]...)
-					}
-				case 1:
-					if len(b) > 2 {
-						want[id] = (b[0]&0xF)<<8 | b[1]
-						out[id] = append(out[id], b[2:]...)
-					}
-				case 2:
-					out[id] = append(out[id], b[1:]...)
-				}
-			}
-			f = rest[end:]
-		}
-	}
-	return out
-}
+// assemble is elm.Assemble; kept under this name for the code and tests in this package.
+func assemble(text string) map[string][]int { return elm.Assemble(text) }
 
 func hexOf(b []int) string {
 	s := make([]string, len(b))
@@ -128,9 +70,7 @@ func hexOf(b []int) string {
 }
 
 // readOnly reports whether a request uses only services 01 or 21. Nothing else is ever sent.
-func readOnly(req string) bool {
-	return len(req) >= 4 && (strings.HasPrefix(req, "01") || strings.HasPrefix(req, "21"))
-}
+func readOnly(req string) bool { return elm.ReadOnly(req) }
 
 func runHybridLog(send func(string, time.Duration) string, file string, rounds, every int, note string) {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {

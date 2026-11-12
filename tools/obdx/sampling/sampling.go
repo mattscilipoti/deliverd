@@ -17,9 +17,13 @@ import (
 	"strings"
 )
 
-// AdapterReqPerS is how many requests per second the Veepeak OBDCheck BLE+ managed in
-// three timed sweep runs (5.8, 6.6 and 5.8; mean 6.1; see OBD-NOTES.md).
-const AdapterReqPerS = 6.1
+// AdapterReqPerS is the request rate the Veepeak OBDCheck BLE+ is assumed to sustain. It is a
+// conservative figure: obdx -capabilities on 2026-11-12 measured 95 ms mean for an engine-ECU
+// request (10.5 per second), 60 ms for a hybrid-ECU request and 46 ms inside a fast cycle (16 to
+// 22 per second); the hybridlog run did about 16 per second. The earlier 6.1 per second (three
+// timed sweeps) included requests that got no answer, which are slower [hypothesis]. Sustained
+// rates over hours are not measured yet.
+const AdapterReqPerS = 10.5
 
 // MinFastIntervalS is the shortest interval accepted: one request takes about 0.16 s.
 const MinFastIntervalS = 0.5

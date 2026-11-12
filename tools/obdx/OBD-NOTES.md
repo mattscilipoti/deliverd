@@ -294,6 +294,54 @@ Caution for the experiments: the adapter takes one BLE connection at a time, so 
 
 `P0A93` is the one named in the brief (inverter cooling system performance). `snapshots.jsonl` rows from 2026-11-08 and 2026-11-09 show stored (mode 03) and pending (mode 07) empty [verified, 4 rows]. Permanent codes (mode 0A) have not been read by `obdx`; coolmon reads 03, 07 and 0A at session start and end (`cmd/coolmon/collector.go`) but has not been run on the car. I am not listing other inverter DTCs without a source.
 
+### Cold-soak capture, 2026-11-12 08:44 (ignition ON, engine off, parked since 2026-11-11 23:30, outdoor 52 F (11 C))
+
+Source: `obdx -hybridlog -rounds 6 -every 5`, file `hybrid-20261112-084448.jsonl` (on the laptop), 709 rows, plus `obdx -capabilities` at 08:48 (`capabilities.log`). All values below are raw bytes from those runs; temperatures assume the standard offset of 40 [the offset is verified for the standard PIDs; for the candidate blocks it is an assumption].
+
+- Standard PIDs, both ECUs agree: coolant `35` = 55 F (13 C) [verified, PID 0105]; ambient `33` = 52 F (11 C) [verified, 0146 on 7E2, matches the outdoor figure]; intake air `38` = 61 F (16 C), `39` at round 6 [verified, 010F]; voltage 12.011 V from the ECU and 12.0 V from the adapter [verified, agree to 0.1 V]; run time 0 s; rpm 0.
+- Candidate blocks on 7E2, cold soak (all stayed within 1 count in 6 rounds): `2161` = `36 36 36 80 00` (57 F (14 C) each; first byte once read `35`, so it is a live value; last two bytes flicker `7F FF` / `80 00` / `80 01`, a signed 16-bit value near zero); `2162` = `35 35 35 80 00` (55 F (13 C), equal to the engine coolant); `2170` and `2171` = `38 38 38 80` and `2174` = `38 38 38 38 ...` (61 F (16 C), did not follow the intake air tick to `39`). **This cannot tell the sensors apart: after a night's soak everything reads about the same.** The hot and soak runs decide; nothing here is verified as inverter or MG temperature.
+- Block `2101` on 7E2 holds three bytes that match standard PIDs: `38` then `33` then `35` (intake, ambient, coolant), later `3C` (68 F (20 C)) at 08:48 [`2101` bytes look like copies of PIDs; not an inverter source].
+- Block `21E1` (both ECUs) has a free-running counter that rises by about 60 per round (`0716 0753 078E 07CA 0806 0842` on 7E2): not a measurement; ignore it in correlations.
+- `21C3` on 7E0 answers again with the same shape as before (25 bytes, four value pairs `8A 58 8C 55 8D 5C 86 62`); meaning still unknown.
+
+### Adapter timing, 2026-11-12 08:48 (`obdx -capabilities`, ignition ON, 20 or 10 samples each)
+
+| Command | Mean | Median | Max | Source |
+|---|---|---|---|---|
+| ATRV (adapter-local) | 30 ms | 30 | 32 | capabilities.log [verified] |
+| ATSH header switch | 30 ms | 30 | 32 | same |
+| engine-ECU request (7E0 0105) | 95 ms | 75 | 242 | same |
+| hybrid-ECU request (7E2 0146) | 60 ms | 60 | 61 | same |
+| hybrid block 2161 / 2101 | 49 / 60 ms | 45 / 60 | 62 / 64 | same |
+
+A fast cycle of five 7E0 requests took 228 ms (46 ms each); the hybrid burst (2 switches and 9 requests) took 570 ms median, 585 max. The hybridlog run read about 104 requests per round in 6 s (about 16 per second). The earlier 6.1 requests per second came from sweeps with many unanswered requests, which are slower [hypothesis]. Sustained rates over hours are not measured. Passive listening for 2 s in IG-ON saw 23 frames from 17 IDs.
+
+### Wake experiment, 2026-11-12 09:09 to 09:51 (`obdx -buswatch`, passive; laptop in the car, no requests sent)
+
+Source: the printed log of the run started 09:09:07 (file in `~/.local/share/obdx/experiments/`). Windows are about 1.5 s; `frames` is capped by the adapter buffer when traffic is heavy, so it is not a rate.
+
+| Time | What | Bus | Adapter voltage |
+|---|---|---|---|
+| before 09:09:44 | car off, doors shut | silent | 12.7 V |
+| 09:09:44 to 09:09:56 | user leaving the car (events not recorded) | active, 22 to 23 IDs, 12 s | 12.3 to 12.6 V |
+| 09:10:05 to 09:10:17 | same (second burst) | active, 12 s | 12.5 to 12.6 V |
+| **09:10:17 to 09:45:45** | **nobody near the car** | **silent, 35 min 29 s, zero frames** | **12.6 to 12.7 V, steady** |
+| 09:45:46 to 09:45:55 | user approaching (unlabelled) | first window 13 frames from 1 ID, then 22 to 23 IDs, 9 s | 12.6 V |
+| 09:46:07 to 09:46:10 | same | active, 3 s | 12.6 V |
+| 09:46:47 to 09:47:36 | first, unmarked pass: wake, IG-ON, READY, off | active, 49 s | 12.0 V in IG-ON (dip to 11.6 V), **14.2 V from 09:47:12 to 09:47:16 (READY)**, then 12.3 to 12.4 V |
+| 09:47:36 to 09:48:52 | idle after turn-off | silent, 1 min 17 s | 12.4 V |
+| 09:48:52 to 09:49:50 | second, marked pass: START pressed 09:48:45, 09:49:00, 09:49:10, `done` at 09:49:32 | active, 58 s; 39 IDs in one window at 09:49:04 | 12.3 V, 11.8 to 12.1 V (IG-ON), **14.2 to 14.9 V from 09:49:14 (READY)**, 12.9 V when turned off at about 09:49:31 |
+| from 09:49:50 | after turn-off | silent (watched to 09:51:55) | 12.6 V falling slowly to 12.4 V, then 12.5 V |
+
+What this shows:
+- **The bus is silent when the car is asleep and wakes at once**: the first window after a trigger already carried traffic [verified, four wakes]. A passive wait (`ATMA`) can replace polling.
+- **Short wakes happen without a drive**: bursts of 3 to 12 s, 22 IDs, voltage never below 12.3 V, in the first two minutes after leaving and at the approach. They are not a drive. The first window of the 09:45:46 wake carried a single ID, then the rest joined [one observation].
+- **After the car is turned off, the bus keeps talking for about 16 to 20 s, then is silent** (READY off at 09:47:16, silent 09:47:36; off at about 09:49:31, silent 09:49:50) [verified, two cases].
+- **Adapter voltage identifies the state without sending anything** [verified in these two passes; thresholds are a guess]: asleep or resting 12.4 to 12.7 V; IG-ON about 12.0 V; READY (DC-DC running) 14.2 to 14.9 V; it recovers slowly after turn-off.
+- **User's account of the events** (given afterwards, from memory): at 09:09 pressed Enter and left the car, locked it by pressing a finger against the door handle; a few minutes later walked near the car with the fob without touching or unlocking it; did not go near it again until after the 30 minutes. So the bursts at 09:09:44 and 09:10:05 are consistent with leaving and locking [unverified which event is which]. **Walking near the car with the fob, without touching it, produced no bus activity** if that walk fell in the 35-minute silent stretch, as the user says it did (exact time not noted). The approach at 09:45:46 is then the first contact after the timer [the user did not say whether it was a touch or just the fob].
+- **Not answered**: whether the ECUs answer requests during a 12 s wake with no one in the car (nothing was sent). The unmarked first pass is dated by the bus (09:45:46 to 09:47:36), not by the user's recollection of "within a minute before 09:48:45", which does not match; the START marks at 09:48:45, 09:49:00 and 09:49:10 are the second pass (ACC, IG-ON, READY by the voltage).
+- Cosmetic: while the bus is busy the windows shorten to about 0.4 s (the adapter's buffer fills), so cycles run faster than every 1.5 s.
+
 ### Next experiments (need the user; read-only; car parked safely)
 
 Run `coolmon -discover` in three states and compare which bytes track `0105` and which do not: cold parked (ignition ON, engine off, after hours of sitting), right after a 15 to 20 minute drive (hot), and again after 30 minutes of sitting. A byte is verified only after two different conditions both fit a reference. Candidates are not verified until the user reads the same value on another app or screen, or takes a measurement.

@@ -22,11 +22,11 @@ func TestDefaultPlanIsValidAndMatchesTheAgreement(t *testing.T) {
 		t.Errorf("default plan changed: %+v", p)
 	}
 	rate, pct := p.Budget()
-	if rate < 5.39 || rate > 5.41 || pct < 88 || pct > 90 {
-		t.Errorf("budget %.2f req/s = %.0f%%, want about 5.4 and 89%%", rate, pct)
+	if rate < 5.39 || rate > 5.41 || pct < 50 || pct > 52 {
+		t.Errorf("budget %.2f req/s = %.0f%%, want about 5.4 and 51%%", rate, pct)
 	}
-	if Verdict(pct) == "comfortable" {
-		t.Error("the default plan is tight and should say so")
+	if Verdict(pct) != "comfortable" {
+		t.Error("at the measured adapter speed the default plan is comfortable")
 	}
 }
 

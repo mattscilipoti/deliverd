@@ -13,6 +13,8 @@
 # .go, go.mod, go.sum, .sh, .html, .js, .css, .json, .sql, .csv and .gz files; tests do not count (they do not
 # change the binary). The hashes live in dist/.stamps/, one file per app and architecture. An app such as
 # triplog/ that decides for itself what needs building is simply run when anything under it changed.
+# tools/obdx also decides for itself (it builds obdx, obdx-tui and coolmon, each only when its own source
+# changed), so it is run every time, and -f and -n are passed down to it.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -59,6 +61,13 @@ built=0
 would=0
 current=0
 for app in "${apps[@]}"; do
+  if [[ "$app" == tools/obdx ]]; then
+    flags=()
+    [[ $force -eq 1 ]] && flags+=(-f)
+    [[ $dry -eq 1 ]] && flags+=(-n)
+    (cd "$app" && ./build.sh "${flags[@]+"${flags[@]}"}" "$arch")
+    continue
+  fi
   hash="$(source_hash "$app")"
   stamp="$stamps/${app//\//-}-$arch"
   binary="dist/$(basename "$app")-linux-$arch"

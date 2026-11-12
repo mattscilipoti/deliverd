@@ -22,7 +22,7 @@ N_SLOW_STD = 5               # ambient, voltage, intake air, run time, hybrid-EC
 N_SLOW_BLOCKS = 7            # hybrid-ECU candidate blocks (raw only)
 BLOCK_PAYLOAD = (5, 12)      # bytes of a candidate block's payload (range, from probe2.log)
 SESSION_ROWS_PER_DAY = 40    # odometer, DTCs, ... a few per trip
-ADAPTER_REQ_PER_S = 6.1      # measured: three timed sweeps, 2026-11-07..10
+ADAPTER_REQ_PER_S = 10.5     # conservative; measured 2026-11-12 (obdx -capabilities), see sampling.AdapterReqPerS
 DECODED_KNOWN_SHARE = 1.0    # share of std channels that also get a decoded row
 SEED = 7
 # ----------------------------------------------------------------------------------

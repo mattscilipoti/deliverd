@@ -1,6 +1,6 @@
 # obdx data store: design decisions and sizing
 
-Status: **decisions made 2026-11-11, nothing recorded yet.** Built so far: the sampling config (`obdx -showconfig`). Numbers come from `design/sizing.py`; rerun it when the plan changes. Items marked **open** are still to decide.
+Status: **decisions made 2026-11-11, nothing recorded from the car yet.** Built so far: the sampling config (`obdx -showconfig`), the decoder (`decode/`) and the database writer and reader (`store/`), tested with fake data only. The recorder loop (`recorder/`) is built and tested against a fake car with a virtual clock. Not built: the real-adapter wiring (BLE `Adapter`, an `obdx -record` mode), the control socket, the survey category. Numbers come from `design/sizing.py`; rerun it when the plan changes. Items marked **open** are still to decide.
 
 ## The rule
 
@@ -102,6 +102,35 @@ Why monthly files rather than one archive of everything: a single file works to 
 - Views, for example `latest` (newest row per channel) and one per decoded channel.
 - Times are UTC epoch milliseconds in the database; display converts to local time. (The JSON-lines logs use local RFC 3339; keep that difference in mind.)
 
+## Built so far (2026-11-12)
+
+- `decode/`: pure functions, raw bytes to a value, versioned. Raw payload for PIDs is the reply from the response byte (`41 05 7B`); odometer is the 8-byte CAN frame; trouble codes decode to a count plus the code text. The hybrid blocks have no decoder.
+- `store/`: `Open/Add/Flush/Marker/StartSession/EndSession/Close`, `Redecode(file, channels...)`, and a read-only `Reader` (`Latest`, `Series`) that attaches the previous month. Channel ids are the registry position plus one; the registry is append-only and a test pins the order. Decode failures keep the raw row, count the error and write one marker per channel.
+- **Measured size** (`TestSizeOfADay`, one simulated 8 h day, both tables): 155,520 raw rows, 6.9 MB, 44 bytes per raw row with its decoded row, so about **206 MB per 30-day month at 8 h**. That is 19% above the 173 MB estimate. The test uses random, uncompressible values and 22-byte block payloads, so real files should differ; recheck with real data. Plan for 300 MB still holds; the 12 h case would be about 310 MB, so raise the plan to 350 and the warning to 450 until real files say otherwise.
+- `modernc.org/sqlite` v1.62.0 builds with `CGO_ENABLED=0` for amd64 and cross-compiles for arm64. It has **not been run on arm64**.
+
+- `recorder/`: states searching, watching, recording and paused, behind an `Adapter` interface and a `Clock`, so a day runs in a fraction of a second. It sends only services 01, 03, 07, 0A and 21 (checked when the plan is loaded). A reply is stored only when positive; a missing or negative reply is counted, not stored. For each request it keeps the reply from the expected ECU (request ID plus 8; the broadcast ID 7DF counts as the engine ECU 7E8, so other ECUs' trouble codes are **not** recorded). `Do(ctx, reason, fn)` gives a job exclusive use of the adapter, writes `paused` and `resumed` markers, then resets the adapter (`ATAR`) and the header; this is the hook for probe, sweep, scan and read-now. Tests: cold start caught within 4 s, session ends within 2 s of the car going quiet, link loss and recovery, pause and resume.
+- **Finding: the default plan does not quite keep up.** With the fake car at 0.16 s per request, **5.9% of the fast readings are dropped** (3,355 of 3,590 coolant rows an hour). The hybrid-ECU group is read as a burst: 9 requests and 2 header switches, which the simulation charges at 0.16 s each (the switch cost is an assumption; a real `ATSH` may be much cheaper). The burst takes about 1.8 s, which uses up about two 1-second slots of the fast channels. The plan fits the adapter's capacity (86 to 89%); the loss comes from bursts not fitting between fast slots, not from lack of capacity. Measured by `recorder/budget_test.go` (latency assumed, not measured on the real adapter):
+
+  | Slow group | Fast readings dropped |
+  |---|---|
+  | default: 12 channels every 30 s | 5.9% |
+  | same, every 60 s | 2.9% |
+  | same, every 120 s | 1.5% |
+  | 5 standard channels only, 30 s (no hv blocks) | 0.1% |
+  | none | 0.0% |
+
+  So the seven hv blocks are the cost. Options: keep the default (a 2 to 3 second hole in the fast series every 30 s); read the hv blocks every 60 s; or move them to the survey category. **Open: choose.** The real adapter may differ from 0.16 s per request.
+- Open item found while building: the plan says trouble codes are read again at the end of a session, but at the end the ECU has stopped answering. Currently they are read at session start only; a periodic re-read (say every 15 minutes) would fix it.
+
+## TODO (2026-11-12, user)
+
+Nobody drives 24 hours a day, so do not look for the car at full rate all the time, and still catch it quickly when it appears.
+- **Searching (no adapter):** back off in steps, 30 s, 1 min, 5 min, 15 min, then every hour or two. The cap is hours, not minutes: when the adapter is away it is likely away for hours, and the reset on wake catches the return. Longer delays buy a quieter log, less laptop battery and Bluetooth radio use, less contention with other devices on the 2.4 GHz band, and not competing with the phone for the adapter (a hypothesis); each failed attempt also writes an event. Reset to 30 s on laptop wake (the resume unit tells the recorder over the control socket), on recorder start, on a `wake` command from any app, and during the hours when past sessions say the car is usually in use (learned from `sessions`).
+- **Watching (adapter connected, car asleep): passive, decided by the 2026-11-12 wake experiment** (OBD-NOTES.md section 9). The bus is silent when the car sleeps (35 min 29 s with zero frames) and traffic appears in the first 1.5 s window of a wake. So the recorder listens (`ATMA`) and reads `ATRV` instead of polling, and sends nothing while the bus is silent. Bus traffic alone is not a drive: bursts of 3 to 12 s happen when someone just walks up to or away from the car. Adapter voltage tells the state without a request: about 12.0 V IG-ON, 14.2 to 14.9 V READY, 12.4 to 12.7 V asleep or resting (thresholds are a guess from two passes). Proposed rule: on traffic, send one coolant request; start a session only when the engine ECU answers and the voltage or the answer says IG-ON or READY. **Open:** whether requests during a short wake keep the car awake (not tested: buswatch sends nothing). After turn-off the bus stays active about 16 to 20 s, so the 2-minute session-end time is conservative.
+- Experiments to settle these are in `EXPERIMENTS.md` (`obdx -capabilities`, `obdx -buswatch`).
+- Measure the real cost of `ATSH` and of one request on the adapter; the 5.9% figure depends on both.
+
 ## Still open
 
-Where the recorder runs (laptop service or a Pi in the car); how apps find the database path (a config key); the decoder-versioning scheme; the control socket's protocol and how output streams back to `obdx -sweep` and friends; whether the system log (`events.jsonl`) moves into the database; compression settings; a size guard when a month passes 400 MB; and **`modernc.org/sqlite` (pure Go, keeps `CGO_ENABLED=0`) is unverified on arm64 for a Raspberry Pi**.
+Where the recorder runs (laptop service or a Pi in the car); how apps find the database path (a config key); the decoder-versioning scheme; the control socket's protocol and how output streams back to `obdx -sweep` and friends; whether the system log (`events.jsonl`) moves into the database; compression settings; a size guard when a month passes its limit; and **`modernc.org/sqlite` (pure Go, keeps `CGO_ENABLED=0`) is unverified on arm64 for a Raspberry Pi**.
