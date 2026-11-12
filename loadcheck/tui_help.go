@@ -77,7 +77,7 @@ var helpSections = []struct {
 
 func helpText() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("deliverd — help") + "  " + dimStyle.Render(buildLabel()) + "\n")
+	b.WriteString(titleStyle.Render("loadcheck — help") + "  " + dimStyle.Render(buildLabel()) + "\n")
 	for _, s := range helpSections {
 		b.WriteString("\n" + titleStyle.Render(s.title) + "\n")
 		for _, l := range s.lines {
@@ -174,8 +174,8 @@ func (m model) exportImage() (tea.Model, tea.Cmd) {
 		dir = os.TempDir()
 	}
 	now := time.Now()
-	path := filepath.Join(dir, "deliverd-layout-"+now.Format("20060102-150405")+".svg")
-	stamp := "Exported " + now.Format("2006-01-02 15:04:05 MST") + " · deliverd " + buildLabel()
+	path := filepath.Join(dir, "loadcheck-layout-"+now.Format("20060102-150405")+".svg")
+	stamp := "Exported " + now.Format("2006-01-02 15:04:05 MST") + " · loadcheck " + buildLabel()
 	svg := renderSVG(m.load, m.layoutPack, m.layoutHeader(), stamp)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		m.status = fmt.Sprintf("Couldn't save the image: %v", err)

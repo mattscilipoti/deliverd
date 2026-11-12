@@ -1,4 +1,4 @@
-module deliverd
+module loadcheck
 
 go 1.27.3
 

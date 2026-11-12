@@ -276,7 +276,7 @@ The message that a set was saved names the folder it went to (`Saved "today" in 
 - Ranking by miles, duration or deliveries puts the fewest or shortest first, and has no tie rule.
 - If two routes are within $0.25 of each other on the value you rank by ($/hr, $/mile, $/delivery, total pay, net pay or net $/hr; not miles, duration or deliveries), the shorter one ranks first and both get a `*` in the `#` column. The threshold is `TieTolerance` in `route.go`.
 - Apart from that, the ranking uses only the numbers. Fit, pickups and weight are shown beside each route, not scored, so a high-paying tight route still ranks first; read the notes column.
-- Weight is in pounds, as in deliverd.
+- Weight is in pounds, as in loadcheck.
 
 ## Travel miles and the home location
 

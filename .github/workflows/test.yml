@@ -5,13 +5,16 @@ on:
   pull_request:
 
 jobs:
-  test:
+  loadcheck:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: loadcheck
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: loadcheck/go.mod
       - run: go vet ./...
       - run: go test -race ./...
       - run: ./build.sh

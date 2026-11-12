@@ -68,7 +68,7 @@ func main() {
 		os.Exit(2)
 	}
 	if *version {
-		fmt.Println("deliverd", buildLabel())
+		fmt.Println("loadcheck", buildLabel())
 		return
 	}
 	if o.override.L < 0 || o.override.W < 0 || o.override.H < 0 {

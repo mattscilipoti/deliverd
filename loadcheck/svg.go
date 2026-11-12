@@ -191,7 +191,7 @@ func renderSVG(l Load, p Packing, header, stamp string) string {
 
 	var s svgBuilder
 	y := float64(svgMargin) + 20
-	s.text(svgMargin, y, 24, "bold", "#111", "start", "deliverd — loading layout")
+	s.text(svgMargin, y, 24, "bold", "#111", "start", "loadcheck — loading layout")
 	y += 26
 	s.text(svgMargin, y, 15, "normal", "#333", "start", header)
 	y += 22
@@ -234,7 +234,7 @@ func renderSVG(l Load, p Packing, header, stamp string) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%s" viewBox="0 0 %d %s" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">`+"\n",
 		svgWidth, f1(bottom+svgMargin), svgWidth, f1(bottom+svgMargin))
-	out.WriteString(`<title>deliverd loading layout</title>` + "\n")
+	out.WriteString(`<title>loadcheck loading layout</title>` + "\n")
 	fmt.Fprintf(&out, `<rect width="100%%" height="100%%" fill="#ffffff"/>`+"\n")
 	out.WriteString(s.b.String())
 	out.WriteString("</svg>\n")

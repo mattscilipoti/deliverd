@@ -1,6 +1,6 @@
 ---
 name: try-options
-description: Prototype several looks or wordings for one piece of the picr/deliverd TUI behind t/T keys, so the user can flip through them on screen and pick one. Use when the user says "let's try", "show me some options", "try a few", or asks for options with t/T.
+description: Prototype several looks or wordings for one piece of the picr/loadcheck TUI behind t/T keys, so the user can flip through them on screen and pick one. Use when the user says "let's try", "show me some options", "try a few", or asks for options with t/T.
 ---
 
 # Try options with t/T

@@ -16,7 +16,7 @@ type Store struct{ Dir string }
 
 const storeExt = ".json"
 
-// DefaultStoreDir is <user config dir>/deliverd/loads.
+// DefaultStoreDir is <user config dir>/deliverd/loads. The folder keeps the repo name (shared with picr) so saved loads from before the rename stay put.
 func DefaultStoreDir() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {

@@ -57,7 +57,7 @@ entry offers to end the session. A new entry prefills the last odometer and last
 on `deliver`, expense on `gas`.
 
 ## Repo conventions
-- The repo root is the Go module `deliverd` (Go 1.27.3; bubbletea, bubbles, lipgloss). `triplog/api` is its
+- The original fit-checker TUI is the Go module `loadcheck` (Go 1.27.3; bubbletea, bubbles, lipgloss), in `loadcheck/`. `triplog/api` is its
   own module. Give the TUI its own module (`triplog/tui/go.mod`) so the root `go vet ./...` ignores it,
   and add a CI job to `.github/workflows/test.yml` like the `triplog-api` one.
 - `picr/` is the reference for how a TUI in this repo is structured, tested, and documented.

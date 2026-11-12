@@ -198,7 +198,7 @@ func wrapText(s string, width int) []string {
 }
 
 func layoutHead(l Load, header string) string {
-	return titleStyle.Render("deliverd — layout (approximate)") + "\n" +
+	return titleStyle.Render("loadcheck — layout (approximate)") + "\n" +
 		header + dimStyle.Render("  ·  Dolly: "+dollyText(l.Dolly))
 }
 

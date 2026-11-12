@@ -231,7 +231,7 @@ func TestHelpOpensAndReturnsToSameMode(t *testing.T) {
 				t.Fatalf("mode = %v, want help", m.mode)
 			}
 			v := m.View()
-			for _, want := range []string{"deliverd — help", "Command mode", "Saved loads", "-seats up|down", "Press any key"} {
+			for _, want := range []string{"loadcheck — help", "Command mode", "Saved loads", "-seats up|down", "Press any key"} {
 				if !strings.Contains(v, want) {
 					t.Errorf("help missing %q", want)
 				}
