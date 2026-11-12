@@ -163,6 +163,7 @@ func press(m model, k tea.KeyType) model {
 
 func TestFormFlow(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
+	m.setFocus(fPay)
 	m = typeInto(m, "$60")
 	m = press(m, tea.KeyEnter)
 	m = typeInto(m, "30")
@@ -178,8 +179,8 @@ func TestFormFlow(t *testing.T) {
 	if r := m.routes[0]; r.Pay != 60 || r.PerHour() != 40 {
 		t.Errorf("route = %+v", r)
 	}
-	if m.focus != fPay || m.inputs[fPay].Value() != "" {
-		t.Error("form should reset to Pay")
+	if m.focus != fVendor || m.inputs[fPay].Value() != "" {
+		t.Error("form should reset to Vendor")
 	}
 	if !m.dirty() {
 		t.Error("a new route should make the set dirty")
@@ -223,6 +224,7 @@ func TestSaveOpenFlow(t *testing.T) {
 
 func TestHelpKey(t *testing.T) {
 	m := newModel(Store{})
+	m.setFocus(fPay)
 	m = typeInto(m, "?") // empty field
 	if m.mode != modeHelp {
 		t.Fatalf("mode = %v, want help", m.mode)
@@ -254,6 +256,7 @@ func TestQuitAsksWhenUnsaved(t *testing.T) {
 
 func TestFormRejectsBadInput(t *testing.T) {
 	m := newModel(Store{})
+	m.setFocus(fPay)
 	m = typeInto(m, "10")
 	m = press(m, tea.KeyTab)
 	m = typeInto(m, "0") // zero miles

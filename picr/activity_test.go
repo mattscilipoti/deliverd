@@ -51,6 +51,7 @@ func TestWhatTheAppSaysIsKeptInTheActivityLogAndSurvivesARestart(t *testing.T) {
 
 func TestFormFeedbackIsShownUnderTheFormAndNotKeptButOtherErrorsAre(t *testing.T) {
 	m := newModel(Store{Dir: t.TempDir()})
+	m.setFocus(fPay)
 	m.inputs[fPay].SetValue("lots")
 	m = press(m, tea.KeyEnter) // past Pay with a value that does not read
 	if m.err == nil {

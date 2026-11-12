@@ -139,7 +139,7 @@ func TestAfterAddingARouteTheTablePointsAtItWhileTheFormWaitsForTheNext(t *testi
 	}
 	m.loadForm(Route{Fit: FitEasy, Pay: 5, Miles: 40, Duration: time.Hour, Deliveries: 2}) // loses money: ranks last
 	m.submit()
-	if m.mode != modeForm || m.focus != fPay || m.inputs[fPay].Value() != "" {
+	if m.mode != modeForm || m.focus != fVendor || m.inputs[fPay].Value() != "" {
 		t.Fatalf("the form is ready for another: mode %v, focus %d, pay %q", m.mode, m.focus, m.inputs[fPay].Value())
 	}
 	order := Ranked(m.routes, m.sort, m.filter, m.settings)

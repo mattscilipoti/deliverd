@@ -920,7 +920,7 @@ func TestANewFormStartsWithTheLastRoutesOriginAndVendorAndTypingReplacesThem(t *
 	}
 }
 
-func TestCarrierAndVendorAreFirstInTheFormButANewFormStartsOnPay(t *testing.T) {
+func TestCarrierAndVendorAreFirstInTheFormButANewFormStartsOnVendor(t *testing.T) {
 	if fCarrier != 0 || fBidOffered != 1 || fBidAccepted != 2 || fBidDenied != 3 || fVendor != 4 || fPay != 5 {
 		t.Errorf("Carrier %d, Vendor %d, flags %d %d %d, Pay %d", fCarrier, fVendor, fBidOffered, fBidAccepted, fBidDenied, fPay)
 	}
@@ -929,9 +929,10 @@ func TestCarrierAndVendorAreFirstInTheFormButANewFormStartsOnPay(t *testing.T) {
 		t.Errorf("labels and hints follow the fields: %q %q", fieldLabels[fCarrier], fieldHints[fCarrier])
 	}
 	m := newModel(Store{})
-	if m.focus != fPay {
-		t.Errorf("a new form starts on %d, not Pay", m.focus)
+	if m.focus != fVendor {
+		t.Errorf("a new form starts on %d, not Vendor", m.focus)
 	}
+	m = press(m, tea.KeyTab)
 	m = typeInto(m, "40")
 	if m.inputs[fPay].Value() != "40" || m.inputs[fVendor].Value() != "" || m.inputs[fCarrier].Value() != "" {
 		t.Errorf("typing goes to Pay: %q", m.inputs[fPay].Value())
@@ -944,7 +945,7 @@ func TestCarrierAndVendorAreFirstInTheFormButANewFormStartsOnPay(t *testing.T) {
 	}
 	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.submit()
-	if m.focus != fPay {
-		t.Errorf("after adding, the form starts on Pay again: %d", m.focus)
+	if m.focus != fVendor {
+		t.Errorf("after adding, the form starts on Vendor again: %d", m.focus)
 	}
 }

@@ -34,7 +34,7 @@ var (
 	checkStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true) // gold: too much money, so check it
 )
 
-// Form field positions. Carrier is first and Vendor next, but a new form starts on Pay.
+// Form field positions. Carrier is first and Vendor next; `a` starts a new route on Vendor.
 const (
 	fCarrier = iota
 	// The bid flags follow Carrier in the Tab order and are drawn after its value. Space toggles one; b, B and z set them from the table.
@@ -279,8 +279,8 @@ func newModel(store Store) model {
 	}
 	m.inputs[fFit].SetValue(DefaultFit)
 	m.prefilled[fFit] = true
-	m.focus = fPay
-	m.inputs[fPay].Focus()
+	m.focus = fVendor // a new route starts on Vendor
+	m.inputs[fVendor].Focus()
 	m.loadSuggestions()
 	return m
 }
@@ -357,7 +357,19 @@ func (m *model) clearForm() {
 	m.inputs[fFit].SetValue(DefaultFit)
 	m.prefilled[fFit] = DefaultFit != "" // typing replaces it
 	m.prefill()
-	m.setFocus(fPay)
+	m.focusVendor()
+}
+
+// focusVendor puts the cursor at the start of Vendor, where a new route starts. It does not leave the
+// field it was on the way setFocus does, so nothing is filled in (Posted, say) on the way.
+func (m *model) focusVendor() tea.Cmd {
+	m.inputs[m.focus].Blur()
+	m.focus = fVendor
+	m.inputs[fVendor].CursorStart()
+	if m.inputs[fVendor].Value() != "" {
+		m.prefilled[fVendor] = true // the first character typed replaces it
+	}
+	return m.inputs[fVendor].Focus()
 }
 
 // prefill starts the carrier, vendor and origin with those of the last route added.
@@ -1495,7 +1507,13 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.beginSaveAs()
 	case "o":
 		m.beginOpen()
-	case "a", "i", "enter":
+	case "a", "i", "enter": // a new route starts on Vendor, wherever the form was left
+		if m.viewAll {
+			return m, nil
+		}
+		if m.editing < 0 {
+			m.focusVendor()
+		}
 		return m, m.enterFormMode()
 	case "?":
 		m.showHelp()
@@ -2230,7 +2248,7 @@ The rest is optional and shows up as notes when you compare.
 
   Duration       1h:30m, 1h30m, 1:30, 5 39 (5h39m), 90m or just 45
   Posted         when it was added (filled in with the time when you leave Pay; blank is also now); type 1:45pm or 11/1 9am to change it
-  Carrier        optional; the delivery company (Roadie, DoorDash...), first in the form; a new form starts on Pay and
+  Carrier        optional; the delivery company (Roadie, DoorDash...), first in the form; a (add) starts a new route on Vendor and
                  with the last carrier used (typing replaces it)
   Vendor         optional; under Carrier. Carrier, Vendor, Origin, Destination and Fit show
                  gray suggestions as you type (from your saved sets; easy, tight, no, ?); Tab takes one

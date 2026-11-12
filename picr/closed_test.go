@@ -292,6 +292,7 @@ func TestPostedIsFilledInWhenTheFirstFieldIsLeft(t *testing.T) {
 	clock := posted
 	m := newModel(Store{})
 	m.now = func() time.Time { return clock }
+	m.setFocus(fPay)
 	if m.inputs[fPosted].Value() != "" || !strings.Contains(plainText(m.formView()), "3:45pm or 11/2 3pm") {
 		t.Fatalf("before Pay is saved, Posted is blank with the formats as a hint:\n%s", plainText(m.formView()))
 	}

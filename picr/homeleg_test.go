@@ -173,3 +173,13 @@ func TestTravelFieldsSayWhenAHomeIsNeeded(t *testing.T) {
 		t.Errorf("somewhere else, Travel mi can start there; only the drive home needs Home: %d", n)
 	}
 }
+
+func TestAddingARouteWithAStartsOnVendor(t *testing.T) {
+	m := newModel(Store{})
+	m.setFocus(fDuration) // wherever the form was left
+	m.enterCommandMode()
+	m = typeInto(m, "a")
+	if m.mode != modeForm || m.focus != fVendor {
+		t.Errorf("mode %v focus %d: want the form, on Vendor", m.mode, m.focus)
+	}
+}
