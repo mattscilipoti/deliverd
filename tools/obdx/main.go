@@ -95,6 +95,7 @@ func main() {
 	runlog := flag.String("runlog", "", "append a timestamped line per event of this run to this file (verbose run history)")
 	hybridlog := flag.Bool("hybridlog", false, "read-only time-series log of hybrid/engine ECU blocks plus context PIDs, then exit (-rounds, -every, -note, -file)")
 	rounds := flag.Int("rounds", 12, "with -hybridlog: number of rounds")
+	showcfg := flag.Bool("showconfig", false, "print the settings in effect (temperature unit, sampling plan, request budget) and exit")
 	listenMode := flag.Bool("listen", false, "passively monitor CAN broadcast frames (ATMA), then exit")
 	secs := flag.Int("secs", 20, "with -listen: seconds to capture")
 	out := flag.String("o", "probe.log", "probe log file")
@@ -102,6 +103,10 @@ func main() {
 	flag.Parse()
 	if err := units.Init(); err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	if *showcfg {
+		showConfig()
+		return
 	}
 	quiet = *quietFlag
 	runLogPath = *runlog

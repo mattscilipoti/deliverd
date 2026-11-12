@@ -24,6 +24,20 @@ What does **not** change with the setting:
 - **Flags keep their units:** `-minc` and `-endc` are Celsius; coolmon's `-watch`, `-caution`, `-high` and `-urgent` are Fahrenheit per minute. Their displayed values follow the setting.
 - The Toyota reference values (167, 176, 212 and 221 F) are defined in Fahrenheit and shown in both units.
 
+## Sample-rate settings (for the planned recorder)
+
+`obdx -showconfig` prints the settings in effect, the plan's request budget and every channel the recorder knows. The plan has three categories, set under `sampling` in `~/.config/obdx/config.json`; the defaults are the agreed plan and need no file:
+
+```json
+{"sampling": {
+  "fast":    {"interval_s": 1,  "channels": ["coolant", "rpm", "speed", "load", "throttle"]},
+  "slow":    {"interval_s": 30, "channels": ["ambient", "voltage", "intake_air", "run_time", "coolant_hybrid", "hv_2101", "hv_2161", "hv_2162", "hv_2170", "hv_2171", "hv_2174", "hv_2175"]},
+  "session": {"channels": ["odometer", "dtc_stored", "dtc_pending", "dtc_permanent"]}
+}}
+```
+
+Any key you give replaces the default for that key only (for example `{"sampling": {"slow": {"interval_s": 20}}}`); an empty `channels` list switches a category off. A mistake in the file (unknown channel, a channel in two categories, an interval under 0.5 s) prints a warning and the defaults are used. The recorder itself is not built yet; see `DATA-STORE.md` for the design, sizing and open questions.
+
 ## Where things run
 
 - **Build** in the devcontainer: `tools/obdx/build.sh` writes `dist/obdx-linux-amd64` (the tool) and `dist/obdx-tui-linux-amd64` (the dashboard), both static with no cgo. Use `arm64` as an argument for ARM.
