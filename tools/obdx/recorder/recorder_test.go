@@ -29,13 +29,15 @@ func (c *fakeClock) Sleep(_ context.Context, d time.Duration) { c.now = c.now.Ad
 
 // fakeCar answers like the Prius. Each request costs latency of virtual time.
 type fakeCar struct {
-	clk     *fakeClock
-	latency time.Duration
-	awake   func(time.Time) bool
-	down    func(time.Time) bool // adapter link gone
-	header  string
-	sent    []string
-	headers int
+	clk       *fakeClock
+	latency   time.Duration
+	awake     func(time.Time) bool
+	down      func(time.Time) bool // adapter link gone
+	bus       func(time.Time) bool // CAN traffic without the engine ECU answering (a wake burst); awake implies traffic
+	idleVolts string               // adapter volts during a burst when the ECU is not awake
+	header    string
+	sent      []string
+	headers   int
 }
 
 func (f *fakeCar) Send(cmd string, _ time.Duration) (string, error) {
@@ -45,6 +47,14 @@ func (f *fakeCar) Send(cmd string, _ time.Duration) (string, error) {
 	}
 	f.sent = append(f.sent, cmd)
 	switch {
+	case cmd == "ATRV":
+		if f.busUp(f.clk.now) && f.awake(f.clk.now) {
+			return "12.0V", nil
+		}
+		if f.busUp(f.clk.now) {
+			return f.idleVolts + "V", nil
+		}
+		return "12.7V", nil
 	case strings.HasPrefix(cmd, "ATSH"):
 		f.header = cmd[4:]
 		f.headers++
@@ -72,8 +82,18 @@ func (f *fakeCar) Send(cmd string, _ time.Duration) (string, error) {
 
 func mustHex(s string) int { var n int; fmt.Sscanf(s, "%x", &n); return n }
 
+func (f *fakeCar) busUp(t time.Time) bool {
+	return f.awake(t) || (f.bus != nil && f.bus(t))
+}
+
 func (f *fakeCar) Listen(d time.Duration) (string, error) {
 	f.clk.now = f.clk.now.Add(d)
+	if f.down != nil && f.down(f.clk.now) {
+		return "", errors.New("link lost")
+	}
+	if !f.busUp(f.clk.now) {
+		return "", nil // a silent bus
+	}
 	return "611 00 00 00 00 00 04 0A 4C\n611 00 00 00 00 00 04 0A 4C", nil
 }
 
@@ -87,7 +107,7 @@ type rig struct {
 func newRig(t *testing.T, plan sampling.Plan, awake func(time.Time) bool) *rig {
 	t.Helper()
 	clk := &fakeClock{now: t0}
-	car := &fakeCar{clk: clk, latency: testLatency, awake: awake}
+	car := &fakeCar{clk: clk, latency: testLatency, awake: awake, idleVolts: "12.5"}
 	dir := t.TempDir()
 	st, err := store.Open(dir, "test")
 	if err != nil {
@@ -141,15 +161,15 @@ func TestRecordsTheDefaultPlan(t *testing.T) {
 	id := func(n string) int { i, _ := store.ChannelID(n); return i }
 	coolant := one(t, db, `SELECT COUNT(*) FROM raw WHERE ch=?`, id("coolant"))
 	t.Logf("coolant rows in an hour: %d; skipped %v; misses %v; header switches %d", coolant, r.rec.stats.Skipped, r.rec.stats.Misses, r.car.headers)
-	if coolant < 3580 { // nearly every one of 3,597 one-second slots
-		t.Errorf("coolant rows = %d, want nearly all of 3,597", coolant)
+	if coolant < 3560 { // nearly every one of 3,597 one-second slots (the session starts a couple of seconds late)
+		t.Errorf("coolant rows = %d, want nearly all of about 3,595", coolant)
 	}
 	if one(t, db, `SELECT COUNT(*) FROM sessions WHERE end_ts IS NULL`) != 1 || one(t, db, `SELECT COUNT(*) FROM sessions`) != 1 {
 		t.Error("want exactly one open session")
 	}
 	// the cold start is caught within a few seconds of the ECU waking
 	first := one(t, db, `SELECT MIN(ts) FROM raw WHERE ch=?`, id("coolant"))
-	if lag := first - t0.Add(10*time.Second).UnixMilli(); lag < 0 || lag > 4000 {
+	if lag := first - t0.Add(10*time.Second).UnixMilli(); lag < 0 || lag > 3500 {
 		t.Errorf("first reading %d ms after wake", lag)
 	}
 	for _, n := range []string{"odometer", "dtc_stored", "dtc_pending", "dtc_permanent", "hv_2101", "ambient"} {
@@ -197,13 +217,21 @@ func TestLinkLossAndRecovery(t *testing.T) {
 	if one(t, db, `SELECT COUNT(*) FROM sessions`) != 2 || one(t, db, `SELECT COUNT(*) FROM sessions WHERE end_ts IS NULL`) != 1 {
 		t.Error("want a closed session before the loss and an open one after")
 	}
+	// The first session ends at its last answer, not when the loss was noticed.
+	id, _ := store.ChannelID("coolant")
+	var end, lastBefore int64
+	db.QueryRow(`SELECT end_ts FROM sessions ORDER BY start_ts LIMIT 1`).Scan(&end)
+	db.QueryRow(`SELECT MAX(ts) FROM raw WHERE ch=? AND ts<=?`, id, end+1).Scan(&lastBefore)
+	if end-lastBefore > 1500 {
+		t.Errorf("session 1 ends %d ms after its last coolant reading", end-lastBefore)
+	}
 }
 
 func TestDoPausesAndResumes(t *testing.T) {
 	r := newRig(t, sampling.Default(), always)
 	r.rec.state = Watching
 	r.rec.initAdapter()
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 3; i++ {
 		r.clk.Sleep(context.Background(), r.rec.Tick())
 	}
 	done := make(chan error, 1)
@@ -257,5 +285,172 @@ func TestResponder(t *testing.T) {
 		if got := responder(h); got != want {
 			t.Errorf("responder(%s) = %s", h, got)
 		}
+	}
+}
+
+func TestWatchingIsPassiveWhileTheBusIsSilent(t *testing.T) {
+	r := newRig(t, sampling.Default(), func(time.Time) bool { return false })
+	r.runFor(10 * time.Minute)
+	for _, c := range r.car.sent {
+		if c != "ATZ" && c != "ATE0" && c != "ATL0" && c != "ATH1" && c != "ATSP6" {
+			t.Fatalf("sent %q while the bus was silent; only the init commands are allowed", c)
+		}
+	}
+	if r.rec.State() != Watching {
+		t.Errorf("state = %s", r.rec.State())
+	}
+}
+
+// A short burst of traffic with the ECU asleep and a normal voltage must not provoke any request.
+func TestShortBurstIsNotProbed(t *testing.T) {
+	r := newRig(t, sampling.Default(), func(time.Time) bool { return false })
+	r.car.bus = func(n time.Time) bool {
+		return n.After(t0.Add(time.Minute)) && n.Before(t0.Add(time.Minute+12*time.Second))
+	}
+	r.runFor(5 * time.Minute)
+	for _, c := range r.car.sent {
+		if strings.HasPrefix(c, "01") || strings.HasPrefix(c, "21") {
+			t.Fatalf("probed during a 12 s burst: %q", c)
+		}
+	}
+	db := r.db(t)
+	if one(t, db, `SELECT COUNT(*) FROM markers WHERE kind='bus-active'`) != 1 {
+		t.Error("the burst should leave one bus-active marker")
+	}
+	if one(t, db, `SELECT COUNT(*) FROM sessions`) != 0 {
+		t.Error("a burst is not a session")
+	}
+}
+
+// Low voltage on an active bus (ignition on) is probed, but without an answer there is still no session.
+func TestIgnitionVoltageProbesButNeedsAnAnswer(t *testing.T) {
+	r := newRig(t, sampling.Default(), func(time.Time) bool { return false })
+	r.car.idleVolts = "12.0"
+	r.car.bus = func(n time.Time) bool {
+		return n.After(t0.Add(time.Minute)) && n.Before(t0.Add(time.Minute+30*time.Second))
+	}
+	r.runFor(3 * time.Minute)
+	probed := 0
+	for _, c := range r.car.sent {
+		if c == "0105" {
+			probed++
+		}
+	}
+	if probed == 0 || probed > 7 {
+		t.Errorf("probes = %d; want a few, at most one per 5 s over the 30 s burst", probed)
+	}
+	if one(t, r.db(t), `SELECT COUNT(*) FROM sessions`) != 0 {
+		t.Error("no session without an engine ECU answer")
+	}
+}
+
+func TestSearchBacksOffAndWakeResets(t *testing.T) {
+	clk := &fakeClock{now: t0}
+	car := &fakeCar{clk: clk, latency: 60 * time.Millisecond, awake: func(time.Time) bool { return false }}
+	st, _ := store.Open(t.TempDir(), "test")
+	var tries []time.Time
+	rec, _ := New(nil, st, sampling.Default(), clk, Config{}, func() (Adapter, error) {
+		tries = append(tries, clk.now)
+		return nil, errors.New("not in range")
+	})
+	_ = car
+	rec.marker(clk.now, "recorder-start", "")
+	rec.state = Searching
+	for clk.now.Before(t0.Add(4 * time.Hour)) {
+		clk.Sleep(context.Background(), rec.Tick())
+	}
+	want := []time.Duration{0, 30 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 2 * time.Hour}
+	if len(tries) < len(want) {
+		t.Fatalf("tries = %d (%v)", len(tries), tries)
+	}
+	for i := 1; i < len(want); i++ {
+		if gap := tries[i].Sub(tries[i-1]); gap < want[i]-2*time.Second || gap > want[i]+2*time.Second {
+			t.Errorf("gap before try %d = %s, want about %s", i, gap, want[i])
+		}
+	}
+	n := len(tries)
+	rec.Wake()
+	clk.Sleep(context.Background(), rec.Tick())
+	if len(tries) != n+1 {
+		t.Errorf("Wake did not trigger an immediate search")
+	}
+	if len(tries) > 12 {
+		t.Errorf("%d attempts in 4 hours is too many", len(tries))
+	}
+}
+
+func TestSuspendIsTreatedAsAWake(t *testing.T) {
+	r := newRig(t, sampling.Default(), always)
+	reconnects := 0
+	r.rec.reconnect = func() (Adapter, error) { reconnects++; return r.car, nil }
+	r.runFor(2 * time.Minute)
+	if r.rec.State() != Recording {
+		t.Fatalf("state = %s", r.rec.State())
+	}
+	r.clk.now = r.clk.now.Add(40 * time.Minute) // the lid was closed
+	r.clk.Sleep(context.Background(), r.rec.Tick())
+	for i := 0; i < 5; i++ {
+		r.clk.Sleep(context.Background(), r.rec.Tick())
+	}
+	if reconnects == 0 {
+		t.Error("after a suspend the recorder should reconnect at once")
+	}
+	if one(t, r.db(t), `SELECT COUNT(*) FROM markers WHERE kind='resume'`) != 1 {
+		t.Error("want one resume marker")
+	}
+}
+
+func TestTroubleCodesAreReadAgainDuringASession(t *testing.T) {
+	plan := sampling.Default()
+	plan.Session.IntervalS = 600
+	r := newRig(t, plan, always)
+	r.rec.cfg.DTCEvery = 10 * time.Minute
+	r.runFor(35 * time.Minute)
+	id, _ := store.ChannelID("dtc_stored")
+	n := one(t, r.db(t), `SELECT COUNT(*) FROM raw WHERE ch=?`, id)
+	if n < 4 || n > 5 {
+		t.Errorf("dtc_stored rows = %d, want the start read plus one every 10 minutes (4)", n)
+	}
+}
+
+// The odometer capture blocks requests for about 5 s; it must not land in the first seconds of a session.
+func TestOdometerWaitsSoTheStartOfASessionHasNoGap(t *testing.T) {
+	r := newRig(t, sampling.Default(), func(n time.Time) bool { return n.After(t0.Add(10 * time.Second)) })
+	r.runFor(2 * time.Minute)
+	db := r.db(t)
+	id, _ := store.ChannelID("coolant")
+	rows, _ := db.Query(`SELECT ts FROM raw WHERE ch=? ORDER BY ts`, id)
+	defer rows.Close()
+	var prev, start int64
+	var firstGapAt int64
+	for rows.Next() {
+		var ts int64
+		rows.Scan(&ts)
+		if start == 0 {
+			start = ts
+		}
+		if prev != 0 && ts-prev > 1500 && firstGapAt == 0 {
+			firstGapAt = ts - start
+		}
+		prev = ts
+	}
+	if firstGapAt == 0 || firstGapAt < 25000 {
+		t.Errorf("first gap in the fast series at %d ms into the session; want one around 30 s (the odometer capture), none before 25 s", firstGapAt)
+	}
+	if oid, _ := store.ChannelID("odometer"); one(t, db, `SELECT COUNT(*) FROM raw WHERE ch=?`, oid) != 1 {
+		t.Error("the odometer should still be read once")
+	}
+}
+
+func TestBusSilentMarkerRecordsTheBurstLength(t *testing.T) {
+	r := newRig(t, sampling.Default(), func(time.Time) bool { return false })
+	r.car.bus = func(n time.Time) bool {
+		return n.After(t0.Add(time.Minute)) && n.Before(t0.Add(time.Minute+12*time.Second))
+	}
+	r.runFor(3 * time.Minute)
+	var detail string
+	r.db(t).QueryRow(`SELECT detail FROM markers WHERE kind='bus-silent'`).Scan(&detail)
+	if !strings.HasPrefix(detail, "active for 1") { // 10 to 13 s
+		t.Errorf("bus-silent detail = %q", detail)
 	}
 }

@@ -76,21 +76,28 @@ func dial(r bluetooth.ScanResult) (*bleELM, error) {
 		return nil, fmt.Errorf("discover services: %w", err)
 	}
 	var notify, write *bluetooth.DeviceCharacteristic
+	// fff1 is listed in two services; use the notify and write pair of the first service that has both
+	// (the last fff1 belongs to a vendor service and fails with "Operation is not supported").
 	for _, s := range svcs {
 		chars, err := s.DiscoverCharacteristics(nil)
 		if err != nil {
 			continue
 		}
+		var n, w *bluetooth.DeviceCharacteristic
 		for i := range chars {
 			u := strings.ToLower(chars[i].UUID().String())
-			if strings.Contains(u, "fff1") {
+			if n == nil && strings.Contains(u, "fff1") {
 				c := chars[i]
-				notify = &c
+				n = &c
 			}
-			if strings.Contains(u, "fff2") {
+			if w == nil && strings.Contains(u, "fff2") {
 				c := chars[i]
-				write = &c
+				w = &c
 			}
+		}
+		if n != nil && w != nil {
+			notify, write = n, w
+			break
 		}
 	}
 	if notify == nil || write == nil {

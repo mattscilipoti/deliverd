@@ -1,6 +1,6 @@
 # obdx data store: design decisions and sizing
 
-Status: **decisions made 2026-11-11, nothing recorded from the car yet.** Built so far: the sampling config (`obdx -showconfig`), the decoder (`decode/`) and the database writer and reader (`store/`), tested with fake data only. The recorder loop (`recorder/`) is built and tested against a fake car with a virtual clock. Not built: the real-adapter wiring (BLE `Adapter`, an `obdx -record` mode), the control socket, the survey category. Numbers come from `design/sizing.py`; rerun it when the plan changes. Items marked **open** are still to decide.
+Status: **`obdx -record` built 2026-11-12; not yet run against the car.** Built so far: the sampling config (`obdx -showconfig`), the decoder (`decode/`) and the database writer and reader (`store/`), tested with fake data only. The recorder loop (`recorder/`) is built and tested against a fake car with a virtual clock. `obdx -record` (BLE link in `elmble/`, wiring in `record.go`) and `obdx -dbstatus` are built and tested with a fake car and in the container without Bluetooth (it searches, backs off and stops cleanly); **not yet run against the car**. Not built: the control socket, the survey category, switching the consumers over. Numbers come from `design/sizing.py`; rerun it when the plan changes. Items marked **open** are still to decide.
 
 ## The rule
 
@@ -130,6 +130,55 @@ Nobody drives 24 hours a day, so do not look for the car at full rate all the ti
 - **Watching (adapter connected, car asleep): passive, decided by the 2026-11-12 wake experiment** (OBD-NOTES.md section 9). The bus is silent when the car sleeps (35 min 29 s with zero frames) and traffic appears in the first 1.5 s window of a wake. So the recorder listens (`ATMA`) and reads `ATRV` instead of polling, and sends nothing while the bus is silent. Bus traffic alone is not a drive: bursts of 3 to 12 s happen when someone just walks up to or away from the car. Adapter voltage tells the state without a request: about 12.0 V IG-ON, 14.2 to 14.9 V READY, 12.4 to 12.7 V asleep or resting (thresholds are a guess from two passes). Proposed rule: on traffic, send one coolant request; start a session only when the engine ECU answers and the voltage or the answer says IG-ON or READY. **Open:** whether requests during a short wake keep the car awake (not tested: buswatch sends nothing). After turn-off the bus stays active about 16 to 20 s, so the 2-minute session-end time is conservative.
 - Experiments to settle these are in `EXPERIMENTS.md` (`obdx -capabilities`, `obdx -buswatch`).
 - Measure the real cost of `ATSH` and of one request on the adapter; the 5.9% figure depends on both.
+
+## Battery and sample rate (2026-11-12)
+
+Question: the recorder runs on the laptop in the car; is there a sample rate that is kind to the battery? **These are estimates from typical figures, not measurements of this laptop.** `power-check.sh` measures the real numbers (below).
+
+| Part | Assumed cost | Basis |
+|---|---|---|
+| Laptop awake, screen on | 10 to 20 W | typical ultrabook, assumed |
+| Laptop awake, screen dim or off | 4 to 8 W | assumed |
+| BLE link held open, idle | about 20 mW | assumed |
+| One request (write, reply, parse) | about 5 mJ | assumed |
+| Timer wakeups and the 2 s commit | about 20 mW | assumed |
+
+| Plan | Requests per second | Recorder cost while awake | Per 8 hour day |
+|---|---|---|---|
+| default (fast 1 s, slow 30 s) | 5.4 | about 70 mW | 0.56 Wh |
+| fast every 2 s | 2.9 | about 55 mW | 0.44 Wh |
+| fast every 5 s | 1.4 | about 47 mW | 0.38 Wh |
+| watching, car asleep (passive listen) | 0 | about 30 mW | 0.48 Wh over 16 h |
+
+- **The sample rate hardly matters.** Going from the default to every 5 seconds saves about 23 mW, 0.2 Wh a day: under 0.5% of a 50 Wh battery. The recorder in total is about 1 Wh a day; one screen-on hour costs 10 to 20 Wh.
+- **What dominates is whether the laptop is awake and what the screen does.** If it must stay awake in the car, dim or turn off the screen (the recorder does not need it) and plug it into the car's power when possible.
+- **Heat matters more than energy for battery life.** Lithium-ion cells age much faster in a hot cabin. Parked in summer sun a car can reach 50 C and more [general knowledge, not measured here]; keep the laptop out of a hot parked car if you can, and use a charge limit (about 80%) if the laptop has one.
+- **The settings that matter for the battery are already in the design:** passive watching (nothing sent while the car sleeps), a long search back-off when the adapter is away, and a 2 second commit.
+- **The car's 12 V battery:** the adapter draws the same whether or not the laptop is connected. Passive listening sends nothing. Whether requests during a short wake keep the car awake is untested.
+- **So: keep the defaults (fast 1 s, slow 30 s).** If you want to cut further, lengthen `fast.interval_s` to 2 in the config; that saves about 15 mW and halves the data.
+- **Measured 2026-11-12 (`power-check.sh`, Framework 13, battery BAT1, discharging, 30 samples of 10 s each):** idle 10.02 W (sd 0.21 W), recording 9.90 W (sd 0.22 W). The difference, -0.12 W, is smaller than the noise (about +-0.11 W at 95%), so the recorder's cost is not measurable and is below about 0.1 W, consistent with the estimate of 0.03 to 0.07 W. It was not recorded which state the recorder was in (searching, watching or recording) during that run, so this says nothing yet about the heaviest state, recording.
+- **To measure:** unplug the charger, set the screen as it will be in the car, run `power-check.sh idle 5`, then start `obdx -record` and run `power-check.sh recording 5`. The difference of the two means is the recorder's cost.
+
+### Recorder behaviour as built (2026-11-12)
+
+- **Watching is passive.** It listens (`ATMA`, 1.5 s windows) and sends nothing while the bus is silent. On traffic it reads `ATRV` and sends at most one coolant request per 5 s, only when the voltage is at or below 12.25 V (ignition on) or at or above 13.5 V (ready), or the bus has stayed busy 20 s. A session starts only when the engine ECU answers. Voltage thresholds are a guess from two passes of the wake experiment.
+- **Session end:** no engine reply for 30 s (the bus is active about 16 to 20 s after turn-off, so the old 2 minutes was too cautious).
+- **Search back-off:** 30 s, 1 min, 5 min, 15 min, 1 h, then every 2 h. It starts over on a suspend (a gap of more than 30 s between ticks, detected with the wall clock), on `SIGUSR1`, and when the link is lost. A `resume` marker is written.
+- **Trouble codes:** read at session start and again every 60 minutes (`session.interval_s` in the config, default 3600).
+- **Commit** every 2 s.
+- **Lock:** while it runs it holds `/tmp/obdx.lock`: the cron snapshot (`flock -n`) skips silently, the wake job (`flock -w 60`) gives up after a minute, and the experiments (`flock`, blocking) wait. Stop the recorder before running an experiment until they go through it.
+- **Not done:** the control socket, so no exploration or experiment can pause it yet; the installers do not send `SIGUSR1` on resume (the gap detection covers it).
+
+### First real recordings, 2026-11-12 evening (`obdx -record`, laptop in the car)
+
+Sources: the printed `-dbstatus` of the first run (home directory database) and the database in `obdx-logs/db` (second run, not committed). Times are local.
+
+- **First run (21:05 to 21:56):** connected after the Bluetooth fix (the adapter lists `fff1` in two services; the recorder first picked the vendor one and enabled notifications failed). Session 1 21:05:53 to 21:06:11 (adapter 14.6 V: ready), ended by the 30 s rule at 21:06:42; session 2 started at once at 11.3 V (ignition on) and ran on with the hybrid system ready. 302 coolant rows in 293 s; odometer 262,283 miles; no trouble codes; voltage 14.5 V ready [verified: the decoded voltage matches the adapter's own reading].
+- **Second run (21:25 on):** bus bursts at 21:27:41 and 21:27:46 (leaving the car), 21:32:41 and 21:33:01 (coming back), 21:33:52 (getting in); session 1 started 21:34:13 at 12.1 V, the voltage reached 14.1 V by 21:34:48 and 14.6 V at 21:35:18; the car moved from 21:35:00. The drive: top speed 71 km/h (44 mph), average 41 km/h, rpm to 3,866, throttle to 82%, load 100% at the peak, coolant 149 to 190 F (65 to 88 C), odometer 262,286 then 262,293 miles.
+- **Coverage:** 1,335 coolant rows in about 22.5 minutes of sessions (99%). Three gaps over 2.5 s: two of 5.2 s (the odometer capture at each session start; now moved to 30 s into the session) and one of 18 s at 21:50:58 (the Bluetooth link dropped: `write failed: Not connected`; the user thinks the laptop lid was shut for a second). The recorder logged `adapter-lost`, reconnected and began a new session at 21:51:16; the car kept running throughout (run time carried on 933 s to 966 s). Direct reconnect (no 8 s scan) was added afterwards.
+- **Unexplained:** session 1's end time (21:51:06) is 8 s after its last coolant reading (21:50:58); not reproduced with the fake car.
+- **Not yet seen on the real car:** the 30 s session end after the car is turned off with the recorder still running; the `bus-silent` markers.
+- **Laptop power:** idle 10.02 W, recording 9.90 W (see the battery section): not measurable.
 
 ## Still open
 

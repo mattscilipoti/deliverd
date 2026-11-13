@@ -157,3 +157,16 @@ Each writes its log to the file given by `-o`, and **overwrites an existing log*
 - The cold-start tracker is written and builds, but has not been run on the car yet.
 - The system log and `obdx-tui` are unit-tested (aggregation, each tab, empty data, and the Run tab's run, cancel and failure handling using a fake `obdx`) and were exercised end to end with sample data. They have not run against real scheduled runs yet.
 - Misfire counts (mode 06) are not read yet.
+
+
+## The recorder (`obdx -record`)
+
+The recorder is the one process meant to talk to the adapter. While the car is awake it reads the sampling plan (`obdx -showconfig` shows it) and writes raw and decoded readings to a monthly SQLite file under `~/.local/share/obdx/db/` (`-dbdir` changes it). While the car sleeps it only listens. Design and numbers: [DATA-STORE.md](DATA-STORE.md).
+
+```
+obdx -record            run until Ctrl-C (one status line per state change)
+obdx -dbstatus          what has been stored this month: sessions, rows per channel, newest values, markers (safe while it runs)
+kill -USR1 <pid>        look for the car now (the pid is in ~/.local/share/obdx/db/recorder.pid)
+```
+
+It holds `/tmp/obdx.lock` while it runs, so the cron snapshot and the wake job stand down and the experiments wait; stop it before running them. `power-check.sh` measures the laptop's battery draw with and without it.

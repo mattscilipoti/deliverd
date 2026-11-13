@@ -94,7 +94,7 @@ type Group struct {
 type Plan struct {
 	Fast    Group `json:"fast"`    // read every interval while the car is awake
 	Slow    Group `json:"slow"`    // read every interval while the car is awake
-	Session Group `json:"session"` // read once per session (at the start, and codes again at the end)
+	Session Group `json:"session"` // read at the start of a session; interval_s, when set, re-reads the trouble-code channels that often during a session
 }
 
 // Default is the agreed plan: five fast channels every second; the other standard
@@ -105,7 +105,9 @@ func Default() Plan {
 		Fast: Group{IntervalS: 1, Channels: []string{"coolant", "rpm", "speed", "load", "throttle"}},
 		Slow: Group{IntervalS: 30, Channels: []string{"ambient", "voltage", "intake_air", "run_time", "coolant_hybrid",
 			"hv_2101", "hv_2161", "hv_2162", "hv_2170", "hv_2171", "hv_2174", "hv_2175"}},
-		Session: Group{Channels: []string{"odometer", "dtc_stored", "dtc_pending", "dtc_permanent"}},
+		// Trouble codes are re-read hourly during a session (user, 2026-11-12: 15 minutes is too
+		// often); the ECU is silent at the end of a session, so an end-of-session read is not possible.
+		Session: Group{IntervalS: 3600, Channels: []string{"odometer", "dtc_stored", "dtc_pending", "dtc_permanent"}},
 	}
 }
 

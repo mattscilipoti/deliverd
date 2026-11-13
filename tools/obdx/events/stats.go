@@ -126,6 +126,7 @@ var rowDefs = []rowDef{
 	{"Exploration modes", false, func(e Event) bool {
 		return in(e.Feature, "probe", "sweep", "scan", "session", "listen", "canmap")
 	}, ""},
+	{"Recorder", false, func(e Event) bool { return e.Feature == "record" }, ""},
 	{"Hybrid-ECU log", false, func(e Event) bool { return e.Feature == "hybridlog" }, ""},
 	{"Experiments", false, func(e Event) bool { return in(e.Feature, "capabilities", "buswatch") }, ""},
 	{"Interactive prompt", false, func(e Event) bool { return e.Feature == "interactive" }, ""},

@@ -246,3 +246,23 @@ func TestSizeOfADay(t *testing.T) {
 	t.Logf("8 h: %d raw rows, file %.1f MB (%.1f B/row both tables), per 30-day month at 8 h: %.0f MB",
 		raw, float64(fi.Size())/1e6, float64(fi.Size())/float64(raw), 30*float64(fi.Size())/1e6)
 }
+
+func TestReport(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir, "test")
+	t0 := at("2026-11-11T12:00:00Z")
+	id, _ := s.StartSession(t0, "ecu-awake", "adapter 12.0 V at the start")
+	s.Add(t0, "coolant", []byte{0x41, 0x05, 0x7B})
+	s.Marker(t0, "paused", "sweep")
+	s.EndSession(id, t0, t0.Add(90*time.Second))
+	s.Close()
+	out, err := Report(dir, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"sessions: 1 (0 still open)", "coolant", "83", "paused", "sweep", "1m30s"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
+	}
+}

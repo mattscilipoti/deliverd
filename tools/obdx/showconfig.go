@@ -35,9 +35,13 @@ func showConfig() {
 	fmt.Println("sampling plan (the recorder's sample rates; override under \"sampling\" in the config file):")
 	row("fast", fmt.Sprintf("every %g s", plan.Fast.IntervalS), plan.Fast)
 	row("slow", fmt.Sprintf("every %g s", plan.Slow.IntervalS), plan.Slow)
-	row("session", "once per session", plan.Session)
+	when := "once per session"
+	if plan.Session.IntervalS > 0 {
+		when = fmt.Sprintf("start, codes every %g min", plan.Session.IntervalS/60)
+	}
+	row("session", when, plan.Session)
 	rate, pct := plan.Budget()
-	fmt.Printf("\nrequest budget: %.1f requests/s while the car is awake = %.0f%% of the adapter's measured %.1f/s (%s)\n",
+	fmt.Printf("\nrequest budget: %.1f requests/s while the car is awake = %.0f%% of the %.1f/s the adapter is assumed to sustain (%s)\n",
 		rate, pct, sampling.AdapterReqPerS, sampling.Verdict(pct))
 
 	fmt.Println("\nchannels:")

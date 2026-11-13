@@ -4,9 +4,11 @@
 // Adapter interface and an injectable clock, so the whole loop is tested with a
 // fake car.
 //
-// States: searching (adapter lost, reconnecting), watching (adapter connected, engine
-// ECU not answering: one cheap request every WatchEvery), recording (the plan runs),
-// and paused (a job from Do has the adapter). Only read services are ever sent.
+// States: searching (no adapter: reconnecting on a back-off ladder), watching (adapter
+// connected, car asleep: the recorder only listens and reads the adapter voltage, sending
+// nothing until the bus wakes), recording (the plan runs), and paused (a job from Do has
+// the adapter). Only read services are ever sent. See ../DATA-STORE.md and the wake
+// experiment in ../OBD-NOTES.md for why watching is passive.
 package recorder
 
 import (
@@ -38,7 +40,8 @@ type Clock interface {
 // RealClock is the wall clock.
 type RealClock struct{}
 
-func (RealClock) Now() time.Time { return time.Now() }
+// Now strips the monotonic reading so that time spent suspended (laptop lid closed) shows up as a gap.
+func (RealClock) Now() time.Time { return time.Now().Round(0) }
 func (RealClock) Sleep(ctx context.Context, d time.Duration) {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -60,12 +63,19 @@ const (
 
 // Config holds the timings; zero values take the defaults.
 type Config struct {
-	WatchEvery   time.Duration // watching: gap between coolant probes (default 3 s)
-	SearchEvery  time.Duration // searching: gap between reconnect attempts (default 30 s)
-	EndAfter     time.Duration // recording: no engine reply for this long ends the session (default 2 min)
-	FlushEvery   time.Duration // commit interval (default 1 s)
-	ReplyTimeout time.Duration // per request (default 4 s)
-	ListenFor    time.Duration // odometer capture (default 4 s)
+	Ladder        []time.Duration // searching: gaps between reconnect attempts, last one repeats (default 30 s, 1 m, 5 m, 15 m, 1 h, 2 h)
+	ListenWindow  time.Duration   // watching: one passive listen (default 1.5 s)
+	ProbeEvery    time.Duration   // watching, bus active: at most one coolant request this often (default 5 s)
+	BurstAfter    time.Duration   // watching: probe anyway once the bus has been active this long (default 20 s)
+	VoltsLow      float64         // adapter volts at or below this on an active bus mean ignition on (default 12.25)
+	VoltsHigh     float64         // at or above this the hybrid system is ready (default 13.5)
+	EndAfter      time.Duration   // recording: no engine reply for this long ends the session (default 30 s)
+	FlushEvery    time.Duration   // commit interval (default 2 s)
+	ReplyTimeout  time.Duration   // per request (default 4 s)
+	ListenFor     time.Duration   // odometer capture (default 4 s)
+	DTCEvery      time.Duration   // recording: re-read trouble codes this often (the plan's session interval_s)
+	OdometerAfter time.Duration   // recording: read the odometer this long after the session starts (default 30 s: the capture blocks requests for about 5 s, so not during the first seconds of a cold start)
+	Log           func(string)    // optional: one line per state change
 }
 
 func (c *Config) defaults() {
@@ -74,12 +84,26 @@ func (c *Config) defaults() {
 			*p = d
 		}
 	}
-	set(&c.WatchEvery, 3*time.Second)
-	set(&c.SearchEvery, 30*time.Second)
-	set(&c.EndAfter, 2*time.Minute)
-	set(&c.FlushEvery, time.Second)
+	if len(c.Ladder) == 0 {
+		c.Ladder = []time.Duration{30 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 2 * time.Hour}
+	}
+	set(&c.ListenWindow, 1500*time.Millisecond)
+	set(&c.ProbeEvery, 5*time.Second)
+	set(&c.BurstAfter, 20*time.Second)
+	set(&c.EndAfter, 30*time.Second)
+	set(&c.OdometerAfter, 30*time.Second)
+	set(&c.FlushEvery, 2*time.Second)
 	set(&c.ReplyTimeout, 4*time.Second)
 	set(&c.ListenFor, 4*time.Second)
+	if c.VoltsLow == 0 {
+		c.VoltsLow = 12.25
+	}
+	if c.VoltsHigh == 0 {
+		c.VoltsHigh = 13.5
+	}
+	if c.Log == nil {
+		c.Log = func(string) {}
+	}
 }
 
 // initCmds start the ELM: reset, echo off, linefeeds off, headers on, protocol 6 (CAN 11/500).
@@ -123,15 +147,26 @@ type Recorder struct {
 	lastFlush  time.Time
 	sessID     int64
 	sessStart  time.Time
-	lastSearch time.Time
+	nextSearch time.Time // zero: try now
+	rung       int       // position on the search ladder
+	busSince   time.Time
+	lastProbe  time.Time
+	lastDTC    time.Time
+	lastTick   time.Time
+	lastStatus time.Time
+	odoDue     time.Time // zero: nothing pending
+	wake       chan struct{}
 	jobs       chan job
 	stats      Stats
 }
 
 // New builds a recorder. The plan must have passed Validate. reconnect may be nil.
 func New(ad Adapter, st *store.Store, plan sampling.Plan, clk Clock, cfg Config, reconnect func() (Adapter, error)) (*Recorder, error) {
+	if cfg.DTCEvery == 0 && plan.Session.IntervalS > 0 {
+		cfg.DTCEvery = time.Duration(plan.Session.IntervalS * float64(time.Second))
+	}
 	cfg.defaults()
-	r := &Recorder{ad: ad, st: st, clk: clk, cfg: cfg, reconnect: reconnect, jobs: make(chan job, 1),
+	r := &Recorder{ad: ad, st: st, clk: clk, cfg: cfg, reconnect: reconnect, jobs: make(chan job, 1), wake: make(chan struct{}, 1),
 		stats: Stats{Reads: map[string]int{}, Misses: map[string]int{}, Skipped: map[string]int{}}}
 	add := func(g sampling.Group) error {
 		for _, n := range g.Channels {
@@ -205,13 +240,28 @@ func (r *Recorder) Do(ctx context.Context, reason string, fn func(Adapter) error
 	}
 }
 
+// Wake tells the recorder the laptop just woke or something wants the car looked for now: the
+// search back-off starts again from its shortest step. Safe to call from any goroutine
+// (the program wires it to SIGUSR1).
+func (r *Recorder) Wake() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
 // Run loops until ctx ends, then writes a stop marker and flushes.
 func (r *Recorder) Run(ctx context.Context) error {
 	now := r.clk.Now()
 	r.marker(now, "recorder-start", "")
-	r.state = Watching
-	if err := r.initAdapter(); err != nil {
-		r.lost(r.clk.Now(), err)
+	r.lastTick = now
+	if r.ad == nil {
+		r.state = Searching // no link yet: connect on the first tick
+	} else {
+		r.state = Watching
+		if err := r.initAdapter(); err != nil {
+			r.lost(r.clk.Now(), err)
+		}
 	}
 	for ctx.Err() == nil {
 		d := r.Tick()
@@ -219,6 +269,9 @@ func (r *Recorder) Run(ctx context.Context) error {
 	}
 	r.endSession(r.clk.Now())
 	r.marker(r.clk.Now(), "recorder-stop", "")
+	if c, ok := r.ad.(interface{ Close() }); ok {
+		c.Close()
+	}
 	return r.st.Close()
 }
 
@@ -239,12 +292,15 @@ func (r *Recorder) initAdapter() error {
 	return nil
 }
 
-// lost handles a link error: end the session, note it, go searching.
+// lost handles a link error: end the session, note it, go searching from the first step of the ladder.
 func (r *Recorder) lost(now time.Time, err error) {
 	r.endSession(now)
+	r.release()
 	r.marker(now, "adapter-lost", err.Error())
+	r.cfg.Log("adapter lost: " + err.Error())
 	r.state = Searching
-	r.lastSearch = now
+	r.nextSearch = time.Time{} // try again at once, then back off
+	r.rung = 0
 }
 
 func (r *Recorder) endSession(now time.Time) {
@@ -257,11 +313,31 @@ func (r *Recorder) endSession(now time.Time) {
 // Tick does the work that is due now and returns how long to sleep.
 func (r *Recorder) Tick() time.Duration {
 	now := r.clk.Now()
+	// A long gap between ticks means the machine was suspended: the link is probably dead and
+	// the person is probably back, so look for the adapter again from the shortest back-off step.
+	if gap := now.Sub(r.lastTick); !r.lastTick.IsZero() && gap > 30*time.Second {
+		r.marker(now, "resume", fmt.Sprintf("no tick for %s; treating as a wake", gap.Round(time.Second)))
+		r.cfg.Log(fmt.Sprintf("resumed after %s", gap.Round(time.Second)))
+		r.resetSearch()
+	}
+	r.lastTick = now
+	select {
+	case <-r.wake:
+		r.cfg.Log("wake requested")
+		r.resetSearch()
+	default:
+	}
 	select {
 	case j := <-r.jobs:
 		r.runJob(j)
 		return 0
 	default:
+	}
+	if r.state == Recording && now.Sub(r.lastStatus) >= 5*time.Minute {
+		if !r.lastStatus.IsZero() {
+			r.cfg.Log(fmt.Sprintf("recording: %d fast readings, %d slow, %d missed or skipped so far", r.stats.Reads["coolant"], r.stats.Reads["voltage"], r.sumSkipped()+r.sumMisses()))
+		}
+		r.lastStatus = now
 	}
 	var wait time.Duration
 	switch r.state {
@@ -278,7 +354,42 @@ func (r *Recorder) Tick() time.Duration {
 	if wait > r.cfg.FlushEvery {
 		wait = r.cfg.FlushEvery // stay responsive to jobs and shutdown
 	}
+	r.lastTick = r.clk.Now()
 	return wait
+}
+
+// release lets go of a dead link so a reconnect starts clean (only when there is a way to reconnect).
+func (r *Recorder) release() {
+	if c, ok := r.ad.(interface{ Close() }); ok && r.reconnect != nil {
+		c.Close()
+		r.ad = nil
+	}
+}
+
+func (r *Recorder) sumSkipped() (n int) {
+	for _, v := range r.stats.Skipped {
+		n += v
+	}
+	return
+}
+
+func (r *Recorder) sumMisses() (n int) {
+	for _, v := range r.stats.Misses {
+		n += v
+	}
+	return
+}
+
+// resetSearch puts the back-off ladder back to its first step and, when searching, tries now.
+// A link that was up before the suspend is treated as lost.
+func (r *Recorder) resetSearch() {
+	r.rung = 0
+	r.nextSearch = time.Time{}
+	if (r.state == Watching || r.state == Recording) && r.reconnect != nil {
+		r.endSession(r.clk.Now())
+		r.release()
+		r.state = Searching
+	}
 }
 
 func (r *Recorder) flush(now time.Time) {
@@ -307,22 +418,36 @@ func (r *Recorder) runJob(j job) {
 }
 
 func (r *Recorder) tickSearching(now time.Time) time.Duration {
-	if now.Sub(r.lastSearch) < r.cfg.SearchEvery {
-		return r.cfg.SearchEvery - now.Sub(r.lastSearch)
+	if now.Before(r.nextSearch) {
+		return r.nextSearch.Sub(now)
 	}
-	r.lastSearch = now
+	failed := func(why string) time.Duration {
+		wait := r.cfg.Ladder[min(r.rung, len(r.cfg.Ladder)-1)]
+		r.rung++
+		r.nextSearch = now.Add(wait)
+		r.cfg.Log(fmt.Sprintf("no adapter (%s); next try in %s", why, wait))
+		return wait
+	}
 	if r.reconnect != nil {
 		ad, err := r.reconnect()
 		if err != nil {
-			return r.cfg.SearchEvery
+			now = r.clk.Now()
+			return failed(err.Error())
 		}
 		r.ad = ad
 	}
-	if err := r.initAdapter(); err != nil {
-		return r.cfg.SearchEvery
+	if r.ad == nil {
+		return failed("no link")
 	}
-	r.marker(now, "adapter-regained", "")
+	if err := r.initAdapter(); err != nil {
+		return failed(err.Error())
+	}
+	r.marker(r.clk.Now(), "adapter-regained", "")
+	r.cfg.Log("adapter connected; watching")
+	r.rung = 0
+	r.nextSearch = time.Time{}
 	r.state = Watching
+	r.busSince = time.Time{}
 	return 0
 }
 
@@ -365,11 +490,38 @@ func (r *Recorder) request(c sampling.Channel) ([]byte, time.Time, error) {
 	return p, at, nil
 }
 
+// tickWatching waits for the car without sending anything: it listens for bus traffic (ATMA)
+// and reads the adapter's own voltage (ATRV). A silent bus costs nothing. When traffic
+// appears, one coolant request is sent to see whether the engine ECU is awake, at most once
+// per ProbeEvery, and only when the voltage says ignition is on (low) or the hybrid system
+// is ready (high), or the bus has stayed busy for BurstAfter: short bursts happen when
+// someone merely walks up to or away from the car. The voltage thresholds come from two
+// passes of the wake experiment and are a guess.
 func (r *Recorder) tickWatching(now time.Time) time.Duration {
-	if d := r.cfg.WatchEvery - now.Sub(r.lastWatch); d > 0 && !r.lastWatch.IsZero() {
-		return d
+	text, err := r.ad.Listen(r.cfg.ListenWindow)
+	at := r.clk.Now()
+	if err != nil {
+		r.lost(at, err)
+		return 0
 	}
-	r.lastWatch = now
+	if !strings.ContainsAny(text, "0123456789ABCDEF") || len(parseBusIDs(text)) == 0 {
+		if !r.busSince.IsZero() { // a burst just ended: record how long it lasted
+			r.marker(at, "bus-silent", fmt.Sprintf("active for %s", at.Sub(r.busSince).Round(time.Second)))
+		}
+		r.busSince = time.Time{}
+		return 0
+	}
+	if r.busSince.IsZero() {
+		r.busSince = at
+		r.marker(at, "bus-active", "")
+	}
+	volts := r.readVolts()
+	busy := at.Sub(r.busSince)
+	hot := volts > 0 && (volts <= r.cfg.VoltsLow || volts >= r.cfg.VoltsHigh)
+	if !(hot || busy >= r.cfg.BurstAfter) || at.Sub(r.lastProbe) < r.cfg.ProbeEvery {
+		return 0
+	}
+	r.lastProbe = at
 	probe, _ := sampling.Lookup("coolant")
 	p, at, err := r.request(probe)
 	if err != nil {
@@ -377,34 +529,77 @@ func (r *Recorder) tickWatching(now time.Time) time.Duration {
 		return 0
 	}
 	if p == nil {
-		return r.cfg.WatchEvery
+		return 0 // bus active but the engine ECU is not answering
 	}
 	r.st.Add(at, probe.Name, p)
 	r.stats.Reads[probe.Name]++
-	r.startSession(at)
+	r.startSession(at, volts)
 	return 0
 }
 
-func (r *Recorder) startSession(now time.Time) {
-	id, err := r.st.StartSession(now, "ecu-awake", "")
+// readVolts reads ATRV; 0 means no usable answer.
+func (r *Recorder) readVolts() float64 {
+	text, err := r.ad.Send("ATRV", r.cfg.ReplyTimeout)
+	if err != nil {
+		return 0
+	}
+	f := strings.Fields(strings.ToUpper(strings.ReplaceAll(text, "V", " ")))
+	for _, t := range f {
+		if v, e := strconv.ParseFloat(t, 64); e == nil {
+			return v
+		}
+	}
+	return 0
+}
+
+// parseBusIDs returns the CAN IDs seen in ATMA output.
+func parseBusIDs(text string) map[string]bool {
+	ids := map[string]bool{}
+	for _, l := range strings.Split(text, "\n") {
+		f := strings.Fields(strings.ReplaceAll(l, ">", ""))
+		if len(f) >= 2 && len(f[0]) == 3 && len(f[1]) == 2 {
+			if _, err := strconv.ParseUint(f[0], 16, 12); err == nil {
+				ids[f[0]] = true
+			}
+		}
+	}
+	return ids
+}
+
+func (r *Recorder) startSession(now time.Time, volts float64) {
+	note := ""
+	if volts > 0 {
+		note = fmt.Sprintf("adapter %.1f V at the start", volts)
+	}
+	id, err := r.st.StartSession(now, "ecu-awake", note)
 	if err == nil {
 		r.sessID, r.sessStart = id, now
 	}
 	r.stats.Sessions++
 	r.state = Recording
 	r.lastEngine = now
-	r.readSession()
+	r.busSince = time.Time{}
+	r.cfg.Log("session started")
+	r.readSession(true) // trouble codes now; the odometer capture blocks requests for about 5 s, so it waits
+	r.odoDue = r.clk.Now().Add(r.cfg.OdometerAfter)
+	r.lastDTC = r.clk.Now()
 	now = r.clk.Now()
 	for _, c := range r.scheduled {
 		c.next = now
 	}
 }
 
-// readSession reads the once-per-session channels (odometer, trouble codes).
-func (r *Recorder) readSession() {
+// readSession reads the once-per-session channels (odometer, trouble codes); with codesOnly
+// it re-reads just the trouble codes (the hourly re-read during a session).
+func (r *Recorder) readSession(codesOnly bool) {
 	for _, c := range r.session {
 		if c.Kind == sampling.KindPassive {
-			r.readOdometer()
+			if !codesOnly {
+				r.readOdometer()
+			}
+			continue
+		}
+		if codesOnly && c.Kind != sampling.KindDTC {
 			continue
 		}
 		p, at, err := r.request(c)
@@ -506,9 +701,36 @@ func (r *Recorder) tickRecording(now time.Time) time.Duration {
 	if now.Sub(r.lastEngine) >= r.cfg.EndAfter {
 		r.endSession(now)
 		r.marker(now, "session-end", "engine ECU silent")
+		r.cfg.Log("session ended: engine ECU silent")
 		r.state = Watching
-		r.lastWatch = time.Time{}
+		r.busSince = time.Time{}
 		return 0
+	}
+	if !r.odoDue.IsZero() && !now.Before(r.odoDue) {
+		r.odoDue = time.Time{}
+		r.readOdometer()
+		if r.state != Recording {
+			return 0
+		}
+		now = r.clk.Now()
+		for _, c := range r.scheduled {
+			if c.next.Before(now) {
+				c.next = now // no catching up after the capture
+			}
+		}
+	}
+	if r.cfg.DTCEvery > 0 && now.Sub(r.lastDTC) >= r.cfg.DTCEvery {
+		r.lastDTC = now
+		r.readSession(true)
+		if r.state != Recording {
+			return 0
+		}
+		now = r.clk.Now()
+		for _, c := range r.scheduled {
+			if c.next.Before(now) {
+				c.next = now // the code read took time; no catching up
+			}
+		}
 	}
 	next := now.Add(time.Hour)
 	for _, c := range r.scheduled {

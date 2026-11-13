@@ -34,6 +34,7 @@ import (
 	"tinygo.org/x/bluetooth"
 
 	"obdx/events"
+	"obdx/store"
 )
 
 var adapter = bluetooth.DefaultAdapter
@@ -101,6 +102,9 @@ func main() {
 	runlog := flag.String("runlog", "", "append a timestamped line per event of this run to this file (verbose run history)")
 	hybridlog := flag.Bool("hybridlog", false, "read-only time-series log of hybrid/engine ECU blocks plus context PIDs, then exit (-rounds, -every, -note, -file)")
 	rounds := flag.Int("rounds", 12, "with -hybridlog: number of rounds")
+	record := flag.Bool("record", false, "run the recorder: read the sampling plan while the car is awake and write the database (-dbdir)")
+	dbStatus := flag.Bool("dbstatus", false, "print what the recorder has stored this month (read only; safe while it runs; -dbdir)")
+	dbDir := flag.String("dbdir", "", "with -record: database directory (default ~/.local/share/obdx/db)")
 	caps := flag.Bool("capabilities", false, "time the adapter's commands (needs ignition ON), then exit")
 	busWatch := flag.Bool("buswatch", false, "listen passively for CAN bus activity and log adapter voltage; sends nothing (-watchmin, -file)")
 	plain := flag.Bool("plain", false, "with -buswatch: no guided script; just watch and log lines you type as marks")
@@ -113,6 +117,19 @@ func main() {
 	flag.Parse()
 	if err := units.Init(); err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	if *dbStatus {
+		dir := *dbDir
+		if dir == "" {
+			dir = filepath.Join(events.DefaultDir(), "db")
+		}
+		out, err := store.Report(dir, time.Now())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "dbstatus:", err)
+			os.Exit(1)
+		}
+		fmt.Print(out)
+		return
 	}
 	if *showcfg {
 		showConfig()
@@ -149,6 +166,8 @@ func main() {
 		feature = "startup"
 	case *hybridlog:
 		feature = "hybridlog"
+	case *record:
+		feature = "record"
 	case *caps:
 		feature = "capabilities"
 	case *busWatch:
@@ -160,6 +179,10 @@ func main() {
 	}
 	runInit(feature, *trigger, evPath)
 	defer runFinish()
+	if *record { // handles its own signals and never uses the one-shot connection code below
+		runRecord(*addr, *dbDir)
+		return
+	}
 	// Ctrl-C (how a long experiment such as -buswatch is stopped) still records the run.
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
