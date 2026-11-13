@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -123,8 +124,10 @@ var rowDefs = []rowDef{
 	{"manual", true, func(e Event) bool { return e.Feature == "startup" && e.Trigger != TriggerWake }, ""},
 	{"Odometer reader", false, func(e Event) bool { return e.Feature == "odo" }, ""},
 	{"Exploration modes", false, func(e Event) bool {
-		return in(e.Feature, "probe", "sweep", "scan", "session", "listen", "canmap", "hybridlog")
+		return in(e.Feature, "probe", "sweep", "scan", "session", "listen", "canmap")
 	}, ""},
+	{"Hybrid-ECU log", false, func(e Event) bool { return e.Feature == "hybridlog" }, ""},
+	{"Experiments", false, func(e Event) bool { return in(e.Feature, "capabilities", "buswatch") }, ""},
 	{"Interactive prompt", false, func(e Event) bool { return e.Feature == "interactive" }, ""},
 }
 
@@ -366,4 +369,26 @@ func ReadDataStats(dir string) DataStats {
 		d.FileInfo = append(d.FileInfo, fi)
 	}
 	return d
+}
+
+// ReadLogFiles lists the experiment logs in dir (obdx-logs in the directory obdx was run from),
+// newest first. A missing directory gives an empty list.
+func ReadLogFiles(dir string) []FileInfo {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []FileInfo
+	for _, e := range ents {
+		if e.IsDir() || strings.HasSuffix(e.Name(), ".orig") {
+			continue
+		}
+		st, err := e.Info()
+		if err != nil {
+			continue
+		}
+		out = append(out, FileInfo{Name: e.Name(), Exists: true, Size: st.Size(), Updated: st.ModTime(), Lines: countLines(filepath.Join(dir, e.Name()), nil)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
+	return out
 }

@@ -230,7 +230,7 @@ func runBusWatch(w io.Writer, send func(string, time.Duration) string, listen fu
 	}
 	stamp := func() string { return time.Now().Format(time.RFC3339Nano) }
 	emit(BusRow{Time: stamp(), Kind: "mark", Text: "start: " + note},
-		fmt.Sprintf("%s  start (%s). Type a word and press Enter to mark what you did; Ctrl-C ends.", time.Now().Format("15:04:05"), total))
+		fmt.Sprintf("%s  start. Every reading goes to %s; the screen shows only prompts, marks, bus changes and a status line every 5 minutes. Ctrl-C ends.", time.Now().Format("15:04:05"), file))
 	var g *Guide
 	scriptDone := make(chan struct{})
 	if guided && marks != nil {
@@ -257,6 +257,9 @@ func runBusWatch(w io.Writer, send func(string, time.Duration) string, listen fu
 	}
 	var tr busTracker
 	noLink := 0
+	lastVolts := "?"
+	lastStatus := time.Now()
+	const statusEvery = 5 * time.Minute
 	const maxNoLink = 20
 	end := time.Now().Add(total)
 	finished := func() bool {
@@ -300,8 +303,12 @@ func runBusWatch(w io.Writer, send func(string, time.Duration) string, listen fu
 			noLink = 0
 		}
 		vs := fmt.Sprintf("%.1fV", *volts)
-		emit(BusRow{Time: now.Format(time.RFC3339Nano), Kind: "cycle", Volts: volts, Frames: &n, IDs: ids},
-			fmt.Sprintf("%s  %s  frames=%-4d ids=%d", now.Format("15:04:05"), vs, n, len(ids)))
+		emit(BusRow{Time: now.Format(time.RFC3339Nano), Kind: "cycle", Volts: volts, Frames: &n, IDs: ids}, "") // log only: the screen is for prompts
+		lastVolts = vs
+		if now.Sub(lastStatus) >= statusEvery {
+			lastStatus = now
+			fmt.Fprintf(w, "%s  status: bus %s for %s, adapter %s (readings are in the log)\n", now.Format("15:04:05"), tr.state, now.Sub(tr.changedAt).Round(time.Second), lastVolts)
+		}
 		if ch := tr.observe(now, n); ch != "" {
 			emit(BusRow{Time: now.Format(time.RFC3339Nano), Kind: "change", Text: ch}, fmt.Sprintf("%s  *** %s", now.Format("15:04:05"), ch))
 		}

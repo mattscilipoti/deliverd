@@ -1,0 +1,30 @@
+# obdx capabilities 2026-11-12T08:48:37-05:00
+# note: parked since 2026-11-11 23:30 (9h 18m ago), outdoor 52 F (11 C)
+# ignition must be ON (engine off is fine). Sends AT commands and read services 01/21 only.
+
+== identity (adapter-local, no bus traffic) ==
+ATI   -> ELM327 v2.2
+AT@1  -> OBDII to RS232 Interpreter
+ATDP  -> ISO 15765-4 (CAN 11/500)
+ATRV  -> 12.0V
+
+== timings (ms from sending to the prompt) ==
+command                                  n  fails    mean  median     max
+ATRV (adapter-local)                    20      0      30      30      32
+ATSH switch 7E0<->7E2                   20      0      30      30      32
+7E0 0105 (engine ECU)                   20      0      95      75     242
+7E2 0146 (hybrid ECU PID)               10      0      60      60      61
+7E2 2161 (hybrid block, 5 bytes)        10      1      49      45      62
+7E2 2101 (hybrid block, 25 bytes)       10      0      60      60      64
+
+== the recorder's two shapes, timed whole ==
+fast cycle (5 requests on 7E0), mean of 5 cycles: 228 ms, worst request 60 ms, 0 failures
+hybrid-ECU burst (2 switches + 9 requests): median 570 ms, max 585 ms, 0 failed replies; the simulation assumed 1760 ms
+
+== passive listen, 2 s ==
+23 frames, 17 distinct IDs
+
+== reading ==
+one request about 95 ms; one header switch about 30 ms (31% of a request); implied 10.5 requests/s
+
+# done

@@ -342,6 +342,30 @@ What this shows:
 - **Not answered**: whether the ECUs answer requests during a 12 s wake with no one in the car (nothing was sent). The unmarked first pass is dated by the bus (09:45:46 to 09:47:36), not by the user's recollection of "within a minute before 09:48:45", which does not match; the START marks at 09:48:45, 09:49:00 and 09:49:10 are the second pass (ACC, IG-ON, READY by the voltage).
 - Cosmetic: while the bus is busy the windows shorten to about 0.4 s (the adapter's buffer fills), so cycles run faster than every 1.5 s.
 
+### Hot capture and app readings, 2026-11-12 11:37 (ignition ON, engine off, just after a drive, outdoor 61 F (16 C))
+
+Source: `obdx-logs/hybrid-20261112-113701.jsonl` (720 rows, 6 rounds, 11:37:01 to 11:38:20), with 11 `reference` rows from two apps read about 3 to 4 minutes later (Dr. Prius at 11:37:41 [default time, not typed], Car Scanner at 11:41). The original file is kept as `.orig`; the Car Scanner rows were first saved under a wrong app name and date (the user typed a reading at the app-name prompt, and the time check treated 11:41 as yesterday: both fixed in the file and in the program).
+
+Standard PIDs [verified]: engine coolant `76` then `75` = 172 F (78 C) falling to 171 F (77 C) [both ECUs agree]; ambient `38` = 61 F (16 C) (matches the outdoor figure); intake air `46` then `47` = 86 F (30 C), 88 F (31 C); rpm 0; voltage 12.3 V. **App check:** Car Scanner showed coolant 163 F (73 C) at 11:41, 3.5 minutes after the car's 171 F (77 C): a cooling rate of about 1 C per minute, plausible.
+
+Apps at 11:41 (Car Scanner): MG1 inverter 90 F (32 C); MG2 inverter 86 F (30 C); inverter coolant `30` entered **in F by mistake or as 30 C: unit to be confirmed** (as F it would be -1 C, impossible); boost converter 91 F (33 C); battery TB1 to TB3 74 F, 78 F, 73 F (23.3, 25.4, 23.0 C). Dr. Prius (11:37): BATT TEMP1 to 3 73 F, 77 F, 73 F (22.7, 24.8, 22.6 C). The two apps agree on the battery temperatures within 1 F.
+
+Candidate blocks on 7E2, cold (08:44) against hot (11:37), offset 40 assumed [unverified for these blocks]:
+
+| Block | Cold | Hot | Change | Nearest app value |
+|---|---|---|---|---|
+| `2170` (3 values) | 61 F (16 C) each | 86, 82, 86 to 88 F (30, 28, 30 to 31 C) | +12 to +15 C | MG1 inverter 32 C, MG2 inverter 30 C |
+| `2171` (3 values) | 61 F (16 C) each | 82, 81, 84 F (28, 27, 29 C) | +11 to +13 C | same group |
+| `2174` (4 values) | 61 F (16 C) each | 86, 88, 82, 88 F (30, 31, 28, 31 C) | +12 to +15 C | same group; four app values: MG1, MG2, boost, coolant |
+| `2161` (3 values) | 57 F (14 C) each | 117 F (47 C) each | +33 C | none: hotter than any app value |
+| `2162` (3 values) | 55 F (13 C) each | 111, 113, 113 F (44, 45, 45 C) | +31 to +32 C | none |
+| `2175` last byte | `36` | `43`, `44` | +13 to +14 raw | unknown |
+| `2187` four 16-bit values | `3F0F 431E 4617 4340` | `44DE 48F0 4B0C 48D1` | +1300 to +1500 raw | unknown scale |
+
+- `2101` bytes 4 to 7 are copies of standard PIDs: `46`/`47` (intake, ticks with 010F in the same round), `38` (ambient), `76`/`75` (coolant) [verified by the matching ticks]. Not an inverter source.
+- `2195` holds 14 bytes of 21 to 23 (decimal, no offset) unchanged from cold to hot: the same neighbourhood as the app battery temperatures (22.6 to 25.4 C) but the app's middle sensor reads about 2 C above any byte, so it is not a clean match [unverified].
+- **Reading so far:** `2170`, `2171` and `2174` rise by about 12 to 15 C from a cold soak and land at 27 to 31 C, close to the apps' MG1, MG2, boost converter and inverter coolant values (30 to 33 C, read 3 to 4 minutes later, when the stopped inverter may still have been warming). `2161` and `2162` rise by over 30 C to 44 to 47 C: possibly motor or transaxle temperatures, which neither app list included. **Nothing is verified: the three-block group cannot be told apart, the app values are one reading each, and the timing differs by minutes.** The soak run (the same blocks as they cool for 30 minutes) and a second app reading with more fields should separate them.
+
 ### Next experiments (need the user; read-only; car parked safely)
 
 Run `coolmon -discover` in three states and compare which bytes track `0105` and which do not: cold parked (ignition ON, engine off, after hours of sitting), right after a 15 to 20 minute drive (hot), and again after 30 minutes of sitting. A byte is verified only after two different conditions both fit a reference. Candidates are not verified until the user reads the same value on another app or screen, or takes a measurement.

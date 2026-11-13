@@ -22,11 +22,13 @@ import (
 	"io"
 	"obdx/units"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"tinygo.org/x/bluetooth"
@@ -38,6 +40,10 @@ var adapter = bluetooth.DefaultAdapter
 
 // quiet suppresses per-command echo; quietNoDevice makes "no adapter in range" a silent exit 0 (for cron).
 var quiet, quietNoDevice bool
+
+// quietReplies stops send echoing each adapter reply; the guided experiments (-capabilities, -buswatch)
+// write their results to a log file and keep the screen for prompts.
+var quietReplies bool
 
 // runLogPath, when set (-runlog), gets one timestamped line per notable event of a
 // cold-start run: begin, scan result, connection tries, outcome. It exists so a
@@ -112,11 +118,14 @@ func main() {
 		showConfig()
 		return
 	}
+	var hybridGuide *Guide
 	if *hybridlog && *note == "" {
 		fmt.Println("No -note given, so a few questions first (Enter skips each).")
-		*note = "ignition ON engine off; " + NewGuide(os.Stdin, os.Stdout).ContextNote(time.Now())
+		hybridGuide = NewGuide(os.Stdin, os.Stdout)
+		*note = "ignition ON engine off; " + hybridGuide.ContextNote(time.Now())
 	}
 	quiet = *quietFlag
+	quietReplies = *caps || (*busWatch && !*plain)
 	runLogPath = *runlog
 	feature := "interactive"
 	switch {
@@ -151,6 +160,15 @@ func main() {
 	}
 	runInit(feature, *trigger, evPath)
 	defer runFinish()
+	// Ctrl-C (how a long experiment such as -buswatch is stopped) still records the run.
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-stop
+		setOutcome(events.ResultOK, "stopped by Ctrl-C", 0)
+		runFinish()
+		os.Exit(130)
+	}()
 	if *startup {
 		rlog("RUN begin: -startup coldonly=%v wait=%dmin quiet=%v", *coldOnly, *waitMin, *quietFlag)
 	}
@@ -245,7 +263,7 @@ func main() {
 		if text == "" {
 			text = "(empty)"
 		}
-		if !quiet {
+		if !quiet && !quietReplies {
 			fmt.Println(text)
 		}
 		return text
@@ -288,13 +306,26 @@ func main() {
 	if *hybridlog {
 		file := *snapFile
 		if file == "" {
-			file = filepath.Join(events.DefaultDir(), "hybridlog", "hybrid-"+time.Now().Format("20060102-150405")+".jsonl")
+			os.MkdirAll("obdx-logs", 0o755) // in the directory you run from, so it can be read without copying
+			file = filepath.Join("obdx-logs", "hybrid-"+time.Now().Format("20060102-150405")+".jsonl")
 		}
 		runHybridLog(send, file, *rounds, *every, *note)
+		if hybridGuide != nil {
+			// The adapter takes one connection: let go of it so a phone app can read.
+			fmt.Println("\nHybrid log written to", file, "\nDisconnecting from the adapter now.")
+			dev.Disconnect()
+			for _, r := range hybridGuide.ReferenceReadings(time.Now()) {
+				appendJSON(file, r)
+			}
+		}
 		return
 	}
 
 	if *caps {
+		if *out == "probe.log" {
+			os.MkdirAll("obdx-logs", 0o755)
+			*out = filepath.Join("obdx-logs", "capabilities-"+time.Now().Format("20060102-150405")+".log")
+		}
 		f, err := os.Create(*out)
 		must(err, "create log")
 		defer f.Close()
@@ -306,7 +337,8 @@ func main() {
 		file := *snapFile
 		if file == "" {
 			home, _ := os.UserHomeDir()
-			dir := filepath.Join(home, ".local", "share", "obdx", "experiments")
+			_ = home
+			dir := "obdx-logs" // in the directory you run from, so it can be read without copying
 			os.MkdirAll(dir, 0o755)
 			file = filepath.Join(dir, "buswatch-"+time.Now().Format("20060102-150405")+".jsonl")
 		}

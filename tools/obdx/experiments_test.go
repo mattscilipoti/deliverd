@@ -216,3 +216,30 @@ func TestBuswatchDoesNotCountALostLinkAsSilence(t *testing.T) {
 		t.Errorf("should say the link is lost and stop:\n%s", s)
 	}
 }
+
+func TestReferenceReadings(t *testing.T) {
+	var out strings.Builder
+	in := strings.NewReader("Car Scanner\n10:42\nMG1 inverter 104\nbad line\nInverter coolant 95 F\n\nDr. Prius\n10:50\nMG2 temp 110\n\n\n")
+	g := NewGuide(in, &out)
+	fixed := time.Date(2026, 11, 12, 11, 0, 0, 0, time.Local)
+	g.Now = func() time.Time { return fixed }
+	rows := g.ReferenceReadings(fixed)
+	if len(rows) != 3 {
+		t.Fatalf("rows = %+v\noutput:\n%s", rows, out.String())
+	}
+	if rows[2].App != "Dr. Prius" || rows[2].Name != "MG2 temp" || !strings.Contains(rows[2].Time, "T10:50:00") {
+		t.Errorf("row 2 = %+v", rows[2])
+	}
+	if rows[0].Name != "MG1 inverter" || rows[0].ValueC != 40 || rows[0].App != "Car Scanner" || !strings.Contains(rows[0].Time, "T10:42:00") {
+		t.Errorf("row 0 = %+v", rows[0])
+	}
+	if rows[1].Name != "Inverter coolant" || rows[1].ValueC != 35 {
+		t.Errorf("row 1 = %+v", rows[1])
+	}
+	if !strings.Contains(out.String(), "Not understood") {
+		t.Error("a bad line should be rejected with a hint")
+	}
+	if got := (&Guide{lines: func() chan string { c := make(chan string, 1); c <- ""; return c }(), w: &out}).ReferenceReadings(time.Now()); got != nil {
+		t.Error("skipping the app name should skip everything")
+	}
+}

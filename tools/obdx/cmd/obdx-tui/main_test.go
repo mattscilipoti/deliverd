@@ -180,3 +180,24 @@ func TestRunTabCancel(t *testing.T) {
 	}
 	_ = fmt.Sprint()
 }
+
+func TestEventsListNewestFirst(t *testing.T) {
+	var evs []events.Event
+	base := time.Date(2026, 11, 12, 8, 0, 0, 0, time.Local)
+	for i, f := range []string{"oldest", "middle", "newest"} {
+		evs = append(evs, events.Event{Time: base.Add(time.Duration(i) * time.Hour).Format(time.RFC3339), Kind: events.KindRun, Feature: f, Result: events.ResultOK})
+	}
+	out := eventsView(evs, 0, 0, 10, 120)
+	if !(strings.Index(out, "newest") < strings.Index(out, "middle") && strings.Index(out, "middle") < strings.Index(out, "oldest")) {
+		t.Errorf("events must be listed most recent first:\n%s", out)
+	}
+}
+
+func TestSetupViewListsExperimentLogsNewestFirst(t *testing.T) {
+	now := time.Now()
+	logs := []events.FileInfo{{Name: "hybrid-b.jsonl", Exists: true, Updated: now}, {Name: "hybrid-a.jsonl", Exists: true, Updated: now.Add(-time.Hour)}}
+	out := setupView(nil, events.DataStats{}, events.Summary{Now: now}, "obdx-logs", logs)
+	if !strings.Contains(out, "Experiment logs") || strings.Index(out, "hybrid-b") > strings.Index(out, "hybrid-a") {
+		t.Errorf("logs section wrong:\n%s", out)
+	}
+}

@@ -55,6 +55,8 @@ type model struct {
 	sum    events.Summary
 	evs    []events.Event
 	data   events.DataStats
+	logs   string // directory of experiment logs (obdx-logs)
+	logsFI []events.FileInfo
 	setup  []setupItem
 	scroll int
 	filter int
@@ -69,6 +71,7 @@ func (m *model) load() {
 	m.evs = evs
 	m.sum = events.Summarize(evs, time.Now(), m.days)
 	m.data = events.ReadDataStats(m.dir)
+	m.logsFI = events.ReadLogFiles(m.logs)
 	m.loaded = time.Now()
 }
 
@@ -170,7 +173,7 @@ func (m model) View() string {
 	case 2:
 		body = eventsView(m.evs, m.filter, m.scroll, m.h-8, m.w)
 	case 3:
-		body = setupView(m.setup, m.data, m.sum)
+		body = setupView(m.setup, m.data, m.sum, m.logs, m.logsFI)
 	case 4:
 		body = m.run.view(m.h - 8)
 	}
@@ -432,7 +435,7 @@ func eventsView(evs []events.Event, filter, scroll, rows, width int) string {
 	return b.String()
 }
 
-func setupView(items []setupItem, d events.DataStats, s events.Summary) string {
+func setupView(items []setupItem, d events.DataStats, s events.Summary, logsDir string, logs []events.FileInfo) string {
 	var b strings.Builder
 	b.WriteString(headerSt.Render("Scheduled components") + "\n")
 	if len(items) == 0 {
@@ -465,6 +468,17 @@ func setupView(items []setupItem, d events.DataStats, s events.Summary) string {
 			continue
 		}
 		b.WriteString("  " + pad(f.Name, 20) + pad(fmt.Sprint(f.Lines), 8) + pad(fmt.Sprintf("%.1f KB", float64(f.Size)/1024), 10) + ago(f.Updated, s.Now) + "\n")
+	}
+	b.WriteString("\n" + headerSt.Render("Experiment logs, newest first") + dim.Render("   "+logsDir) + "\n")
+	if len(logs) == 0 {
+		b.WriteString(dim.Render("  none (the experiments write here: hybrid-*.jsonl, buswatch-*.jsonl, capabilities-*.log)") + "\n")
+	}
+	for i, f := range logs {
+		if i == 12 {
+			b.WriteString(dim.Render(fmt.Sprintf("  ... and %d older", len(logs)-12)) + "\n")
+			break
+		}
+		b.WriteString("  " + pad(f.Name, 34) + pad(fmt.Sprint(f.Lines), 8) + pad(fmt.Sprintf("%.1f KB", float64(f.Size)/1024), 10) + ago(f.Updated, s.Now) + "\n")
 	}
 	return b.String()
 }
@@ -710,15 +724,16 @@ func main() {
 	dir := flag.String("dir", events.DefaultDir(), "obdx data directory")
 	days := flag.Int("days", 14, "days of daily trend")
 	summary := flag.Bool("summary", false, "print the views as plain text and exit")
+	logsDir := flag.String("logs", "obdx-logs", "directory of experiment logs (where obdx -hybridlog, -buswatch and -capabilities write)")
 	obdxPath := flag.String("obdx", "", "obdx binary the Run tab starts (default: the one beside this binary, else PATH)")
 	flag.Parse()
-	m := model{dir: *dir, days: max(1, *days), tab: 0, w: 110, h: 40, run: newRunState(findObdx(*obdxPath))}
+	m := model{logs: *logsDir, dir: *dir, days: max(1, *days), tab: 0, w: 110, h: 40, run: newRunState(findObdx(*obdxPath))}
 	m.load()
 	if *summary {
 		fmt.Println(title.Render("obdx system") + "  " + *dir + "\n")
 		fmt.Println(overview(m.sum, m.data))
 		fmt.Println(trends(m.sum))
-		fmt.Println(setupView(runSetupChecks(m.sum), m.data, m.sum))
+		fmt.Println(setupView(runSetupChecks(m.sum), m.data, m.sum, m.logs, m.logsFI))
 		return
 	}
 	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {

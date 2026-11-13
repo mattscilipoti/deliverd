@@ -22,11 +22,12 @@ type Guide struct {
 	w     io.Writer
 	lines chan string
 	Sleep func(time.Duration) // replaced in tests
+	Now   func() time.Time    // replaced in tests
 }
 
 // NewGuide starts reading r in the background.
 func NewGuide(r io.Reader, w io.Writer) *Guide {
-	g := &Guide{w: w, lines: make(chan string, 16), Sleep: func(d time.Duration) { holdSleep(d) }}
+	g := &Guide{w: w, lines: make(chan string, 16), Sleep: func(d time.Duration) { holdSleep(d) }, Now: time.Now}
 	go func() {
 		sc := bufio.NewScanner(r)
 		for sc.Scan() {
@@ -240,4 +241,110 @@ func busScript(g *Guide, mark func(at time.Time, label, text string), away time.
 	}
 	g.Hold(10*time.Minute, "watching the bus go quiet")
 	g.Say("\nDone. Thank you.")
+}
+
+// RefReading is one value read from a third-party app (Dr. Prius, Car Scanner, ...).
+type RefReading struct {
+	Time   string  `json:"time"`
+	Kind   string  `json:"kind"` // always "reference"
+	App    string  `json:"app"`
+	Name   string  `json:"name"`
+	Shown  float64 `json:"shown"` // as the app displayed it
+	Unit   string  `json:"unit"`  // F or C, the unit of Shown (the configured unit)
+	ValueC float64 `json:"value_c"`
+}
+
+// parseRefLine reads "MG1 inverter 104" into a name and a number in the user's unit.
+func parseRefLine(in string) (name string, shown float64, err error) {
+	f := strings.Fields(in)
+	if n := len(f); n > 2 { // a separate unit word at the end ("95 F") is allowed
+		switch strings.ToUpper(strings.TrimPrefix(f[n-1], "\u00b0")) {
+		case "F", "C":
+			f = f[:n-1]
+		}
+	}
+	if len(f) < 2 {
+		return "", 0, fmt.Errorf("type the name, then the number, for example: MG1 inverter 104")
+	}
+	last := strings.TrimSuffix(strings.TrimSuffix(strings.ToUpper(f[len(f)-1]), "F"), "C")
+	last = strings.TrimSuffix(last, "\u00b0")
+	shown, err = strconv.ParseFloat(last, 64)
+	if err != nil {
+		return "", 0, fmt.Errorf("the last word must be the number, for example: MG1 inverter 104")
+	}
+	c := shown
+	if units.Primary() == units.F {
+		c = units.FtoC(shown)
+	}
+	if c < -40 || c > 200 {
+		return "", 0, fmt.Errorf("%.0f %s is outside the plausible range", shown, units.Symbol())
+	}
+	return strings.Join(f[:len(f)-1], " "), shown, nil
+}
+
+// ReferenceReadings asks for what third-party apps show, one app after another, so the log
+// can say which hybrid bytes match each. The caller must have disconnected the laptop from
+// the adapter first (it takes one connection, so the phone can only run one app at a time).
+func (g *Guide) ReferenceReadings(now time.Time) []RefReading {
+	g.Say("\nReference readings from other apps. The laptop is disconnected from the adapter, so your phone can connect.\nThe adapter takes one connection at a time: finish with one app, close it, then open the next.")
+	var out []RefReading
+	prompt := "Which app first? (Dr. Prius or Car Scanner; Enter to skip the reference readings)"
+	for {
+		app := g.Ask(prompt)
+		if app == "" {
+			return out
+		}
+		prompt = "Another app? (Dr. Prius or Car Scanner; Enter to finish)"
+		out = append(out, g.readApp(app, now)...)
+	}
+}
+
+// readApp collects one app's readings.
+func (g *Guide) readApp(app string, now time.Time) []RefReading {
+	at := now
+	if s := g.AskValid("When did you read the values in "+app+"?", "HH:MM, 24-hour local time", func(in string) (string, error) {
+		// Judge the clock time against the moment it is typed, not the start of the step: a time a
+		// minute after the step began is not "yesterday".
+		t, rest := parseMarkTime(in+" x", g.now())
+		if rest != "x" {
+			return "", fmt.Errorf("use HH:MM, for example 10:42")
+		}
+		at = t
+		return t.Format("15:04:05"), nil
+	}); s == "" {
+		at = now
+	}
+	g.Say("\n>>> %s: type each temperature as: name value  (value in %s, for example: MG1 inverter 104).\n    Use the app's own names. Blank line to finish. Include the engine coolant too if the app shows it, so I can check the app against the car.", app, units.Symbol())
+	var out []RefReading
+	for {
+		l, open := <-g.lines
+		if !open || l == "" {
+			return out
+		}
+		name, shown, err := parseRefLine(l)
+		if err != nil {
+			g.Say("    Not understood: %v", err)
+			continue
+		}
+		c := shown
+		if units.Primary() == units.F {
+			c = units.FtoC(shown)
+		}
+		out = append(out, RefReading{Time: at.Format(time.RFC3339), Kind: "reference", App: app, Name: name, Shown: shown, Unit: units.Symbol(), ValueC: float64(int(c*10+0.5*sign(c))) / 10})
+		g.Say("    Recorded: %s = %s", name, units.FullF(units.CtoF(c)))
+	}
+}
+
+func sign(x float64) float64 {
+	if x < 0 {
+		return -1
+	}
+	return 1
+}
+
+func (g *Guide) now() time.Time {
+	if g.Now != nil {
+		return g.Now()
+	}
+	return time.Now()
 }
