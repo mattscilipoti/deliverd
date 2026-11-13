@@ -122,7 +122,7 @@ func (m model) layoutHeader() string {
 	return fmt.Sprintf("%s (%s × %s × %s in)", name, fmtNum(c.L), fmtNum(c.W), fmtNum(c.H))
 }
 
-// updateLayout lets s search for a better layout, t set the search time, D cycle
+// updateLayout lets s search for a better layout, m set the search time, D cycle
 // the dolly and i export an image; any other key returns. While a search runs,
 // any key stops it instead.
 func (m model) updateLayout(key tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -135,7 +135,7 @@ func (m model) updateLayout(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key.String() {
 	case "s":
 		return m, m.startSearch()
-	case "t":
+	case "m":
 		m.searchBudget = nextBudget(m.searchBudget)
 		m.status = "Search time: " + fmtSeconds(m.searchBudget)
 		return m, nil

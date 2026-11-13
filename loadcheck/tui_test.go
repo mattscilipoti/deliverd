@@ -777,7 +777,7 @@ func TestSearchTimeCycles(t *testing.T) {
 	}
 	var seen []time.Duration
 	for i := 0; i < 5; i++ {
-		m, _ = pressKey(m, "t")
+		m, _ = pressKey(m, "m")
 		seen = append(seen, m.searchBudget)
 	}
 	want := []time.Duration{15 * time.Second, 30 * time.Second, 60 * time.Second, 5 * time.Second, 15 * time.Second}

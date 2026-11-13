@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 )
 
 func column(v view, c int) []int {
@@ -241,5 +242,33 @@ func TestLegendUsesColumnsWhenWide(t *testing.T) {
 func TestLayoutTooNarrowStillRenders(t *testing.T) {
 	if out := renderLayout(sampleLoad(), sampleLoad().Pack(), "", 20, 10, ""); !strings.Contains(out, "Top view") {
 		t.Errorf("a tiny terminal should still get a layout:\n%s", out)
+	}
+}
+
+func TestSamePieceNumbersAlternate(t *testing.T) {
+	placed := []Placement{
+		{Set: 0, X: 0, Box: Dims{5, 4, 10}},
+		{Set: 0, X: 5, Box: Dims{5, 4, 10}},
+		{Set: 0, X: 10, Box: Dims{5, 4, 10}},
+	}
+	v := buildViews(Dims{15, 4, 10}, placed, 1).driver
+	for c, want := range map[int]int{0: 0, 5: 1, 10: 2} {
+		if got := v.unit[0][c]; got != want {
+			t.Errorf("column %d is piece %d, want %d", c, got, want)
+		}
+	}
+}
+
+func TestOddPiecesAreFilledBlocks(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI)
+	defer lipgloss.SetColorProfile(old)
+	l := Load{Sets: []ItemSet{{Qty: 2, Dims: Dims{1, 1, 1}}}}
+	first, second, third := pieceCell(l, 0, 0), pieceCell(l, 0, 1), pieceCell(l, 0, 2)
+	if first == second || !strings.Contains(second, "\x1b[7") && !strings.Contains(second, ";7") {
+		t.Errorf("second piece should be reversed: first %q second %q", first, second)
+	}
+	if first != third {
+		t.Errorf("pieces 1 and 3 should look the same: %q vs %q", first, third)
 	}
 }

@@ -45,7 +45,7 @@ Press `Esc` for command mode, then `?` for the full key list. The essentials:
 | `L` | layout: top, driver side, passenger side and rear views |
 | `q` | quit (asks first if there are unsaved item sets) |
 
-On the layout screen: `s` searches longer for a better layout (any key stops it and keeps the best so far), `t` sets how long, `i` saves the layout as an SVG image and opens it in your viewer, and `D` toggles the dolly.
+On the layout screen: `s` searches longer for a better layout (any key stops it and keeps the best so far), `m` sets how long, `i` saves the layout as an SVG image and opens it in your viewer, and `D` toggles the dolly. Pieces of the same set share a letter and colour; every second piece is drawn as a filled block, so neighbours can be told apart.
 
 ## Flags
 

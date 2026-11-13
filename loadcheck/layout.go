@@ -20,6 +20,7 @@ const (
 type view struct {
 	cols, rows int
 	owner      [][]int
+	unit       [][]int // which piece of its set sits there: 0 for the first, 1 for the next, ...
 }
 
 // labelFor names entry i of Load.All(): A–Z, then a–z, then * once those run
@@ -44,22 +45,24 @@ func cells(dim, per float64) int {
 // fill builds a grid by sampling the centre of each cell. at maps a cell to
 // the two plotted coordinates, within says whether a placement covers them,
 // and depth ranks overlapping pieces so the one nearest the viewer wins.
-func fill(cols, rows int, placed []Placement,
+func fill(cols, rows int, placed []Placement, units []int,
 	at func(c, r int) (float64, float64),
 	within func(p Placement, a, b float64) bool,
 	depth func(p Placement) float64) view {
 
-	v := view{cols: cols, rows: rows, owner: make([][]int, rows)}
+	v := view{cols: cols, rows: rows, owner: make([][]int, rows), unit: make([][]int, rows)}
 	for r := range v.owner {
 		v.owner[r] = make([]int, cols)
+		v.unit[r] = make([]int, cols)
 		for c := range v.owner[r] {
 			v.owner[r][c] = -1
 			a, b := at(c, r)
 			best := math.Inf(-1)
-			for _, p := range placed {
+			for pi, p := range placed {
 				if within(p, a, b) && depth(p) > best {
 					best = depth(p)
 					v.owner[r][c] = p.Set
+					v.unit[r][c] = units[pi]
 				}
 			}
 		}
@@ -91,6 +94,12 @@ type views struct{ top, rear, driver, passenger view }
 // Where pieces overlap in a view, the one nearest the viewer is drawn.
 func buildViews(sp Dims, placed []Placement, s float64) views {
 	rowH := 2 * s
+	seen := map[int]int{}
+	units := make([]int, len(placed))
+	for i, p := range placed {
+		units[i] = seen[p.Set]
+		seen[p.Set]++
+	}
 	lenCols, widCols := cells(sp.L, s), cells(sp.W, s)
 	topRows, hgtRows := cells(sp.W, rowH), cells(sp.H, rowH)
 	// Row 0 is the ceiling / passenger edge, so the index from the floor / driver edge is rows-1-r.
@@ -98,21 +107,21 @@ func buildViews(sp Dims, placed []Placement, s float64) views {
 
 	inXZ := func(p Placement, x, zz float64) bool { return in(x, p.X, p.Box.L) && in(zz, p.Z, p.Box.H) }
 	var v views
-	v.top = fill(lenCols, topRows, placed,
+	v.top = fill(lenCols, topRows, placed, units,
 		func(c, r int) (float64, float64) {
 			return cellCenter(c, s, sp.L), cellCenter(topRows-1-r, rowH, sp.W)
 		},
 		func(p Placement, x, y float64) bool { return in(x, p.X, p.Box.L) && in(y, p.Y, p.Box.W) },
 		func(p Placement) float64 { return p.Z + p.Box.H }) // highest top is visible from above
-	v.driver = fill(lenCols, hgtRows, placed,
+	v.driver = fill(lenCols, hgtRows, placed, units,
 		func(c, r int) (float64, float64) { return cellCenter(c, s, sp.L), z(r) },
 		inXZ,
 		func(p Placement) float64 { return -p.Y }) // smallest Y is nearest the driver side
-	v.passenger = fill(lenCols, hgtRows, placed,
+	v.passenger = fill(lenCols, hgtRows, placed, units,
 		func(c, r int) (float64, float64) { return cellCenter(lenCols-1-c, s, sp.L), z(r) },
 		inXZ,
 		func(p Placement) float64 { return p.Y + p.Box.W })
-	v.rear = fill(widCols, hgtRows, placed,
+	v.rear = fill(widCols, hgtRows, placed, units,
 		func(c, r int) (float64, float64) { return cellCenter(c, s, sp.W), z(r) },
 		func(p Placement, y, zz float64) bool { return in(y, p.Y, p.Box.W) && in(zz, p.Z, p.Box.H) },
 		func(p Placement) float64 { return p.X + p.Box.L }) // nearest the hatch is visible from behind
@@ -128,16 +137,27 @@ func entryStyle(l Load, i int) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(layoutPalette[i%len(layoutPalette)]).Bold(true)
 }
 
+// pieceCell draws one cell of piece number unit (0 for the first) of a set. Every
+// second piece is reversed, a letter on a block of the set's colour, so
+// neighbouring pieces of one set can be told apart.
+func pieceCell(l Load, set, unit int) string {
+	st := entryStyle(l, set)
+	if unit%2 == 1 {
+		st = st.Reverse(true)
+	}
+	return st.Render(string(labelFor(l, set)))
+}
+
 func (v view) render(l Load) string {
 	lines := make([]string, v.rows)
 	for r, row := range v.owner {
 		var b strings.Builder
-		for _, o := range row {
+		for c, o := range row {
 			if o < 0 {
 				b.WriteString(dimStyle.Render(emptyCell))
 				continue
 			}
-			b.WriteString(entryStyle(l, o).Render(string(labelFor(l, o))))
+			b.WriteString(pieceCell(l, o, v.unit[r][c]))
 		}
 		lines[r] = b.String()
 	}
@@ -202,7 +222,7 @@ func layoutHead(l Load, header string) string {
 		header + dimStyle.Render("  ·  Dolly: "+dollyText(l.Dolly))
 }
 
-const layoutFoot = "s search • t search time • i image • D dolly • any other key returns"
+const layoutFoot = "s search • m time • i image • D dolly • any other key returns"
 
 // composeViews lays the four views out in the given arrangement.
 func composeViews(l Load, v views, arr arrangement) string {
