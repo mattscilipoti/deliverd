@@ -133,6 +133,8 @@ Each number is shown raw for both routes, then the difference **B − A** in uni
 
 ## Bids
 
+**The input area.** Whenever picr asks you for something (a bid or closing time, a set name, a filter, a yes or no) the question opens in an **input area** between the form and the routes table: a gold bar down its left, a title (`bid time`, `closing time`, `name the set`, `filter`, `answer needed`) and the input. A ✏️ beside the title blinks for about two seconds when it opens, so a question is hard to miss; the footer keeps only the keys that answer it. The code is in `askarea.go`.
+
 Flags you set by hand for a route: you **offered a bid**, and then the bid was **accepted** or **denied**. Each is the time it was marked, saved with the route as `bidOfferedAt`, `bidAcceptedAt` and `bidDeniedAt` (UTC, like the other times); a time is a flag that is set, so for everything else they are true or false. Sets saved when they were `bidOffered` and `bidAccepted` true/false still load, as flags with no time to show.
 
 **The rules:** a bid is marked after the route was **posted**; an acceptance or a denial is **at or after the offer** (marking either on a route with no offer offers at the same time); a bid is **accepted or denied, never both** (marking one clears the other); and a **closed route takes no bid** (`u` reopens it). A time you type is on the day the route was posted unless you give a date (`11/3 15:45` or `Nov 3 15:45`).

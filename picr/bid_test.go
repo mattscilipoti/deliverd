@@ -67,7 +67,7 @@ func TestBAndBAskForTheTimeOfABidAndTheKeyAgainClearsIt(t *testing.T) {
 	}
 	// The key of a flag that is set asks before it clears anything; Esc keeps it, other keys are ignored.
 	m = typeInto(m, "B")
-	if m.mode != modeBid || !m.bidClear || !strings.Contains(plainText(m.footer()), "Clear the acceptance (4:10pm)") || !strings.Contains(plainText(m.footer()), "Esc keeps it") {
+	if m.mode != modeBid || !m.bidClear || !strings.Contains(plainText(m.askArea()), "Clear the acceptance (4:10pm)") || !strings.Contains(plainText(m.footer()), "Esc keeps it") {
 		t.Fatalf("B on a set flag asks: mode %v, %q", m.mode, plainText(m.footer()))
 	}
 	m = typeInto(m, "x")
@@ -84,8 +84,8 @@ func TestBAndBAskForTheTimeOfABidAndTheKeyAgainClearsIt(t *testing.T) {
 		t.Errorf("Enter clears the acceptance: %+v", r)
 	}
 	m = typeInto(m, "b")
-	if !strings.Contains(plainText(m.footer()), "Clear the offer (3:45pm)?") {
-		t.Errorf("b asks: %q", plainText(m.footer()))
+	if !strings.Contains(plainText(m.askArea()), "Clear the offer (3:45pm)?") {
+		t.Errorf("b asks: %q", plainText(m.askArea()))
 	}
 	m = typeInto(m, "n") // n keeps it too
 	if !m.routes[0].Offered() {
@@ -98,7 +98,7 @@ func TestBAndBAskForTheTimeOfABidAndTheKeyAgainClearsIt(t *testing.T) {
 	}
 	m.routes[0].BidOfferedAt, m.routes[0].BidAcceptedAt = offerAt, offerAt.Add(25*time.Minute)
 	m = typeInto(m, "b")
-	if q := plainText(m.footer()); !strings.Contains(q, "Clear the offer (3:45pm) and the acceptance (4:10pm)?") {
+	if q := plainText(m.askArea()); !strings.Contains(q, "Clear the offer (3:45pm) and the acceptance (4:10pm)?") {
 		t.Errorf("clearing the offer says it clears the acceptance too: %q", q)
 	}
 	m = press(m, tea.KeyEsc)
@@ -490,7 +490,7 @@ func TestZDeniesAnOfferedBidInPlaceOfAcceptingItAndOnlyOneAnswerShows(t *testing
 
 	// z on a denied bid asks before clearing, and the offer stays.
 	m = typeInto(m, "z")
-	if m.mode != modeBid || !m.bidClear || !strings.Contains(plainText(m.footer()), "Clear the denial (4:30pm)") {
+	if m.mode != modeBid || !m.bidClear || !strings.Contains(plainText(m.askArea()), "Clear the denial (4:30pm)") {
 		t.Fatalf("z on a denial asks: %v %v %q", m.mode, m.bidClear, plainText(m.footer()))
 	}
 	m = press(m, tea.KeyEnter)

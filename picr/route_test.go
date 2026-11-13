@@ -249,8 +249,13 @@ func TestQuitAsksWhenUnsaved(t *testing.T) {
 	m.routes = []Route{{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1}}
 	m = press(m, tea.KeyEsc)
 	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
-	if next.(model).mode != modeConfirm || cmd != nil {
+	if next.(model).mode != modeConfirm {
 		t.Error("q with unsaved routes should ask first")
+	}
+	if cmd != nil { // only the pencil's blink clock, never a quit
+		if _, quit := cmd().(tea.QuitMsg); quit {
+			t.Error("q with unsaved routes must not quit")
+		}
 	}
 }
 

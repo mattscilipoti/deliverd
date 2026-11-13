@@ -1,0 +1,89 @@
+// Tests for the input area: it opens above the routes table, the pencil beside it blinks for a while and
+// then stays lit, and the footer keeps only the keys. A prompt must still fit a 24-row screen.
+
+package main
+
+import (
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func TestTheInputAreaIsAboveTheTableWithTheKeysInTheFooter(t *testing.T) {
+	m := bidModel()
+	m.width, m.height = 100, 40
+	m = typeInto(m, "b")
+	m.askFlash = 0 // the blink is over
+	view := plainText(m.View())
+	lines := strings.Split(view, "\n")
+	find := func(s string) int {
+		for i, l := range lines {
+			if strings.Contains(l, s) {
+				return i
+			}
+		}
+		return -1
+	}
+	area, input, table, keys := find("bid time"), find("Offered at:"), find("#   Route"), find("Enter set it")
+	if area < 0 || input != area+1 || table < 0 || !(input < table) || keys < table {
+		t.Fatalf("title %d, input %d, table %d, keys %d:\n%s", area, input, table, keys, view)
+	}
+	if !strings.Contains(lines[area], AskPencil) {
+		t.Errorf("the pencil is beside the title: %q", lines[area])
+	}
+}
+
+func TestThePencilBlinksWhenTheAreaOpensThenStaysLit(t *testing.T) {
+	m := bidModel()
+	m.width, m.height = 100, 40
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'b'}})
+	m = next.(model)
+	if m.askFlash != flashFrames || cmd == nil {
+		t.Fatalf("opening the area starts the blink: %d frames, cmd %v", m.askFlash, cmd != nil)
+	}
+	hidden, shown := 0, 0
+	for m.askFlash > 0 {
+		if strings.Contains(plainText(m.askArea()), AskPencil) {
+			shown++
+		} else {
+			hidden++
+		}
+		m.stepFlash()
+	}
+	if hidden == 0 || shown == 0 {
+		t.Errorf("the pencil blinks: shown %d, hidden %d", shown, hidden)
+	}
+	if !strings.Contains(plainText(m.askArea()), AskPencil) {
+		t.Errorf("after the blink the pencil stays")
+	}
+	// Typing in the area does not start it again.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'5'}})
+	if next.(model).askFlash != 0 {
+		t.Errorf("typing does not blink it")
+	}
+}
+
+func TestEveryQuestionUsesTheAreaAndFitsASmallScreen(t *testing.T) {
+	for name, open := range map[string]func(m model) model{
+		"bid":     func(m model) model { return typeInto(m, "b") },
+		"confirm": func(m model) model { m.askConfirm("Delete it? (y/n)", nil); return m },
+		"save":    func(m model) model { m.store = Store{Dir: t.TempDir()}; m.beginSaveAs(); return m },
+		"filter":  func(m model) model { return typeInto(m, "f") },
+	} {
+		m := bidModel()
+		m.width, m.height = 80, 24
+		m = open(m)
+		if !m.asking() {
+			t.Errorf("%s: not asking (mode %v)", name, m.mode)
+			continue
+		}
+		view := plainText(m.View())
+		if n := strings.Count(view, "\n"); n > 24 {
+			t.Errorf("%s: %d lines for 24 rows:\n%s", name, n, view)
+		}
+		if !strings.Contains(view, "▌") {
+			t.Errorf("%s: no input area:\n%s", name, view)
+		}
+	}
+}

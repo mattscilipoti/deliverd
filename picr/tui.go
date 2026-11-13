@@ -160,6 +160,7 @@ type model struct {
 	activity               []Entry         // the messages, oldest first, kept between runs
 	activitySeen           int             // how many of them were showing when the Activity tab was last in view
 	tabFlash               int             // frames of the unread mark's blink left
+	askFlash               int             // frames of the input area\'s pencil blink left
 	panelTab               panelTab        // the tab the panel shows
 	cmpA, cmpB             cmpPick         // the two routes marked for comparison (c)
 	panelTop               int             // the first line of its body shown
@@ -622,6 +623,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if nm.activeTab() == tabActivity {
 		nm.activitySeen = len(nm.activity)
+	}
+	if !m.asking() && nm.asking() {
+		nm.startAskFlash() // the input area has just opened: the pencil blinks to say it is waiting
 	}
 	if flash := nm.flashCmd(); flash != nil {
 		cmd = tea.Batch(cmd, flash)
@@ -1716,12 +1720,13 @@ func (m model) View() string {
 	// Above the table, then the table in what room is left (0 for no limit). If the table would get
 	// too little, the panel's body shrinks, then the form's legend goes, then the panel's body.
 	above := func(level, body int) (string, int) {
-		s := prefix + legend + feedback + "\n"
+		s := prefix + legend + feedback + m.askArea() + "\n"
 		if level >= 2 { // nothing but the form (without its Notes line): no legend or spare blank lines
 			s = prefixShort
 			if feedback != "\n" {
 				s += feedback
 			}
+			s += m.askArea()
 		}
 		if m.height <= 0 {
 			return s, 0
@@ -1818,7 +1823,12 @@ func (m model) routeLabel(i int) string {
 }
 
 // footerHeight is how many lines the footer takes: two, and the context of a question above them.
-func (m model) footerHeight() int { return footerLines + len(m.confirmContextLines()) }
+func (m model) footerHeight() int {
+	if m.asking() {
+		return 1 // just the keys that answer the input area
+	}
+	return footerLines
+}
 
 // footerLines is how many lines the footer takes; tableMinLines is the least the
 // table should get before the net pay working is hidden to make room (the title,
@@ -1840,23 +1850,19 @@ func (m model) paletteKeys() string {
 func (m model) footer() string {
 	two := func(a, b string) string { return dimStyle.Render(a) + "\n" + dimStyle.Render(b) }
 	switch m.mode {
-	case modeConfirm:
-		ctx := ""
-		for _, l := range m.confirmContextLines() {
-			ctx += styled(okStyle, l) + "\n"
-		}
-		return ctx + warnStyle.Render(m.confirmPrompt) + "\n" + dimStyle.Render("y yes  any other key cancels")
+	case modeConfirm: // the question is in the input area above the table
+		return hintLines("y yes  any other key cancels")
 	case modeSave:
-		return m.nameInput.View() + "\n" + dimStyle.Render("Enter save  Esc cancel")
+		return hintLines("Enter save  Esc cancel")
 	case modeClose:
-		return m.closeInput.View() + "\n" + dimStyle.Render("Enter mark closed  Esc cancel  (a time is on the day it was posted, or add a date: 11/2 "+map[bool]string{true: "15:45", false: "3:45pm"}[Clock24]+")")
+		return hintLines("Enter mark closed  Esc cancel  (a time is on the day it was posted, or add a date: 11/2 " + map[bool]string{true: "15:45", false: "3:45pm"}[Clock24] + ")")
 	case modeBid:
 		if m.bidClear {
-			return warnStyle.Render(m.bidClearQuestion()) + "\n" + dimStyle.Render("Enter or y clears it  Esc keeps it")
+			return hintLines("Enter or y clears it  Esc keeps it")
 		}
-		return m.closeInput.View() + "\n" + dimStyle.Render("Enter set it  Esc cancel  (a time is on the day it was posted, or add a date: 11/2 "+map[bool]string{true: "15:45", false: "3:45pm"}[Clock24]+")")
+		return hintLines("Enter set it  Esc cancel  (a time is on the day it was posted, or add a date: 11/2 " + map[bool]string{true: "15:45", false: "3:45pm"}[Clock24] + ")")
 	case modeFilter:
-		return m.filterInput.View() + "\n" + dimStyle.Render("Enter apply  Esc cancel")
+		return hintLines("Enter apply  Esc cancel")
 	case modeCosts:
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+G update  Ctrl+T checked  Ctrl+R defaults  Esc cancel")
 	case modeCompare:
