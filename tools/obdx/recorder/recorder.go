@@ -14,9 +14,11 @@ package recorder
 import (
 	"context"
 	"fmt"
+	"obdx/decode"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"obdx/elm"
@@ -117,6 +119,31 @@ type Stats struct {
 	Sessions int
 }
 
+// Reading is the newest decoded value of a channel.
+type Reading struct {
+	Value float64
+	Text  string // trouble codes
+	At    time.Time
+}
+
+// Mark is a note the person made while the recorder ran (a key press on the screen).
+type Mark struct {
+	At    time.Time
+	Label string
+}
+
+// Status is a snapshot for a screen: safe to read from another goroutine.
+type Status struct {
+	State        State
+	SessionStart time.Time // zero when no session is open
+	BusActive    bool
+	Volts        float64 // newest adapter voltage while watching, else the ECU's own (channel "voltage")
+	Latest       map[string]Reading
+	Reads        int // fast readings stored (coolant)
+	Missed       int // requests with no usable reply, plus readings skipped
+	Marks        []Mark
+}
+
 type chanState struct {
 	ch       sampling.Channel
 	interval time.Duration // 0 for session channels
@@ -155,6 +182,12 @@ type Recorder struct {
 	lastTick   time.Time
 	lastStatus time.Time
 	odoDue     time.Time // zero: nothing pending
+	latest     map[string]Reading
+	recent     []Mark
+	adapterV   float64
+	markq      chan Mark
+	mu         sync.Mutex
+	status     Status
 	wake       chan struct{}
 	jobs       chan job
 	stats      Stats
@@ -166,7 +199,7 @@ func New(ad Adapter, st *store.Store, plan sampling.Plan, clk Clock, cfg Config,
 		cfg.DTCEvery = time.Duration(plan.Session.IntervalS * float64(time.Second))
 	}
 	cfg.defaults()
-	r := &Recorder{ad: ad, st: st, clk: clk, cfg: cfg, reconnect: reconnect, jobs: make(chan job, 1), wake: make(chan struct{}, 1),
+	r := &Recorder{ad: ad, st: st, clk: clk, cfg: cfg, reconnect: reconnect, jobs: make(chan job, 1), wake: make(chan struct{}, 1), markq: make(chan Mark, 64), latest: map[string]Reading{},
 		stats: Stats{Reads: map[string]int{}, Misses: map[string]int{}, Skipped: map[string]int{}}}
 	add := func(g sampling.Group) error {
 		for _, n := range g.Channels {
@@ -327,6 +360,7 @@ func (r *Recorder) Tick() time.Duration {
 		r.resetSearch()
 	default:
 	}
+	r.drainMarks()
 	select {
 	case j := <-r.jobs:
 		r.runJob(j)
@@ -355,6 +389,7 @@ func (r *Recorder) Tick() time.Duration {
 		wait = r.cfg.FlushEvery // stay responsive to jobs and shutdown
 	}
 	r.lastTick = r.clk.Now()
+	r.publish()
 	return wait
 }
 
@@ -546,6 +581,7 @@ func (r *Recorder) readVolts() float64 {
 	f := strings.Fields(strings.ToUpper(strings.ReplaceAll(text, "V", " ")))
 	for _, t := range f {
 		if v, e := strconv.ParseFloat(t, 64); e == nil {
+			r.adapterV = v
 			return v
 		}
 	}
@@ -659,6 +695,76 @@ func (r *Recorder) keep(c sampling.Channel, p []byte, at time.Time) {
 	}
 	if err := r.st.Add(at, c.Name, p); err == nil {
 		r.stats.Reads[c.Name]++
+	}
+	if d, ok := decode.For(c.Name); ok {
+		if res, err := d.Fn(p); err == nil {
+			r.latest[c.Name] = Reading{Value: res.Value, Text: res.Text, At: at}
+		}
+	}
+}
+
+// Mark records a note at the moment it is called (a key press on the screen). It returns at once;
+// the loop writes it to the database as a "mark" marker. Safe to call from any goroutine.
+func (r *Recorder) Mark(label string) {
+	select {
+	case r.markq <- Mark{At: r.clk.Now(), Label: label}:
+	default: // the queue is full of unwritten marks; drop rather than block
+	}
+}
+
+// Status returns the latest snapshot.
+func (r *Recorder) Status() Status {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := r.status
+	s.Latest = map[string]Reading{}
+	for k, v := range r.status.Latest {
+		s.Latest[k] = v
+	}
+	s.Marks = append([]Mark(nil), r.status.Marks...)
+	return s
+}
+
+// publish copies what a screen shows. Called from the loop only.
+func (r *Recorder) publish() {
+	missed := 0
+	for _, v := range r.stats.Misses {
+		missed += v
+	}
+	for _, v := range r.stats.Skipped {
+		missed += v
+	}
+	volts := r.adapterV
+	if v, ok := r.latest["voltage"]; ok && r.state == Recording {
+		volts = v.Value
+	}
+	st := Status{State: r.state, BusActive: !r.busSince.IsZero(), Volts: volts, Reads: r.stats.Reads["coolant"], Missed: missed}
+	if r.sessID != 0 {
+		st.SessionStart = r.sessStart
+	}
+	lat := map[string]Reading{}
+	for k, v := range r.latest {
+		lat[k] = v
+	}
+	st.Latest = lat
+	st.Marks = append([]Mark(nil), r.recent...)
+	r.mu.Lock()
+	r.status = st
+	r.mu.Unlock()
+}
+
+func (r *Recorder) drainMarks() {
+	for {
+		select {
+		case m := <-r.markq:
+			r.marker(m.At, "mark", m.Label)
+			r.recent = append(r.recent, m)
+			if len(r.recent) > 12 {
+				r.recent = r.recent[len(r.recent)-12:]
+			}
+		default:
+			return
+		}
 	}
 }
 

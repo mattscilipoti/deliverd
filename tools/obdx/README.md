@@ -165,8 +165,11 @@ The recorder is the one process meant to talk to the adapter. While the car is a
 
 ```
 obdx -record            run until Ctrl-C (one status line per state change)
+obdx -record -plain     the same without the screen (one log line per state change); used automatically when there is no terminal
 obdx -dbstatus          what has been stored this month: sessions, rows per channel, newest values, markers (safe while it runs)
 kill -USR1 <pid>        look for the car now (the pid is in ~/.local/share/obdx/db/recorder.pid)
 ```
 
 It holds `/tmp/obdx.lock` while it runs, so the cron snapshot and the wake job stand down and the experiments wait; stop it before running them. `power-check.sh` measures the laptop's battery draw with and without it.
+
+**The live screen.** On a terminal, `obdx -record` shows the state (searching, watching, recording), the session time, the newest value of each channel, the adapter voltage, and the log, newest first. Press a number key at each step of a test and the time is saved in the database as a `mark` marker: `1` door, `2` ACC, `3` IG-ON, `4` READY, `5` off, `6` leaving, `7` returning; the space bar saves a plain mark; `q` stops the recorder. `-dbstatus` lists the marks with the other markers, and they can be compared with the bus activity, voltage and readings.

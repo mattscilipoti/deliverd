@@ -18,6 +18,9 @@ import (
 	"syscall"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-isatty"
+
 	"obdx/elmble"
 	"obdx/events"
 	"obdx/recorder"
@@ -27,7 +30,7 @@ import (
 )
 
 // runRecord runs until stopped. dbdir "" uses ~/.local/share/obdx/db.
-func runRecord(addr, dbdir string) {
+func runRecord(addr, dbdir string, plainLog bool) {
 	if dbdir == "" {
 		dbdir = filepath.Join(events.DefaultDir(), "db")
 	}
@@ -55,7 +58,20 @@ func runRecord(addr, dbdir string) {
 	if err != nil {
 		fatal("open store: " + err.Error())
 	}
-	say := func(msg string) { fmt.Println(time.Now().Format("15:04:05") + "  " + msg) }
+	// On a terminal the recorder shows a live screen where number keys and the space bar save marks;
+	// otherwise (service, redirected output, -plain) it prints one log line per state change.
+	useScreen := !plainLog && isatty.IsTerminal(os.Stdout.Fd())
+	logc := make(chan string, 64)
+	say := func(msg string) {
+		if useScreen {
+			select {
+			case logc <- msg:
+			default:
+			}
+			return
+		}
+		fmt.Println(time.Now().Format("15:04:05") + "  " + msg)
+	}
 	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, recorder.Config{Log: say}, func() (recorder.Adapter, error) {
 		l, err := elmble.Connect(addr, say)
 		if err != nil {
@@ -70,6 +86,7 @@ func runRecord(addr, dbdir string) {
 	say(fmt.Sprintf("recorder starting: database %s, plan %.1f requests/s (%.0f%% of the assumed adapter rate); Ctrl-C to stop, SIGUSR1 to look for the car now", dbdir, rate, pct))
 
 	ctx, cancel := context.WithCancel(context.Background())
+	var prog *tea.Program
 	sig := make(chan os.Signal, 4)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGUSR1)
 	go func() {
@@ -80,12 +97,27 @@ func runRecord(addr, dbdir string) {
 			}
 			say("stopping")
 			cancel()
+			if prog != nil {
+				prog.Quit()
+			}
 			return
 		}
 	}()
-	runErr := rec.Run(ctx)
+	var runErr error
+	if useScreen {
+		done := make(chan error, 1)
+		go func() { done <- rec.Run(ctx) }()
+		prog = tea.NewProgram(newScreen(rec, logc, cancel), tea.WithAltScreen())
+		if _, err := prog.Run(); err != nil {
+			fmt.Fprintln(os.Stderr, "screen:", err)
+		}
+		cancel()
+		runErr = <-done
+	} else {
+		runErr = rec.Run(ctx)
+	}
 	stt := rec.Stats()
-	say(fmt.Sprintf("stopped: %d sessions, readings stored %v", stt.Sessions, stt.Reads))
+	fmt.Println(time.Now().Format("15:04:05") + "  " + fmt.Sprintf("stopped: %d sessions, readings stored %v", stt.Sessions, stt.Reads))
 	if runErr != nil {
 		runFail(events.ResultError, runErr.Error())
 		return

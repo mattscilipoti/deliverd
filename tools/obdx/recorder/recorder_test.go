@@ -454,3 +454,28 @@ func TestBusSilentMarkerRecordsTheBurstLength(t *testing.T) {
 		t.Errorf("bus-silent detail = %q", detail)
 	}
 }
+
+func TestMarksAreStoredWithTheirOwnTimeAndStatusShowsValues(t *testing.T) {
+	r := newRig(t, sampling.Default(), func(n time.Time) bool { return n.After(t0.Add(10 * time.Second)) })
+	r.runFor(20 * time.Second)
+	pressed := r.clk.now
+	r.rec.Mark("ig-on")
+	r.clk.Sleep(context.Background(), 5*time.Second) // the loop writes it a moment later
+	r.runFor(5 * time.Second)
+	st := r.rec.Status()
+	if st.State != Recording || st.SessionStart.IsZero() {
+		t.Errorf("status = %+v", st)
+	}
+	if v, ok := st.Latest["coolant"]; !ok || v.Value != 83 {
+		t.Errorf("latest coolant = %+v", st.Latest["coolant"])
+	}
+	if len(st.Marks) != 1 || st.Marks[0].Label != "ig-on" || !st.Marks[0].At.Equal(pressed) {
+		t.Errorf("marks = %+v, pressed at %v", st.Marks, pressed)
+	}
+	var at int64
+	var detail string
+	r.db(t).QueryRow(`SELECT ts, detail FROM markers WHERE kind='mark'`).Scan(&at, &detail)
+	if detail != "ig-on" || at != pressed.UnixMilli() {
+		t.Errorf("stored mark %q at %d, want ig-on at %d", detail, at, pressed.UnixMilli())
+	}
+}

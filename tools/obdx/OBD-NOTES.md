@@ -366,6 +366,26 @@ Candidate blocks on 7E2, cold (08:44) against hot (11:37), offset 40 assumed [un
 - `2195` holds 14 bytes of 21 to 23 (decimal, no offset) unchanged from cold to hot: the same neighbourhood as the app battery temperatures (22.6 to 25.4 C) but the app's middle sensor reads about 2 C above any byte, so it is not a clean match [unverified].
 - **Reading so far:** `2170`, `2171` and `2174` rise by about 12 to 15 C from a cold soak and land at 27 to 31 C, close to the apps' MG1, MG2, boost converter and inverter coolant values (30 to 33 C, read 3 to 4 minutes later, when the stopped inverter may still have been warming). `2161` and `2162` rise by over 30 C to 44 to 47 C: possibly motor or transaxle temperatures, which neither app list included. **Nothing is verified: the three-block group cannot be told apart, the app values are one reading each, and the timing differs by minutes.** The soak run (the same blocks as they cool for 30 minutes) and a second app reading with more fields should separate them.
 
+### Hybrid blocks through a cold start, 2026-11-13 07:08 to 07:37 (recorder, every 30 s; car in READY, mostly idling, parked)
+
+Source: `obdx-logs/db` (`raw` table, channels `hv_2161` and so on). Offset 40 assumed for these bytes [unverified]; values in C. Coolant for reference: 14 C at 07:08, 50 C at 07:12, 78 C at 07:16, 87 C from 07:20.
+
+| Block, byte | 07:08 | 07:12 | 07:16 | 07:20 | 07:28 | 07:36 | Behaviour |
+|---|---|---|---|---|---|---|---|
+| `2161` bytes 0 and 2 (always equal) | 14 | 17 | 25 | 34 | 52 | 59 | rises steadily and keeps rising after the coolant has levelled at 87 C: a slow thermal mass |
+| `2161` byte 1 | 14 | 14 | 14 | 14 | 14 | 14 | constant at the cold value |
+| `2162` bytes 0 and 2 (equal) | 14 | 15 | 23 | 30 | 48 | 61 | same shape as `2161`, starting about 3 minutes later |
+| `2170` byte 2 | 16 | 29 | 33 | 38 | 42 | 46 | rises with the coolant at first, then slowly |
+| `2170` byte 0 | 16 | 16 | 21 | 28 | 18 | 36 | rises and falls by 10 C or more within minutes |
+| `2171` byte 2 | 16 | 22 | 31 | 31 | 31 | 38 | steps up |
+| `2171` byte 0 | 16 | 20 | 20 | 17 | 28 | 25 | fluctuates |
+| `2174` byte 3 | 16 | 40 | 47 | 49 | 57 | 57 | rises in steps to 57 C |
+| `2174` bytes 0 and 1 | 16 | 16 | 17 / 27 | 21 / 22 | 43 / 24 | 26 / 31 | start flat, then fluctuate |
+| `2175` last byte | 13 | 12 | 13 | 13 | 16 | 21 | slow rise after 07:20 (a counter or a temperature) |
+
+- Compared with the hot capture on 11-12 after a drive (OBD-NOTES above): `2170`, `2171` and `2174` read 27 to 31 C there and the apps showed 30 to 33 C for the MG1 and MG2 inverters, the boost converter and the inverter coolant. Here, idling for half an hour, the same bytes range 16 to 57 C. `2161` and `2162` read 44 to 47 C after the drive and 59 to 61 C here, while no app value was near them.
+- **Reading so far, nothing verified:** the bytes that fluctuate by 10 C or more within minutes (`2170` and `2171` byte 0, `2174` bytes 0 and 1) behave like a fluid temperature that moves as the cooling pump or engine cycles, which fits "inverter coolant"; the steady risers `2161` and `2162` (two equal values plus a constant) behave like large thermal masses, perhaps motor or transaxle temperatures, which neither app listed. To pair a byte with an app value the readings must be taken at nearly the same time: record, then stop the recorder, then read the app within a minute and compare with the stored row nearest in time.
+
 ### Next experiments (need the user; read-only; car parked safely)
 
 Run `coolmon -discover` in three states and compare which bytes track `0105` and which do not: cold parked (ignition ON, engine off, after hours of sitting), right after a 15 to 20 minute drive (hot), and again after 30 minutes of sitting. A byte is verified only after two different conditions both fit a reference. Candidates are not verified until the user reads the same value on another app or screen, or takes a measurement.

@@ -107,7 +107,7 @@ func main() {
 	dbDir := flag.String("dbdir", "", "with -record: database directory (default ~/.local/share/obdx/db)")
 	caps := flag.Bool("capabilities", false, "time the adapter's commands (needs ignition ON), then exit")
 	busWatch := flag.Bool("buswatch", false, "listen passively for CAN bus activity and log adapter voltage; sends nothing (-watchmin, -file)")
-	plain := flag.Bool("plain", false, "with -buswatch: no guided script; just watch and log lines you type as marks")
+	plain := flag.Bool("plain", false, "with -buswatch: no guided script, just watch and log lines you type as marks; with -record: plain log lines instead of the live screen")
 	watchMin := flag.Int("watchmin", 150, "with -buswatch: safety limit in minutes (guided runs end with the script)")
 	showcfg := flag.Bool("showconfig", false, "print the settings in effect (temperature unit, sampling plan, request budget) and exit")
 	listenMode := flag.Bool("listen", false, "passively monitor CAN broadcast frames (ATMA), then exit")
@@ -180,7 +180,7 @@ func main() {
 	runInit(feature, *trigger, evPath)
 	defer runFinish()
 	if *record { // handles its own signals and never uses the one-shot connection code below
-		runRecord(*addr, *dbDir)
+		runRecord(*addr, *dbDir, *plain)
 		return
 	}
 	// Ctrl-C (how a long experiment such as -buswatch is stopped) still records the run.

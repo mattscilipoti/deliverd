@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"obdx/recorder"
 	"strings"
 	"testing"
 	"time"
@@ -241,5 +242,31 @@ func TestReferenceReadings(t *testing.T) {
 	}
 	if got := (&Guide{lines: func() chan string { c := make(chan string, 1); c <- ""; return c }(), w: &out}).ReferenceReadings(time.Now()); got != nil {
 		t.Error("skipping the app name should skip everything")
+	}
+}
+
+func TestRecorderScreenShowsValuesKeysAndMarksNewestFirst(t *testing.T) {
+	now := time.Date(2026, 11, 12, 22, 0, 0, 0, time.Local)
+	st := recorder.Status{
+		State: recorder.Recording, SessionStart: now.Add(-3 * time.Minute), Volts: 14.6, Reads: 120, Missed: 2,
+		Latest: map[string]recorder.Reading{
+			"coolant": {Value: 88}, "rpm": {Value: 1538}, "speed": {Value: 71}, "odometer": {Value: 262293},
+			"dtc_stored": {Value: 0},
+		},
+		Marks: []recorder.Mark{{At: now.Add(-50 * time.Second), Label: "ig-on"}, {At: now.Add(-10 * time.Second), Label: "ready"}},
+	}
+	out := renderScreen(st, []string{"22:00:00  session started"}, now, 100)
+	for _, want := range []string{"RECORDING", "session 3m0s", "190 F (88 C)", "1538", "71 km/h (44 mph)", "14.6 V", "(ready)", "262293 mi", "none stored",
+		" 3 ", "IG-ON", " space ", "21:59:10", "21:59:50", "session started"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("screen lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Index(out, "ready") > strings.Index(out, "ig-on") && strings.Contains(out, "Marks") {
+		// marks list: "ready" (21:59:50) must come before "ig-on" (21:59:10)
+		i, j := strings.Index(out, "21:59:50"), strings.Index(out, "21:59:10")
+		if i > j {
+			t.Errorf("marks must be newest first:\n%s", out)
+		}
 	}
 }
