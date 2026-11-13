@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testStore(t *testing.T) Store { return Store{Dir: filepath.Join(t.TempDir(), "loads")} }
@@ -36,16 +37,26 @@ func TestStoreOverwrite(t *testing.T) {
 	}
 }
 
-func TestStoreListSortedAndMissingDir(t *testing.T) {
+func TestStoreListNewestFirstAndMissingDir(t *testing.T) {
 	st := testStore(t)
 	if names, err := st.List(); err != nil || len(names) != 0 {
 		t.Errorf("empty List = %v, %v", names, err)
 	}
-	for _, n := range []string{"b", "a", "c"} {
+	base := time.Now()
+	for i, n := range []string{"b", "a", "c"} { // saved in this order, a minute apart
 		st.Save(n, nil)
+		os.Chtimes(st.path(n), base, base.Add(time.Duration(i)*time.Minute))
 	}
-	if names, _ := st.List(); !reflect.DeepEqual(names, []string{"a", "b", "c"}) {
-		t.Errorf("List = %v", names)
+	if names, _ := st.List(); !reflect.DeepEqual(names, []string{"c", "a", "b"}) {
+		t.Errorf("List = %v, want most recent first", names)
+	}
+	// the same moment: name descending
+	same := base.Add(time.Hour)
+	for _, n := range []string{"a", "b", "c"} {
+		os.Chtimes(st.path(n), same, same)
+	}
+	if names, _ := st.List(); !reflect.DeepEqual(names, []string{"c", "b", "a"}) {
+		t.Errorf("List on equal times = %v", names)
 	}
 	if !st.Exists("a") || st.Exists("zzz") {
 		t.Error("Exists is wrong")

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Store keeps named groupings of item sets as one JSON file each in Dir.
@@ -107,7 +108,7 @@ func (s Store) Load(name string) ([]ItemSet, error) {
 	return sl.Sets, nil
 }
 
-// List returns saved load names, sorted. A missing directory means none saved.
+// List returns saved load names, most recently saved first (ties: name, descending). A missing directory means none saved.
 func (s Store) List() ([]string, error) {
 	entries, err := os.ReadDir(s.Dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -116,14 +117,31 @@ func (s Store) List() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	type saved struct {
+		name string
+		mod  time.Time
+	}
+	var all []saved
 	for _, e := range entries {
 		n := e.Name()
 		if e.IsDir() || strings.HasPrefix(n, ".") || !strings.HasSuffix(n, storeExt) {
 			continue
 		}
-		names = append(names, strings.TrimSuffix(n, storeExt))
+		var mod time.Time
+		if info, err := e.Info(); err == nil {
+			mod = info.ModTime()
+		}
+		all = append(all, saved{strings.TrimSuffix(n, storeExt), mod})
 	}
-	sort.Strings(names)
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].mod.Equal(all[j].mod) {
+			return all[i].mod.After(all[j].mod)
+		}
+		return all[i].name > all[j].name
+	})
+	var names []string
+	for _, a := range all {
+		names = append(names, a.name)
+	}
 	return names, nil
 }
