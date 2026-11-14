@@ -170,6 +170,14 @@ obdx -dbstatus          what has been stored this month: sessions, rows per chan
 kill -USR1 <pid>        look for the car now (the pid is in ~/.local/share/obdx/db/recorder.pid)
 ```
 
-It holds `/tmp/obdx.lock` while it runs, so the cron snapshot and the wake job stand down and the experiments wait; stop it before running them. `power-check.sh` measures the laptop's battery draw with and without it.
+It holds `/tmp/obdx.lock` while it runs, so the cron snapshot and the wake job stand down. The one-shot tools no longer need it stopped: see "The control socket" below. `power-check.sh` measures the laptop's battery draw with and without it.
 
 **The live screen.** On a terminal, `obdx -record` shows the state (searching, watching, recording), the session time, the newest value of each channel, the adapter voltage, and the log, newest first. Press a number key at each step of a test and the time is saved in the database as a `mark` marker: `1` door, `2` ACC, `3` IG-ON, `4` READY, `5` off, `6` leaving, `7` returning; the space bar saves a plain mark; `q` stops the recorder. `-dbstatus` lists the marks with the other markers, and they can be compared with the bus activity, voltage and readings.
+
+**The control socket.** The recorder listens on `<dbdir>/obdx.sock` (mode 0600). While it runs, `-probe`, `-sweep`, `-scan`, `-session`, `-listen`, `-canmap`, `-odo`, `-hybridlog` and the interactive prompt find it by themselves and borrow its adapter instead of connecting: they print "The recorder is running: borrowing its adapter", the recorder pauses (a `paused` marker with the tool's name, a `resumed` marker afterwards, no catching up), and `obdx-tui` runs skip the lock wait. Pass `-direct` to connect yourself anyway. With no recorder they connect directly, as before.
+
+- Only read-only requests are forwarded (services 01, 02, 03, 07, 09, 0A, 19, 1A, 21, 22) and AT settings that do not reset the adapter; clear-codes, session control, writes and `ATZ`, `ATSP`, `ATPP` and the like are refused.
+- A turn ends when the tool finishes, hangs up (Ctrl-C) or after 30 minutes, and the recorder then resumes. A second tool waits its turn.
+- `-capabilities`, `-buswatch`, `-snapshot` and `-startup` are refused while a recorder runs: they measure the adapter or the quiet bus, which the recorder would disturb.
+- `obdx -ctl wake` (look for the car now), `obdx -ctl status` (JSON) and `obdx -ctl mark:<label>` (save a mark) talk to the recorder without a turn.
+

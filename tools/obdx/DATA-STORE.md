@@ -1,6 +1,6 @@
 # obdx data store: design decisions and sizing
 
-Status: **`obdx -record` built 2026-11-12; not yet run against the car.** Built so far: the sampling config (`obdx -showconfig`), the decoder (`decode/`) and the database writer and reader (`store/`), tested with fake data only. The recorder loop (`recorder/`) is built and tested against a fake car with a virtual clock. `obdx -record` (BLE link in `elmble/`, wiring in `record.go`) and `obdx -dbstatus` are built and tested with a fake car and in the container without Bluetooth (it searches, backs off and stops cleanly); **not yet run against the car**. Not built: the control socket, the survey category, switching the consumers over. Numbers come from `design/sizing.py`; rerun it when the plan changes. Items marked **open** are still to decide.
+Status: **`obdx -record` built 2026-11-12; not yet run against the car.** Built so far: the sampling config (`obdx -showconfig`), the decoder (`decode/`) and the database writer and reader (`store/`), tested with fake data only. The recorder loop (`recorder/`) is built and tested against a fake car with a virtual clock. `obdx -record` (BLE link in `elmble/`, wiring in `record.go`) and `obdx -dbstatus` are built and tested with a fake car and in the container without Bluetooth (it searches, backs off and stops cleanly); **not yet run against the car**. Built 2026-11-13, untested on the car: the control socket (`ctl/`). Not built: the survey category, switching the consumers over. Numbers come from `design/sizing.py`; rerun it when the plan changes. Items marked **open** are still to decide.
 
 ## The rule
 
@@ -167,7 +167,8 @@ Question: the recorder runs on the laptop in the car; is there a sample rate tha
 - **Trouble codes:** read at session start and again every 60 minutes (`session.interval_s` in the config, default 3600).
 - **Commit** every 2 s.
 - **Lock:** while it runs it holds `/tmp/obdx.lock`: the cron snapshot (`flock -n`) skips silently, the wake job (`flock -w 60`) gives up after a minute, and the experiments (`flock`, blocking) wait. Stop the recorder before running an experiment until they go through it.
-- **Not done:** the control socket, so no exploration or experiment can pause it yet; the installers do not send `SIGUSR1` on resume (the gap detection covers it).
+- **Control socket (built 2026-11-13, tested with fakes and the real recorder, not yet on the car):** `<dbdir>/obdx.sock`, newline JSON; a tool asks for a "turn", the recorder pauses through `Do()`, forwards read-only requests, and resumes when the tool ends or hangs up (cap 30 min). The tools use it automatically when a recorder answers (`-direct` overrides); `-capabilities`, `-buswatch`, `-snapshot`, `-startup` are refused while it runs. `-ctl wake|status|mark:<label>` need no turn. Details in README.md.
+- **Not done:** the installers do not send `SIGUSR1` on resume (the gap detection covers it).
 
 ### First real recordings, 2026-11-12 evening (`obdx -record`, laptop in the car)
 
@@ -190,4 +191,4 @@ Times local. Ambient 46 F (8 C).
 
 ## Still open
 
-Where the recorder runs (laptop service or a Pi in the car); how apps find the database path (a config key); the decoder-versioning scheme; the control socket's protocol and how output streams back to `obdx -sweep` and friends; whether the system log (`events.jsonl`) moves into the database; compression settings; a size guard when a month passes its limit; and **`modernc.org/sqlite` (pure Go, keeps `CGO_ENABLED=0`) is unverified on arm64 for a Raspberry Pi**.
+Where the recorder runs (laptop service or a Pi in the car); how apps find the database path (a config key); the decoder-versioning scheme; whether the system log (`events.jsonl`) moves into the database; compression settings; a size guard when a month passes its limit; and **`modernc.org/sqlite` (pure Go, keeps `CGO_ENABLED=0`) is unverified on arm64 for a Raspberry Pi**.

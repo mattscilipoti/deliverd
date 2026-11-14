@@ -3,8 +3,9 @@
 // monthly SQLite files (see DATA-STORE.md). Everything else is meant to read the database.
 //
 // While it runs it holds /tmp/obdx.lock, so the cron snapshot job (flock -n) stands down and
-// the wake job (flock -w 60) gives up; stop the recorder before running the experiments, which
-// wait for the same lock. SIGUSR1 means "look for the car now" (the search back-off starts
+// the wake job (flock -w 60) gives up. It also listens on <dbdir>/obdx.sock (package ctl): the
+// one-shot tools (-probe, -sweep, -hybridlog, ...) borrow the adapter through it, pausing the
+// recording for the duration, so the recorder need not be stopped. SIGUSR1 means "look for the car now" (the search back-off starts
 // over); SIGINT and SIGTERM stop it cleanly.
 package main
 
@@ -15,12 +16,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mattn/go-isatty"
 
+	"obdx/ctl"
 	"obdx/elmble"
 	"obdx/events"
 	"obdx/recorder"
@@ -31,9 +34,7 @@ import (
 
 // runRecord runs until stopped. dbdir "" uses ~/.local/share/obdx/db.
 func runRecord(addr, dbdir string, plainLog bool) {
-	if dbdir == "" {
-		dbdir = filepath.Join(events.DefaultDir(), "db")
-	}
+	dbdir = dbDirOrDefault(dbdir)
 	if err := os.MkdirAll(dbdir, 0o755); err != nil {
 		fatal("create " + dbdir + ": " + err.Error())
 	}
@@ -86,6 +87,12 @@ func runRecord(addr, dbdir string, plainLog bool) {
 	say(fmt.Sprintf("recorder starting: database %s, plan %.1f requests/s (%.0f%% of the assumed adapter rate); Ctrl-C to stop, SIGUSR1 to look for the car now", dbdir, rate, pct))
 
 	ctx, cancel := context.WithCancel(context.Background())
+	// The control socket lets the one-shot tools borrow the adapter without stopping the recorder.
+	go func() {
+		if err := ctl.Serve(ctx, ctl.SocketPath(dbdir), rec, say); err != nil {
+			say("control socket not available: " + err.Error())
+		}
+	}()
 	var prog *tea.Program
 	sig := make(chan os.Signal, 4)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGUSR1)
@@ -123,4 +130,73 @@ func runRecord(addr, dbdir string, plainLog bool) {
 		return
 	}
 	setOutcome(events.ResultOK, fmt.Sprintf("%d sessions", stt.Sessions), 0)
+}
+
+// socketFuncs gives the one-shot tools the same send and listen functions they get from a
+// direct Bluetooth connection, but backed by the recorder's control socket.
+func socketFuncs(cl *ctl.Client) (func(string, time.Duration) string, func(time.Duration) string) {
+	send := func(cmd string, timeout time.Duration) string {
+		if ctl.IsInit(cmd) {
+			return "OK" // the recorder has already set the adapter up; resetting it would be refused
+		}
+		text, err := cl.Send(cmd, timeout)
+		if err != nil {
+			if text == "" {
+				text = "(" + err.Error() + ")"
+			}
+			if !quiet {
+				fmt.Println(text)
+			}
+			return text
+		}
+		if text == "" {
+			text = "(empty)"
+		}
+		if !quiet && !quietReplies {
+			fmt.Println(text)
+		}
+		return text
+	}
+	listen := func(d time.Duration) string {
+		text, err := cl.Listen(d)
+		if err != nil && text == "" {
+			fmt.Println("listen failed:", err)
+		}
+		return text
+	}
+	return send, listen
+}
+
+// runCtl is obdx -ctl: wake, status or mark through a running recorder.
+func runCtl(op, dbdir string) {
+	cl, err := ctl.Dial(dbDirOrDefault(dbdir))
+	if err != nil {
+		fatal("no recorder is running for " + dbdir + " (" + err.Error() + ")")
+	}
+	label := ""
+	if strings.HasPrefix(op, "mark:") {
+		op, label = "mark", strings.TrimPrefix(op, "mark:")
+	}
+	switch op {
+	case "wake", "status", "mark":
+	default:
+		fatal("-ctl takes wake, status or mark:<label>")
+	}
+	text, err := cl.Simple(op, label)
+	if err != nil {
+		fatal(op + ": " + err.Error())
+	}
+	if text != "" {
+		fmt.Println(text)
+	} else {
+		fmt.Println("ok")
+	}
+}
+
+// dbDirOrDefault is the -dbdir value, or the standard database directory when it is empty.
+func dbDirOrDefault(d string) string {
+	if d == "" {
+		return filepath.Join(events.DefaultDir(), "db")
+	}
+	return d
 }

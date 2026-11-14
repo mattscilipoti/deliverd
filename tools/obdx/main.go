@@ -33,6 +33,7 @@ import (
 
 	"tinygo.org/x/bluetooth"
 
+	"obdx/ctl"
 	"obdx/events"
 	"obdx/store"
 )
@@ -114,6 +115,8 @@ func main() {
 	secs := flag.Int("secs", 20, "with -listen: seconds to capture")
 	out := flag.String("o", "probe.log", "probe log file")
 	note := flag.String("note", "", "free text for the log, e.g. dash odometer reading")
+	direct := flag.Bool("direct", false, "connect to the adapter yourself even if a recorder is running (it will normally hold the only connection)")
+	ctlOp := flag.String("ctl", "", "talk to the running recorder and exit: wake | status | mark:<label> (uses -dbdir)")
 	flag.Parse()
 	if err := units.Init(); err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
@@ -129,6 +132,10 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Print(out)
+		return
+	}
+	if *ctlOp != "" {
+		runCtl(*ctlOp, *dbDir)
 		return
 	}
 	if *showcfg {
@@ -197,133 +204,162 @@ func main() {
 	}
 	quietNoDevice = (*snapshot || *startup) && *quietFlag
 
-	must(adapter.Enable(), "enable adapter")
-	res := pickDevice(*addr, *probe || *sweeps || *scan || *session || *listenMode || *canmap || *odo || *snapshot || *startup || *hybridlog)
-	// The first connect, or service discovery right after it, often fails or times
-	// out (especially just after a laptop resume), so retry the whole sequence.
-	run.rssi = int(res.RSSI)
-	var dev bluetooth.Device
-	var notify, write *bluetooth.DeviceCharacteristic
-	var err error
-	const tries = 4
-	for try := 1; try <= tries; try++ {
-		if !quiet {
-			fmt.Printf("Connecting to %s (try %d) ...\n", res.Address.String(), try)
-		}
-		dev, err = adapter.Connect(res.Address, bluetooth.ConnectionParams{})
-		if err == nil {
-			notify, write, err = pickChars(dev, *notifyFlag, *writeFlag)
-			if err == nil {
-				run.tries = try
-				break
+	var send func(cmd string, timeout time.Duration) string
+	var listen func(d time.Duration) string
+	var disconnectOnce sync.Once
+	var disconnectFn func()
+	disconnect := func() {
+		disconnectOnce.Do(func() {
+			if disconnectFn != nil {
+				disconnectFn()
 			}
-			dev.Disconnect()
+		})
+	}
+	defer disconnect()
+	// A running recorder owns the adapter: borrow it through its control socket.
+	if !*direct {
+		if cl, err := ctl.Dial(dbDirOrDefault(*dbDir)); err == nil {
+			if *caps || *busWatch || *snapshot || *startup {
+				fatal("the recorder is running and these timing/passive measurements would be disturbed by it (or disturb it); stop the recorder first, or use -direct")
+			}
+			fmt.Println("The recorder is running: borrowing its adapter (recording pauses meanwhile)...")
+			if err := cl.Begin(feature, 60*time.Second); err != nil {
+				fatal("the recorder did not hand over the adapter: " + err.Error())
+			}
+			fmt.Println("Got the adapter.")
+			send, listen = socketFuncs(cl)
+			disconnectFn = cl.End
 		}
-		fmt.Println(stamped(fmt.Sprintf("connect try %d/%d failed: %v", try, tries, err)))
-		rlog("connect try %d/%d failed: %v", try, tries, err)
-		time.Sleep(3 * time.Second)
 	}
-	if err != nil {
-		run.tries = tries
-		runFail(events.ResultConnectFailed, err.Error())
-		if quietNoDevice { // scheduled run: log it and exit cleanly rather than "failed"
-			fmt.Println(stamped("giving up: could not connect to the adapter"))
-			rlog("RESULT connect-failed: gave up after %d tries (%v)", tries, err)
-			os.Exit(0)
+	if send == nil {
+		must(adapter.Enable(), "enable adapter")
+		res := pickDevice(*addr, *probe || *sweeps || *scan || *session || *listenMode || *canmap || *odo || *snapshot || *startup || *hybridlog)
+		// The first connect, or service discovery right after it, often fails or times
+		// out (especially just after a laptop resume), so retry the whole sequence.
+		run.rssi = int(res.RSSI)
+		var dev bluetooth.Device
+		var notify, write *bluetooth.DeviceCharacteristic
+		var err error
+		const tries = 4
+		for try := 1; try <= tries; try++ {
+			if !quiet {
+				fmt.Printf("Connecting to %s (try %d) ...\n", res.Address.String(), try)
+			}
+			dev, err = adapter.Connect(res.Address, bluetooth.ConnectionParams{})
+			if err == nil {
+				notify, write, err = pickChars(dev, *notifyFlag, *writeFlag)
+				if err == nil {
+					run.tries = try
+					break
+				}
+				dev.Disconnect()
+			}
+			fmt.Println(stamped(fmt.Sprintf("connect try %d/%d failed: %v", try, tries, err)))
+			rlog("connect try %d/%d failed: %v", try, tries, err)
+			time.Sleep(3 * time.Second)
 		}
-		fatal("connect: " + err.Error())
-	}
-	defer dev.Disconnect()
-	rlog("connected to the adapter")
-	if notify == nil || write == nil {
-		fatal("could not choose notify/write characteristics; use -notify and -write")
-	}
-	if !quiet {
-		fmt.Printf("\nUsing notify=%s write=%s\n", notify.UUID().String(), write.UUID().String())
-	}
+		if err != nil {
+			run.tries = tries
+			runFail(events.ResultConnectFailed, err.Error())
+			if quietNoDevice { // scheduled run: log it and exit cleanly rather than "failed"
+				fmt.Println(stamped("giving up: could not connect to the adapter"))
+				rlog("RESULT connect-failed: gave up after %d tries (%v)", tries, err)
+				os.Exit(0)
+			}
+			fatal("connect: " + err.Error())
+		}
+		disconnectFn = func() { dev.Disconnect() }
+		rlog("connected to the adapter")
+		if notify == nil || write == nil {
+			fatal("could not choose notify/write characteristics; use -notify and -write")
+		}
+		if !quiet {
+			fmt.Printf("\nUsing notify=%s write=%s\n", notify.UUID().String(), write.UUID().String())
+		}
 
-	var mu sync.Mutex
-	var buf []byte
-	prompt := make(chan struct{}, 1)
-	must(notify.EnableNotifications(func(b []byte) {
-		mu.Lock()
-		buf = append(buf, b...)
-		hasPrompt := strings.Contains(string(buf), ">")
-		mu.Unlock()
-		if hasPrompt {
-			select {
-			case prompt <- struct{}{}:
+		var mu sync.Mutex
+		var buf []byte
+		prompt := make(chan struct{}, 1)
+		must(notify.EnableNotifications(func(b []byte) {
+			mu.Lock()
+			buf = append(buf, b...)
+			hasPrompt := strings.Contains(string(buf), ">")
+			mu.Unlock()
+			if hasPrompt {
+				select {
+				case prompt <- struct{}{}:
+				default:
+				}
+			}
+		}), "enable notifications")
+
+		send = func(cmd string, timeout time.Duration) string {
+			mu.Lock()
+			buf = nil
+			mu.Unlock()
+			select { // drain a stale signal
+			case <-prompt:
 			default:
 			}
-		}
-	}), "enable notifications")
-
-	send := func(cmd string, timeout time.Duration) string {
-		mu.Lock()
-		buf = nil
-		mu.Unlock()
-		select { // drain a stale signal
-		case <-prompt:
-		default:
-		}
-		data := []byte(cmd + "\r")
-		if _, err := write.Write(data); err != nil {
-			if _, err2 := write.WriteWithoutResponse(data); err2 != nil {
-				fmt.Println("write failed:", err, "/", err2)
-				return "WRITE FAILED"
-			}
-		}
-		select {
-		case <-prompt:
-		case <-time.After(timeout):
-			if !quiet {
-				fmt.Println("(timeout, no '>' prompt; partial reply follows)")
-			}
-		}
-		mu.Lock()
-		text := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(string(buf), "\r", "\n"), ">", ""))
-		mu.Unlock()
-		if text == "" {
-			text = "(empty)"
-		}
-		if !quiet && !quietReplies {
-			fmt.Println(text)
-		}
-		return text
-	}
-
-	// listen starts ATMA (monitor all), captures for d, then sends a CR to stop it.
-	listen := func(d time.Duration) string {
-		mu.Lock()
-		buf = nil
-		mu.Unlock()
-		select {
-		case <-prompt:
-		default:
-		}
-		wr := func(s string) {
-			data := []byte(s)
+			data := []byte(cmd + "\r")
 			if _, err := write.Write(data); err != nil {
-				write.WriteWithoutResponse(data)
+				if _, err2 := write.WriteWithoutResponse(data); err2 != nil {
+					fmt.Println("write failed:", err, "/", err2)
+					return "WRITE FAILED"
+				}
 			}
-		}
-		wr("ATMA\r")
-		select {
-		case <-prompt:
-			// The ELM ended monitoring itself (e.g. BUFFER FULL). Do NOT send a CR:
-			// a bare CR repeats the previous command and would restart ATMA.
-		case <-time.After(d):
-			wr("\r") // any character stops monitoring
 			select {
 			case <-prompt:
-			case <-time.After(5 * time.Second):
+			case <-time.After(timeout):
+				if !quiet {
+					fmt.Println("(timeout, no '>' prompt; partial reply follows)")
+				}
 			}
+			mu.Lock()
+			text := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(string(buf), "\r", "\n"), ">", ""))
+			mu.Unlock()
+			if text == "" {
+				text = "(empty)"
+			}
+			if !quiet && !quietReplies {
+				fmt.Println(text)
+			}
+			return text
 		}
-		time.Sleep(150 * time.Millisecond) // let trailing frames/STOPPED arrive
-		mu.Lock()
-		text := strings.ReplaceAll(string(buf), "\r", "\n")
-		mu.Unlock()
-		return text
+
+		// listen starts ATMA (monitor all), captures for d, then sends a CR to stop it.
+		listen = func(d time.Duration) string {
+			mu.Lock()
+			buf = nil
+			mu.Unlock()
+			select {
+			case <-prompt:
+			default:
+			}
+			wr := func(s string) {
+				data := []byte(s)
+				if _, err := write.Write(data); err != nil {
+					write.WriteWithoutResponse(data)
+				}
+			}
+			wr("ATMA\r")
+			select {
+			case <-prompt:
+				// The ELM ended monitoring itself (e.g. BUFFER FULL). Do NOT send a CR:
+				// a bare CR repeats the previous command and would restart ATMA.
+			case <-time.After(d):
+				wr("\r") // any character stops monitoring
+				select {
+				case <-prompt:
+				case <-time.After(5 * time.Second):
+				}
+			}
+			time.Sleep(150 * time.Millisecond) // let trailing frames/STOPPED arrive
+			mu.Lock()
+			text := strings.ReplaceAll(string(buf), "\r", "\n")
+			mu.Unlock()
+			return text
+		}
 	}
 
 	if *hybridlog {
@@ -336,7 +372,7 @@ func main() {
 		if hybridGuide != nil {
 			// The adapter takes one connection: let go of it so a phone app can read.
 			fmt.Println("\nHybrid log written to", file, "\nDisconnecting from the adapter now.")
-			dev.Disconnect()
+			disconnect()
 			for _, r := range hybridGuide.ReferenceReadings(time.Now()) {
 				appendJSON(file, r)
 			}

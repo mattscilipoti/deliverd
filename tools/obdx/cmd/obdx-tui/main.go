@@ -26,6 +26,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"obdx/ctl"
 	"obdx/events"
 )
 
@@ -643,7 +644,12 @@ func (r *runState) start(dir string) tea.Cmd {
 	}
 	it := runItems[r.cursor]
 	argv := append([]string{r.obdx}, it.args(dir)...)
-	if r.flock != "" {
+	viaRecorder := false
+	if cl, err := ctl.Dial(filepath.Join(events.DefaultDir(), "db")); err == nil {
+		cl.Close() // a recorder answers: the tool borrows its adapter, so it must not wait for the recorder's lock
+		viaRecorder = true
+	}
+	if r.flock != "" && !viaRecorder {
 		argv = append([]string{r.flock, "-w", "60", "/tmp/obdx.lock"}, argv...)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -660,7 +666,9 @@ func (r *runState) start(dir string) tea.Cmd {
 	}
 	r.running, r.title, r.lines, r.status, r.started, r.cancel = true, it.name, nil, "", time.Now(), cancel
 	r.add("$ " + strings.Join(argv, " "))
-	if r.flock != "" {
+	if viaRecorder {
+		r.add("(the recorder is running: this borrows its adapter and recording pauses meanwhile)")
+	} else if r.flock != "" {
 		r.add("(waits up to 60 s if cron or the wake service holds the adapter)")
 	}
 	r.ch = make(chan tea.Msg, 64)
