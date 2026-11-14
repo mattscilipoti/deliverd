@@ -44,6 +44,9 @@ type Session struct {
 	EndedAt       *time.Time
 	StartOdometer *float64
 	EndOdometer   *float64
+	// Carrier is the session's default delivery company (nearly every session has one). An entry's own
+	// carrier overrides it, for the rare stretch of work for two at once. nil: not chosen.
+	Carrier *string
 }
 
 // Entry is one logged event within a session. Money is integer cents, never negative.

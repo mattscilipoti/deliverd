@@ -394,3 +394,45 @@ func TestTwoProgramsWritingAtOnceLoseNothingAndNeverCollide(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionCarrierRoundTripAndMigration(t *testing.T) {
+	s, path := testStore(t)
+	sess := Session{ID: NewID(), StartedAt: t0, Carrier: sp("roadie")}
+	if err := s.PutSession(sess); err != nil {
+		t.Fatal(err)
+	}
+	if open, _ := s.OpenSessions(); len(open) != 1 || open[0].Carrier == nil || *open[0].Carrier != "roadie" {
+		t.Fatalf("open = %+v", open)
+	}
+	s.Close()
+
+	// A database from before sessions had a carrier gets the column.
+	db, _ := sql.Open("sqlite", "file:"+path)
+	db.Exec(`ALTER TABLE sessions DROP COLUMN carrier`)
+	db.Close()
+	s2, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	if open, err := s2.OpenSessions(); err != nil || len(open) != 1 || open[0].Carrier != nil {
+		t.Errorf("open = %+v, %v", open, err)
+	}
+}
+
+func TestDeleteSessionIsTombstone(t *testing.T) {
+	s, _ := testStore(t)
+	sess := Session{ID: NewID(), StartedAt: t0}
+	s.PutSession(sess)
+	if err := s.DeleteSession(sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if open, _ := s.OpenSessions(); len(open) != 0 {
+		t.Errorf("open = %+v", open)
+	}
+	var n int
+	s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE id = ? AND deleted = 1`, sess.ID).Scan(&n)
+	if n != 1 {
+		t.Error("row was hard-deleted")
+	}
+}

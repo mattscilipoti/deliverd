@@ -13,6 +13,8 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"triplog/core"
 )
 
 type mode int
@@ -45,9 +47,17 @@ var (
 	dimStyle    = lipgloss.NewStyle().Faint(true)
 	activeStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
 	errStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	noticeStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("3"))
 )
 
 type tickMsg time.Time
+
+// gigTickMsg is the short beat on which the exchange file is checked for a newly accepted gig.
+type gigTickMsg time.Time
+
+func gigTick() tea.Cmd {
+	return tea.Tick(3*time.Second, func(t time.Time) tea.Msg { return gigTickMsg(t) })
+}
 
 // odoMsg is the result of a background OBD odometer read.
 type odoMsg struct {
@@ -97,6 +107,18 @@ type model struct {
 	expense    textinput.Model
 	note       textinput.Model
 
+	// Start prompt: the new session's default carrier, and whether the carrier row (0) or the odometer (1) is being edited.
+	startCarrier string
+	startFocus   int
+
+	// Gigs accepted in picr, read from the exchange file (gigsPath "" means off). gigsStamp is the file's
+	// size and time when it was last read, so an unchanged file is not read again.
+	gigsPath  string
+	gigsStamp string
+	gigs      []core.Gig // the live gigs of the session shown
+	notice    string     // a banner that stays until dismissed: what a gig just did
+	undo      *core.GigResult
+
 	width, height int
 }
 
@@ -122,7 +144,7 @@ func newModel(store Store, now func() time.Time) model {
 	return m
 }
 
-func (m model) Init() tea.Cmd { return tick() }
+func (m model) Init() tea.Cmd { return tea.Batch(tick(), gigTick()) }
 
 // reload reads the newest open session and its entries from the store.
 func (m *model) reload() {
@@ -131,13 +153,17 @@ func (m *model) reload() {
 		m.fail(err)
 		return
 	}
-	m.session, m.entries, m.extra = nil, nil, 0
+	m.session, m.entries, m.extra, m.gigs = nil, nil, 0, nil
 	if len(open) == 0 {
 		return
 	}
 	m.session = &open[0]
 	m.extra = len(open) - 1
 	if m.entries, err = m.store.Entries(open[0].ID); err != nil {
+		m.fail(err)
+		return
+	}
+	if m.gigs, err = m.store.SessionGigs(open[0].ID); err != nil {
 		m.fail(err)
 		return
 	}
@@ -153,6 +179,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case tickMsg:
 		return m, tick() // the View reads the clock, so redrawing is enough
+	case gigTickMsg:
+		if m.mode == modeView { // not while a form is open: a new session would change the screen under it
+			m.importGigs()
+		}
+		return m, gigTick()
 	case odoMsg:
 		m.gotReading(msg)
 		return m, nil
@@ -179,6 +210,14 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if key == "q" {
 		return m, tea.Quit
+	}
+	switch {
+	case key == "u" && m.undo != nil:
+		m.undoGigs()
+		return m, nil
+	case key == "esc" && m.notice != "":
+		m.notice, m.undo = "", nil // dismissed: the session stays, and so does the gig
+		return m, nil
 	}
 	if m.session == nil {
 		if key == "s" || key == "enter" {
@@ -253,6 +292,10 @@ func (m *model) openPrompt(md mode) tea.Cmd {
 	m.mode = md
 	m.setOdoDefault()
 	m.odo.Focus()
+	if md == modeStart {
+		m.startCarrier, m.startFocus = m.lastCarrier(), 0 // the carrier row first: Enter takes the default
+		m.odo.Blur()
+	}
 	return m.startRead()
 }
 
@@ -311,6 +354,28 @@ func (m *model) gotReading(r odoMsg) {
 }
 
 func (m model) updatePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.mode == modeStart && msg.String() == "tab" {
+		m.startFocus = 1 - m.startFocus
+		if m.startFocus == 1 {
+			m.odo.Focus()
+		} else {
+			m.odo.Blur()
+		}
+		return m, nil
+	}
+	if m.mode == modeStart && m.startFocus == 0 { // the carrier row: left and right change it
+		switch msg.String() {
+		case "left":
+			m.startCarrier = cycle(carriers, m.startCarrier, -1, true)
+			return m, nil
+		case "right", " ":
+			m.startCarrier = cycle(carriers, m.startCarrier, 1, true)
+			return m, nil
+		case "esc", "enter":
+		default:
+			return m, nil
+		}
+	}
 	switch msg.String() {
 	case "esc":
 		m.mode = modeView
@@ -323,7 +388,11 @@ func (m model) updatePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.mode == modeStart {
-			err = m.store.PutSession(Session{ID: NewID(), StartedAt: m.now(), StartOdometer: odo})
+			var carrier *string
+			if m.startCarrier != "" {
+				carrier = &m.startCarrier
+			}
+			err = m.store.PutSession(Session{ID: NewID(), StartedAt: m.now(), StartOdometer: odo, Carrier: carrier})
 		} else {
 			end := m.now()
 			s := *m.session
@@ -367,7 +436,7 @@ func (m *model) beginForm() {
 func (m *model) openEntry(action string) tea.Cmd {
 	m.beginForm()
 	m.action = action
-	m.carrier = m.lastCarrier()
+	m.carrier = m.sessionCarrier()
 	m.setOdoDefault()
 	m.setFocus(fAction)
 	if action == ActionCancel {
@@ -596,6 +665,9 @@ func (m model) saveEntry() (tea.Model, tea.Cmd) {
 	editing := m.editing != nil
 	m.mode = modeView
 	m.editing = nil
+	if !editing {
+		m.notice, m.undo = "", nil // the session has begun: no longer a gig's to undo
+	}
 	m.reload()
 	for i, x := range m.entries {
 		if x.ID == e.ID {
@@ -633,11 +705,14 @@ func (m model) View() string {
 	b.WriteString(titleStyle.Render("triplog") + "\n\n")
 	switch {
 	case m.mode == modeStart:
-		b.WriteString("Start a session.\nStarting odometer: " + m.odoView() + "\n")
+		b.WriteString("Start a session.\n" + m.startView())
 	case m.session == nil:
 		b.WriteString("No session open.\n")
 	default:
 		b.WriteString(m.sessionView())
+	}
+	if m.notice != "" {
+		b.WriteString("\n" + noticeStyle.Render(m.notice) + "\n")
 	}
 	if m.status != "" {
 		st := dimStyle
@@ -652,17 +727,23 @@ func (m model) View() string {
 
 func (m model) help() string {
 	switch m.mode {
-	case modeStart, modeEnd:
+	case modeStart:
+		return "←/→ carrier · tab carrier/odometer · enter start · esc cancel (blank odometer is fine)"
+	case modeEnd:
 		return "enter confirm · esc cancel (blank odometer is fine)"
 	case modeEntry:
 		return "tab/↑↓ field · ←/→ change choice · enter save · esc cancel"
 	case modeDelete:
 		return "y delete · any other key keeps it"
 	}
-	if m.session == nil {
-		return "s start session · q quit"
+	undo := ""
+	if m.undo != nil {
+		undo = "u undo the gig's session · esc dismiss · "
 	}
-	return "n next · p pickup · d deliver · b break · g gas · h home · c cancel · e edit · S end session · x delete · ↑↓ select · q quit"
+	if m.session == nil {
+		return undo + "s start session · q quit"
+	}
+	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · e edit · S end session · x delete · ↑↓ select · q quit"
 }
 
 func (m model) sessionView() string {
@@ -670,7 +751,12 @@ func (m model) sessionView() string {
 	s := summarize(*m.session, m.entries, now)
 	var b strings.Builder
 	local := m.session.StartedAt.In(time.Local)
-	fmt.Fprintf(&b, "Session since %s (%s)\n", local.Format("Mon 15:04"), fmtDuration(s.DurationSec))
+	carrier := ""
+	if m.session.Carrier != nil {
+		carrier = " · " + *m.session.Carrier
+	}
+	fmt.Fprintf(&b, "Session since %s (%s)%s\n", local.Format("Mon 15:04"), fmtDuration(s.DurationSec), carrier)
+	b.WriteString(m.gigsView())
 	if m.extra > 0 {
 		b.WriteString(errStyle.Render(fmt.Sprintf("%d more open session(s) on this device; end this one to see the next.", m.extra)) + "\n")
 	}
@@ -761,6 +847,64 @@ func (m model) odoView() string {
 	return v
 }
 
+// choiceRow draws a choice: every option, the current one in brackets ("none" stands for blank).
+func choiceRow(options []string, value string, blank bool) string {
+	all := options
+	if blank {
+		all = append([]string{"none"}, options...)
+	}
+	if value == "" {
+		value = "none"
+	}
+	parts := make([]string, len(all))
+	for i, o := range all {
+		if o == value {
+			parts[i] = activeStyle.Render("[" + o + "]")
+		} else {
+			parts[i] = dimStyle.Render(o)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// startView is the start prompt: the session's carrier and the starting odometer.
+func (m model) startView() string {
+	mark := func(on bool) string {
+		if on {
+			return activeStyle.Render("> ")
+		}
+		return "  "
+	}
+	return mark(m.startFocus == 0) + "Carrier   " + choiceRow(carriers, m.startCarrier, true) + "\n" +
+		mark(m.startFocus == 1) + "Odometer  " + m.odoView() + "\n"
+}
+
+// sessionCarrier is the session's default carrier for a new entry: its own, else the last one used.
+func (m model) sessionCarrier() string {
+	if m.session != nil && m.session.Carrier != nil {
+		return *m.session.Carrier
+	}
+	return m.lastCarrier()
+}
+
+// gigsView lists the gigs accepted for this session. Their pay and miles are what the gig quoted: shown
+// for comparison, not added into the totals below.
+func (m model) gigsView() string {
+	if len(m.gigs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, g := range m.gigs {
+		route := g.Origin
+		if g.Destination != "" {
+			route += " → " + g.Destination
+		}
+		fmt.Fprintf(&b, "  %s\n", dimStyle.Render(fmt.Sprintf("Gig %s %s: %s, quoted %s, %.1f mi  %s",
+			g.AcceptedAt.In(time.Local).Format("15:04"), g.Carrier, g.Vendor, fmtMoney(int64(g.PayCents)), g.Miles, route)))
+	}
+	return b.String()
+}
+
 func (m model) entryForm() string {
 	var b strings.Builder
 	if m.editing != nil {
@@ -775,24 +919,7 @@ func (m model) entryForm() string {
 		}
 		fmt.Fprintf(&b, "%s%-10s %s\n", mark, l, value)
 	}
-	choice := func(options []string, value string, blank bool) string {
-		all := options
-		if blank {
-			all = append([]string{"none"}, options...)
-		}
-		if value == "" {
-			value = "none"
-		}
-		parts := make([]string, len(all))
-		for i, o := range all {
-			if o == value {
-				parts[i] = activeStyle.Render("[" + o + "]")
-			} else {
-				parts[i] = dimStyle.Render(o)
-			}
-		}
-		return strings.Join(parts, " ")
-	}
+	choice := choiceRow
 	row(fTime, "Time", m.when.View())
 	row(fAction, "Action", choice(actions, m.action, false))
 	if m.action == ActionCancel {

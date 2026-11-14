@@ -26,7 +26,9 @@ func main() {
 	where := flag.Bool("where", false, "print the data directory, database and scans locations, and exit")
 	obdx := flag.String("obdx", "", "obdx executable that reads the car's odometer (default: obdx on PATH or beside triplog; \"off\" disables)")
 	importPath := flag.String("import", "", "import a file of reviewed sessions (from scanin) and print what it would do; add -apply to write it")
-	apply := flag.Bool("apply", false, "with -import: write the import (without it, only a dry run is shown)")
+	apply := flag.Bool("apply", false, "with -import or -import-gigs: write the import (without it, only a dry run is shown)")
+	gigs := flag.String("gigs", "", "the exchange file picr writes accepted gigs to (default: <user config dir>/deliverd/exchange/gigs.jsonl, but off with development data; \"off\" disables)")
+	gigsImport := flag.Bool("import-gigs", false, "print what the exchange file's gigs would do and exit; add -apply to write it")
 	flag.Parse()
 
 	dev := core.DevMode(*devFlag, *prod)
@@ -83,7 +85,27 @@ func main() {
 		}
 		return
 	}
+	gigsPath := *gigs
+	if gigsPath == "" && !dev {
+		gigsPath, _ = DefaultGigsPath()
+	}
+	if gigsPath == "off" {
+		gigsPath = ""
+	}
+	if *gigsImport {
+		if gigsPath == "" {
+			fmt.Fprintln(os.Stderr, "no gigs file: pass -gigs PATH")
+			os.Exit(1)
+		}
+		if err := runGigs(store, gigsPath, *apply, os.Stdout, time.Now); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	m := newModel(store, time.Now)
+	m.gigsPath = gigsPath
+	m.importGigs() // gigs accepted while triplog was closed
 	exe, _ := os.Executable()
 	if p := findObdx(*obdx, filepath.Dir(exe)); p != "" {
 		m.obd = ObdxReader(p)

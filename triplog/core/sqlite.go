@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 	ended_at       TEXT,
 	start_odometer REAL,
 	end_odometer   REAL,
+	carrier        TEXT,
 	hlc            TEXT NOT NULL,
 	deleted        INTEGER NOT NULL DEFAULT 0
 );
@@ -50,6 +51,22 @@ CREATE TABLE IF NOT EXISTS entries (
 	read_confidence INTEGER,
 	hlc           TEXT NOT NULL,
 	deleted       INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS gigs (
+	id          TEXT PRIMARY KEY,
+	accepted_at TEXT,
+	carrier     TEXT NOT NULL DEFAULT '',
+	vendor      TEXT,
+	origin      TEXT,
+	destination TEXT,
+	notes       TEXT,
+	pay_cents   INTEGER NOT NULL DEFAULT 0,
+	miles       REAL NOT NULL DEFAULT 0,
+	deliveries  INTEGER NOT NULL DEFAULT 0,
+	source      TEXT,
+	session_id  TEXT,
+	hlc         TEXT NOT NULL,
+	deleted     INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS documents (
 	sha256      TEXT PRIMARY KEY,
@@ -149,6 +166,13 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
+	var hasCarrier2 int
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = 'carrier'`).Scan(&hasCarrier2)
+	if hasCarrier2 == 0 {
+		if _, err := db.Exec(`ALTER TABLE sessions ADD COLUMN carrier TEXT`); err != nil {
+			return fmt.Errorf("add sessions.carrier: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -208,18 +232,25 @@ func parseTime(s string) (time.Time, error) { return time.Parse(timeLayout, s) }
 
 func (s *SQLiteStore) PutSession(x Session) error {
 	return s.write(func(tx *sql.Tx, hlc string) error {
-		_, err := tx.Exec(`INSERT INTO sessions (id, started_at, ended_at, start_odometer, end_odometer, hlc, deleted)
-			VALUES (?, ?, ?, ?, ?, ?, 0)
+		_, err := tx.Exec(`INSERT INTO sessions (id, started_at, ended_at, start_odometer, end_odometer, carrier, hlc, deleted)
+			VALUES (?, ?, ?, ?, ?, ?, ?, 0)
 			ON CONFLICT(id) DO UPDATE SET started_at = excluded.started_at, ended_at = excluded.ended_at,
 				start_odometer = excluded.start_odometer, end_odometer = excluded.end_odometer,
-				hlc = excluded.hlc, deleted = 0`,
-			x.ID, fmtTime(x.StartedAt), fmtTimePtr(x.EndedAt), x.StartOdometer, x.EndOdometer, hlc)
+				carrier = excluded.carrier, hlc = excluded.hlc, deleted = 0`,
+			x.ID, fmtTime(x.StartedAt), fmtTimePtr(x.EndedAt), x.StartOdometer, x.EndOdometer, x.Carrier, hlc)
+		return err
+	})
+}
+
+func (s *SQLiteStore) DeleteSession(id string) error {
+	return s.write(func(tx *sql.Tx, hlc string) error {
+		_, err := tx.Exec(`UPDATE sessions SET deleted = 1, hlc = ? WHERE id = ?`, hlc, id)
 		return err
 	})
 }
 
 func (s *SQLiteStore) OpenSessions() ([]Session, error) {
-	rows, err := s.db.Query(`SELECT id, started_at, start_odometer FROM sessions
+	rows, err := s.db.Query(`SELECT id, started_at, start_odometer, carrier FROM sessions
 		WHERE ended_at IS NULL AND deleted = 0 ORDER BY started_at DESC`)
 	if err != nil {
 		return nil, err
@@ -230,13 +261,15 @@ func (s *SQLiteStore) OpenSessions() ([]Session, error) {
 		var x Session
 		var started string
 		var start sql.NullFloat64
-		if err := rows.Scan(&x.ID, &started, &start); err != nil {
+		var carrier sql.NullString
+		if err := rows.Scan(&x.ID, &started, &start, &carrier); err != nil {
 			return nil, err
 		}
 		if x.StartedAt, err = parseTime(started); err != nil {
 			return nil, err
 		}
 		x.StartOdometer = floatPtr(start)
+		x.Carrier = stringPtr(carrier)
 		out = append(out, x)
 	}
 	return out, rows.Err()
@@ -368,4 +401,80 @@ func stringPtr(n sql.NullString) *string {
 		return nil
 	}
 	return &n.String
+}
+
+func (s *SQLiteStore) ObserveHLC(hlc string) { s.clock.Observe(hlc) }
+
+// PutGig stores a gig as given. Its hlc is the sender's, so it is not stamped here; it is also recorded as
+// the newest stamp seen, so a later local stamp is above it.
+func (s *SQLiteStore) PutGig(g Gig) error {
+	s.clock.Observe(g.HLC)
+	var accepted any
+	if !g.AcceptedAt.IsZero() {
+		accepted = fmtTime(g.AcceptedAt)
+	}
+	_, err := s.db.Exec(`INSERT INTO gigs (id, accepted_at, carrier, vendor, origin, destination, notes, pay_cents, miles,
+			deliveries, source, session_id, hlc, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET accepted_at = excluded.accepted_at, carrier = excluded.carrier, vendor = excluded.vendor,
+			origin = excluded.origin, destination = excluded.destination, notes = excluded.notes,
+			pay_cents = excluded.pay_cents, miles = excluded.miles, deliveries = excluded.deliveries,
+			source = excluded.source, session_id = excluded.session_id, hlc = excluded.hlc, deleted = excluded.deleted`,
+		g.ID, accepted, g.Carrier, g.Vendor, g.Origin, g.Destination, g.Notes, g.PayCents, g.Miles,
+		g.Deliveries, g.Source, g.SessionID, g.HLC, g.Deleted)
+	return err
+}
+
+const gigColumns = `id, accepted_at, carrier, vendor, origin, destination, notes, pay_cents, miles, deliveries, source, session_id, hlc, deleted`
+
+func scanGig(row interface{ Scan(...any) error }) (Gig, error) {
+	var g Gig
+	var accepted, vendor, origin, dest, notes, source, session sql.NullString
+	if err := row.Scan(&g.ID, &accepted, &g.Carrier, &vendor, &origin, &dest, &notes, &g.PayCents, &g.Miles,
+		&g.Deliveries, &source, &session, &g.HLC, &g.Deleted); err != nil {
+		return g, err
+	}
+	if accepted.Valid {
+		t, err := parseTime(accepted.String)
+		if err != nil {
+			return g, err
+		}
+		g.AcceptedAt = t
+	}
+	g.Vendor, g.Origin, g.Destination, g.Notes, g.Source = vendor.String, origin.String, dest.String, notes.String, source.String
+	g.SessionID = stringPtr(session)
+	return g, nil
+}
+
+func (s *SQLiteStore) Gig(id string) (*Gig, error) {
+	g, err := scanGig(s.db.QueryRow(`SELECT `+gigColumns+` FROM gigs WHERE id = ?`, id))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &g, nil
+}
+
+func (s *SQLiteStore) SessionGigs(sessionID string) ([]Gig, error) {
+	rows, err := s.db.Query(`SELECT `+gigColumns+` FROM gigs WHERE session_id = ? AND deleted = 0 ORDER BY accepted_at, id`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Gig
+	for rows.Next() {
+		g, err := scanGig(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) LinkGig(id string, sessionID *string) error {
+	_, err := s.db.Exec(`UPDATE gigs SET session_id = ? WHERE id = ?`, sessionID, id)
+	return err
 }

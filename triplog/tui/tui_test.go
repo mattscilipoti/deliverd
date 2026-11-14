@@ -67,7 +67,7 @@ func TestStartLogAndEnd(t *testing.T) {
 		t.Fatal("expected idle screen")
 	}
 
-	ss.press("s")
+	ss.press("s", "tab") // start prompt: carrier row first, tab to the odometer
 	ss.typ("1000")
 	ss.press("enter")
 	if ss.m.session == nil || *ss.m.session.StartOdometer != 1000 {
@@ -386,7 +386,7 @@ func TestOBDReadingDoesNotOverwriteTypedOdometer(t *testing.T) {
 
 func TestOBDIgnoredWhenLowerThanLastRecord(t *testing.T) {
 	ss := newSession(t)
-	ss.press("s")
+	ss.press("s", "tab")
 	ss.typ("5000")
 	ss.press("enter")
 	ss.withOBD(4000, nil) // a bad reading, below the start odometer
@@ -398,7 +398,7 @@ func TestOBDIgnoredWhenLowerThanLastRecord(t *testing.T) {
 
 func TestOBDFailureIsShownAndKeepsDefault(t *testing.T) {
 	ss := newSession(t)
-	ss.press("s")
+	ss.press("s", "tab")
 	ss.typ("5000")
 	ss.press("enter")
 	ss.withOBD(0, errors.New("no 611 frames seen"))

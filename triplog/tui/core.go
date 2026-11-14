@@ -15,6 +15,8 @@ type (
 	Store       = core.Store
 	SQLiteStore = core.SQLiteStore
 	Summary     = core.Summary
+	Gig         = core.Gig
+	GigResult   = core.GigResult
 )
 
 // Entry actions.

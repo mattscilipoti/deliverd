@@ -10,7 +10,9 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 
 ## Keys
 
-- No session: `s` start (asks for the starting odometer), `q` quit.
+- No session: `s` start, `q` quit. The start prompt asks for the session's **carrier** (`←/→`, `tab` to
+  the odometer; it defaults to the last carrier used) and the starting odometer. A session's carrier
+  is the default for its entries; an entry can choose another.
 - Session: `n` next entry (deliver after a pickup, else pickup), `p` `d` `b` `g` `h` `c` open the form
   for pickup, deliver, break, gas, home, cancel. `e` edits the selected entry (same form, saved over the same entry; its position and address are kept). `S` ends the session. `x` deletes the selected entry (asks
   first). `↑↓` select, `q` quit.
@@ -116,3 +118,29 @@ Only one read runs at a time because the adapter takes one connection. It needs 
 Bluetooth and the car awake. `-obdx PATH` names the executable; by default it looks for `obdx` on
 PATH, then beside `triplog`; `-obdx off` disables it. Without it the odometer defaults to the last
 recorded reading, as before.
+
+## Gigs accepted in picr
+
+When you mark a gig Accepted in picr, picr appends a record to the exchange file
+`<user config dir>/deliverd/exchange/gigs.jsonl` (`~/.config/deliverd/exchange/gigs.jsonl` on Linux).
+triplog reads it at start and every few seconds (only when the file changed), through `triplog/core`
+(`gigs.go`). With development data (`go run`) it is off unless `-gigs PATH` is given; `-gigs off` disables it.
+
+- **A recent gig** (accepted within 12 hours) **starts a session for its carrier**, unless the open
+  session already has that carrier, in which case it joins it. An open session with no carrier takes
+  the gig's. A gig for another carrier than the open session starts its own session. The banner says
+  which happened ("A gig accepted in picr STARTED a new roadie session at 09:50"), and **`u` undoes it**
+  (removes the session it started, or takes the carrier back); `esc` keeps it. Undo ends once you log an
+  entry, and is refused if the session has entries. The gig stays recorded, so it is not redone.
+- **An older gig** (for example picr's backfill of past acceptances) is only stored: it starts nothing.
+- **Pay and miles are what the gig quoted.** They are listed under the session header ("Gig 09:50
+  Roadie: CVS, quoted $45.50, 12.5 mi  Largo, MD → Bowie, MD") and never added into gross or miles.
+- **Edits and un-accepting in picr** update or remove the gig. Records merge by id, the highest hlc wins,
+  and a tombstone stops an older live record from bringing a gig back. Importing twice changes nothing.
+- `triplog -import-gigs` prints what the file would do; add `-apply` to write it.
+
+The record is one JSON object per line, appended by picr: `id` (uuid), `hlc` (`%013d-%04x-<node>`,
+as in `core/hlc.go`), `deleted`, `accepted_at` (UTC), `carrier` (required), `vendor`, `pay_cents`,
+`miles`, `deliveries`, `origin`, `destination`, `notes`, `source`. A blank line, a line that does not
+parse, unknown fields and a last line without a newline (still being written) are ignored. Carrier
+names map to `roadie`, `doordash` or `other`. Nothing writes to the file but picr.

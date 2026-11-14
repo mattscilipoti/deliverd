@@ -11,6 +11,8 @@ type Store interface {
 	OpenSessions() ([]Session, error)
 	// PutSession inserts or replaces the session with s.ID.
 	PutSession(s Session) error
+	// DeleteSession tombstones a session; it stays in the database but is no longer listed.
+	DeleteSession(id string) error
 	// Entries returns a session's live entries ordered by time.
 	Entries(sessionID string) ([]Entry, error)
 	// PutEntry inserts or replaces the entry with e.ID, so retrying a save is harmless.
@@ -23,5 +25,17 @@ type Store interface {
 	LastCarrier() (*string, error)
 	// Vendors lists the vendor of every live entry that has one, for suggestions (repeats kept).
 	Vendors() ([]string, error)
+	// Gig methods: accepted gigs that arrive from another program (see gigs.go).
+	// PutGig stores a gig exactly as given, keeping its own hlc (a gig's stamp is the sender's).
+	PutGig(g Gig) error
+	// Gig returns the gig with this id, including a tombstone, or nil.
+	Gig(id string) (*Gig, error)
+	// SessionGigs lists the live gigs linked to a session, oldest first.
+	SessionGigs(sessionID string) ([]Gig, error)
+	// LinkGig sets (or with nil clears) the session a gig belongs to. That link is local to this device:
+	// it does not change the gig's hlc.
+	LinkGig(id string, sessionID *string) error
+	// ObserveHLC tells the clock about a stamp written elsewhere, so later local stamps are above it.
+	ObserveHLC(hlc string)
 	Close() error
 }

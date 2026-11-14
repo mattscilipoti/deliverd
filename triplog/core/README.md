@@ -2,7 +2,7 @@
 
 The shared Go module for the triplog programs: the records (`Session`, `Entry`) and their validation, the
 rate math (`Summarize`), the HLC clock, the `Store` interface and its SQLite implementation (schema and
-migrations), and the import plan/apply logic. `tui`, `scanin` and the daybook app use it through the
+migrations), and the import plan/apply logic, including the gig log picr writes (`gigs.go`). `tui`, `scanin` and the daybook app use it through the
 workspace in `../go.work`. The rules live here once, so the programs cannot drift apart.
 
 Several programs may open one database file at once: `OpenSQLiteAs(path, "daybook")` gives each its own node
