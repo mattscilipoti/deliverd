@@ -87,3 +87,30 @@ func TestEveryQuestionUsesTheAreaAndFitsASmallScreen(t *testing.T) {
 		}
 	}
 }
+
+func TestThePaletteTheCostsAndOpenUseTheInputAreaFormat(t *testing.T) {
+	for key, name := range map[rune]string{':': "palette", 'g': "costs", 'o': "open"} {
+		m := bidModel()
+		m.store = Store{Dir: t.TempDir()}
+		if err := m.store.Save("saved", m.routes); err != nil { // Open needs a set to choose from
+			t.Fatal(err)
+		}
+		m.width, m.height = 80, 24
+		next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
+		m = next.(model)
+		if m.askFlash != flashFrames || cmd == nil {
+			t.Errorf("%s: the pencil should blink when it opens (mode %v)", name, m.mode)
+		}
+		m.askFlash = 0
+		view := plainText(m.View())
+		found := false
+		for _, l := range strings.Split(view, "\n") {
+			if strings.HasPrefix(l, "▌ "+AskPencil) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: no input-area heading:\n%s", name, view)
+		}
+	}
+}

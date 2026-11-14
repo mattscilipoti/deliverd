@@ -176,7 +176,7 @@ func (m model) openView() string {
 	if m.openDir != "" {
 		where += " / " + strings.ReplaceAll(m.openDir, "/", " / ")
 	}
-	b.WriteString(titleStyle.Render("Open: "+where) + "\n\n")
+	b.WriteString(m.askHeading("Open: "+where) + "\n\n")
 	room := 15
 	if m.height > 0 {
 		room = max(m.height-9, 3)

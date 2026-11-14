@@ -26,6 +26,19 @@ func (m model) asking() bool {
 	return false
 }
 
+// wantsInput is true while picr is waiting on you for something: a question over the table, or one of the
+// screens made to be typed or chosen in (the command palette, the costs and the Open dialog).
+func (m model) wantsInput() bool {
+	return m.asking() || m.mode == modePalette || m.mode == modeCosts || m.mode == modeOpen
+}
+
+// askBar starts each line of the input area, and askHeading is its title line, with the blinking pencil.
+var askBar = askStyle.Render("▌") + " "
+
+func (m model) askHeading(title string) string {
+	return askStyle.Render("▌ ") + m.drawAskPencil() + " " + askStyle.Render(title)
+}
+
 // startAskFlash makes the pencil blink; the next Update starts the clock that steps it.
 func (m *model) startAskFlash() { m.askFlash, m.flashAsk = flashFrames, true }
 
@@ -65,9 +78,9 @@ func (m model) askArea() string {
 	if !m.asking() {
 		return ""
 	}
-	bar := askStyle.Render("▌") + " "
+	bar := askBar
 	var b strings.Builder
-	b.WriteString(askStyle.Render("▌ ") + m.drawAskPencil() + " " + askStyle.Render(m.askTitle()) + "\n")
+	b.WriteString(m.askHeading(m.askTitle()) + "\n")
 	switch m.mode {
 	case modeConfirm:
 		for _, l := range m.confirmContextLines() {

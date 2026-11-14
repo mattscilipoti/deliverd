@@ -133,7 +133,7 @@ Each number is shown raw for both routes, then the difference **B − A** in uni
 
 ## Bids
 
-**The input area.** Whenever picr asks you for something (a bid or closing time, a set name, a filter, a yes or no) the question opens in an **input area** between the form and the routes table: a gold bar down its left, a title (`bid time`, `closing time`, `name the set`, `filter`, `answer needed`) and the input. A ✏️ beside the title blinks for about two seconds when it opens, so a question is hard to miss; the footer keeps only the keys that answer it. The code is in `askarea.go`.
+**The input area.** Whenever picr asks you for something (a bid or closing time, a set name, a filter, a yes or no) the question opens in an **input area** between the form and the routes table: a gold bar down its left, a title (`bid time`, `closing time`, `name the set`, `filter`, `answer needed`) and the input. A ✏️ beside the title blinks for about two seconds when it opens, so a question is hard to miss; the footer keeps only the keys that answer it. The command palette, the costs screen and the Open dialog open with the same heading (bar, blinking ✏️, title), and the palette's input line has the bar too. The code is in `askarea.go`.
 
 Flags you set by hand for a route: you **offered a bid**, and then the bid was **accepted** or **denied**. Each is the time it was marked, saved with the route as `bidOfferedAt`, `bidAcceptedAt` and `bidDeniedAt` (UTC, like the other times); a time is a flag that is set, so for everything else they are true or false. Sets saved when they were `bidOffered` and `bidAccepted` true/false still load, as flags with no time to show.
 

@@ -624,7 +624,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if nm.activeTab() == tabActivity {
 		nm.activitySeen = len(nm.activity)
 	}
-	if !m.asking() && nm.asking() {
+	if !m.wantsInput() && nm.wantsInput() {
 		nm.startAskFlash() // the input area has just opened: the pencil blinks to say it is waiting
 	}
 	if flash := nm.flashCmd(); flash != nil {
@@ -1276,7 +1276,7 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m model) costsView() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Costs") + "\n\n")
+	b.WriteString(m.askHeading("Costs") + "\n\n")
 	notes := m.costNotes()
 	for i, in := range m.costInputs {
 		b.WriteString(in.View())

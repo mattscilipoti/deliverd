@@ -162,8 +162,8 @@ func (m model) updatePalette(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m model) paletteView() string {
 	matches := m.paletteMatches()
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Commands") + "\n\n")
-	b.WriteString(m.paletteInput.View() + "\n\n")
+	b.WriteString(m.askHeading("Commands") + "\n")
+	b.WriteString(askBar + m.paletteInput.View() + "\n\n")
 	room := 12
 	if m.height > 0 {
 		room = max(m.height-9, 3)
