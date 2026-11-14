@@ -56,6 +56,9 @@ var RedHeavyLb = 100.0
 
 // Route is one candidate route to compare.
 type Route struct {
+	// ID names the gig for good: a random v4 UUID, given when the route is first accepted (or on the first save
+	// after that, for older routes). It survives save, load and edits; a pasted copy is another gig and gets none.
+	ID          string        `json:"id,omitempty"`
 	Pay         float64       `json:"pay"` // USD
 	Miles       float64       `json:"miles"`
 	Duration    time.Duration `json:"duration"`

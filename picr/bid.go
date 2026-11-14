@@ -148,6 +148,8 @@ func (m model) updateBid(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch key.String() {
 		case "enter", "y":
 			m.clearBid(m.bidRoute, m.bidWhich)
+			m.syncGig(m.bidRoute)
+			m.appendGigNote()
 		case "esc", "n":
 			m.status = "Kept: nothing was cleared"
 		default:
@@ -200,6 +202,8 @@ func (m model) updateBid(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		default:
 			m.status = fmt.Sprintf("%s %s: bid offered at %s (B when it is accepted, z when it is denied, b again clears it)", BidOfferedMark, name, BidClock(at))
 		}
+		m.syncGig(m.bidRoute)
+		m.appendGigNote()
 		m.closeInput.Prompt = "Closed at: "
 		m.enterCommandMode()
 		return m, nil

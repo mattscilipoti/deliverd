@@ -146,6 +146,24 @@ They are shown three ways:
 
 Editing a route keeps its marks and their times (and shows them in the form), a copy keeps them, and `b`, `B` and `z` are refused (read-only) while several sets are shown. Setting them in the table is an unsaved change until you save, like closing a route; in the form they are saved with the route when you add or update it.
 
+## Gig records for triplog
+
+When a gig is marked **Accepted** (`B`, or the form's flag), picr appends a record of it to an exchange file that triplog imports. It is the picr half of a local-first sync: triplog merges the file by `id`, and the record with the highest `hlc` for an id wins. Only accepted gigs make records; offered and denied bids never do.
+
+- **The file** is `<user config dir>/deliverd/exchange/gigs.jsonl` (`~/.config/deliverd/exchange/gigs.jsonl` on Linux), made when the first record is written. `-gigs PATH` uses another file and `-gigs off` turns recording off. Each record is one line written with a single append, so a reader never sees half a line. The code is in `gigs.go`.
+- **One record per line**, fields in this order:
+
+  ```json
+  {"id":"7b1f0c9e-...","hlc":"1793635800000-0000-<node>","deleted":false,"accepted_at":"2026-11-02T16:10:00Z","carrier":"Roadie","vendor":"CVS","pay_cents":4550,"miles":12.5,"deliveries":3,"origin":"Largo, MD","destination":"Bowie, MD","notes":"","source":"picr"}
+  ```
+
+  `id` is the route's own id (`id` in the saved set), a random v4 UUID given when the route is first accepted, or on the first save for an older accepted route; it survives save, load and edits, and a pasted copy gets its own. `pay_cents` is the route's Pay in USD rounded to whole cents; `miles`, `deliveries`, `origin`, `destination`, `carrier`, `vendor` and `notes` are the route's fields as saved; `accepted_at` is the Accepted time in UTC (RFC 3339). `source` is always `picr`.
+- **A carrier is required**: triplog uses it to place the gig in a session, so an accepted route with no carrier writes nothing, and the status line says why.
+- **Un-accepting** (clearing the acceptance, or the offer, which clears it too) writes a **tombstone**: the same `id` and values with `"deleted":true` and a newer `hlc`. Deleting or cutting an accepted route does the same. Accepting again writes `"deleted":false` with a newer `hlc`; editing an accepted route writes the new values. Nothing is written when nothing in the record changed.
+- **`hlc`** is `%013d-%04x-<node>`: 13 digits of wall-clock milliseconds, a 4-digit hex counter and a node id, so plain string order is the clock order. Each one is above every earlier one even if the clock goes back or two are issued in the same millisecond (same millisecond: counter + 1; clock behind: the last wall time kept and counter + 1). The node id (a random UUID, made once) and the last value issued are kept in `.gigs-clock.json` beside the saved sets (`hlcclock.go`).
+- **The status line** says when a gig was recorded for triplog (and the file), updated, or withdrawn (tombstone written). If the file cannot be written it says so and the acceptance itself is kept.
+- **Backfill:** `picr -export-gigs` reports, for every saved set, the accepted routes that would be recorded; with `-write` it gives them ids (copying each changed set into a `.backup-<time>` folder first, and saving the ids before any record is written) and writes their records. Running it again writes nothing new.
+
 ## Copy, cut and paste
 
 `y` copies the highlighted route to a clipboard, `X` cuts it (copies it, then deletes it), and `P` pastes a copy of the clipboard's route into the open set, highlighting it. The clipboard is kept in memory while picr runs, through opening other sets, and pasting again makes another copy (they get `#1`, `#2` in the Route column). A pasted route keeps everything, including its posted and closed times; one posted on an earlier day is auto-closed as usual.

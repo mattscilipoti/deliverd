@@ -1,4 +1,4 @@
-// Entry point: reads flags, picks the directory for saved sets, builds the model with the OSM
+// Entry point: reads flags, picks the directory for saved sets and the gig exchange file, builds the model with the OSM
 // travel lookup, and runs the Bubble Tea program.
 
 package main
@@ -18,7 +18,9 @@ import (
 func main() {
 	dir := flag.String("dir", "", "directory for saved sets (default: user config dir)")
 	fill := flag.Bool("fill-posted", false, "give routes with no Posted time the day in their set's file name, then exit")
-	write := flag.Bool("write", false, "with -fill-posted, change the files (otherwise only report)")
+	write := flag.Bool("write", false, "with -fill-posted or -export-gigs, change the files (otherwise only report)")
+	gigsPath := flag.String("gigs", "", `gig exchange file for triplog (default: <config dir>/deliverd/exchange/gigs.jsonl); "off" turns it off`)
+	exportGigs := flag.Bool("export-gigs", false, "give routes already marked Accepted an id and write their gig records, then exit (reports only without -write)")
 	flag.Parse()
 
 	storeDir := *dir
@@ -35,7 +37,34 @@ func main() {
 		}
 		return
 	}
+	var gigs *GigLog
+	if *gigsPath != "off" {
+		path := *gigsPath
+		if path == "" {
+			path, _ = DefaultGigsPath()
+		}
+		if path != "" {
+			var err error
+			if gigs, err = OpenGigLog(path, storeDir); err != nil {
+				fmt.Fprintln(os.Stderr, "gig file unavailable, accepted gigs will not be recorded for triplog:", err)
+			}
+		}
+	}
+	if *exportGigs {
+		if gigs == nil {
+			fmt.Fprintln(os.Stderr, "-export-gigs needs the gig file: leave -gigs unset or give a path")
+			os.Exit(2)
+		}
+		exports, err := ExportGigs(Store{Dir: storeDir}, gigs, time.Now(), *write)
+		reportExport(os.Stdout, exports, gigs.Path, *write)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	m := newModel(Store{Dir: storeDir})
+	m.gigs = gigs
 	if err := ApplyTimezone(m.settings.Timezone); err != nil {
 		m.status = err.Error()
 	}

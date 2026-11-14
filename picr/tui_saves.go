@@ -39,6 +39,9 @@ func (m *model) saveTo(name string) error {
 		m.routes[i].Origin = WithHomeState(m.routes[i].Origin, m.settings.HomeState)
 		m.routes[i].Destination = WithHomeState(m.routes[i].Destination, m.settings.HomeState)
 	}
+	for i := range m.routes {
+		m.syncGigOnSave(i) // accepted routes get their ids before they are saved
+	}
 	if err := m.store.Save(name, m.routes); err != nil {
 		return fmt.Errorf("couldn't save %q: %w", name, err)
 	}
@@ -47,6 +50,7 @@ func (m *model) saveTo(name string) error {
 	m.loadSuggestions()
 	m.startFlash()
 	m.status = fmt.Sprintf("Saved %q in %s", name, m.savedDir(name))
+	m.appendGigNote()
 	return nil
 }
 
@@ -168,6 +172,13 @@ func (m model) enteredSummary() string {
 // autosave writes the open set after a route is added or edited in the form. It only happens once
 // the set has been saved by hand (it has a name), so the first save is still yours to make.
 func (m *model) autosave() {
+	note := m.gigNote // saveTo puts it on the status line, which this then rewrites: say it again at the end
+	defer func() {
+		if m.gigNote == "" {
+			m.gigNote = note
+		}
+		m.appendGigNote()
+	}()
 	verb, listing := m.status, m.enteredSummary()
 	if m.setName == "" || m.viewAll || m.autosaveOff || m.store.Dir == "" {
 		if verb != "" {

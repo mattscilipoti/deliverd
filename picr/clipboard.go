@@ -22,6 +22,7 @@ func (m *model) paste() {
 	}
 	for _, r := range m.clipboard {
 		r.Entry = nextEntry(m.routes) // entered here now, whatever number it had in its own set
+		r.ID = ""                     // a copy is another gig: it gets its own id when it is accepted or saved
 		m.routes = append(m.routes, r)
 	}
 	m.autoClose() // a route posted on an earlier day closes at once

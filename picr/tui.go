@@ -153,6 +153,8 @@ type model struct {
 	alertsInPanel          bool            // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
 	added                  addedAlerts     // the alerts about the route just added, after the Alerts count
 	saidNoHome             bool            // the "set your home" note has been shown
+	gigs                   *GigLog         // the exchange file for accepted gigs, nil when off
+	gigNote                string          // what the exchange file last said, until it is put on the status line
 	askedHome              map[string]bool // drive-home lookups sent (in flight, done or failed), by destination
 	originSuggest          string          // the vendor's last origin, shown gray in an empty Origin field until Tab takes it
 	hiddenAdded            bool            // the route just added is hidden by the filter, so there is nothing to point at
@@ -564,7 +566,7 @@ func (m *model) submit() {
 		case r.ClosedAt.Equal(old.ClosedAt.Truncate(time.Minute)):
 			r.ClosedAt = old.ClosedAt // unchanged: keep the seconds (23:59:59)
 		}
-		r.Entry = old.Entry
+		r.Entry, r.ID = old.Entry, old.ID
 		if r.Destination == old.Destination { // still the destination the drive home was measured from
 			r.HomeMiles, r.HomeDuration, r.HomeFrom = old.HomeMiles, old.HomeDuration, old.HomeFrom
 		}
@@ -585,6 +587,11 @@ func (m *model) submit() {
 		m.entered, m.enteredAt = r, len(m.routes)
 		m.history.Record(r, nil, m.now())
 		m.status = "added"
+	}
+	if m.editing >= 0 {
+		m.syncGig(m.editing)
+	} else {
+		m.syncGig(len(m.routes) - 1)
 	}
 	m.autoClose() // a route posted on an earlier day closes at once
 	m.store.SaveHistory(m.history)
@@ -1365,11 +1372,13 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "d":
 		if len(order) > 0 {
 			i := order[m.sel]
+			m.retractGig(m.routes[i])
 			m.routes = append(m.routes[:i], m.routes[i+1:]...)
 			if m.sel >= len(order)-1 && m.sel > 0 {
 				m.sel--
 			}
 			m.status = "deleted"
+			m.appendGigNote()
 		}
 	case "ctrl+a", "alt+a": // autosave off and on; a chord, so it is not hit by accident
 		m.autosaveOff = !m.autosaveOff
@@ -1388,11 +1397,13 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(order) > 0 {
 			i := order[m.sel]
 			m.copyRoute(i)
+			m.retractGig(m.routes[i])
 			m.routes = append(m.routes[:i], m.routes[i+1:]...)
 			if m.sel >= len(order)-1 && m.sel > 0 {
 				m.sel--
 			}
 			m.status = "Cut: " + m.status
+			m.appendGigNote()
 		}
 	case "P": // paste
 		m.paste()
