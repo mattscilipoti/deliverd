@@ -28,7 +28,7 @@ func TestHistoryTab(t *testing.T) {
 	}
 	ss.press("tab")
 	v := ss.m.View()
-	for _, want := range []string{"History", "By carrier", "roadie", "All", "$91.00", "30.0 mi", "Day ", " session", "Started", "Ended", "tab/esc back"} {
+	for _, want := range []string{"History", "By carrier", "roadie", "All", "$91.00", "30.0 mi", "Day ", " session", "\n  roadie\n  Started", "Ended", "tab/esc back"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("history lacks %q:\n%s", want, v)
 		}

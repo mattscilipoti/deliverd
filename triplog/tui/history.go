@@ -155,7 +155,7 @@ func (m model) historyDetail(r core.SessionRow) string {
 	if r.Session.EndedAt != nil {
 		end = r.Session.EndedAt.In(time.Local).Format("Mon 01-02 15:04")
 	}
-	b.WriteString("\n")
+	b.WriteString("\n  " + titleStyle.Render(r.Carrier) + "\n")
 	fmt.Fprintf(&b, "  Started %s%s\n", r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"), place(r.StartPlace))
 	fmt.Fprintf(&b, "  Ended   %s%s\n", end, place(r.EndPlace))
 	fmt.Fprintf(&b, "  Gross %s · expenses %s · net %s · net %s, %s\n", fmtMoney(s.GrossCents),
