@@ -24,7 +24,9 @@ var seedSlots = [3][2]int{{8, 11}, {12, 16}, {17, 21}} // first and last start h
 
 // seedDev fills an empty database. Times are relative to now, so the data always looks recent: finished
 // sessions on days 1..seedDays back, and an open session started two hours ago. rng picks everything else.
-func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer) error {
+// A database that already has sessions is only touched when replace(n) says yes (n is how many it has):
+// then those sessions are tombstoned, like any delete, before the sample data is added.
+func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace func(n int) bool) error {
 	open, err := st.OpenSessions()
 	if err != nil {
 		return err
@@ -33,8 +35,15 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if len(open)+len(ended) > 0 {
-		return errors.New("the database already has sessions; seed only fills an empty one (delete triplog/devdata to start over)")
+	if n := len(open) + len(ended); n > 0 {
+		if replace == nil || !replace(n) {
+			return errors.New("the database already has sessions and was left unchanged")
+		}
+		for _, x := range append(open, ended...) {
+			if err := st.DeleteSession(x.ID); err != nil {
+				return err
+			}
+		}
 	}
 	local := now.In(time.Local)
 	odo := 41000.0

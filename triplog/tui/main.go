@@ -4,12 +4,14 @@
 package main
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
 	"io"
 	"math/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -30,7 +32,7 @@ func main() {
 	apply := flag.Bool("apply", false, "with -import or -import-gigs: write the import (without it, only a dry run is shown)")
 	gigs := flag.String("gigs", "", "the exchange file picr writes accepted gigs to (default: <user config dir>/deliverd/exchange/gigs.jsonl, but off with development data; \"off\" disables)")
 	gigsImport := flag.Bool("import-gigs", false, "print what the exchange file's gigs would do and exit; add -apply to write it")
-	seed := flag.Bool("seed", false, "fill an empty development database with sample sessions (current and history), and exit")
+	seed := flag.Bool("seed", false, "fill the development database with sample sessions (current and history), and exit; asks before replacing sessions already there (-yes answers for you)")
 	flag.Parse()
 
 	dev := core.DevMode(*devFlag, *prod)
@@ -85,7 +87,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "-seed only works with development data")
 			os.Exit(1)
 		}
-		if err := seedDev(store, time.Now(), rand.New(rand.NewSource(time.Now().UnixNano())), os.Stdout); err != nil {
+		if err := seedDev(store, time.Now(), rand.New(rand.NewSource(time.Now().UnixNano())), os.Stdout, confirmReplace(os.Stdin, os.Stderr, path, *yes)); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -145,4 +147,23 @@ func printWhere(w io.Writer, dataDir, dbPath string, dev bool) {
 	fmt.Fprintf(w, "data directory  %s %s\n", dataDir, exists(dataDir))
 	fmt.Fprintf(w, "database        %s %s\n", dbPath, exists(dbPath))
 	fmt.Fprintf(w, "scans           %s %s, %d pdf files\n", scans, exists(scans), len(pdfs))
+}
+
+// confirmReplace asks before seeding replaces the sessions already in a development database. -yes answers
+// for you; with no terminal to answer on it says no.
+func confirmReplace(in io.Reader, out io.Writer, path string, assumeYes bool) func(n int) bool {
+	return func(n int) bool {
+		fmt.Fprintf(out, "%s has %d session(s). Seeding will delete them and add sample data.\n", path, n)
+		if assumeYes {
+			fmt.Fprintln(out, "replacing them (-yes)")
+			return true
+		}
+		if !core.IsTerminal(os.Stdin) {
+			fmt.Fprintln(out, "no terminal to confirm on: run it from a terminal, or pass -yes")
+			return false
+		}
+		fmt.Fprint(out, "Replace them? [y/N] ")
+		line, _ := bufio.NewReader(in).ReadString('\n')
+		return strings.EqualFold(strings.TrimSpace(line), "y") || strings.EqualFold(strings.TrimSpace(line), "yes")
+	}
 }

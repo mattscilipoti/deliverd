@@ -123,6 +123,7 @@ type model struct {
 	// History tab.
 	hist       core.History
 	histCursor int
+	histTop    int // first list row shown
 
 	width, height int
 }
@@ -747,7 +748,7 @@ func (m model) help() string {
 	case modeEntry:
 		return "tab/↑↓ field · ←/→ change choice · enter save · esc cancel"
 	case modeHistory:
-		return "↑↓ select · tab/esc back to the session · q quit"
+		return "↑↓ select · pgup/pgdn/home/end jump · tab/esc back to the session · q quit"
 	case modeDelete:
 		return "y delete · any other key keeps it"
 	}

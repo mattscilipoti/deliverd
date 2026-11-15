@@ -9,7 +9,7 @@ import (
 func TestSeedDev(t *testing.T) {
 	ss := newSession(t)
 	ss.cur = at(0).AddDate(0, 0, 30) // any day: the data is relative
-	if err := seedDev(ss.s, ss.cur, rand.New(rand.NewSource(1)), io.Discard); err != nil {
+	if err := seedDev(ss.s, ss.cur, rand.New(rand.NewSource(1)), io.Discard, nil); err != nil {
 		t.Fatal(err)
 	}
 	ss.m.reload()
@@ -50,7 +50,26 @@ func TestSeedDev(t *testing.T) {
 	if withBreak == 0 || withBreak > len(h.Rows)/2 {
 		t.Errorf("%d of %d sessions have a break; want some, but a minority", withBreak, len(h.Rows))
 	}
-	if err := seedDev(ss.s, ss.cur, rand.New(rand.NewSource(1)), io.Discard); err == nil {
+	if err := seedDev(ss.s, ss.cur, rand.New(rand.NewSource(1)), io.Discard, nil); err == nil {
 		t.Error("seeding a non-empty database should fail")
+	}
+	asked := 0
+	if err := seedDev(ss.s, ss.cur, rand.New(rand.NewSource(1)), io.Discard, func(int) bool { asked++; return false }); err == nil || asked != 1 {
+		t.Errorf("a no should leave it alone: err=%v asked=%d", err, asked)
+	}
+	before := len(h.Rows)
+	var n int
+	if err := seedDev(ss.s, ss.cur, rand.New(rand.NewSource(2)), io.Discard, func(c int) bool { n = c; return true }); err != nil {
+		t.Fatal(err)
+	}
+	if n != before+1 { // the finished sessions and the open one
+		t.Errorf("asked about %d sessions, want %d", n, before+1)
+	}
+	ss.m.reload()
+	ss.press("esc")
+	ss.m.openHistory()
+	open, _ := ss.s.OpenSessions()
+	if len(open) != 1 || len(ss.m.hist.Rows) == 0 {
+		t.Errorf("after replacing: %d open, %d finished", len(open), len(ss.m.hist.Rows))
 	}
 }

@@ -20,7 +20,7 @@ func (m *model) openHistory() {
 		m.fail(err)
 		return
 	}
-	m.hist, m.histCursor, m.mode = h, 0, modeHistory
+	m.hist, m.histCursor, m.histTop, m.mode = h, 0, 0, modeHistory
 }
 
 func (m model) updateHistory(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -33,16 +33,26 @@ func (m model) updateHistory(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.histCursor = max(m.histCursor-1, 0)
 	case "down", "j":
 		m.histCursor = min(m.histCursor+1, len(m.hist.Rows)-1)
+	case "pgup":
+		m.histCursor = max(m.histCursor-max(m.historyRoom()-1, 1), 0)
+	case "pgdown":
+		m.histCursor = min(m.histCursor+max(m.historyRoom()-1, 1), len(m.hist.Rows)-1)
+	case "home", "g":
+		m.histCursor = 0
+	case "end", "G":
+		m.histCursor = len(m.hist.Rows) - 1
+	}
+	if len(m.hist.Rows) > 0 {
+		m.histTop = m.historyWindow(m.historyRoom())
 	}
 	return m, nil
 }
 
-func (m model) historyView() string {
+// historyTop is everything above the list: the carrier table, the day totals and the selected session's
+// details. It stays put while the list scrolls.
+func (m model) historyTop() string {
 	h := m.hist
 	var b strings.Builder
-	if len(h.Rows) == 0 {
-		return "History: no finished sessions yet.\n"
-	}
 	b.WriteString("History\n\n")
 	b.WriteString(dimStyle.Render(fmt.Sprintf("  %-12s %5s  %-8s %-9s %-10s %-10s %-9s %s",
 		"By carrier", "Sess", "Hours", "Miles", "Gross", "Net", "Gross/h", "Net/h")) + "\n")
@@ -52,10 +62,52 @@ func (m model) historyView() string {
 			fmtRate(t.GrossPerHour, "h"), fmtRate(t.NetPerHour, "h"))
 	}
 	b.WriteString(m.dayView())
-	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  %-17s %-14s %-8s %-9s %-10s %-9s %s",
-		"Start", "End", "Hours", "Miles", "Gross", "Gross/h", "Carrier")) + "\n")
-	for i, r := range h.Rows {
-		line := fmt.Sprintf("%-17s %-14s %-8s %-9s %-10s %-9s %s", r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"),
+	b.WriteString(m.historyDetail(h.Rows[min(m.histCursor, len(h.Rows)-1)]))
+	return b.String()
+}
+
+// historyRoom is how many list rows fit under the top section; every row when the window size is unknown.
+func (m model) historyRoom() int {
+	if m.height == 0 {
+		return len(m.hist.Rows)
+	}
+	// Outside the list: the title (2 lines), the help (2), the status (2 when shown), the blank line and
+	// header above the list, the "rows x-y of n" line below it, and the empty last line the final newline makes.
+	used := 2 + 2 + 2 + 2 + strings.Count(m.historyTop(), "\n")
+	if m.status != "" {
+		used += 2
+	}
+	return max(m.height-used, 3)
+}
+
+// historyWindow is the first list row shown: the saved top, moved just enough to keep the cursor in view.
+func (m model) historyWindow(room int) int {
+	top := min(m.histTop, max(len(m.hist.Rows)-room, 0))
+	if m.histCursor < top {
+		top = m.histCursor
+	}
+	if m.histCursor >= top+room {
+		top = m.histCursor - room + 1
+	}
+	return max(top, 0)
+}
+
+func (m model) historyView() string {
+	h := m.hist
+	if len(h.Rows) == 0 {
+		return "History: no finished sessions yet.\n"
+	}
+	var b strings.Builder
+	b.WriteString(m.historyTop())
+	room := m.historyRoom()
+	top := m.historyWindow(room)
+	end := min(top+room, len(h.Rows))
+	w := len(fmt.Sprint(len(h.Rows)))
+	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  %*s  %-17s %-14s %-8s %-9s %-10s %-9s %s",
+		w, "#", "Start", "End", "Hours", "Miles", "Gross", "Gross/h", "Carrier")) + "\n")
+	for i := top; i < end; i++ {
+		r := h.Rows[i]
+		line := fmt.Sprintf("%*d  %-17s %-14s %-8s %-9s %-10s %-9s %s", w, i+1, r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"),
 			endText(r), fmtDuration(r.Summary.DurationSec), fmtMiles(r.Summary.Miles), fmtMoney(r.Summary.GrossCents),
 			fmtRate(r.Summary.GrossPerHour, "h"), r.Carrier)
 		if i == m.histCursor {
@@ -64,7 +116,16 @@ func (m model) historyView() string {
 			b.WriteString("  " + line + "\n")
 		}
 	}
-	b.WriteString(m.historyDetail(h.Rows[min(m.histCursor, len(h.Rows)-1)]))
+	if top > 0 || end < len(h.Rows) { // the list is clipped: say which part, with arrows for more
+		up, down := " ", " "
+		if top > 0 {
+			up = "↑"
+		}
+		if end < len(h.Rows) {
+			down = "↓"
+		}
+		b.WriteString(dimStyle.Render(fmt.Sprintf("  %s %d-%d of %d %s", up, top+1, end, len(h.Rows), down)) + "\n")
+	}
 	return b.String()
 }
 

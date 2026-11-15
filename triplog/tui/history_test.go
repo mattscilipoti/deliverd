@@ -42,3 +42,40 @@ func TestHistoryTab(t *testing.T) {
 		t.Errorf("tab should return to the session")
 	}
 }
+
+func TestHistoryScrollsWithTheTopKeptInPlace(t *testing.T) {
+	ss := newSession(t)
+	roadie := "roadie"
+	for i := 0; i < 30; i++ {
+		start := at(i * 300)
+		end := start.Add(2 * time.Hour)
+		if err := ss.s.PutSession(Session{ID: NewID(), StartedAt: start, EndedAt: &end, Carrier: &roadie}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ss.m.height = 30
+	ss.press("tab")
+	lines := func() int { return strings.Count(ss.m.View(), "\n") + 1 } // the renderer counts the empty line after the last newline
+	if n := lines(); n > 30 {
+		t.Fatalf("view is %d lines in a 30-line window:\n%s", n, ss.m.View())
+	}
+	v := ss.m.View()
+	if !strings.Contains(v, "1-") || !strings.Contains(v, "of 30 ↓") || strings.Contains(v, "\n  30  ") {
+		t.Errorf("first page:\n%s", v)
+	}
+	for i := 0; i < 29; i++ {
+		ss.press("down")
+	}
+	v = ss.m.View()
+	if lines() > 30 || !strings.Contains(v, "> 30  ") || !strings.Contains(v, "By carrier") || !strings.Contains(v, "↑") {
+		t.Errorf("last page (cursor at 30):\n%s", v)
+	}
+	ss.press("home")
+	if ss.m.histCursor != 0 || !strings.Contains(ss.m.View(), "> ") {
+		t.Errorf("home did not return to the first row")
+	}
+	ss.m.height = 0 // size unknown: show every row
+	if !strings.Contains(ss.m.View(), "\n  30  ") {
+		t.Error("with no window size every row should show")
+	}
+}
