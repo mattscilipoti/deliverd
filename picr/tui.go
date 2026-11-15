@@ -156,7 +156,7 @@ type model struct {
 	gigs                   *GigLog         // the exchange file for accepted gigs, nil when off
 	gigNote                string          // what the exchange file last said, until it is put on the status line
 	askedHome              map[string]bool // drive-home lookups sent (in flight, done or failed), by destination
-	originSuggest          string          // the vendor's last origin, shown gray in an empty Origin field until Tab takes it
+	originSuggest          string          // the origin shown gray in an empty Origin field, taken (and saved) only by Tab
 	hiddenAdded            bool            // the route just added is hidden by the filter, so there is nothing to point at
 	pointer                bool            // the table points at the route just added while the form waits for the next
 	activity               []Entry         // the messages, oldest first, kept between runs
@@ -355,11 +355,11 @@ func (m *model) clearForm() {
 		m.inputs[i].Reset()
 	}
 	m.editing = -1
-	m.originSuggest = ""
 	m.prefilled = [numFields]bool{}
 	m.inputs[fFit].SetValue(DefaultFit)
 	m.prefilled[fFit] = DefaultFit != "" // typing replaces it
 	m.prefill()
+	m.originSuggest = m.lastOrigin // the same vendor as the last route: its origin is suggested, not filled in
 	m.focusVendor()
 }
 
@@ -375,9 +375,10 @@ func (m *model) focusVendor() tea.Cmd {
 	return m.inputs[fVendor].Focus()
 }
 
-// prefill starts the carrier, vendor and origin with those of the last route added.
+// prefill starts the carrier and vendor with those of the last route added. The origin is only suggested
+// (originSuggest), so it is not saved unless Tab takes it.
 func (m *model) prefill() {
-	for field, v := range map[int]string{fCarrier: m.lastCarrier, fOrigin: m.lastOrigin, fVendor: m.lastVendor} {
+	for field, v := range map[int]string{fCarrier: m.lastCarrier, fVendor: m.lastVendor} {
 		if v != "" {
 			m.inputs[field].SetValue(v)
 			m.prefilled[field] = true
@@ -580,7 +581,10 @@ func (m *model) submit() {
 		}
 		r.Entry = nextEntry(m.routes)
 		m.routes = append(m.routes, r)
-		m.lastOrigin, m.lastVendor = r.Origin, r.Vendor
+		m.lastVendor = r.Vendor
+		if r.Origin != "" {
+			m.lastOrigin = r.Origin // a route saved without one does not forget the last
+		}
 		if r.Carrier != "" {
 			m.lastCarrier = r.Carrier
 		}
@@ -1003,8 +1007,8 @@ func (m model) formViewWith(withNotes bool) string {
 		if m.needsHome(i) {
 			ins[i].Placeholder = NeedsHomeHint
 		}
-		if i == fOrigin && m.originSuggest != "" && m.mode == modeForm {
-			ins[i].Placeholder = m.originSuggest // gray, with the cursor on its first character
+		if i == fOrigin && m.originGhostShown() && strings.TrimSpace(ins[i].Value()) == "" {
+			ins[i].Placeholder = m.originSuggest // with the cursor on its first character
 		}
 	}
 	// The fields drawn as lines: all but the flags, which are drawn after the Carrier value.

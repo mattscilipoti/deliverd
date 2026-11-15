@@ -880,42 +880,33 @@ func TestVendorIsSavedWithTheRoute(t *testing.T) {
 	}
 }
 
-func TestANewFormStartsWithTheLastRoutesOriginAndVendorAndTypingReplacesThem(t *testing.T) {
+func TestANewFormStartsWithTheLastRoutesVendorAndSuggestsItsOriginAndTypingReplacesTheVendor(t *testing.T) {
 	m := newModel(Store{})
 	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "Bowie", Vendor: "Walmart"})
 	m.submit()
-	if m.inputs[fOrigin].Value() != "Bowie, MD" || m.inputs[fVendor].Value() != "Walmart" {
-		t.Fatalf("the new form has origin %q, vendor %q", m.inputs[fOrigin].Value(), m.inputs[fVendor].Value())
+	if m.inputs[fOrigin].Value() != "" || m.originSuggest != "Bowie, MD" || m.inputs[fVendor].Value() != "Walmart" {
+		t.Fatalf("the new form has origin %q (suggesting %q), vendor %q", m.inputs[fOrigin].Value(), m.originSuggest, m.inputs[fVendor].Value())
 	}
 	if m.inputs[fPay].Value() != "" || m.inputs[fDestination].Value() != "" {
-		t.Error("only the origin and vendor carry over")
+		t.Error("only the vendor carries over, and the origin is suggested")
 	}
-	// Typing in a started field replaces it; the other keeps its value.
+	// Typing in a started field replaces it.
 	m.focus = fVendor
 	m.inputs[fVendor].Focus()
 	m = typeInto(m, "CVS")
 	if got := m.inputs[fVendor].Value(); got != "CVS" {
 		t.Errorf("typed over the vendor: %q", got)
 	}
-	if got := m.inputs[fOrigin].Value(); got != "Bowie, MD" {
-		t.Errorf("the origin is untouched: %q", got)
-	}
 	m = typeInto(m, "x") // now an ordinary field
 	if got := m.inputs[fVendor].Value(); got != "CVSx" {
 		t.Errorf("only the first key replaces: %q", got)
 	}
-	// Backspace edits the started value instead of replacing it.
-	m.focus = fOrigin
-	m.inputs[fVendor].Blur()
-	m.inputs[fOrigin].Focus()
-	m = press(m, tea.KeyBackspace)
-	if got := m.inputs[fOrigin].Value(); got != "Bowie, M" {
-		t.Errorf("backspace edits: %q", got)
-	}
-	// Editing a route, and a new session, start from what is there.
+	// Editing a route starts from what is there, with no suggestion.
 	m.loadForm(Route{Fit: FitEasy, Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1, Origin: "Largo"})
+	m.focus = fOrigin
+	m.inputs[fOrigin].Focus()
 	m = typeInto(m, "z")
-	if got := m.inputs[fOrigin].Value(); got != "Largoz" {
+	if got := m.inputs[fOrigin].Value(); got != "Largoz" || m.originSuggest != "" {
 		t.Errorf("editing keeps the route's own origin: %q", got)
 	}
 }

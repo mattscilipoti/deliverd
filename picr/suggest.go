@@ -186,13 +186,15 @@ func (m *model) acceptSuggestion() bool {
 	}
 	in := &m.inputs[m.focus]
 	if m.focus == fOrigin && strings.TrimSpace(in.Value()) == "" && m.originSuggest != "" {
-		in.SetValue(m.originSuggest) // the vendor's last origin, shown gray in the empty field: Tab takes it
+		in.SetValue(m.originSuggest) // shown gray in the empty field: Tab takes it
 		in.CursorEnd()
 		m.originSuggest = ""
 		return true
 	}
 	s := in.CurrentSuggestion()
-	if s == "" || s == in.Value() {
+	// The field remembers the suggestions from the last key typed in it, which may be for a value it no
+	// longer holds (a carried-over or accepted one): only a suggestion that continues what is there is taken.
+	if s == "" || s == in.Value() || !strings.HasPrefix(strings.ToLower(s), strings.ToLower(in.Value())) {
 		return false
 	}
 	in.SetValue(s)

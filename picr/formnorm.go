@@ -101,30 +101,30 @@ func (m *model) normalizeField(i int) {
 	m.err = nil
 }
 
-// defaultOriginFromVendor, on leaving the Vendor field of a new route, decides what Origin starts with:
-//   - Vendor the same as the last route's, and that route had an Origin: Origin is that one, carried over and
-//     saved with the route; the first key typed replaces it.
-//   - Vendor changed: Origin starts empty, and shows the place that vendor was last picked up from as a gray
-//     suggestion; it is only taken (and saved) when Tab is pressed on it.
+// defaultOriginFromVendor, on leaving the Vendor field of a new route, decides what Origin suggests. It never
+// fills Origin in: the suggestion is shown gray in the empty field and is saved only if Tab takes it.
+//   - The vendor is the last route's: the suggestion is that route's origin.
+//   - The vendor changed: the place that vendor was last picked up from, if the history knows one.
 //
-// An Origin you typed yourself is never touched, and nothing happens while editing a route that has its own.
+// An Origin you typed is left alone, and nothing happens while editing a route.
 func (m *model) defaultOriginFromVendor() {
 	if m.editing >= 0 {
 		return
 	}
-	if cur := strings.TrimSpace(m.inputs[fOrigin].Value()); cur != "" && !m.prefilled[fOrigin] {
+	if strings.TrimSpace(m.inputs[fOrigin].Value()) != "" {
 		m.originSuggest = ""
 		return
 	}
 	vendor := strings.TrimSpace(m.inputs[fVendor].Value())
 	if strings.EqualFold(vendor, strings.TrimSpace(m.lastVendor)) && m.lastOrigin != "" {
-		m.inputs[fOrigin].SetValue(m.lastOrigin)
-		m.inputs[fOrigin].CursorStart()
-		m.prefilled[fOrigin] = true // typing replaces it, like the other starting values
-		m.originSuggest = ""
+		m.originSuggest = m.lastOrigin
 		return
 	}
-	m.inputs[fOrigin].SetValue("")
-	m.prefilled[fOrigin] = false
 	m.originSuggest = m.history.OriginFor(vendor)
+}
+
+// originGhostShown is true while the empty Origin has the cursor and a suggestion for it: until you tab into
+// Origin it shows its ordinary hint, then the suggestion, then Tab takes it.
+func (m model) originGhostShown() bool {
+	return m.originSuggest != "" && m.mode == modeForm && m.focus == fOrigin
 }
