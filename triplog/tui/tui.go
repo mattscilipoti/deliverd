@@ -41,7 +41,9 @@ const (
 	fVendor
 	fOdometer
 	fPay
+	fExpenseKind
 	fExpense
+	fReimbursable
 	fNote
 )
 
@@ -102,6 +104,9 @@ type model struct {
 	action     string
 	carrier    string
 	reason     string
+	expKind    string // the expense's kind
+	reimburse  string // "yes" or "no": will this expense be paid back
+	reimbSet   bool   // the driver chose it, so changing the kind no longer resets it
 	focus      field
 	when       textinput.Model
 	vendor     textinput.Model // suggests the store names used before
@@ -453,6 +458,7 @@ func (m *model) beginForm() {
 	m.when.CursorEnd()
 	m.vendor.SetValue("")
 	m.reason = ""
+	m.expKind, m.reimburse, m.reimbSet = "gas", yesNo(core.DefaultReimbursable("gas")), false
 	if names, err := m.store.Vendors(); err == nil {
 		m.vendor.SetSuggestions(rankByUse(names))
 	}
@@ -495,6 +501,8 @@ func (m *model) openEdit(e Entry) {
 	if e.ExpenseCents > 0 {
 		m.expense.SetValue(fmt.Sprintf("%d.%02d", e.ExpenseCents/100, e.ExpenseCents%100))
 	}
+	m.expKind = expenseKind(e)
+	m.reimburse, m.reimbSet = yesNo(!e.NotReimbursable), true // what was saved stands until the driver changes it
 	m.note.SetValue(deref(e.Note))
 	m.setFocus(fAction)
 }
@@ -517,7 +525,7 @@ func (m model) visible() []field {
 		fs = append(fs, fPay)
 	}
 	if m.action == ActionGas {
-		fs = append(fs, fExpense)
+		fs = append(fs, fExpenseKind, fExpense, fReimbursable)
 	}
 	return append(fs, fNote)
 }
@@ -622,6 +630,31 @@ func (m model) updateEntry(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.carrier = cycle(carriers, m.carrier, 1, true)
 		}
 		return m, nil
+	case fExpenseKind:
+		before := m.expKind
+		switch key {
+		case "left":
+			m.expKind = cycle(kinds, m.expKind, -1, false)
+		case "right", " ":
+			m.expKind = cycle(kinds, m.expKind, 1, false)
+		default:
+			for _, k := range kinds {
+				if key == k[:1] {
+					m.expKind = k
+				}
+			}
+		}
+		if m.expKind != before && !m.reimbSet { // until the driver decides, the kind sets the usual answer
+			m.reimburse = yesNo(core.DefaultReimbursable(m.expKind))
+		}
+		return m, nil
+	case fReimbursable:
+		switch key {
+		case "left", "right", " ", "y", "n":
+			want := yesNo(key == "y" || key != "n" && m.reimburse == "no")
+			m.reimburse, m.reimbSet = want, true
+		}
+		return m, nil
 	}
 	var cmd tea.Cmd
 	switch m.focus {
@@ -678,15 +711,19 @@ func (m model) saveEntry() (tea.Model, tea.Cmd) {
 		e, err = buildEntry(m.entryID, m.session.ID, at, formValues{
 			Action: m.action, Reason: m.reason, Carrier: m.carrier, Vendor: m.vendor.Value(), Odometer: m.odo.Value(),
 			Pay: m.pay.Value(), Expense: m.expense.Value(), Note: m.note.Value(),
+			Kind: m.expKind, Reimbursable: m.reimburse,
 		})
 	}
 	if err == nil && m.editing != nil {
 		e.Latitude, e.Longitude, e.Address = m.editing.Latitude, m.editing.Longitude, m.editing.Address
-		// The form does not show the expense's kind or its reimbursement; editing the entry must not lose them.
-		e.ExpenseKind = m.editing.ExpenseKind
+		// Requested and received are set on the Expenses screen, not here: editing must not lose them.
 		if e.ExpenseCents > 0 {
-			e.NotReimbursable, e.RequestedAt = m.editing.NotReimbursable, m.editing.RequestedAt
-			e.ReimbursedAt, e.ReimbursedCents = m.editing.ReimbursedAt, m.editing.ReimbursedCents
+			switch {
+			case !e.NotReimbursable:
+				e.RequestedAt, e.ReimbursedAt, e.ReimbursedCents = m.editing.RequestedAt, m.editing.ReimbursedAt, m.editing.ReimbursedCents
+			case m.editing.ReimbursedAt != nil:
+				err = errors.New("that expense was already reimbursed: clear it on the Expenses screen before marking it not reimbursable")
+			}
 		}
 	}
 	if err == nil {
@@ -990,7 +1027,9 @@ func (m model) entryForm() string {
 		row(fPay, "Pay $", m.pay.View())
 	}
 	if m.action == ActionGas {
+		row(fExpenseKind, "Kind", choice(kinds, m.expKind, false))
 		row(fExpense, "Expense $", m.expense.View())
+		row(fReimbursable, "Reimburse", choice([]string{"yes", "no"}, m.reimburse, false)+reimburseHint(m))
 	}
 	row(fNote, "Note", m.note.View())
 	return b.String()
@@ -1006,4 +1045,19 @@ func reimbursedNote(s Summary) string {
 		return ""
 	}
 	return "  " + dimStyle.Render("(reimbursed "+fmtMoney(s.ReimbursedCents)+")")
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+// reimburseHint says what the usual answer is for the kind, once the driver has chosen differently.
+func reimburseHint(m model) string {
+	if usual := yesNo(core.DefaultReimbursable(m.expKind)); m.reimburse != usual {
+		return dimStyle.Render("  (usual for " + m.expKind + ": " + usual + ")")
+	}
+	return ""
 }

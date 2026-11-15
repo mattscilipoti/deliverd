@@ -231,3 +231,104 @@ func TestEditingAnEntryKeepsItsReimbursement(t *testing.T) {
 		t.Errorf("note not saved: %+v", after.Note)
 	}
 }
+
+// openGasForm opens a new gas entry's form with the focus on the kind.
+func openGasForm(ss *session) {
+	ss.press("s", "enter", "g")
+	ss.m.setFocus(fExpenseKind)
+}
+
+func TestExpenseKindFormDefaults(t *testing.T) {
+	ss := newSession(t)
+	openGasForm(ss)
+	v := ss.m.View()
+	if ss.m.expKind != "gas" || ss.m.reimburse != "no" || !strings.Contains(v, "Kind") || !strings.Contains(v, "Reimburse") {
+		t.Fatalf("defaults: kind %q reimburse %q\n%s", ss.m.expKind, ss.m.reimburse, v)
+	}
+	// Order of likelihood: gas, toll, parking, other.
+	want := []struct{ key, kind, reimburse string }{
+		{"right", "toll", "yes"}, {"right", "parking", "yes"}, {"right", "other", "no"}, {"right", "gas", "no"}, {"left", "other", "no"},
+		{"t", "toll", "yes"}, {"p", "parking", "yes"}, {"o", "other", "no"}, {"g", "gas", "no"},
+	}
+	for _, w := range want {
+		ss.press(w.key)
+		if ss.m.expKind != w.kind || ss.m.reimburse != w.reimburse {
+			t.Fatalf("after %s: kind %q reimburse %q, want %q %q", w.key, ss.m.expKind, ss.m.reimburse, w.kind, w.reimburse)
+		}
+	}
+}
+
+func TestReimburseChoiceSticksWhenTheKindChanges(t *testing.T) {
+	ss := newSession(t)
+	openGasForm(ss)
+	ss.press("t")                // toll: reimbursable by default
+	ss.m.setFocus(fReimbursable) // the driver says this one is not
+	ss.press("n")
+	if ss.m.reimburse != "no" || !strings.Contains(ss.m.View(), "(usual for toll: yes)") {
+		t.Fatalf("n should set no and say what is usual:\n%s", ss.m.View())
+	}
+	ss.m.setFocus(fExpenseKind)
+	ss.press("p") // parking: the driver's choice stays
+	if ss.m.reimburse != "no" {
+		t.Errorf("a chosen answer should survive a change of kind, got %q", ss.m.reimburse)
+	}
+	ss.m.setFocus(fReimbursable)
+	ss.press("right")
+	if ss.m.reimburse != "yes" {
+		t.Errorf("right toggles, got %q", ss.m.reimburse)
+	}
+}
+
+func TestSavingAnExpenseStoresKindAndReimbursable(t *testing.T) {
+	for _, c := range []struct {
+		keys                []string
+		kind                string
+		notReimbursable     bool
+		wantExpensesToDoLen int
+	}{
+		{[]string{"g"}, "gas", true, 0},
+		{[]string{"t"}, "toll", false, 1},
+		{[]string{"p"}, "parking", false, 1},
+		{[]string{"o"}, "other", true, 0},
+	} {
+		ss := newSession(t)
+		openGasForm(ss)
+		ss.press(c.keys...)
+		ss.m.expense.SetValue("12.50")
+		ss.press("enter")
+		if ss.m.statusIn {
+			t.Fatalf("%s: %s", c.kind, ss.m.status)
+		}
+		all, _ := ss.s.ExpenseEntries()
+		if len(all) != 1 || all[0].ExpenseKind == nil || *all[0].ExpenseKind != c.kind || all[0].NotReimbursable != c.notReimbursable {
+			t.Errorf("%s: stored %+v", c.kind, all)
+			continue
+		}
+		rep, _ := core.BuildExpenses(ss.s)
+		if len(rep.ToProcess) != c.wantExpensesToDoLen {
+			t.Errorf("%s: %d to process, want %d", c.kind, len(rep.ToProcess), c.wantExpensesToDoLen)
+		}
+	}
+}
+
+func TestEditShowsAndKeepsKindAndReimbursable(t *testing.T) {
+	ss, es := expenseSession(t) // es[0] is gas ($25), kind gas, still reimbursable by flag (made before this default)
+	got, _ := core.MarkReceived(es[0], at(200), 2500)
+	if err := ss.s.PutEntry(got); err != nil {
+		t.Fatal(err)
+	}
+	ended, _ := ss.s.EndedSessions()
+	entries, _ := ss.s.Entries(ended[0].ID)
+	ss.m.session, ss.m.entries = &ended[0], entries
+	ss.m.openEdit(entries[2]) // the toll (E-ZPass, $4)
+	if ss.m.expKind != "toll" || ss.m.reimburse != "yes" {
+		t.Fatalf("edit form shows kind %q reimburse %q", ss.m.expKind, ss.m.reimburse)
+	}
+	// Marking a received expense not reimbursable is refused with a pointer to the Expenses screen.
+	ss.m.openEdit(entries[0])
+	ss.m.setFocus(fReimbursable)
+	ss.press("n", "enter")
+	if !ss.m.statusIn || !strings.Contains(ss.m.status, "Expenses screen") || ss.stored(es[0].ID).NotReimbursable {
+		t.Errorf("status %q, stored %+v", ss.m.status, ss.stored(es[0].ID))
+	}
+}

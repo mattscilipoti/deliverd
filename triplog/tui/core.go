@@ -33,6 +33,7 @@ var (
 	actions  = core.Actions
 	carriers = core.Carriers
 	reasons  = core.Reasons
+	kinds    = core.ExpenseKinds
 )
 
 func NewID() string                                { return core.NewID() }

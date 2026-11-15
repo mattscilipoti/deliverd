@@ -24,6 +24,10 @@ func (s ReimbursementStatus) String() string {
 	return [...]string{"to request", "requested", "received", "not reimbursable"}[s]
 }
 
+// DefaultReimbursable says whether an expense of this kind is usually paid back: tolls and parking are,
+// gas and anything else are not. It is only the starting point; the driver can change it on each expense.
+func DefaultReimbursable(kind string) bool { return kind == "toll" || kind == "parking" }
+
 // ReimbursementStatus is where an expense stands.
 func (e Entry) ReimbursementStatus() ReimbursementStatus {
 	switch {

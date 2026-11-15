@@ -31,7 +31,13 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   - Odometer: defaults to the car's OBD reading (see below), else the last recorded one. A reading
     only replaces a default you haven't touched, and only if it is not below the last record.
   - Pay (on pickup and deliver, in case you know it at pickup; enter a
-    delivery's pay once, because the totals add up every entry), Expense (gas), Note.
+    delivery's pay once, because the totals add up every entry), Note.
+  - Expense (on Action `gas`, which is the expense action): **Kind** (`←/→` or `g` `t` `p` `o`: gas, toll,
+    parking, other, most likely first), **Expense $**, and **Reimburse** (`yes`/`no`, `←/→` or `y` `n`).
+    Reimburse starts at the usual answer for the kind (toll and parking yes; gas and other no) and follows
+    the kind until you set it yourself; a dim note says when you chose against the usual. An expense set
+    to no never shows in the to-process list on the Expenses screen. Editing keeps what the Expenses
+    screen recorded (requested and received); a received expense cannot be switched to no here.
   - `enter` saves, `esc` cancels.
 - History: `tab` (from the session screen or the idle screen) opens the review of finished sessions,
   newest first: start and end time, hours, miles, gross, gross per hour and carrier, with the

@@ -140,3 +140,16 @@ func TestBuildExpenses(t *testing.T) {
 		t.Errorf("stored reimbursement lost: %+v", got)
 	}
 }
+
+func TestDefaultReimbursable(t *testing.T) {
+	for kind, want := range map[string]bool{"gas": false, "toll": true, "parking": true, "other": false, "": false} {
+		if got := DefaultReimbursable(kind); got != want {
+			t.Errorf("DefaultReimbursable(%q) = %v, want %v", kind, got, want)
+		}
+	}
+	for _, k := range ExpenseKinds {
+		if err := ValidateEntry(Entry{ID: NewID(), SessionID: NewID(), OccurredAt: time.Now(), Action: ActionGas, ExpenseCents: 100, ExpenseKind: &k}); err != nil {
+			t.Errorf("kind %q refused: %v", k, err)
+		}
+	}
+}

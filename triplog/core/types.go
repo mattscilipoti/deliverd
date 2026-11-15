@@ -29,7 +29,7 @@ var (
 	// gapKinds say what the stretch before an entry was. Only gapOff is left out of the rates.
 	GapKinds = []string{"worked", "waiting", "relocating", "delay", GapOff}
 	// expenseKinds say what an entry's expense was for.
-	ExpenseKinds = []string{"gas", "toll", "parking"}
+	ExpenseKinds = []string{"gas", "toll", "parking", "other"} // most likely first
 	// sources say where an entry came from; an entry logged live has none.
 	Sources = []string{"scan"}
 )
@@ -126,7 +126,7 @@ func ValidateEntry(e Entry) error {
 	case e.GapKind != nil && !contains(GapKinds, *e.GapKind):
 		return errors.New("gap_kind must be one of worked, waiting, relocating, delay, off")
 	case e.ExpenseKind != nil && !contains(ExpenseKinds, *e.ExpenseKind):
-		return errors.New("expense_kind must be one of gas, toll, parking")
+		return errors.New("expense_kind must be one of gas, toll, parking, other")
 	case e.Source != nil && !contains(Sources, *e.Source):
 		return errors.New("source must be scan")
 	case e.ReadConfidence != nil && (*e.ReadConfidence < 0 || *e.ReadConfidence > 100):
