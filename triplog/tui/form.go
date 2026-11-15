@@ -11,8 +11,8 @@ import (
 // formValues are the entry form's fields as typed.
 type formValues struct {
 	Action, Carrier, Vendor, Reason, Odometer, Pay, Expense, Note string
-	Kind         string // the expense's kind (gas, toll, parking, other); blank leaves it unset
-	Reimbursable string // "no" marks the expense not reimbursable; anything else leaves it reimbursable
+	Kind                                                          string // the expense's kind (gas, toll, parking, other); blank leaves it unset
+	Reimbursable                                                  string // "no" marks the expense not reimbursable; anything else leaves it reimbursable
 }
 
 // buildEntry parses the form into an Entry at time at. Pay is kept on a pickup, a deliver (the
