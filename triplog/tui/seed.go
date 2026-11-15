@@ -63,10 +63,10 @@ func seedDev(st Store, now time.Time, out io.Writer) error {
 
 	for _, r := range roads {
 		carrier := r.carrier
-		s := Session{ID: core.NewID(), StartedAt: r.start, StartOdometer: f(r.odo), Carrier: &carrier}
+		s := Session{ID: core.NewID(), StartedAt: r.start, StartOdometer: fptr(r.odo), Carrier: &carrier}
 		if !r.openSession {
 			end := r.start.Add(time.Duration(r.hours * float64(time.Hour)))
-			s.EndedAt, s.EndOdometer = &end, f(r.odo+r.miles)
+			s.EndedAt, s.EndOdometer = &end, fptr(r.odo+r.miles)
 		}
 		if err := st.PutSession(s); err != nil {
 			return err
@@ -85,7 +85,7 @@ func seedDev(st Store, now time.Time, out io.Writer) error {
 		}
 		for i, j := range r.jobs {
 			e := Entry{OccurredAt: r.start.Add(time.Duration(j.offMin) * time.Minute), Action: j.action,
-				Carrier: &carrier, Odometer: f(r.odo + span*float64(i+1)/float64(len(r.jobs)+1)), PayCents: j.pay}
+				Carrier: &carrier, Odometer: fptr(r.odo + span*float64(i+1)/float64(len(r.jobs)+1)), PayCents: j.pay}
 			if j.vendor != "" {
 				v := j.vendor
 				e.Vendor = &v
@@ -95,7 +95,7 @@ func seedDev(st Store, now time.Time, out io.Writer) error {
 				e.Address = &a
 			}
 			if j.reason != "" {
-				e.Reason = sp(j.reason)
+				e.Reason = sptr(j.reason)
 			}
 			if err := put(e); err != nil {
 				return err
@@ -103,7 +103,7 @@ func seedDev(st Store, now time.Time, out io.Writer) error {
 		}
 		if r.gas > 0 {
 			if err := put(Entry{OccurredAt: r.start.Add(time.Duration(r.hours*60-15) * time.Minute), Action: ActionGas,
-				ExpenseCents: r.gas, Odometer: f(r.odo + r.miles - 1)}); err != nil {
+				ExpenseCents: r.gas, Odometer: fptr(r.odo + r.miles - 1)}); err != nil {
 				return err
 			}
 		}
@@ -111,3 +111,6 @@ func seedDev(st Store, now time.Time, out io.Writer) error {
 	fmt.Fprintf(out, "Seeded %d finished sessions and 1 open session.\n", len(roads)-1)
 	return nil
 }
+
+func fptr(v float64) *float64 { return &v }
+func sptr(v string) *string   { return &v }
