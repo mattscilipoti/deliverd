@@ -29,6 +29,7 @@ func main() {
 	apply := flag.Bool("apply", false, "with -import or -import-gigs: write the import (without it, only a dry run is shown)")
 	gigs := flag.String("gigs", "", "the exchange file picr writes accepted gigs to (default: <user config dir>/deliverd/exchange/gigs.jsonl, but off with development data; \"off\" disables)")
 	gigsImport := flag.Bool("import-gigs", false, "print what the exchange file's gigs would do and exit; add -apply to write it")
+	seed := flag.Bool("seed", false, "fill an empty development database with sample sessions (current and history), and exit")
 	flag.Parse()
 
 	dev := core.DevMode(*devFlag, *prod)
@@ -78,6 +79,17 @@ func main() {
 	}
 	defer store.Close()
 
+	if *seed {
+		if !dev {
+			fmt.Fprintln(os.Stderr, "-seed only works with development data")
+			os.Exit(1)
+		}
+		if err := seedDev(store, time.Now(), os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *importPath != "" {
 		if err := runImport(store, *importPath, *apply, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
