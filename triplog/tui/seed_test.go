@@ -38,6 +38,18 @@ func TestSeedDev(t *testing.T) {
 	if !carriers["roadie"] || !carriers["doordash"] {
 		t.Errorf("carriers = %v", carriers)
 	}
+	withBreak := 0
+	for _, r := range h.Rows {
+		if r.Summary.BreakSec > 0 {
+			withBreak++
+			if r.Summary.BreakSec > 30*60 {
+				t.Errorf("break of %d s is over 30 minutes", r.Summary.BreakSec)
+			}
+		}
+	}
+	if withBreak == 0 || withBreak > len(h.Rows)/2 {
+		t.Errorf("%d of %d sessions have a break; want some, but a minority", withBreak, len(h.Rows))
+	}
 	if err := seedDev(ss.s, ss.cur, rand.New(rand.NewSource(1)), io.Discard); err == nil {
 		t.Error("seeding a non-empty database should fail")
 	}

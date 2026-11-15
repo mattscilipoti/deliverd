@@ -1,5 +1,5 @@
 // Seed data for development: three weeks of finished sessions (0 to 3 a day, random carriers, some days
-// with none) and one open session, so the History tab and the session screen have something to show. Only
+// with none, a break now and then) and one open session, so the History tab and the session screen have something to show. Only
 // for development data and an empty database.
 
 package main
@@ -65,6 +65,11 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer) error {
 			jobs = 2
 		}
 		spanMin := hours * 60
+		// Most sessions have no break (about 4 in 5); the rest have one of 5 to 30 minutes.
+		breakMin := 0
+		if !isOpen && rng.Intn(5) == 0 {
+			breakMin = 5 + rng.Intn(26)
+		}
 		at := 10.0
 		for j := 0; j < jobs; j++ {
 			store := seedStores[rng.Intn(len(seedStores))]
@@ -95,6 +100,16 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer) error {
 				return err
 			}
 			at += 20 + rng.Float64()*40
+			if breakMin > 0 && at+float64(breakMin) < spanMin-10 {
+				from := start.Add(time.Duration(at) * time.Minute)
+				until := from.Add(time.Duration(breakMin) * time.Minute)
+				if err := put(Entry{OccurredAt: from, EndedAt: &until, Action: ActionBreak, Carrier: &carrier,
+					Odometer: done.Odometer}); err != nil {
+					return err
+				}
+				at += float64(breakMin) + 5
+				breakMin = 0 // one break a session
+			}
 			if at > spanMin-20 {
 				break
 			}
