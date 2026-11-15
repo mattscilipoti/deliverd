@@ -20,12 +20,14 @@ import (
 type mode int
 
 const (
-	modeView    mode = iota // the session (or the start prompt when none is open)
-	modeStart               // odometer prompt before starting
-	modeEntry               // the new-entry form
-	modeEnd                 // odometer prompt before ending
-	modeDelete              // y/n before tombstoning the selected entry
-	modeHistory             // the review of finished sessions
+	modeView      mode = iota // the session (or the start prompt when none is open)
+	modeStart                 // odometer prompt before starting
+	modeEntry                 // the new-entry form
+	modeEnd                   // odometer prompt before ending
+	modeDelete                // y/n before tombstoning the selected entry
+	modeHistory               // the review of finished sessions
+	modeExpenses              // expenses to reimburse
+	modeReimburse             // the time (and amount) prompt for a reimbursement
 )
 
 // Entry form fields, in tab order.
@@ -123,7 +125,16 @@ type model struct {
 	// History tab.
 	hist       core.History
 	histCursor int
-	histTop    int    // first list row shown
+	histTop    int // first list row shown
+
+	// Expenses screen.
+	exp        core.ExpenseReport
+	expCursor  int
+	expTop     int
+	expAll     bool   // list every expense, not just those to process
+	reimb      string // "requested" or "received" while the prompt is open
+	reimbEntry Entry
+	reimbFocus int    // 0 the time, 1 the amount
 	homeState  string // two letters: left off the places shown in History ("Bowie, MD" shows as "Bowie")
 
 	width, height int
@@ -209,6 +220,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateDelete(msg)
 		case modeHistory:
 			return m.updateHistory(msg)
+		case modeExpenses:
+			return m.updateExpenses(msg)
+		case modeReimburse:
+			return m.updateReimburse(msg)
 		}
 	}
 	return m, nil
@@ -667,6 +682,12 @@ func (m model) saveEntry() (tea.Model, tea.Cmd) {
 	}
 	if err == nil && m.editing != nil {
 		e.Latitude, e.Longitude, e.Address = m.editing.Latitude, m.editing.Longitude, m.editing.Address
+		// The form does not show the expense's kind or its reimbursement; editing the entry must not lose them.
+		e.ExpenseKind = m.editing.ExpenseKind
+		if e.ExpenseCents > 0 {
+			e.NotReimbursable, e.RequestedAt = m.editing.NotReimbursable, m.editing.RequestedAt
+			e.ReimbursedAt, e.ReimbursedCents = m.editing.ReimbursedAt, m.editing.ReimbursedCents
+		}
 	}
 	if err == nil {
 		err = m.store.PutEntry(e)
@@ -719,6 +740,8 @@ func (m model) View() string {
 	switch {
 	case m.mode == modeHistory:
 		b.WriteString(m.historyView())
+	case m.mode == modeExpenses || m.mode == modeReimburse:
+		b.WriteString(m.expensesView())
 	case m.mode == modeStart:
 		b.WriteString("Start a session.\n" + m.startView())
 	case m.session == nil:
@@ -749,7 +772,11 @@ func (m model) help() string {
 	case modeEntry:
 		return "tab/↑↓ field · ←/→ change choice · enter save · esc cancel"
 	case modeHistory:
-		return "↑↓ select · pgup/pgdn/home/end jump · tab/esc back to the session · q quit"
+		return "↑↓ select · pgup/pgdn/home/end jump · tab expenses · esc back to the session · q quit"
+	case modeExpenses:
+		return "↑↓ select · r requested · R received · n not reimbursable (again to undo) · u clear · a all/to process · tab/esc back · q quit"
+	case modeReimburse:
+		return "enter save · tab time/amount · esc cancel"
 	case modeDelete:
 		return "y delete · any other key keeps it"
 	}
@@ -758,9 +785,9 @@ func (m model) help() string {
 		undo = "u undo the gig's session · esc dismiss · "
 	}
 	if m.session == nil {
-		return undo + "s start session · tab history · q quit"
+		return undo + "s start session · tab history, expenses · q quit"
 	}
-	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · e edit · S end session · x delete · ↑↓ select · tab history · q quit"
+	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · e edit · S end session · x delete · ↑↓ select · tab history, expenses · q quit"
 }
 
 func (m model) sessionView() string {
@@ -777,7 +804,7 @@ func (m model) sessionView() string {
 	if m.extra > 0 {
 		b.WriteString(errStyle.Render(fmt.Sprintf("%d more open session(s) on this device; end this one to see the next.", m.extra)) + "\n")
 	}
-	b.WriteString("\n  " + labeled("Gross", fmtMoney(s.GrossCents), 10) + " " + labeled("Expenses", fmtMoney(s.ExpenseCents), 10) + " " + labeled("Net", fmtMoney(s.NetCents), 0) + "\n")
+	b.WriteString("\n  " + labeled("Gross", fmtMoney(s.GrossCents), 10) + " " + labeled("Expenses", fmtMoney(s.ExpenseCents), 10) + " " + labeled("Net", fmtMoney(s.NetCents), 0) + reimbursedNote(s) + "\n")
 	b.WriteString("  " + labeled("Gross/h", fmtRate(s.GrossPerHour, "h"), 9) + " " + labeled("Net/h", fmtRate(s.NetPerHour, "h"), 12) + " " + labeled("Miles", fmtMiles(s.Miles), 0) + "\n")
 	b.WriteString("  " + labeled("Gross/mi", fmtRate(s.GrossPerMile, "mi"), 8) + " " + labeled("Net/mi", fmtRate(s.NetPerMile, "mi"), 11) + " " +
 		labeled("Break", fmtDuration(s.BreakSec)+",", 0) + " " + labeled("active", fmtDuration(s.ActiveSec), 0) + "\n")
@@ -847,6 +874,14 @@ func entryLine(e Entry) string {
 	}
 	if e.Reason != nil {
 		note = strings.TrimSpace("(" + *e.Reason + ") " + note)
+	}
+	if e.ExpenseCents > 0 { // where the expense stands, ahead of any note
+		switch e.ReimbursementStatus() {
+		case core.Received:
+			note = strings.TrimSpace("(reimbursed) " + note)
+		case core.NotReimbursable:
+			note = strings.TrimSpace("(not reimbursable) " + note)
+		}
 	}
 	if r := []rune(vendor); len(r) > 16 {
 		vendor = string(r[:15]) + "…"
@@ -963,3 +998,12 @@ func (m model) entryForm() string {
 
 // labeled is a dim label and its value, the value padded to width w (0: no padding).
 func labeled(k, v string, w int) string { return label(k) + " " + fmt.Sprintf("%-*s", w, v) }
+
+// reimbursedNote says how much of the expenses was paid back, so a net that is higher than gross less
+// expenses is explained. Empty when nothing was.
+func reimbursedNote(s Summary) string {
+	if s.ReimbursedCents == 0 {
+		return ""
+	}
+	return "  " + dimStyle.Render("(reimbursed "+fmtMoney(s.ReimbursedCents)+")")
+}

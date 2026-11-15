@@ -33,7 +33,7 @@ func TestHistoryTab(t *testing.T) {
 	}
 	ss.press("tab")
 	v := ss.m.View()
-	for _, want := range []string{"Canc", "✗1", "1 canceled", "✗ Canceled", "CVS, no-show, fee $5.00", "History", "By carrier", "roadie", "All", "$96.00", "30.0 mi", "Day ", " session", "roadie · 1 trip", "From ", ": Dur: 3h 00m - 0m (break) = 3h 00m (Net)", "First origin: ", "Final Destination: ", "Trips", "tab/esc back"} {
+	for _, want := range []string{"Canc", "✗1", "1 canceled", "✗ Canceled", "CVS, no-show, fee $5.00", "History", "By carrier", "roadie", "All", "$96.00", "30.0 mi", "Day ", " session", "roadie · 1 trip", "From ", ": Dur: 3h 00m - 0m (break) = 3h 00m (Net)", "First origin: ", "Final Destination: ", "Trips", "esc back"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("history lacks %q:\n%s", want, v)
 		}
@@ -43,8 +43,12 @@ func TestHistoryTab(t *testing.T) {
 		t.Errorf("cursor = %d", ss.m.histCursor)
 	}
 	ss.press("tab")
+	if ss.m.mode != modeExpenses {
+		t.Errorf("tab from history should open the expenses screen")
+	}
+	ss.press("tab")
 	if ss.m.mode != modeView {
-		t.Errorf("tab should return to the session")
+		t.Errorf("tab from expenses should return to the session")
 	}
 }
 

@@ -42,6 +42,21 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   (the last delivery's address). The home state (`-home-state`, or `TRIPLOG_HOME_STATE`, default `MD`)
   is left off, so only places away from home show a state. Addresses show only when entries have one
   (the TUI does not ask for one yet).
+- Expenses: `tab` from History opens the expenses screen (`tab` again returns to the session). Almost every
+  expense (gas, tolls) is reimbursed, so each one is tracked: **to request**, **requested** (waiting),
+  **received**, or **not reimbursable**. The summary shows expenses, reimbursed and unreimbursed, and the
+  amounts to request, requested and not reimbursable (plus any short-paid). The list is what is still
+  **to process**, oldest first; `a` switches to every expense, newest first, where a not reimbursable one
+  stays marked `✗`. Keys: `r` requested, `R` received (each asks for the time, defaulting to now; received
+  also asks the amount, defaulting to the whole expense, so a short payment can be entered); received
+  without a request fills the request with the same time. `n` marks an expense not reimbursable (again to
+  undo; it leaves the to-process list but still counts against net pay), `u` clears requested and
+  received. With 100 columns or more the list shows Expense, Reimbursed and Owed; narrower shows only
+  Owed (expense less reimbursed). The list scrolls under a fixed header, like History.
+- **Net pay and reimbursement.** Net is gross less expenses, plus what has been reimbursed: once a
+  reimbursement is received it no longer counts against net pay (the session screen and History say
+  "(reimbursed $X)"). A requested expense still counts until it is received; a not reimbursable one always
+  does, and a short payment leaves the shortfall counted.
 - Logging `home` offers to end the session.
 
 ## Data model
@@ -103,6 +118,9 @@ the spec for them):
   nothing. The session view shows "Left out as gaps" when there is one.
 
 Breaks still count against $/hour. Active time is the session less breaks and gaps.
+
+Net is gross less expenses plus reimbursed (`reimbursed_cents`, set with `reimbursed_at`): an expense that was
+paid back no longer costs anything. `not_reimbursable` and `requested_at` only track the process.
 
 ## Sync-ready storage
 

@@ -27,7 +27,9 @@ func (m model) updateHistory(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q":
 		return m, tea.Quit
-	case "tab", "esc":
+	case "tab":
+		m.openExpenses()
+	case "esc":
 		m.mode = modeView
 	case "up", "k":
 		m.histCursor = max(m.histCursor-1, 0)
@@ -82,14 +84,7 @@ func (m model) historyRoom() int {
 
 // historyWindow is the first list row shown: the saved top, moved just enough to keep the cursor in view.
 func (m model) historyWindow(room int) int {
-	top := min(m.histTop, max(len(m.hist.Rows)-room, 0))
-	if m.histCursor < top {
-		top = m.histCursor
-	}
-	if m.histCursor >= top+room {
-		top = m.histCursor - room + 1
-	}
-	return max(top, 0)
+	return scrollTop(m.histTop, m.histCursor, room, len(m.hist.Rows))
 }
 
 func (m model) historyView() string {
@@ -177,7 +172,7 @@ func (m model) historyDetail(r core.SessionRow) string {
 	b.WriteString("  " + kv("First origin:", orDash(dropState(r.Origin, m.homeState))) + " · " +
 		kv("Final Destination:", orDash(dropState(r.Destination, m.homeState))) + "\n")
 	b.WriteString("  " + kv("Gross", fmtMoney(s.GrossCents)) + " · " + kv("expenses", fmtMoney(s.ExpenseCents)) + " · " +
-		kv("net", fmtMoney(s.NetCents)) + " · " + kv("net/h", fmtRate(s.NetPerHour, "h")) + " · " + kv("net/mi", fmtRate(s.NetPerMile, "mi")) + "\n")
+		kv("net", fmtMoney(s.NetCents)) + " · " + kv("net/h", fmtRate(s.NetPerHour, "h")) + " · " + kv("net/mi", fmtRate(s.NetPerMile, "mi")) + reimbursedNote(s) + "\n")
 	for _, c := range r.Cancels {
 		line := "  " + errStyle.Render("✗ Canceled") + " " + c.OccurredAt.In(time.Local).Format("15:04")
 		if c.Vendor != nil {
