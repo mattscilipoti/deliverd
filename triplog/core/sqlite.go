@@ -157,6 +157,8 @@ func migrate(db *sql.DB) error {
 	for _, c := range []struct{ name, typ string }{
 		{"reason", "TEXT"}, {"ended_at", "TEXT"}, {"gap_kind", "TEXT"}, {"expense_kind", "TEXT"},
 		{"follow_up", "TEXT"}, {"source", "TEXT"}, {"source_ref", "TEXT"}, {"read_confidence", "INTEGER"},
+		{"not_reimbursable", "INTEGER NOT NULL DEFAULT 0"}, {"requested_at", "TEXT"}, {"reimbursed_at", "TEXT"},
+		{"reimbursed_cents", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var has int
 		db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name = ?`, c.name).Scan(&has)
@@ -316,8 +318,9 @@ func (s *SQLiteStore) PutEntry(e Entry) error {
 	return s.write(func(tx *sql.Tx, hlc string) error {
 		_, err := tx.Exec(`INSERT INTO entries (id, session_id, occurred_at, odometer, action, carrier, vendor, reason,
 				latitude, longitude, address, pay_cents, expense_cents, note,
-				ended_at, gap_kind, expense_kind, follow_up, source, source_ref, read_confidence, hlc, deleted)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+				ended_at, gap_kind, expense_kind, follow_up, source, source_ref, read_confidence,
+				not_reimbursable, requested_at, reimbursed_at, reimbursed_cents, hlc, deleted)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 			ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, occurred_at = excluded.occurred_at,
 				odometer = excluded.odometer, action = excluded.action, carrier = excluded.carrier, vendor = excluded.vendor,
 				reason = excluded.reason,
@@ -326,39 +329,65 @@ func (s *SQLiteStore) PutEntry(e Entry) error {
 				ended_at = excluded.ended_at, gap_kind = excluded.gap_kind, expense_kind = excluded.expense_kind,
 				follow_up = excluded.follow_up, source = excluded.source, source_ref = excluded.source_ref,
 				read_confidence = excluded.read_confidence,
+				not_reimbursable = excluded.not_reimbursable, requested_at = excluded.requested_at,
+				reimbursed_at = excluded.reimbursed_at, reimbursed_cents = excluded.reimbursed_cents,
 				hlc = excluded.hlc, deleted = 0`,
 			e.ID, e.SessionID, fmtTime(e.OccurredAt), e.Odometer, e.Action, e.Carrier, e.Vendor, e.Reason,
 			e.Latitude, e.Longitude, e.Address, e.PayCents, e.ExpenseCents, e.Note,
-			fmtTimePtr(e.EndedAt), e.GapKind, e.ExpenseKind, e.FollowUp, e.Source, e.SourceRef, e.ReadConfidence, hlc)
+			fmtTimePtr(e.EndedAt), e.GapKind, e.ExpenseKind, e.FollowUp, e.Source, e.SourceRef, e.ReadConfidence,
+			e.NotReimbursable, fmtTimePtr(e.RequestedAt), fmtTimePtr(e.ReimbursedAt), e.ReimbursedCents, hlc)
 		return err
 	})
 }
 
+// entryColumns are the columns scanEntries reads, in order.
+const entryColumns = `id, session_id, occurred_at, odometer, action, carrier, vendor, reason, latitude, longitude,
+	address, pay_cents, expense_cents, note, ended_at, gap_kind, expense_kind, follow_up, source, source_ref, read_confidence,
+	not_reimbursable, requested_at, reimbursed_at, reimbursed_cents`
+
 func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
-	rows, err := s.db.Query(`SELECT id, session_id, occurred_at, odometer, action, carrier, vendor, reason, latitude, longitude,
-			address, pay_cents, expense_cents, note, ended_at, gap_kind, expense_kind, follow_up, source, source_ref, read_confidence
-		FROM entries WHERE session_id = ? AND deleted = 0 ORDER BY occurred_at, hlc`, sessionID)
+	rows, err := s.db.Query(`SELECT `+entryColumns+` FROM entries WHERE session_id = ? AND deleted = 0 ORDER BY occurred_at, hlc`, sessionID)
 	if err != nil {
 		return nil, err
 	}
+	return scanEntries(rows)
+}
+
+// ExpenseEntries returns every live entry that has an expense, newest first, across all sessions.
+func (s *SQLiteStore) ExpenseEntries() ([]Entry, error) {
+	rows, err := s.db.Query(`SELECT ` + entryColumns + ` FROM entries WHERE expense_cents > 0 AND deleted = 0 ORDER BY occurred_at DESC, hlc DESC`)
+	if err != nil {
+		return nil, err
+	}
+	return scanEntries(rows)
+}
+
+func scanEntries(rows *sql.Rows) ([]Entry, error) {
 	defer rows.Close()
 	var out []Entry
 	for rows.Next() {
 		var e Entry
 		var at string
 		var odo, lat, lon sql.NullFloat64
-		var carrier, vendor, reason, addr, note, endedAt, gapKind, expKind, followUp, source, sourceRef sql.NullString
+		var carrier, vendor, reason, addr, note, endedAt, gapKind, expKind, followUp, source, sourceRef, requestedAt, reimbursedAt sql.NullString
 		var conf sql.NullInt64
+		var err error
 		if err := rows.Scan(&e.ID, &e.SessionID, &at, &odo, &e.Action, &carrier, &vendor, &reason, &lat, &lon,
-			&addr, &e.PayCents, &e.ExpenseCents, &note, &endedAt, &gapKind, &expKind, &followUp, &source, &sourceRef, &conf); err != nil {
+			&addr, &e.PayCents, &e.ExpenseCents, &note, &endedAt, &gapKind, &expKind, &followUp, &source, &sourceRef, &conf,
+			&e.NotReimbursable, &requestedAt, &reimbursedAt, &e.ReimbursedCents); err != nil {
 			return nil, err
 		}
-		if endedAt.Valid {
-			t, err := parseTime(endedAt.String)
-			if err != nil {
-				return nil, err
+		for _, x := range []struct {
+			in  sql.NullString
+			out **time.Time
+		}{{endedAt, &e.EndedAt}, {requestedAt, &e.RequestedAt}, {reimbursedAt, &e.ReimbursedAt}} {
+			if x.in.Valid {
+				t, err := parseTime(x.in.String)
+				if err != nil {
+					return nil, err
+				}
+				*x.out = &t
 			}
-			e.EndedAt = &t
 		}
 		if conf.Valid {
 			n := int(conf.Int64)

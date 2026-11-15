@@ -75,6 +75,13 @@ type Entry struct {
 	Source         *string    // where the entry came from: "scan" for one imported from a handwritten log
 	SourceRef      *string    // which scan row, such as 20261102_log#r7
 	ReadConfidence *int       // 0-100: how sure the reading of a scanned row was
+
+	// Paying back ExpenseCents (almost every expense is reimbursed). Once ReimbursedAt is set, the
+	// ReimbursedCents no longer count against net pay.
+	NotReimbursable bool       // this expense will not be paid back: it stays against net pay and leaves the to-process list
+	RequestedAt     *time.Time // when reimbursement was asked for
+	ReimbursedAt    *time.Time // when it was received
+	ReimbursedCents int        // how much was received (0 until ReimbursedAt is set; at most ExpenseCents)
 }
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -126,6 +133,16 @@ func ValidateEntry(e Entry) error {
 		return errors.New("read_confidence must be 0 to 100")
 	case e.EndedAt != nil && e.EndedAt.Before(e.OccurredAt):
 		return errors.New("ended_at must not be before occurred_at")
+	case e.ReimbursedCents < 0 || e.ReimbursedCents > e.ExpenseCents:
+		return errors.New("reimbursed_cents must be between 0 and the expense")
+	case e.ReimbursedAt == nil && e.ReimbursedCents != 0:
+		return errors.New("reimbursed_cents needs reimbursed_at")
+	case e.ReimbursedAt != nil && e.NotReimbursable:
+		return errors.New("an expense that was reimbursed is reimbursable")
+	case e.RequestedAt != nil && e.ReimbursedAt != nil && e.RequestedAt.After(*e.ReimbursedAt):
+		return errors.New("reimbursement requested after it was received")
+	case e.ExpenseCents == 0 && (e.NotReimbursable || e.RequestedAt != nil || e.ReimbursedAt != nil):
+		return errors.New("only an expense can be reimbursed")
 	case e.PayCents < 0 || e.ExpenseCents < 0:
 		return errors.New("pay_cents and expense_cents must not be negative")
 	case e.Odometer != nil && *e.Odometer < 0:

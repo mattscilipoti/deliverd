@@ -16,6 +16,7 @@ type Summary struct {
 	ActiveSec                           int64
 	GrossCents                          int64
 	ExpenseCents                        int64
+	ReimbursedCents                     int64 // of ExpenseCents, paid back: no longer counted against net pay
 	NetCents                            int64
 	Miles                               float64 // odometer range, less GapMiles
 	GapMiles                            float64 // miles driven in the gaps, left out of Miles
@@ -85,6 +86,7 @@ func Summarize(s Session, entries []Entry, now time.Time) Summary {
 	for i, e := range entries {
 		out.GrossCents += int64(e.PayCents)
 		out.ExpenseCents += int64(e.ExpenseCents)
+		out.ReimbursedCents += int64(e.ReimbursedCents)
 		widen(e.Odometer)
 		if e.Action == ActionBreak {
 			if d := spanEnd(i).Sub(e.OccurredAt); d > 0 {
@@ -131,7 +133,7 @@ func Summarize(s Session, entries []Entry, now time.Time) Summary {
 		out.Miles = max(*maxOdo-*minOdo-out.GapMiles, 0)
 	}
 
-	out.NetCents = out.GrossCents - out.ExpenseCents
+	out.NetCents = out.GrossCents - out.ExpenseCents + out.ReimbursedCents // expenses paid back no longer cost anything
 	out.ActiveSec = max(out.DurationSec-out.BreakSec-out.GapSec, 0)
 
 	hours := float64(out.DurationSec-out.GapSec) / 3600
