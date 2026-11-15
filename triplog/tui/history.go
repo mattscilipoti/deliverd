@@ -54,10 +54,10 @@ func (m model) historyTop() string {
 	h := m.hist
 	var b strings.Builder
 	b.WriteString("History\n\n")
-	b.WriteString(dimStyle.Render(fmt.Sprintf("  %-12s %5s  %-8s %-9s %5s  %-10s %-10s %-9s %s",
+	b.WriteString(dimStyle.Render(fmt.Sprintf("  %-12s %5s  %8s  %9s  %5s  %10s  %10s  %9s  %9s",
 		"By carrier", "Sess", "Hours", "Miles", "Trips", "Gross", "Net", "Gross/h", "Net/h")) + "\n")
 	for _, t := range append(append([]core.Totals{}, h.ByCarrier...), h.All) {
-		fmt.Fprintf(&b, "  %-12s %5d  %-8s %-9s %5d  %-10s %-10s %-9s %s\n", t.Label, t.Sessions,
+		fmt.Fprintf(&b, "  %-12s %5d  %8s  %9s  %5d  %10s  %10s  %9s  %9s\n", t.Label, t.Sessions,
 			fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Trips, fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
 			fmtRate(t.GrossPerHour, "h"), fmtRate(t.NetPerHour, "h"))
 	}
