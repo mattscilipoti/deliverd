@@ -168,7 +168,7 @@ func (m model) historyDetail(r core.SessionRow) string {
 		}
 	}
 	fmt.Fprintf(&b, "  From %s to %s, Dur: %s, Break: %s\n", start.Format("Mon, 01-02 15:04"), to, fmtDuration(s.DurationSec), fmtDuration(s.BreakSec))
-	fmt.Fprintf(&b, "  First origin: %s · Last destination: %s\n", orDash(r.Origin), orDash(r.Destination))
+	fmt.Fprintf(&b, "  First origin: %s · Final Destination: %s\n", orDash(dropState(r.Origin, m.homeState)), orDash(dropState(r.Destination, m.homeState)))
 	fmt.Fprintf(&b, "  Gross %s · expenses %s · net %s · net %s, %s\n", fmtMoney(s.GrossCents),
 		fmtMoney(s.ExpenseCents), fmtMoney(s.NetCents), fmtRate(s.NetPerHour, "h"), fmtRate(s.NetPerMile, "mi"))
 	for _, c := range r.Cancels {
@@ -221,4 +221,12 @@ func orDash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// dropState removes a trailing ", ST" when ST is the home state, so only places away from home name theirs.
+func dropState(place, home string) string {
+	if home == "" {
+		return place
+	}
+	return strings.TrimSuffix(place, ", "+home)
 }

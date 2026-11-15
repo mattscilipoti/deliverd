@@ -17,7 +17,9 @@ import (
 const seedDays = 21
 
 var seedStores = []string{"CVS", "Walmart", "Staples", "Home Depot", "Chipotle", "Panera", "Wendy's", "Popeyes"}
-var seedTowns = []string{"Bowie, MD", "Laurel, MD", "Largo, MD", "Upper Marlboro, MD", "Landover, MD", "Crofton, MD", "Waldorf, MD"}
+
+// seedTowns are mostly in Maryland (the default home state), with a few away from home.
+var seedTowns = []string{"Bowie, MD", "Laurel, MD", "Largo, MD", "Upper Marlboro, MD", "Landover, MD", "Crofton, MD", "Waldorf, MD", "Alexandria, VA", "Washington, DC"}
 
 // seedSlots are the times of day a session can start in, so a day's sessions never overlap.
 var seedSlots = [3][2]int{{8, 11}, {12, 16}, {17, 21}} // first and last start hour of morning, afternoon, evening
@@ -83,8 +85,9 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 		for j := 0; j < jobs; j++ {
 			store := seedStores[rng.Intn(len(seedStores))]
 			vendor := store
+			from := seedTowns[rng.Intn(len(seedTowns))] // where the store is
 			put1 := Entry{OccurredAt: start.Add(time.Duration(at) * time.Minute), Action: ActionPickup, Carrier: &carrier,
-				Vendor: &vendor, Odometer: fptr(odo + miles*float64(2*j+1)/float64(2*jobs+1))}
+				Vendor: &vendor, Address: &from, Odometer: fptr(odo + miles*float64(2*j+1)/float64(2*jobs+1))}
 			if err := put(put1); err != nil {
 				return err
 			}

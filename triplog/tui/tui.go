@@ -123,7 +123,8 @@ type model struct {
 	// History tab.
 	hist       core.History
 	histCursor int
-	histTop    int // first list row shown
+	histTop    int    // first list row shown
+	homeState  string // two letters: left off the places shown in History ("Bowie, MD" shows as "Bowie")
 
 	width, height int
 }

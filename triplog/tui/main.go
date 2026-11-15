@@ -33,6 +33,7 @@ func main() {
 	gigs := flag.String("gigs", "", "the exchange file picr writes accepted gigs to (default: <user config dir>/deliverd/exchange/gigs.jsonl, but off with development data; \"off\" disables)")
 	gigsImport := flag.Bool("import-gigs", false, "print what the exchange file's gigs would do and exit; add -apply to write it")
 	seed := flag.Bool("seed", false, "fill the development database with sample sessions (current and history), and exit; asks before replacing sessions already there (-yes answers for you)")
+	homeState := flag.String("home-state", envOr("TRIPLOG_HOME_STATE", "MD"), "your home state (two letters): left off places in History, so only places away from home show a state")
 	flag.Parse()
 
 	dev := core.DevMode(*devFlag, *prod)
@@ -120,6 +121,7 @@ func main() {
 	}
 	m := newModel(store, time.Now)
 	m.gigsPath = gigsPath
+	m.homeState = strings.ToUpper(strings.TrimSpace(*homeState))
 	m.importGigs() // gigs accepted while triplog was closed
 	exe, _ := os.Executable()
 	if p := findObdx(*obdx, filepath.Dir(exe)); p != "" {
@@ -166,4 +168,12 @@ func confirmReplace(in io.Reader, out io.Writer, path string, assumeYes bool) fu
 		line, _ := bufio.NewReader(in).ReadString('\n')
 		return strings.EqualFold(strings.TrimSpace(line), "y") || strings.EqualFold(strings.TrimSpace(line), "yes")
 	}
+}
+
+// envOr is the environment variable's value, or def when it is not set.
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
 }

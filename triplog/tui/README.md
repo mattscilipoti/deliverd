@@ -38,7 +38,10 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   selected session's detail below (start and end place, expenses, net, break and active time). Above
   the list, the same totals by carrier and overall. `↑↓` select, `tab` or `esc` goes back. A session
   counts toward its own carrier; its hours exclude gaps marked off, as on the session screen.
-  Places show only when entries have an address (the TUI does not ask for one yet).
+  The details give the first origin (`Store, City, ST`, from the first pickup) and the final destination
+  (the last delivery's address). The home state (`-home-state`, or `TRIPLOG_HOME_STATE`, default `MD`)
+  is left off, so only places away from home show a state. Addresses show only when entries have one
+  (the TUI does not ask for one yet).
 - Logging `home` offers to end the session.
 
 ## Data model

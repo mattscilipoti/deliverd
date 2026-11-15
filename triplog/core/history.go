@@ -5,6 +5,7 @@ package core
 
 import (
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -18,8 +19,8 @@ type SessionRow struct {
 	Carrier string  // the session's carrier, or NoCarrier
 	Trips   int     // completed deliveries (a cancel is not a trip)
 	Cancels []Entry // the canceled deliveries, in time order
-	// Origin is where the first pickup was (its store, else its address) and Destination where the last
-	// delivery went (its address, else its store); "" when not recorded.
+	// Origin is where the first pickup was ("Store, City, ST": its store and its address, whichever are
+	// recorded) and Destination where the last delivery went (its address, else its store); "" when not recorded.
 	Origin, Destination string
 }
 
@@ -82,7 +83,7 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 			switch e.Action {
 			case ActionPickup:
 				if row.Origin == "" {
-					row.Origin = firstText(e.Vendor, e.Address)
+					row.Origin = joinText(e.Vendor, e.Address)
 				}
 			case ActionDeliver:
 				if p := firstText(e.Address, e.Vendor); p != "" {
@@ -150,4 +151,15 @@ func firstText(a, b *string) string {
 		}
 	}
 	return ""
+}
+
+// joinText joins the ones that are set with ", ".
+func joinText(parts ...*string) string {
+	var out []string
+	for _, p := range parts {
+		if p != nil && *p != "" {
+			out = append(out, *p)
+		}
+	}
+	return strings.Join(out, ", ")
 }

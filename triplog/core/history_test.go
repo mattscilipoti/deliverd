@@ -36,7 +36,7 @@ func TestBuildHistory(t *testing.T) {
 	mk("33333333-3333-4333-8333-333333333333", 48, 1, str("doordash"), 1000, 160, 165, "")
 	mk("44444444-4444-4444-8444-444444444444", 60, 1, nil, 500, 165, 166, "")
 	if err := st.PutEntry(Entry{ID: NewID(), SessionID: "11111111-1111-4111-8111-111111111111", OccurredAt: t0.Add(10 * time.Minute),
-		Action: ActionPickup, Vendor: str("CVS")}); err != nil {
+		Action: ActionPickup, Vendor: str("CVS"), Address: str("Laurel, MD")}); err != nil {
 		t.Fatal(err)
 	}
 	reason := "customer"
@@ -57,7 +57,7 @@ func TestBuildHistory(t *testing.T) {
 		t.Fatalf("rows (newest first): %+v", h.Rows)
 	}
 	// Session 1 picked up at a store and delivered to an address; the others have neither.
-	if h.Rows[3].Origin != "CVS" || h.Rows[3].Destination != "Largo, MD" || h.Rows[2].Origin != "" || h.Rows[2].Destination != "" {
+	if h.Rows[3].Origin != "CVS, Laurel, MD" || h.Rows[3].Destination != "Largo, MD" || h.Rows[2].Origin != "" || h.Rows[2].Destination != "" {
 		t.Errorf("origin/destination: %q %q, %q %q", h.Rows[3].Origin, h.Rows[3].Destination, h.Rows[2].Origin, h.Rows[2].Destination)
 	}
 	if h.Rows[0].Carrier != NoCarrier {

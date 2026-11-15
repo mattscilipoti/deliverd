@@ -33,7 +33,7 @@ func TestHistoryTab(t *testing.T) {
 	}
 	ss.press("tab")
 	v := ss.m.View()
-	for _, want := range []string{"Canc", "✗1", "1 canceled", "✗ Canceled", "CVS, no-show, fee $5.00", "History", "By carrier", "roadie", "All", "$96.00", "30.0 mi", "Day ", " session", "roadie · 1 trip", "From ", ", Dur: 3h 00m, Break: 0m", "First origin: ", "Last destination: ", "Trips", "tab/esc back"} {
+	for _, want := range []string{"Canc", "✗1", "1 canceled", "✗ Canceled", "CVS, no-show, fee $5.00", "History", "By carrier", "roadie", "All", "$96.00", "30.0 mi", "Day ", " session", "roadie · 1 trip", "From ", ", Dur: 3h 00m, Break: 0m", "First origin: ", "Final Destination: ", "Trips", "tab/esc back"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("history lacks %q:\n%s", want, v)
 		}
@@ -82,5 +82,19 @@ func TestHistoryScrollsWithTheTopKeptInPlace(t *testing.T) {
 	ss.m.height = 0 // size unknown: show every row
 	if !strings.Contains(ss.m.View(), "\n  30  ") {
 		t.Error("with no window size every row should show")
+	}
+}
+
+func TestDropState(t *testing.T) {
+	for _, c := range []struct{ place, home, want string }{
+		{"CVS, Bowie, MD", "MD", "CVS, Bowie"},
+		{"Alexandria, VA", "MD", "Alexandria, VA"},
+		{"Bowie, MD", "", "Bowie, MD"},
+		{"CVS", "MD", "CVS"},
+		{"", "MD", ""},
+	} {
+		if got := dropState(c.place, c.home); got != c.want {
+			t.Errorf("dropState(%q, %q) = %q, want %q", c.place, c.home, got, c.want)
+		}
 	}
 }
