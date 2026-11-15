@@ -27,11 +27,28 @@ var (
 	rankStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))          // gray: the net $/hr rank
 	selStyle    = lipgloss.NewStyle().Reverse(true)
 
+	// The form's fields: what is in a field is bold; a hint (what an empty field expects) is italic sea green;
+	// a suggestion (the gray text in an empty Origin, and the rest of a place or name as you type it) is italic
+	// teal. A suggestion becomes an ordinary bold value once Tab takes it or you type over it.
+	valueStyle   = lipgloss.NewStyle().Bold(true)
+	hintStyle    = lipgloss.NewStyle().Italic(true).Foreground(lipgloss.Color(HintColour))
+	suggestStyle = lipgloss.NewStyle().Italic(true).Foreground(lipgloss.Color(SuggestColour))
+
 	offeredStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("33")).Bold(true)  // blue: a bid you offered
 	acceptedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Bold(true)  // bright green: a bid that was accepted
 	unsureStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("201")).Bold(true) // magenta: a fit that is not known
 	deniedStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("167")).Bold(true) // soft red: a bid that was denied
 	checkStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true) // gold: too much money, so check it
+)
+
+// TabCue follows the suggestion in an Origin that has the cursor, to say Tab takes it; it is a hint, so it has the
+// hint's look.
+const TabCue = "⇥ Tab"
+
+// The 256-colour codes of a field's hint (sea green) and a suggestion (teal); tools/colors.sh lists them.
+const (
+	HintColour    = "65"
+	SuggestColour = "30"
 )
 
 // Form field positions. Carrier is first and Vendor next; `a` starts a new route on Vendor.
@@ -153,10 +170,10 @@ type model struct {
 	alertsInPanel          bool            // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
 	added                  addedAlerts     // the alerts about the route just added, after the Alerts count
 	saidNoHome             bool            // the "set your home" note has been shown
+	originSuggest          string          // the origin shown gray in an empty Origin field, taken (and saved) only by Tab
 	gigs                   *GigLog         // the exchange file for accepted gigs, nil when off
 	gigNote                string          // what the exchange file last said, until it is put on the status line
 	askedHome              map[string]bool // drive-home lookups sent (in flight, done or failed), by destination
-	originSuggest          string          // the origin shown gray in an empty Origin field, taken (and saved) only by Tab
 	hiddenAdded            bool            // the route just added is hidden by the filter, so there is nothing to point at
 	pointer                bool            // the table points at the route just added while the form waits for the next
 	activity               []Entry         // the messages, oldest first, kept between runs
@@ -1004,11 +1021,25 @@ func (m model) formViewWith(withNotes bool) string {
 		if (i == fOrigin || i == fDestination) && m.settings.HomeState != "" {
 			ins[i].Placeholder = "city, ST (else " + m.settings.HomeState + ")"
 		}
-		if m.needsHome(i) {
-			ins[i].Placeholder = NeedsHomeHint
+		// The input draws both its hint and the rest of a suggestion with PlaceholderStyle: the hint only
+		// shows in an empty field, the completion only after something is typed, so the field's state picks.
+		ins[i].TextStyle, ins[i].PlaceholderStyle, ins[i].CompletionStyle = valueStyle, hintStyle, suggestStyle
+		if ins[i].Value() != "" {
+			ins[i].PlaceholderStyle = suggestStyle
+		}
+		// The character under a cursor that is not showing is a value too, and a field that does not have the
+		// keys offers nothing: the input keeps the completion from the last key typed in it, which would show
+		// after a value that was loaded since (the table's highlighted route) as a stray tail.
+		ins[i].Cursor.TextStyle = valueStyle
+		if m.mode != modeForm || i != m.focus {
+			ins[i].SetSuggestions(nil)
 		}
 		if i == fOrigin && m.originGhostShown() && strings.TrimSpace(ins[i].Value()) == "" {
-			ins[i].Placeholder = m.originSuggest // with the cursor on its first character
+			ins[i].Placeholder = m.originSuggest   // with the cursor on its first character
+			ins[i].PlaceholderStyle = suggestStyle // a suggestion, not a hint
+		}
+		if m.needsHome(i) {
+			ins[i].Placeholder = NeedsHomeHint
 		}
 	}
 	// The fields drawn as lines: all but the flags, which are drawn after the Carrier value.
@@ -1030,7 +1061,7 @@ func (m model) formViewWith(withNotes bool) string {
 	var b strings.Builder
 	for r := 0; r < rows; r++ {
 		line, first := "", 0
-		for _, n := range formColumns {
+		for ci, n := range formColumns {
 			cell := ""
 			if r < n {
 				field := lines[first+r]
@@ -1042,6 +1073,13 @@ func (m model) formViewWith(withNotes bool) string {
 				if field == fFit { // cut to a fixed width so the confirmation lines up, then it
 					cell = ansi.Truncate(cell, fitCellWidth, "…")
 					cell += strings.Repeat(" ", max(0, fitCellWidth-lipgloss.Width(cell))) + m.fitFlagView(ins)
+				}
+				if field == fOrigin && m.originGhostShown() && strings.TrimSpace(ins[field].Value()) == "" {
+					// The cue follows the suggestion closely, in the hint's colour: the field is cut to the
+					// suggestion's width (its prompt counts for a placeholder) so nothing pads between them.
+					shown := ins[field]
+					shown.Width = lipgloss.Width(shown.Prompt) + runewidth.StringWidth(m.originSuggest)
+					cell = shown.View() + "   " + hintStyle.Render(TabCue)
 				}
 				if field == fTravelDuration {
 					if info := m.homeInfo(); info != "" {
@@ -1062,6 +1100,9 @@ func (m model) formViewWith(withNotes bool) string {
 						cell = shown.View() + info
 					}
 				}
+			}
+			if ci < len(formColumns)-1 { // a long value or a suggestion's tail must not push the next column along
+				cell = ansi.Truncate(cell, formCellWidth-1, "…")
 			}
 			line += cell + strings.Repeat(" ", max(0, formCellWidth-lipgloss.Width(cell)))
 			first += n

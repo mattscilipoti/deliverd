@@ -1,0 +1,198 @@
+// Tests for how the form's fields look: values bold, hints italic sea green, suggestions italic teal,
+// and a suggestion turning into an ordinary bold value once Tab takes it or the user types over it.
+
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/mattn/go-runewidth"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
+)
+
+const (
+	italicHint    = "\x1b[3;38;5;65m" // italic sea green
+	italicSuggest = "\x1b[3;38;5;30m" // italic teal
+	boldValue     = "\x1b[1m"
+)
+
+// originLine is the form's line with the Origin field, drawn with colours.
+func originLine(t *testing.T, m model) string {
+	t.Helper()
+	for _, l := range strings.Split(m.formView(), "\n") {
+		if i := strings.Index(l, "Origin"); i >= 0 {
+			return l[i:]
+		}
+	}
+	t.Fatal("no Origin line")
+	return ""
+}
+
+func TestFieldValuesAreBoldHintsItalicSeaGreenAndSuggestionsItalicSlateBlue(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	m := newVendorModel(t) // Walmart from Bowie, so Origin suggests Bowie
+	m.inputs[fPay].SetValue("45")
+	m.setFocus(fOrigin)
+	view := m.formView()
+	if !strings.Contains(view, boldValue+"45") {
+		t.Errorf("a value is bold: %q", view)
+	}
+	if !strings.Contains(view, italicHint+"how many") && !strings.Contains(view, italicHint+"h") {
+		t.Errorf("a hint is italic sea green: %q", view)
+	}
+	line := originLine(t, m)
+	if !strings.Contains(line, italicSuggest+"owie, MD") || strings.Contains(line, italicHint+"owie") {
+		t.Errorf("the suggestion in Origin is italic teal, not the hint's look: %q", line)
+	}
+
+	// Tab takes it: it is an ordinary bold value now.
+	m = press(m, tea.KeyTab)
+	line = originLine(t, m)
+	if !strings.Contains(line, boldValue+"Bowie, MD") || strings.Contains(line, italicSuggest+"Bowie") {
+		t.Errorf("a taken suggestion is a bold value: %q", line)
+	}
+
+	// Typing over it: the typed letters are bold and only the rest of the place is a suggestion.
+	m = newVendorModel(t)
+	m.setFocus(fOrigin)
+	m = typeInto(m, "La")
+	line = originLine(t, m)
+	if !strings.Contains(line, boldValue+"La") || !strings.Contains(line, italicSuggest+"go, MD") {
+		t.Errorf("typed text is bold and the completion italic teal: %q", line)
+	}
+}
+
+func TestTheSecondColumnStaysPutWhateverIsTypedOrSuggestedInTheFirst(t *testing.T) {
+	m := newVendorModel(t)
+	m.history.Record(Route{Vendor: "Walmart Supercenter at Glen Burnie Town Center Extra Long Name", Origin: "Largo, MD"}, nil, posted)
+	m.suggestFields()
+	m.setFocus(fVendor)
+	column := func() int {
+		for _, l := range strings.Split(plainText(m.formView()), "\n") {
+			if strings.Contains(l, "Vendor") {
+				return runewidth.StringWidth(l[:strings.Index(l, "Origin")]) // in cells, not bytes
+			}
+		}
+		return -1
+	}
+	want := column()
+	if want < 0 {
+		t.Fatal("no Origin column")
+	}
+	for _, typed := range []string{"W", "a", "l", "m", "art Supercenter at Glen Burnie Town Center Extra Long Name And More"} {
+		m = typeInto(m, typed)
+		if got := column(); got != want {
+			t.Errorf("after typing %q the Origin column moved from %d to %d", typed, want, got)
+		}
+	}
+}
+
+func TestOriginShowsItsHintUntilYouTabInThenTheSuggestionWithATabCueInTheHintColour(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	m := newVendorModel(t) // Walmart from Bowie: Origin suggests Bowie
+	m.setFocus(fVendor)
+	line := originLine(t, m)
+	if strings.Contains(plainText(line), "Bowie") || !strings.Contains(plainText(line), "city, ST") {
+		t.Errorf("before you tab in, Origin shows its hint: %q", plainText(line))
+	}
+	m.setFocus(fOrigin)
+	line = originLine(t, m)
+	if !strings.Contains(plainText(line), "Bowie, MD   "+TabCue) {
+		t.Fatalf("with the cursor in, the suggestion and the cue follow it closely: %q", plainText(line))
+	}
+	if !strings.Contains(line, italicSuggest+"owie, MD") || !strings.Contains(line, italicHint+TabCue) {
+		t.Errorf("the suggestion is italic teal and the cue the hint's italic sea green: %q", line)
+	}
+	// Tab takes the suggestion; the cue goes with it, and it is not part of the value.
+	m = press(m, tea.KeyTab)
+	if got := m.inputs[fOrigin].Value(); got != "Bowie, MD" {
+		t.Errorf("value = %q", got)
+	}
+	if strings.Contains(plainText(originLine(t, m)), TabCue) {
+		t.Errorf("no cue once it is taken")
+	}
+	// Typing in Origin starts the ordinary suggestions: no cue.
+	m = newVendorModel(t)
+	m.setFocus(fOrigin)
+	m = typeInto(m, "L")
+	if strings.Contains(plainText(originLine(t, m)), TabCue) {
+		t.Errorf("no cue once you type")
+	}
+}
+
+// visibleBold reports, for each visible character of the first line with label in it, whether it was drawn bold.
+func visibleBold(line string) (chars []rune, bold []bool) {
+	on := false
+	for i := 0; i < len(line); i++ {
+		if line[i] == 0x1b && i+1 < len(line) && line[i+1] == '[' {
+			j := strings.IndexByte(line[i:], 'm')
+			if j < 0 {
+				break
+			}
+			for _, p := range strings.Split(line[i+2:i+j], ";") {
+				switch p {
+				case "0":
+					on = false
+				case "1":
+					on = true
+				}
+			}
+			i += j
+			continue
+		}
+		r := []rune(line[i:])[0]
+		chars, bold = append(chars, r), append(bold, on)
+		i += len(string(r)) - 1
+	}
+	return chars, bold
+}
+
+func TestAHighlightedRoutesVendorIsBoldThroughoutAndNeverCarriesAStrayCompletion(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	for _, tc := range []struct{ typed, vendor string }{
+		{"S", "Southwest BWI"}, // the cursor was left after one character: the next must not lose its bold
+		{"Uha", "Uhaul"},       // and the suggestion for what was typed must not tail the loaded value ("Uhaulrt")
+	} {
+		m := newModel(Store{Dir: t.TempDir()})
+		m.history.Record(Route{Vendor: "Southwest Airlines"}, nil, posted)
+		m.history.Record(Route{Vendor: "Uhaulrt"}, nil, posted)
+		m.suggestFields()
+		m.setFocus(fVendor)
+		m = typeInto(m, tc.typed)
+		m.routes = []Route{{Fit: FitEasy, Pay: 40, Miles: 10, Duration: 3600e9, Deliveries: 2, Vendor: tc.vendor, PostedAt: posted}}
+		m.enterCommandMode()
+		var line string
+		for _, l := range strings.Split(m.formView(), "\n") {
+			if strings.Contains(l, "Vendor") {
+				line = l[strings.Index(l, "Vendor"):]
+			}
+		}
+		chars, bold := visibleBold(line)
+		text := string(chars)
+		at := strings.Index(text, tc.vendor)
+		if at < 0 {
+			t.Fatalf("%q: no vendor in %q", tc.typed, text)
+		}
+		for k, r := range []rune(tc.vendor) {
+			if !bold[len([]rune(text[:at]))+k] {
+				t.Errorf("%q: the character %q of %q is not bold: %q", tc.typed, r, tc.vendor, line)
+			}
+		}
+		if rest := strings.TrimSpace(text[at+len(tc.vendor):]); strings.HasPrefix(rest, "rt") || strings.Contains(line, italicSuggest) {
+			t.Errorf("%q: a stray suggestion after the value: %q", tc.typed, line)
+		}
+	}
+}
