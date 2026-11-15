@@ -152,12 +152,6 @@ func endText(r core.SessionRow) string {
 // historyDetail spells out the selected session: start and end with place, and the money and time split.
 func (m model) historyDetail(r core.SessionRow) string {
 	s := r.Summary
-	place := func(p string) string {
-		if p == "" {
-			return ""
-		}
-		return " at " + p
-	}
 	var b strings.Builder
 	trips := "trips"
 	if r.Trips == 1 {
@@ -173,7 +167,8 @@ func (m model) historyDetail(r core.SessionRow) string {
 			to = end.Format("Mon, 01-02 15:04")
 		}
 	}
-	fmt.Fprintf(&b, "  From %s%s to %s%s, Dur: %s\n", start.Format("Mon, 01-02 15:04"), place(r.StartPlace), to, place(r.EndPlace), fmtDuration(s.DurationSec))
+	fmt.Fprintf(&b, "  From %s to %s, Dur: %s, Break: %s\n", start.Format("Mon, 01-02 15:04"), to, fmtDuration(s.DurationSec), fmtDuration(s.BreakSec))
+	fmt.Fprintf(&b, "  First origin: %s · Last destination: %s\n", orDash(r.Origin), orDash(r.Destination))
 	fmt.Fprintf(&b, "  Gross %s · expenses %s · net %s · net %s, %s\n", fmtMoney(s.GrossCents),
 		fmtMoney(s.ExpenseCents), fmtMoney(s.NetCents), fmtRate(s.NetPerHour, "h"), fmtRate(s.NetPerMile, "mi"))
 	for _, c := range r.Cancels {
@@ -194,7 +189,6 @@ func (m model) historyDetail(r core.SessionRow) string {
 		}
 		b.WriteString(line + "\n")
 	}
-	fmt.Fprintf(&b, "  Break %s, active %s\n", fmtDuration(s.BreakSec), fmtDuration(s.ActiveSec))
 	return b.String()
 }
 
@@ -220,4 +214,11 @@ func cancelHead(n int) string {
 		return ""
 	}
 	return fmt.Sprintf(" · %d canceled", n)
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }

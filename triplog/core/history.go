@@ -18,9 +18,9 @@ type SessionRow struct {
 	Carrier string  // the session's carrier, or NoCarrier
 	Trips   int     // completed deliveries (a cancel is not a trip)
 	Cancels []Entry // the canceled deliveries, in time order
-	// StartPlace and EndPlace are the address of the first and last entry that has one ("" when none was
-	// recorded: the TUI does not capture addresses yet, so they come from other sources such as scan-in).
-	StartPlace, EndPlace string
+	// Origin is where the first pickup was (its store, else its address) and Destination where the last
+	// delivery went (its address, else its store); "" when not recorded.
+	Origin, Destination string
 }
 
 // Totals adds up sessions. Rates are nil when their denominator is zero.
@@ -79,13 +79,16 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 			case ActionCancel:
 				row.Cancels = append(row.Cancels, e)
 			}
-			if e.Address == nil || *e.Address == "" {
-				continue
+			switch e.Action {
+			case ActionPickup:
+				if row.Origin == "" {
+					row.Origin = firstText(e.Vendor, e.Address)
+				}
+			case ActionDeliver:
+				if p := firstText(e.Address, e.Vendor); p != "" {
+					row.Destination = p
+				}
 			}
-			if row.StartPlace == "" {
-				row.StartPlace = *e.Address
-			}
-			row.EndPlace = *e.Address
 		}
 		h.Rows = append(h.Rows, row)
 		t := by[row.Carrier]
@@ -137,4 +140,14 @@ func (t *Totals) finish() {
 	hours := float64(t.DurationSec-t.GapSec) / 3600
 	t.GrossPerHour, t.NetPerHour = rate(t.GrossCents, hours), rate(t.NetCents, hours)
 	t.GrossPerMile, t.NetPerMile = rate(t.GrossCents, t.Miles), rate(t.NetCents, t.Miles)
+}
+
+// firstText is the first of the two that is set and not empty, or "".
+func firstText(a, b *string) string {
+	for _, p := range []*string{a, b} {
+		if p != nil && *p != "" {
+			return *p
+		}
+	}
+	return ""
 }
