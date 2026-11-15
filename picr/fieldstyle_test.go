@@ -121,12 +121,53 @@ func TestOriginShowsItsHintUntilYouTabInThenTheSuggestionWithATabCueInTheHintCol
 	if strings.Contains(plainText(originLine(t, m)), TabCue) {
 		t.Errorf("no cue once it is taken")
 	}
-	// Typing in Origin starts the ordinary suggestions: no cue.
+}
+
+func TestEverySuggestionTabWouldTakeHasTheCueAndNothingElseDoes(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	m := newVendorModel(t)
+	m.history.Record(Route{Vendor: "Walmart Supercenter", Origin: "Largo, MD"}, nil, posted)
+	m.suggestFields()
+	m.setFocus(fVendor)
+	m = typeInto(m, "Wal")
+	vendorLine := func(m model) string {
+		for _, l := range strings.Split(m.formView(), "\n") {
+			if i := strings.Index(l, "Vendor"); i >= 0 {
+				return l[i:]
+			}
+		}
+		t.Fatal("no Vendor line")
+		return ""
+	}
+	line := vendorLine(m)
+	if !strings.Contains(plainText(line), "Walmart   "+TabCue) || !strings.Contains(line, italicHint+TabCue) {
+		t.Errorf("the rest of a typed name has the cue, in the hint's look: %q", line)
+	}
+	// Typing in Origin starts the ordinary suggestions, with the cue.
+	m2 := newVendorModel(t)
+	m2.setFocus(fOrigin)
+	m2 = typeInto(m2, "L")
+	if !strings.Contains(plainText(originLine(t, m2)), "Largo, MD   "+TabCue) {
+		t.Errorf("a typed place has the cue: %q", plainText(originLine(t, m2)))
+	}
+	// Once Tab has taken it there is nothing left to take.
+	m = press(m, tea.KeyTab)
+	if got := m.inputs[fVendor].Value(); got != "Walmart Supercenter" && got != "Walmart" {
+		t.Fatalf("Tab takes it: %q", got)
+	}
+	if strings.Contains(plainText(vendorLine(m)), TabCue) {
+		t.Errorf("no cue once it is taken: %q", plainText(vendorLine(m)))
+	}
+	// A field that does not have the keys shows no cue, nor does the table's form read-out.
 	m = newVendorModel(t)
-	m.setFocus(fOrigin)
-	m = typeInto(m, "L")
-	if strings.Contains(plainText(originLine(t, m)), TabCue) {
-		t.Errorf("no cue once you type")
+	m.setFocus(fVendor)
+	m = typeInto(m, "Wal")
+	m.enterCommandMode()
+	if strings.Contains(plainText(m.formView()), TabCue) {
+		t.Errorf("no cue in the table")
 	}
 }
 

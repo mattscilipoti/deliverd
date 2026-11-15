@@ -41,9 +41,9 @@ var (
 	checkStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true) // gold: too much money, so check it
 )
 
-// TabCue follows the suggestion in an Origin that has the cursor, to say Tab takes it; it is a hint, so it has the
+// TabCue follows a suggestion in the field that has the cursor (Origin's gray one, or the rest of a name or place as you type it), to say Tab takes it; it is a hint, so it has the
 // hint's look.
-const TabCue = "⇥ Tab"
+const TabCue = "⇥"
 
 // The 256-colour codes of a field's hint (sea green) and a suggestion (teal); tools/colors.sh lists them.
 const (
@@ -1071,11 +1071,12 @@ func (m model) formViewWith(withNotes bool) string {
 					cell = ansi.Truncate(cell, fitCellWidth, "…")
 					cell += strings.Repeat(" ", max(0, fitCellWidth-lipgloss.Width(cell))) + m.fitFlagView(ins)
 				}
-				if field == fOrigin && m.originGhostShown() && strings.TrimSpace(ins[field].Value()) == "" {
+				if width, ok := m.cueFor(field, ins[field]); ok {
 					// The cue follows the suggestion closely, in the hint's colour: the field is cut to the
-					// suggestion's width (its prompt counts for a placeholder) so nothing pads between them.
+					// width of what is typed (or, for Origin's suggestion, the prompt and the suggestion; the
+					// prompt counts for a placeholder) so nothing pads between them.
 					shown := ins[field]
-					shown.Width = lipgloss.Width(shown.Prompt) + runewidth.StringWidth(m.originSuggest)
+					shown.Width = width
 					cell = shown.View() + "   " + hintStyle.Render(TabCue)
 				}
 				if field == fFromHome {

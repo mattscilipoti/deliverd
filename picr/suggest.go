@@ -9,6 +9,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/mattn/go-runewidth"
 )
 
 // savedRoutes loads every route in every saved set (all folders).
@@ -200,4 +204,25 @@ func (m *model) acceptSuggestion() bool {
 	in.SetValue(s)
 	in.CursorEnd()
 	return true
+}
+
+// cueFor says whether the form draws the Tab cue after field's value, and the width to cut the field to so the
+// cue follows closely: while the field has the keys and shows a suggestion Tab would take, either the gray
+// one in an empty Origin or the rest of what is being typed. The width is the typed value's, or for Origin's
+// suggestion the prompt and the suggestion (the prompt counts for a placeholder).
+func (m model) cueFor(field int, in textinput.Model) (width int, ok bool) {
+	if m.mode != modeForm || m.focus != field {
+		return 0, false
+	}
+	if field == fOrigin && m.originGhostShown() && strings.TrimSpace(in.Value()) == "" {
+		return lipgloss.Width(in.Prompt) + runewidth.StringWidth(m.originSuggest), true
+	}
+	if in.Value() == "" {
+		return 0, false
+	}
+	s := in.CurrentSuggestion()
+	if s == "" || s == in.Value() || !strings.HasPrefix(strings.ToLower(s), strings.ToLower(in.Value())) {
+		return 0, false
+	}
+	return runewidth.StringWidth(in.Value()), true
 }
