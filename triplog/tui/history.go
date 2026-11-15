@@ -51,6 +51,7 @@ func (m model) historyView() string {
 			fmtDuration(t.DurationSec), fmtMiles(t.Miles), fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
 			fmtRate(t.GrossPerHour, "h"), fmtRate(t.NetPerHour, "h"))
 	}
+	b.WriteString(m.dayView())
 	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  %-17s %-14s %-8s %-9s %-10s %-9s %s",
 		"Start", "End", "Hours", "Miles", "Gross", "Gross/h", "Carrier")) + "\n")
 	for i, r := range h.Rows {
@@ -96,8 +97,25 @@ func (m model) historyDetail(r core.SessionRow) string {
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "  Started %s%s\n", r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"), place(r.StartPlace))
 	fmt.Fprintf(&b, "  Ended   %s%s\n", end, place(r.EndPlace))
-	fmt.Fprintf(&b, "  Gross %s · expenses %s · net %s · %s/h net · %s/mi net\n", fmtMoney(s.GrossCents),
+	fmt.Fprintf(&b, "  Gross %s · expenses %s · net %s · net %s, %s\n", fmtMoney(s.GrossCents),
 		fmtMoney(s.ExpenseCents), fmtMoney(s.NetCents), fmtRate(s.NetPerHour, "h"), fmtRate(s.NetPerMile, "mi"))
 	fmt.Fprintf(&b, "  Break %s, active %s\n", fmtDuration(s.BreakSec), fmtDuration(s.ActiveSec))
 	return b.String()
+}
+
+// dayView totals the day the selected session started on (all of that day's sessions).
+func (m model) dayView() string {
+	if len(m.hist.Rows) == 0 {
+		return ""
+	}
+	r := m.hist.Rows[min(m.histCursor, len(m.hist.Rows)-1)]
+	t := m.hist.ByDay[core.DayKey(r.Session.StartedAt)]
+	plural := "s"
+	if t.Sessions == 1 {
+		plural = ""
+	}
+	return fmt.Sprintf("\n  %s\n  %d session%s · %s · %s · gross %s · net %s · %s · %s\n",
+		titleStyle.Render("Day "+r.Session.StartedAt.In(time.Local).Format("Mon 01-02")), t.Sessions, plural,
+		fmtDuration(t.DurationSec), fmtMiles(t.Miles), fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
+		fmtRate(t.GrossPerHour, "h gross"), fmtRate(t.GrossPerMile, "mi gross"))
 }

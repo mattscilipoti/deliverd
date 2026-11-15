@@ -63,6 +63,10 @@ func TestBuildHistory(t *testing.T) {
 	if r.GrossPerHour == nil || math.Abs(*r.GrossPerHour-20) > 1e-9 || math.Abs(*r.GrossPerMile-2) > 1e-9 {
 		t.Errorf("roadie rates = %v %v", r.GrossPerHour, r.GrossPerMile)
 	}
+	// Sessions 1 and 2 start 24 hours apart (different days); each is the only one that day.
+	if d := h.ByDay[DayKey(h.Rows[3].Session.StartedAt)]; d.Sessions != 1 || d.GrossCents != 5000 {
+		t.Errorf("day = %+v", d)
+	}
 	if h.All.Sessions != 4 || h.All.GrossCents != 13500 || h.All.NetCents != 13500 {
 		t.Errorf("all = %+v", h.All)
 	}

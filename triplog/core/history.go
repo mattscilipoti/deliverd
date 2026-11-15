@@ -39,10 +39,14 @@ type Totals struct {
 
 // History is the whole review.
 type History struct {
-	Rows      []SessionRow // newest first
-	ByCarrier []Totals     // most gross first
+	Rows      []SessionRow      // newest first
+	ByCarrier []Totals          // most gross first
+	ByDay     map[string]Totals // by DayKey of the session's start (local time)
 	All       Totals
 }
+
+// DayKey is the local calendar day a session started on, the key of History.ByDay.
+func DayKey(t time.Time) string { return t.In(time.Local).Format("2006-01-02") }
 
 // BuildHistory summarizes every ended session. Each session counts toward its own carrier; an entry that
 // overrides the carrier still counts there (hours and miles belong to the session, not to a single entry).
@@ -53,6 +57,7 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 	}
 	var h History
 	by := map[string]*Totals{}
+	days := map[string]*Totals{}
 	h.All.Label = "All"
 	for _, s := range sessions {
 		entries, err := st.Entries(s.ID)
@@ -79,6 +84,11 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 			by[row.Carrier] = t
 		}
 		t.add(row.Summary)
+		k := DayKey(s.StartedAt)
+		if days[k] == nil {
+			days[k] = &Totals{Label: k}
+		}
+		days[k].add(row.Summary)
 		h.All.add(row.Summary)
 	}
 	for _, t := range by {
@@ -92,6 +102,11 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 		}
 		return a.Label < b.Label
 	})
+	h.ByDay = map[string]Totals{}
+	for k, t := range days {
+		t.finish()
+		h.ByDay[k] = *t
+	}
 	h.All.finish()
 	return h, nil
 }
