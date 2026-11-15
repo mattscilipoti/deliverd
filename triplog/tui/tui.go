@@ -20,11 +20,12 @@ import (
 type mode int
 
 const (
-	modeView   mode = iota // the session (or the start prompt when none is open)
-	modeStart              // odometer prompt before starting
-	modeEntry              // the new-entry form
-	modeEnd                // odometer prompt before ending
-	modeDelete             // y/n before tombstoning the selected entry
+	modeView    mode = iota // the session (or the start prompt when none is open)
+	modeStart               // odometer prompt before starting
+	modeEntry               // the new-entry form
+	modeEnd                 // odometer prompt before ending
+	modeDelete              // y/n before tombstoning the selected entry
+	modeHistory             // the review of finished sessions
 )
 
 // Entry form fields, in tab order.
@@ -119,6 +120,10 @@ type model struct {
 	notice    string     // a banner that stays until dismissed: what a gig just did
 	undo      *core.GigResult
 
+	// History tab.
+	hist       core.History
+	histCursor int
+
 	width, height int
 }
 
@@ -200,6 +205,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateEntry(msg)
 		case modeDelete:
 			return m.updateDelete(msg)
+		case modeHistory:
+			return m.updateHistory(msg)
 		}
 	}
 	return m, nil
@@ -217,6 +224,10 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case key == "esc" && m.notice != "":
 		m.notice, m.undo = "", nil // dismissed: the session stays, and so does the gig
+		return m, nil
+	}
+	if key == "tab" {
+		m.openHistory()
 		return m, nil
 	}
 	if m.session == nil {
@@ -704,6 +715,8 @@ func (m model) View() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("triplog") + "\n\n")
 	switch {
+	case m.mode == modeHistory:
+		b.WriteString(m.historyView())
 	case m.mode == modeStart:
 		b.WriteString("Start a session.\n" + m.startView())
 	case m.session == nil:
@@ -733,6 +746,8 @@ func (m model) help() string {
 		return "enter confirm · esc cancel (blank odometer is fine)"
 	case modeEntry:
 		return "tab/↑↓ field · ←/→ change choice · enter save · esc cancel"
+	case modeHistory:
+		return "↑↓ select · tab/esc back to the session · q quit"
 	case modeDelete:
 		return "y delete · any other key keeps it"
 	}
@@ -741,9 +756,9 @@ func (m model) help() string {
 		undo = "u undo the gig's session · esc dismiss · "
 	}
 	if m.session == nil {
-		return undo + "s start session · q quit"
+		return undo + "s start session · tab history · q quit"
 	}
-	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · e edit · S end session · x delete · ↑↓ select · q quit"
+	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · e edit · S end session · x delete · ↑↓ select · tab history · q quit"
 }
 
 func (m model) sessionView() string {

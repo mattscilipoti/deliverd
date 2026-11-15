@@ -249,6 +249,40 @@ func (s *SQLiteStore) DeleteSession(id string) error {
 	})
 }
 
+func (s *SQLiteStore) EndedSessions() ([]Session, error) {
+	rows, err := s.db.Query(`SELECT id, started_at, ended_at, start_odometer, end_odometer, carrier FROM sessions
+		WHERE ended_at IS NOT NULL AND deleted = 0 ORDER BY started_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Session
+	for rows.Next() {
+		var x Session
+		var started string
+		var ended sql.NullString
+		var start, end sql.NullFloat64
+		var carrier sql.NullString
+		if err := rows.Scan(&x.ID, &started, &ended, &start, &end, &carrier); err != nil {
+			return nil, err
+		}
+		if x.StartedAt, err = parseTime(started); err != nil {
+			return nil, err
+		}
+		if ended.Valid {
+			t, err := parseTime(ended.String)
+			if err != nil {
+				return nil, err
+			}
+			x.EndedAt = &t
+		}
+		x.StartOdometer, x.EndOdometer = floatPtr(start), floatPtr(end)
+		x.Carrier = stringPtr(carrier)
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
 func (s *SQLiteStore) OpenSessions() ([]Session, error) {
 	rows, err := s.db.Query(`SELECT id, started_at, start_odometer, carrier FROM sessions
 		WHERE ended_at IS NULL AND deleted = 0 ORDER BY started_at DESC`)

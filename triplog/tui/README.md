@@ -33,6 +33,12 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   - Pay (on pickup and deliver, in case you know it at pickup; enter a
     delivery's pay once, because the totals add up every entry), Expense (gas), Note.
   - `enter` saves, `esc` cancels.
+- History: `tab` (from the session screen or the idle screen) opens the review of finished sessions,
+  newest first: start and end time, hours, miles, gross, gross per hour and carrier, with the
+  selected session's detail below (start and end place, expenses, net, break and active time). Above
+  the list, the same totals by carrier and overall. `↑↓` select, `tab` or `esc` goes back. A session
+  counts toward its own carrier; its hours exclude gaps marked off, as on the session screen.
+  Places show only when entries have an address (the TUI does not ask for one yet).
 - Logging `home` offers to end the session.
 
 ## Data model

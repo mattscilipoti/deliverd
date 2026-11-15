@@ -9,6 +9,8 @@ type Store interface {
 	// OpenSessions returns sessions with no end time, newest first. A device can end up with more
 	// than one after a sync merge; the TUI surfaces that.
 	OpenSessions() ([]Session, error)
+	// EndedSessions returns finished sessions, newest first, for the review screen.
+	EndedSessions() ([]Session, error)
 	// PutSession inserts or replaces the session with s.ID.
 	PutSession(s Session) error
 	// DeleteSession tombstones a session; it stays in the database but is no longer listed.

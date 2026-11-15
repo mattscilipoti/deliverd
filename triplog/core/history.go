@@ -1,0 +1,113 @@
+// History: the review of finished sessions. One row per session with its start and end, hours, miles and
+// money, plus the same totals grouped by carrier and overall.
+
+package core
+
+import (
+	"sort"
+	"time"
+)
+
+// NoCarrier labels the group of sessions that never had a carrier chosen.
+const NoCarrier = "none"
+
+// SessionRow is one finished session with its rollup.
+type SessionRow struct {
+	Session Session
+	Summary Summary
+	Carrier string // the session's carrier, or NoCarrier
+	// StartPlace and EndPlace are the address of the first and last entry that has one ("" when none was
+	// recorded: the TUI does not capture addresses yet, so they come from other sources such as scan-in).
+	StartPlace, EndPlace string
+}
+
+// Totals adds up sessions. Rates are nil when their denominator is zero.
+type Totals struct {
+	Label        string
+	Sessions     int
+	DurationSec  int64
+	GapSec       int64 // not worked: out of the rates
+	Miles        float64
+	GrossCents   int64
+	ExpenseCents int64
+	NetCents     int64
+	GrossPerHour *float64
+	NetPerHour   *float64
+	GrossPerMile *float64
+	NetPerMile   *float64
+}
+
+// History is the whole review.
+type History struct {
+	Rows      []SessionRow // newest first
+	ByCarrier []Totals     // most gross first
+	All       Totals
+}
+
+// BuildHistory summarizes every ended session. Each session counts toward its own carrier; an entry that
+// overrides the carrier still counts there (hours and miles belong to the session, not to a single entry).
+func BuildHistory(st Store, now time.Time) (History, error) {
+	sessions, err := st.EndedSessions()
+	if err != nil {
+		return History{}, err
+	}
+	var h History
+	by := map[string]*Totals{}
+	h.All.Label = "All"
+	for _, s := range sessions {
+		entries, err := st.Entries(s.ID)
+		if err != nil {
+			return History{}, err
+		}
+		row := SessionRow{Session: s, Summary: Summarize(s, entries, now), Carrier: NoCarrier}
+		if s.Carrier != nil && *s.Carrier != "" {
+			row.Carrier = *s.Carrier
+		}
+		for _, e := range entries {
+			if e.Address == nil || *e.Address == "" {
+				continue
+			}
+			if row.StartPlace == "" {
+				row.StartPlace = *e.Address
+			}
+			row.EndPlace = *e.Address
+		}
+		h.Rows = append(h.Rows, row)
+		t := by[row.Carrier]
+		if t == nil {
+			t = &Totals{Label: row.Carrier}
+			by[row.Carrier] = t
+		}
+		t.add(row.Summary)
+		h.All.add(row.Summary)
+	}
+	for _, t := range by {
+		t.finish()
+		h.ByCarrier = append(h.ByCarrier, *t)
+	}
+	sort.Slice(h.ByCarrier, func(i, j int) bool {
+		a, b := h.ByCarrier[i], h.ByCarrier[j]
+		if a.GrossCents != b.GrossCents {
+			return a.GrossCents > b.GrossCents
+		}
+		return a.Label < b.Label
+	})
+	h.All.finish()
+	return h, nil
+}
+
+func (t *Totals) add(s Summary) {
+	t.Sessions++
+	t.DurationSec += s.DurationSec
+	t.GapSec += s.GapSec
+	t.Miles += s.Miles
+	t.GrossCents += s.GrossCents
+	t.ExpenseCents += s.ExpenseCents
+	t.NetCents += s.NetCents
+}
+
+func (t *Totals) finish() {
+	hours := float64(t.DurationSec-t.GapSec) / 3600
+	t.GrossPerHour, t.NetPerHour = rate(t.GrossCents, hours), rate(t.NetCents, hours)
+	t.GrossPerMile, t.NetPerMile = rate(t.GrossCents, t.Miles), rate(t.NetCents, t.Miles)
+}
