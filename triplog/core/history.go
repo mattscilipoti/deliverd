@@ -15,8 +15,9 @@ const NoCarrier = "none"
 type SessionRow struct {
 	Session Session
 	Summary Summary
-	Carrier string // the session's carrier, or NoCarrier
-	Trips   int    // completed deliveries (a cancel is not a trip)
+	Carrier string  // the session's carrier, or NoCarrier
+	Trips   int     // completed deliveries (a cancel is not a trip)
+	Cancels []Entry // the canceled deliveries, in time order
 	// StartPlace and EndPlace are the address of the first and last entry that has one ("" when none was
 	// recorded: the TUI does not capture addresses yet, so they come from other sources such as scan-in).
 	StartPlace, EndPlace string
@@ -27,6 +28,7 @@ type Totals struct {
 	Label        string
 	Sessions     int
 	Trips        int
+	Cancels      int
 	DurationSec  int64
 	GapSec       int64 // not worked: out of the rates
 	Miles        float64
@@ -71,8 +73,11 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 			row.Carrier = *s.Carrier
 		}
 		for _, e := range entries {
-			if e.Action == ActionDeliver {
+			switch e.Action {
+			case ActionDeliver:
 				row.Trips++
+			case ActionCancel:
+				row.Cancels = append(row.Cancels, e)
 			}
 			if e.Address == nil || *e.Address == "" {
 				continue
@@ -88,13 +93,13 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 			t = &Totals{Label: row.Carrier}
 			by[row.Carrier] = t
 		}
-		t.add(row.Summary, row.Trips)
+		t.add(row.Summary, row.Trips, len(row.Cancels))
 		k := DayKey(s.StartedAt)
 		if days[k] == nil {
 			days[k] = &Totals{Label: k}
 		}
-		days[k].add(row.Summary, row.Trips)
-		h.All.add(row.Summary, row.Trips)
+		days[k].add(row.Summary, row.Trips, len(row.Cancels))
+		h.All.add(row.Summary, row.Trips, len(row.Cancels))
 	}
 	for _, t := range by {
 		t.finish()
@@ -116,9 +121,10 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 	return h, nil
 }
 
-func (t *Totals) add(s Summary, trips int) {
+func (t *Totals) add(s Summary, trips, cancels int) {
 	t.Sessions++
 	t.Trips += trips
+	t.Cancels += cancels
 	t.DurationSec += s.DurationSec
 	t.GapSec += s.GapSec
 	t.Miles += s.Miles

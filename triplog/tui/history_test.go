@@ -26,9 +26,14 @@ func TestHistoryTab(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	reason := "no-show"
+	if err := ss.s.PutEntry(Entry{ID: NewID(), SessionID: "22222222-2222-4222-8222-222222222222", OccurredAt: at(600+90), Action: ActionCancel,
+		Vendor: sp("CVS"), Reason: &reason, PayCents: 500}); err != nil {
+		t.Fatal(err)
+	}
 	ss.press("tab")
 	v := ss.m.View()
-	for _, want := range []string{"History", "By carrier", "roadie", "All", "$91.00", "30.0 mi", "Day ", " session", "roadie · 1 trip", "From ", ", Dur: 3h 00m", "Trips", "tab/esc back"} {
+	for _, want := range []string{"Canc", "✗1", "1 canceled", "✗ Canceled", "CVS, no-show, fee $5.00", "History", "By carrier", "roadie", "All", "$96.00", "30.0 mi", "Day ", " session", "roadie · 1 trip", "From ", ", Dur: 3h 00m", "Trips", "tab/esc back"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("history lacks %q:\n%s", want, v)
 		}

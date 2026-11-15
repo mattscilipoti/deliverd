@@ -35,6 +35,11 @@ func TestBuildHistory(t *testing.T) {
 	mk("22222222-2222-4222-8222-222222222222", 24, 4, str("roadie"), 7000, 120, 160, "")
 	mk("33333333-3333-4333-8333-333333333333", 48, 1, str("doordash"), 1000, 160, 165, "")
 	mk("44444444-4444-4444-8444-444444444444", 60, 1, nil, 500, 165, 166, "")
+	reason := "customer"
+	if err := st.PutEntry(Entry{ID: NewID(), SessionID: "11111111-1111-4111-8111-111111111111", OccurredAt: t0.Add(time.Hour),
+		Action: ActionCancel, Reason: &reason, PayCents: 500}); err != nil {
+		t.Fatal(err)
+	}
 	// An open session is not part of the review.
 	if err := st.PutSession(Session{ID: "55555555-5555-4555-8555-555555555555", StartedAt: t0.Add(100 * time.Hour)}); err != nil {
 		t.Fatal(err)
@@ -57,20 +62,23 @@ func TestBuildHistory(t *testing.T) {
 		t.Fatalf("by carrier: %+v", h.ByCarrier)
 	}
 	r := h.ByCarrier[0]
-	if r.Sessions != 2 || r.GrossCents != 12000 || r.DurationSec != 6*3600 || r.Miles != 60 {
+	if r.Sessions != 2 || r.GrossCents != 12500 || r.DurationSec != 6*3600 || r.Miles != 60 {
 		t.Errorf("roadie = %+v", r)
 	}
-	if r.GrossPerHour == nil || math.Abs(*r.GrossPerHour-20) > 1e-9 || math.Abs(*r.GrossPerMile-2) > 1e-9 {
+	if r.GrossPerHour == nil || math.Abs(*r.GrossPerHour-125.0/6) > 1e-9 || math.Abs(*r.GrossPerMile-125.0/60) > 1e-9 {
 		t.Errorf("roadie rates = %v %v", r.GrossPerHour, r.GrossPerMile)
 	}
 	// Sessions 1 and 2 start 24 hours apart (different days); each is the only one that day.
-	if d := h.ByDay[DayKey(h.Rows[3].Session.StartedAt)]; d.Sessions != 1 || d.GrossCents != 5000 {
+	if d := h.ByDay[DayKey(h.Rows[3].Session.StartedAt)]; d.Sessions != 1 || d.GrossCents != 5500 {
 		t.Errorf("day = %+v", d)
+	}
+	if c := h.Rows[3].Cancels; len(c) != 1 || *c[0].Reason != "customer" || h.All.Cancels != 1 || h.ByCarrier[0].Cancels != 1 {
+		t.Errorf("cancels: %+v, all %d", c, h.All.Cancels)
 	}
 	if h.Rows[3].Trips != 1 || r.Trips != 2 || h.All.Trips != 4 {
 		t.Errorf("trips: row %d, roadie %d, all %d", h.Rows[3].Trips, r.Trips, h.All.Trips)
 	}
-	if h.All.Sessions != 4 || h.All.GrossCents != 13500 || h.All.NetCents != 13500 {
+	if h.All.Sessions != 4 || h.All.GrossCents != 14000 || h.All.NetCents != 14000 {
 		t.Errorf("all = %+v", h.All)
 	}
 }

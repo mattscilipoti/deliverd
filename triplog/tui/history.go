@@ -54,11 +54,11 @@ func (m model) historyTop() string {
 	h := m.hist
 	var b strings.Builder
 	b.WriteString("History\n\n")
-	b.WriteString(dimStyle.Render(fmt.Sprintf("  %-12s %5s  %8s  %9s  %5s  %10s  %10s  %9s  %9s",
-		"By carrier", "Sess", "Hours", "Miles", "Trips", "Gross", "Net", "Gross/h", "Net/h")) + "\n")
+	b.WriteString(dimStyle.Render(fmt.Sprintf("  %-12s %5s  %8s  %9s  %5s  %5s  %10s  %10s  %9s  %9s",
+		"By carrier", "Sess", "Hours", "Miles", "Trips", "Canc", "Gross", "Net", "Gross/h", "Net/h")) + "\n")
 	for _, t := range append(append([]core.Totals{}, h.ByCarrier...), h.All) {
-		fmt.Fprintf(&b, "  %-12s %5d  %8s  %9s  %5d  %10s  %10s  %9s  %9s\n", t.Label, t.Sessions,
-			fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Trips, fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
+		fmt.Fprintf(&b, "  %-12s %5d  %8s  %9s  %5d  %5d  %10s  %10s  %9s  %9s\n", t.Label, t.Sessions,
+			fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Trips, t.Cancels, fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
 			fmtRate(t.GrossPerHour, "h"), fmtRate(t.NetPerHour, "h"))
 	}
 	b.WriteString(m.dayView())
@@ -103,12 +103,12 @@ func (m model) historyView() string {
 	top := m.historyWindow(room)
 	end := min(top+room, len(h.Rows))
 	w := len(fmt.Sprint(len(h.Rows)))
-	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  %*s  %-17s %-14s %-8s %-9s %5s  %-10s %-9s %s",
-		w, "#", "Start", "End", "Hours", "Miles", "Trips", "Gross", "Gross/h", "Carrier")) + "\n")
+	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  %*s  %-17s %-14s %-8s %-9s %5s %-5s %-10s %-9s %s",
+		w, "#", "Start", "End", "Hours", "Miles", "Trips", "Canc", "Gross", "Gross/h", "Carrier")) + "\n")
 	for i := top; i < end; i++ {
 		r := h.Rows[i]
-		line := fmt.Sprintf("%*d  %-17s %-14s %-8s %-9s %5d  %-10s %-9s %s", w, i+1, r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"),
-			endText(r), fmtDuration(r.Summary.DurationSec), fmtMiles(r.Summary.Miles), r.Trips, fmtMoney(r.Summary.GrossCents),
+		line := fmt.Sprintf("%*d  %-17s %-14s %-8s %-9s %5d %-5s %-10s %-9s %s", w, i+1, r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"),
+			endText(r), fmtDuration(r.Summary.DurationSec), fmtMiles(r.Summary.Miles), r.Trips, cancelMark(len(r.Cancels)), fmtMoney(r.Summary.GrossCents),
 			fmtRate(r.Summary.GrossPerHour, "h"), r.Carrier)
 		if i == m.histCursor {
 			b.WriteString("> " + titleStyle.Render(line) + "\n")
@@ -127,6 +127,14 @@ func (m model) historyView() string {
 		b.WriteString(dimStyle.Render(fmt.Sprintf("  %s %d-%d of %d %s", up, top+1, end, len(h.Rows), down)) + "\n")
 	}
 	return b.String()
+}
+
+// cancelMark flags a session that had canceled deliveries: ✗ and how many.
+func cancelMark(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" ✗%d", n)
 }
 
 // endText is the end time, with the day when it is not the start's day.
@@ -155,7 +163,7 @@ func (m model) historyDetail(r core.SessionRow) string {
 	if r.Trips == 1 {
 		trips = "trip"
 	}
-	b.WriteString("\n  " + titleStyle.Render(fmt.Sprintf("%s · %d %s", r.Carrier, r.Trips, trips)) + "\n")
+	b.WriteString("\n  " + titleStyle.Render(fmt.Sprintf("%s · %d %s%s", r.Carrier, r.Trips, trips, cancelHead(len(r.Cancels)))) + "\n")
 	start := r.Session.StartedAt.In(time.Local)
 	to := "(open)"
 	if r.Session.EndedAt != nil {
@@ -168,6 +176,24 @@ func (m model) historyDetail(r core.SessionRow) string {
 	fmt.Fprintf(&b, "  From %s%s to %s%s, Dur: %s\n", start.Format("Mon, 01-02 15:04"), place(r.StartPlace), to, place(r.EndPlace), fmtDuration(s.DurationSec))
 	fmt.Fprintf(&b, "  Gross %s · expenses %s · net %s · net %s, %s\n", fmtMoney(s.GrossCents),
 		fmtMoney(s.ExpenseCents), fmtMoney(s.NetCents), fmtRate(s.NetPerHour, "h"), fmtRate(s.NetPerMile, "mi"))
+	for _, c := range r.Cancels {
+		line := "  " + errStyle.Render("✗ Canceled") + " " + c.OccurredAt.In(time.Local).Format("15:04")
+		if c.Vendor != nil {
+			line += " " + *c.Vendor
+		}
+		if c.Reason != nil {
+			line += ", " + *c.Reason
+		} else {
+			line += ", no reason given"
+		}
+		if c.Note != nil && *c.Note != "" {
+			line += " (" + *c.Note + ")"
+		}
+		if c.PayCents > 0 {
+			line += ", fee " + fmtMoney(int64(c.PayCents))
+		}
+		b.WriteString(line + "\n")
+	}
 	fmt.Fprintf(&b, "  Break %s, active %s\n", fmtDuration(s.BreakSec), fmtDuration(s.ActiveSec))
 	return b.String()
 }
@@ -183,8 +209,15 @@ func (m model) dayView() string {
 	if t.Sessions == 1 {
 		plural = ""
 	}
-	return fmt.Sprintf("\n  %s\n  %d session%s · %s · %s · %d trips · gross %s · net %s · %s · %s\n",
+	return fmt.Sprintf("\n  %s\n  %d session%s · %s · %s · %d trips · %d canceled · gross %s · net %s · %s · %s\n",
 		titleStyle.Render("Day "+r.Session.StartedAt.In(time.Local).Format("Mon 01-02")), t.Sessions, plural,
-		fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Trips, fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
+		fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Trips, t.Cancels, fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
 		fmtRate(t.GrossPerHour, "h gross"), fmtRate(t.GrossPerMile, "mi gross"))
+}
+
+func cancelHead(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" · %d canceled", n)
 }
