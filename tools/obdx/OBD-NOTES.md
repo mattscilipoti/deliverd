@@ -394,11 +394,51 @@ Source: `obdx-logs/db` (`raw` table, channels `hv_2161` and so on). Offset 40 as
 - After 14:00 the coolant swung between 97 F (36 C) and 113 F (45 C) while the engine cycled on and off in READY.
 - **First borrowed-adapter run (control socket):** `-hybridlog -rounds 3` ran through the recorder at 13:53:33 to 13:53:52 (`paused` and `resumed` markers named `hybridlog`; a 19.5 s gap in the coolant series). Data: `obdx-logs/hybrid-20261114-135333.jsonl`, 355 rows, warm engine.
 
+### A short drive and a clean turn-off, 2026-11-14 14:11 to 14:25 (recorder, with marks)
+
+All times EST. (`obdx -dbstatus` run in the container shows UTC, five hours ahead.)
+
+- **Sessions:** 13:52:46 to 14:10:56 parked at idle (the warm start above); the recorder was stopped and restarted at 14:10:56; 14:11:08 to 14:19:05 a drive; 14:24:51 to 14:25:17 a new start, then the recorder was stopped.
+- **The drive [verified, from the database]:** 7 min 57 s, speed up to 61 km/h (38 mph), about 3.2 km (2.0 miles) by integrating the speed readings, rpm up to 3,252, coolant 100 F (38 C) rising to 160 F (71 C) at the peak and 142 F (61 C) at the end, 99% coverage (472 speed readings in 477 s). The odometer was read once, 30 s in (262,691 miles); it is not read at the end of a session.
+- **First sighting of the 30 s silence rule on the real car:** the user pressed `5` (off) at 14:19:05, the same second as the last stored reading. The recorder wrote `session-end: engine ECU silent` at 14:19:36 (31 s later), with the session ended at 14:19:05. This time the adapter link did **not** drop at turn-off (no `adapter-lost`), unlike 11-13 07:55. The bus then showed a 7 s burst at 14:19:37 and went silent at 14:19:44. One sample each; whether the link drop depends on something (such as how the car was switched off) is not known.
+- **While the car sat:** bus bursts of 7 s (14:23:59) and 3 s (14:24:17) with the user away; the recorder sent nothing during them, as designed (short bursts are not probed).
+- **Ignore:** the `off` mark at 14:24:54 was pressed by mistake just before the start (user's instruction); the real off mark is 14:19:05. Marks cannot be edited in the database, so this line is the correction.
+- **One decode error:** at 14:09:37 an rpm reply came back 3 bytes long where 4 are needed (raw `41 0C 00`), probably cut short in transit. The raw row is stored; 1 of 4,688 rpm readings.
+
+### First paired readings: Car Scanner against the stored hybrid blocks, 2026-11-14 17:19 (strong match, one condition)
+
+Source: `obdx-logs/app-readings-20261114.txt` (Car Scanner, phone clock 17:20, minute only) against the recorder's rows at 17:18:54 to 17:18:55; the recorder was stopped at 17:19:00. Offset-40 reading assumed (stored byte minus 40 = degC). The app gave F; C in parentheses. Dr. Prius was not read.
+
+| Car Scanner (17:20) | Stored byte (17:18:55) | Reading | Match |
+|---|---|---|---|
+| Ambient 48.2 F (9 C) | ambient PID 9 C | | exact (checks the clocks agree) |
+| MG1 inverter 80.6 F (27 C) | `2170` byte 0 = 0x43 | 27 C | exact |
+| MG2 inverter 80.6 F (27 C) | `2171` byte 0 = 0x43 | 27 C | exact (but `2170` byte 0 also 27 C, so the pairing of the two is by the block, not by value) |
+| Boost converter 78.8 F (26 C) | `2174` byte 1 = 0x42 | 26 C | exact |
+| Boost converter 149 F (65 C) | `2174` byte 3 = 0x69 | 65 C | exact; 65 is a distinctive value, so this is the strongest match; it looks like a held maximum |
+| Inverter MG2 temp max 122 F (50 C) | `2170` byte 2 and `2171` byte 2 = 0x5A | 50 C | exact, in both blocks (a max for each inverter?) |
+| Boost converter 82.4 F (28 C) | `2171` byte 1 = 0x44 | 28 C | fits, but could be other bytes near 28 C |
+| Inverter MG2 after IG-ON 82.4 F (28 C) | not found | | the stored block holds no separate "at IG-ON" value; the 82.4 line may be the same reading as above |
+| Inverter coolant 26 (no unit) | `2174` byte 1 = 26 C, if the unit is C | | as F it would be -3 C, impossible; so 26 C, same value as the boost converter, so not separable here |
+| Engine coolant 165.2 F (74 C) | PID coolant 80 C at 17:18:59 | | 6 C lower a minute later: the engine was off and cooling, time known only to the minute |
+
+- **Reading [first condition only]:** blocks `2170`, `2171` and `2174` hold the inverter and boost-converter temperatures (current values in the first bytes, maxima in later bytes), with the offset-40 conversion. This is the first reading where several distinct values (27, 26, 65 and 50 C) all fit at once, so a coincidence is unlikely, but the notes' rule stands: a byte is verified only after a second, different condition also fits (another reading at a different temperature). Not verified yet. Not yet in `inverter-pids.json`.
+- **Not matched:** `2161` and `2162` read 73 to 75 C (first bytes) and 64 to 74 C; the app lines for MG1 motor, MG2 motor and ATF were blank (not shown by the app?), so they remain candidates for those.
+- **Reading the stored rows:** the `2170` and `2171` raw payloads come out of SQLite as text (`apCEZ` plus a trailing NUL) instead of bytes; the bytes are `61 70 43 45 5A 00` and `61 71 43 44 5A 00`. Decode them as bytes, not text, when the decoder for these blocks is written.
+
+### The 30 minute drive, 2026-11-14 16:44 to 17:19 (recorder, marks)
+
+- **Drive [verified, database]:** 16:44:13 to about 17:18, up to 103 km/h (64 mph), coolant 171 F (77 C) at the start (a warm start, about 4.5 hours after the previous drive) then 185 to 190 F (85 to 88 C); odometer 262,729 miles at 16:45 and 262,748 at 17:14.
+- **Suspend during the drive:** the laptop went to sleep at 17:11:09 and the recorder saw `resume: no tick for 2m13s` at 17:13:22, with a new session at 17:13:24, 2 s after the wake. 134 s of the drive were not recorded. The cause is unknown (lid closed, or automatic suspend).
+- **Marks:** `ig-on` twice (16:44:14 and :17, the second a repeat), `ready` at 16:44:23. No `off` mark; the recorder was stopped at 17:19:00.
+
 ### Next experiments (need the user; read-only; car parked safely)
 
 Run `coolmon -discover` in three states and compare which bytes track `0105` and which do not: cold parked (ignition ON, engine off, after hours of sitting), right after a 15 to 20 minute drive (hot), and again after 30 minutes of sitting. A byte is verified only after two different conditions both fit a reference. Candidates are not verified until the user reads the same value on another app or screen, or takes a measurement.
 
 ## Change log
+- 2026-11-14: first paired readings (Car Scanner against the stored blocks): `2170`, `2171`, `2174` match the MG1/MG2 inverter and boost converter temperatures, including a maximum of 65 C and 50 C. One condition only; not verified, `inverter-pids.json` unchanged. A 2 min suspend during the 30 min drive.
+- 2026-11-14: first real sighting of the 30 s silence rule (session-end 31 s after the last reading, no link drop this time); a short drive recorded with 99% coverage. See section 9.
 - 2026-11-14: control socket (`ctl/`) tried on the car: the recorder paused for a borrowed `-hybridlog` run and resumed (19 s). Warm-start data point recorded (section 9: coolant 113 F (45 C) 2.4 minutes after starting, 3 h 50 min after a 70-mile drive).
 - 2026-11-11: data-store decisions recorded in `DATA-STORE.md`: raw stored for every channel (clear, reliable, then sparse; about 173 MB a month with decoded rows); coolmon will read the database (trial); exploration modes become requests to the recorder; scheduled jobs read the database. Corrected the decoded-row size to 18 bytes (whole-number values are stored as small integers by SQLite).
 - 2026-11-11: data-store design (`DATA-STORE.md`): one recorder is the only process that talks to the adapter; everything else reads the database. Agreed sample rates in three user-configurable categories (`sampling` package, `obdx -showconfig`): fast 1 s (coolant, rpm, speed, load, throttle), slow 30 s (ambient, voltage, intake air, run time, hybrid coolant, 7 candidate hybrid-ECU blocks), session (odometer, trouble codes). Sizing with the car awake 4-12 h/day at random: about 200 MB a month with raw and decoded tables, 1.1 GB a year raw (`design/sizing.py`). Nothing recorded yet; recorder not built.
