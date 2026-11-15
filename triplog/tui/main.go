@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"time"
@@ -84,7 +85,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "-seed only works with development data")
 			os.Exit(1)
 		}
-		if err := seedDev(store, time.Now(), os.Stdout); err != nil {
+		if err := seedDev(store, time.Now(), rand.New(rand.NewSource(time.Now().UnixNano())), os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
