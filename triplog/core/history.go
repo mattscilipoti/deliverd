@@ -16,6 +16,7 @@ type SessionRow struct {
 	Session Session
 	Summary Summary
 	Carrier string // the session's carrier, or NoCarrier
+	Trips   int    // completed deliveries (a cancel is not a trip)
 	// StartPlace and EndPlace are the address of the first and last entry that has one ("" when none was
 	// recorded: the TUI does not capture addresses yet, so they come from other sources such as scan-in).
 	StartPlace, EndPlace string
@@ -25,6 +26,7 @@ type SessionRow struct {
 type Totals struct {
 	Label        string
 	Sessions     int
+	Trips        int
 	DurationSec  int64
 	GapSec       int64 // not worked: out of the rates
 	Miles        float64
@@ -69,6 +71,9 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 			row.Carrier = *s.Carrier
 		}
 		for _, e := range entries {
+			if e.Action == ActionDeliver {
+				row.Trips++
+			}
 			if e.Address == nil || *e.Address == "" {
 				continue
 			}
@@ -83,13 +88,13 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 			t = &Totals{Label: row.Carrier}
 			by[row.Carrier] = t
 		}
-		t.add(row.Summary)
+		t.add(row.Summary, row.Trips)
 		k := DayKey(s.StartedAt)
 		if days[k] == nil {
 			days[k] = &Totals{Label: k}
 		}
-		days[k].add(row.Summary)
-		h.All.add(row.Summary)
+		days[k].add(row.Summary, row.Trips)
+		h.All.add(row.Summary, row.Trips)
 	}
 	for _, t := range by {
 		t.finish()
@@ -111,8 +116,9 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 	return h, nil
 }
 
-func (t *Totals) add(s Summary) {
+func (t *Totals) add(s Summary, trips int) {
 	t.Sessions++
+	t.Trips += trips
 	t.DurationSec += s.DurationSec
 	t.GapSec += s.GapSec
 	t.Miles += s.Miles

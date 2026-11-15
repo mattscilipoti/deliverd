@@ -67,6 +67,9 @@ func TestBuildHistory(t *testing.T) {
 	if d := h.ByDay[DayKey(h.Rows[3].Session.StartedAt)]; d.Sessions != 1 || d.GrossCents != 5000 {
 		t.Errorf("day = %+v", d)
 	}
+	if h.Rows[3].Trips != 1 || r.Trips != 2 || h.All.Trips != 4 {
+		t.Errorf("trips: row %d, roadie %d, all %d", h.Rows[3].Trips, r.Trips, h.All.Trips)
+	}
 	if h.All.Sessions != 4 || h.All.GrossCents != 13500 || h.All.NetCents != 13500 {
 		t.Errorf("all = %+v", h.All)
 	}

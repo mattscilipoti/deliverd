@@ -54,11 +54,11 @@ func (m model) historyTop() string {
 	h := m.hist
 	var b strings.Builder
 	b.WriteString("History\n\n")
-	b.WriteString(dimStyle.Render(fmt.Sprintf("  %-12s %5s  %-8s %-9s %-10s %-10s %-9s %s",
-		"By carrier", "Sess", "Hours", "Miles", "Gross", "Net", "Gross/h", "Net/h")) + "\n")
+	b.WriteString(dimStyle.Render(fmt.Sprintf("  %-12s %5s  %-8s %-9s %5s  %-10s %-10s %-9s %s",
+		"By carrier", "Sess", "Hours", "Miles", "Trips", "Gross", "Net", "Gross/h", "Net/h")) + "\n")
 	for _, t := range append(append([]core.Totals{}, h.ByCarrier...), h.All) {
-		fmt.Fprintf(&b, "  %-12s %5d  %-8s %-9s %-10s %-10s %-9s %s\n", t.Label, t.Sessions,
-			fmtDuration(t.DurationSec), fmtMiles(t.Miles), fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
+		fmt.Fprintf(&b, "  %-12s %5d  %-8s %-9s %5d  %-10s %-10s %-9s %s\n", t.Label, t.Sessions,
+			fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Trips, fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
 			fmtRate(t.GrossPerHour, "h"), fmtRate(t.NetPerHour, "h"))
 	}
 	b.WriteString(m.dayView())
@@ -103,12 +103,12 @@ func (m model) historyView() string {
 	top := m.historyWindow(room)
 	end := min(top+room, len(h.Rows))
 	w := len(fmt.Sprint(len(h.Rows)))
-	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  %*s  %-17s %-14s %-8s %-9s %-10s %-9s %s",
-		w, "#", "Start", "End", "Hours", "Miles", "Gross", "Gross/h", "Carrier")) + "\n")
+	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  %*s  %-17s %-14s %-8s %-9s %5s  %-10s %-9s %s",
+		w, "#", "Start", "End", "Hours", "Miles", "Trips", "Gross", "Gross/h", "Carrier")) + "\n")
 	for i := top; i < end; i++ {
 		r := h.Rows[i]
-		line := fmt.Sprintf("%*d  %-17s %-14s %-8s %-9s %-10s %-9s %s", w, i+1, r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"),
-			endText(r), fmtDuration(r.Summary.DurationSec), fmtMiles(r.Summary.Miles), fmtMoney(r.Summary.GrossCents),
+		line := fmt.Sprintf("%*d  %-17s %-14s %-8s %-9s %5d  %-10s %-9s %s", w, i+1, r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"),
+			endText(r), fmtDuration(r.Summary.DurationSec), fmtMiles(r.Summary.Miles), r.Trips, fmtMoney(r.Summary.GrossCents),
 			fmtRate(r.Summary.GrossPerHour, "h"), r.Carrier)
 		if i == m.histCursor {
 			b.WriteString("> " + titleStyle.Render(line) + "\n")
@@ -151,13 +151,21 @@ func (m model) historyDetail(r core.SessionRow) string {
 		return " at " + p
 	}
 	var b strings.Builder
-	end := "open"
-	if r.Session.EndedAt != nil {
-		end = r.Session.EndedAt.In(time.Local).Format("Mon 01-02 15:04")
+	trips := "trips"
+	if r.Trips == 1 {
+		trips = "trip"
 	}
-	b.WriteString("\n  " + titleStyle.Render(r.Carrier) + "\n")
-	fmt.Fprintf(&b, "  Started %s%s\n", r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"), place(r.StartPlace))
-	fmt.Fprintf(&b, "  Ended   %s%s\n", end, place(r.EndPlace))
+	b.WriteString("\n  " + titleStyle.Render(fmt.Sprintf("%s · %d %s", r.Carrier, r.Trips, trips)) + "\n")
+	start := r.Session.StartedAt.In(time.Local)
+	to := "(open)"
+	if r.Session.EndedAt != nil {
+		end := r.Session.EndedAt.In(time.Local)
+		to = end.Format("15:04")
+		if end.Year() != start.Year() || end.YearDay() != start.YearDay() {
+			to = end.Format("Mon, 01-02 15:04")
+		}
+	}
+	fmt.Fprintf(&b, "  From %s%s to %s%s, Dur: %s\n", start.Format("Mon, 01-02 15:04"), place(r.StartPlace), to, place(r.EndPlace), fmtDuration(s.DurationSec))
 	fmt.Fprintf(&b, "  Gross %s · expenses %s · net %s · net %s, %s\n", fmtMoney(s.GrossCents),
 		fmtMoney(s.ExpenseCents), fmtMoney(s.NetCents), fmtRate(s.NetPerHour, "h"), fmtRate(s.NetPerMile, "mi"))
 	fmt.Fprintf(&b, "  Break %s, active %s\n", fmtDuration(s.BreakSec), fmtDuration(s.ActiveSec))
@@ -175,8 +183,8 @@ func (m model) dayView() string {
 	if t.Sessions == 1 {
 		plural = ""
 	}
-	return fmt.Sprintf("\n  %s\n  %d session%s · %s · %s · gross %s · net %s · %s · %s\n",
+	return fmt.Sprintf("\n  %s\n  %d session%s · %s · %s · %d trips · gross %s · net %s · %s · %s\n",
 		titleStyle.Render("Day "+r.Session.StartedAt.In(time.Local).Format("Mon 01-02")), t.Sessions, plural,
-		fmtDuration(t.DurationSec), fmtMiles(t.Miles), fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
+		fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Trips, fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
 		fmtRate(t.GrossPerHour, "h gross"), fmtRate(t.GrossPerMile, "mi gross"))
 }
