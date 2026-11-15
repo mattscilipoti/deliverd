@@ -27,7 +27,7 @@ func TestHistoryTab(t *testing.T) {
 		}
 	}
 	reason := "no-show"
-	if err := ss.s.PutEntry(Entry{ID: NewID(), SessionID: "22222222-2222-4222-8222-222222222222", OccurredAt: at(600+90), Action: ActionCancel,
+	if err := ss.s.PutEntry(Entry{ID: NewID(), SessionID: "22222222-2222-4222-8222-222222222222", OccurredAt: at(600 + 90), Action: ActionCancel,
 		Vendor: sp("CVS"), Reason: &reason, PayCents: 500}); err != nil {
 		t.Fatal(err)
 	}
