@@ -126,10 +126,17 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 				break
 			}
 		}
-		if !isOpen && rng.Intn(3) == 0 {
-			if err := put(Entry{OccurredAt: start.Add(time.Duration(spanMin-5) * time.Minute), Action: ActionGas,
-				ExpenseCents: 1800 + rng.Intn(2500), Odometer: fptr(odo + miles)}); err != nil {
-				return err
+		if !isOpen && rng.Intn(2) == 0 { // gas, and now and then a toll
+			expenses := []Entry{{OccurredAt: start.Add(time.Duration(spanMin-5) * time.Minute), Action: ActionGas,
+				ExpenseCents: 1800 + rng.Intn(2500), Odometer: fptr(odo + miles)}}
+			if rng.Intn(4) == 0 {
+				expenses = append(expenses, Entry{OccurredAt: start.Add(time.Duration(spanMin/2) * time.Minute), Action: ActionGas,
+					ExpenseCents: 150 + rng.Intn(600), ExpenseKind: sptr("toll"), Odometer: fptr(odo + miles/2)})
+			}
+			for _, e := range expenses {
+				if err := put(seedReimbursement(e, now, rng)); err != nil {
+					return err
+				}
 			}
 		}
 		odo += miles
@@ -168,3 +175,29 @@ func sortInts(a []int) {
 
 func fptr(v float64) *float64 { return &v }
 func sptr(v string) *string   { return &v }
+
+// seedReimbursement gives an expense a reimbursement state as an old one would have: mostly received
+// (a few paid short), some requested and waiting, a few not reimbursable, and the newest still to request.
+// Dates stay in the past.
+func seedReimbursement(e Entry, now time.Time, rng *rand.Rand) Entry {
+	days := func(lo, hi int) time.Time {
+		return e.OccurredAt.Add(time.Duration(lo+rng.Intn(hi-lo+1)) * 24 * time.Hour)
+	}
+	switch r := rng.Intn(100); {
+	case r < 55:
+		if got := days(2, 6); got.Before(now) {
+			asked := e.OccurredAt.Add(time.Duration(6+rng.Intn(30)) * time.Hour) // within the first two days: before it was received
+			e.RequestedAt, e.ReimbursedAt, e.ReimbursedCents = &asked, &got, e.ExpenseCents
+			if rng.Intn(10) == 0 { // paid a little short
+				e.ReimbursedCents = max(e.ExpenseCents-100-rng.Intn(200), 0)
+			}
+		}
+	case r < 70:
+		if asked := days(1, 3); asked.Before(now) {
+			e.RequestedAt = &asked
+		}
+	case r < 82:
+		e.NotReimbursable = true
+	}
+	return e
+}

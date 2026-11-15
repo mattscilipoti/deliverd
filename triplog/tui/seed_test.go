@@ -4,6 +4,8 @@ import (
 	"io"
 	"math/rand"
 	"testing"
+
+	"triplog/core"
 )
 
 func TestSeedDev(t *testing.T) {
@@ -52,6 +54,18 @@ func TestSeedDev(t *testing.T) {
 	}
 	if withBreak == 0 || withBreak > len(h.Rows)/2 {
 		t.Errorf("%d of %d sessions have a break; want some, but a minority", withBreak, len(h.Rows))
+	}
+	exp, err := core.BuildExpenses(ss.s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exp.Count[core.Received] == 0 || exp.Count[core.ToRequest] == 0 || len(exp.ToProcess) == 0 {
+		t.Errorf("expense states: %v", exp.Count)
+	}
+	for _, e := range exp.All {
+		if e.ReimbursedAt != nil && (e.ReimbursedAt.After(ss.cur) || e.RequestedAt == nil || e.RequestedAt.After(*e.ReimbursedAt)) {
+			t.Errorf("bad dates: %+v", e)
+		}
 	}
 	if err := seedDev(ss.s, ss.cur, rand.New(rand.NewSource(1)), io.Discard, nil); err == nil {
 		t.Error("seeding a non-empty database should fail")
