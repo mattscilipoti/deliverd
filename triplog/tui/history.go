@@ -167,15 +167,17 @@ func (m model) historyDetail(r core.SessionRow) string {
 			to = end.Format("Mon, 01-02 15:04")
 		}
 	}
+	kv := func(k, v string) string { return label(k) + " " + v }
 	gaps := ""
 	if s.GapSec > 0 { // stretches marked off (not worked) come out of the net time too
-		gaps = " - Gaps: " + fmtDuration(s.GapSec)
+		gaps = " - " + fmtDuration(s.GapSec) + " " + label("(gaps)")
 	}
-	fmt.Fprintf(&b, "  From %s to %s: Dur: %s - Break: %s%s = Net time: %s\n", start.Format("Mon, 01-02 15:04"), to,
-		fmtDuration(s.DurationSec), fmtDuration(s.BreakSec), gaps, fmtDuration(s.ActiveSec))
-	fmt.Fprintf(&b, "  First origin: %s · Final Destination: %s\n", orDash(dropState(r.Origin, m.homeState)), orDash(dropState(r.Destination, m.homeState)))
-	fmt.Fprintf(&b, "  Gross %s · expenses %s · net %s · net %s, %s\n", fmtMoney(s.GrossCents),
-		fmtMoney(s.ExpenseCents), fmtMoney(s.NetCents), fmtRate(s.NetPerHour, "h"), fmtRate(s.NetPerMile, "mi"))
+	b.WriteString("  " + kv("From", start.Format("Mon, 01-02 15:04")) + " " + kv("to", to) + ": " + kv("Dur:", fmtDuration(s.DurationSec)) +
+		" - " + fmtDuration(s.BreakSec) + " " + label("(break)") + gaps + " = " + fmtDuration(s.ActiveSec) + " " + label("(Net)") + "\n")
+	b.WriteString("  " + kv("First origin:", orDash(dropState(r.Origin, m.homeState))) + " · " +
+		kv("Final Destination:", orDash(dropState(r.Destination, m.homeState))) + "\n")
+	b.WriteString("  " + kv("Gross", fmtMoney(s.GrossCents)) + " · " + kv("expenses", fmtMoney(s.ExpenseCents)) + " · " +
+		kv("net", fmtMoney(s.NetCents)) + " · " + kv("net/h", fmtRate(s.NetPerHour, "h")) + " · " + kv("net/mi", fmtRate(s.NetPerMile, "mi")) + "\n")
 	for _, c := range r.Cancels {
 		line := "  " + errStyle.Render("✗ Canceled") + " " + c.OccurredAt.In(time.Local).Format("15:04")
 		if c.Vendor != nil {
@@ -235,3 +237,6 @@ func dropState(place, home string) string {
 	}
 	return strings.TrimSuffix(place, ", "+home)
 }
+
+// label dims the name of a figure, so the figure itself stands out.
+func label(s string) string { return dimStyle.Render(s) }

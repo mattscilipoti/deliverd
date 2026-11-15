@@ -777,10 +777,10 @@ func (m model) sessionView() string {
 	if m.extra > 0 {
 		b.WriteString(errStyle.Render(fmt.Sprintf("%d more open session(s) on this device; end this one to see the next.", m.extra)) + "\n")
 	}
-	fmt.Fprintf(&b, "\n  Gross %-10s Expenses %-10s Net %s\n", fmtMoney(s.GrossCents), fmtMoney(s.ExpenseCents), fmtMoney(s.NetCents))
-	fmt.Fprintf(&b, "  Gross/h %-9s Net/h %-12s Miles %s\n", fmtRate(s.GrossPerHour, "h"), fmtRate(s.NetPerHour, "h"), fmtMiles(s.Miles))
-	fmt.Fprintf(&b, "  Gross/mi %-8s Net/mi %-11s Break %s, active %s\n",
-		fmtRate(s.GrossPerMile, "mi"), fmtRate(s.NetPerMile, "mi"), fmtDuration(s.BreakSec), fmtDuration(s.ActiveSec))
+	b.WriteString("\n  " + labeled("Gross", fmtMoney(s.GrossCents), 10) + " " + labeled("Expenses", fmtMoney(s.ExpenseCents), 10) + " " + labeled("Net", fmtMoney(s.NetCents), 0) + "\n")
+	b.WriteString("  " + labeled("Gross/h", fmtRate(s.GrossPerHour, "h"), 9) + " " + labeled("Net/h", fmtRate(s.NetPerHour, "h"), 12) + " " + labeled("Miles", fmtMiles(s.Miles), 0) + "\n")
+	b.WriteString("  " + labeled("Gross/mi", fmtRate(s.GrossPerMile, "mi"), 8) + " " + labeled("Net/mi", fmtRate(s.NetPerMile, "mi"), 11) + " " +
+		labeled("Break", fmtDuration(s.BreakSec)+",", 0) + " " + labeled("active", fmtDuration(s.ActiveSec), 0) + "\n")
 	if s.GapSec > 0 || s.GapMiles > 0 { // marked off (not worked): out of the hours and miles above
 		fmt.Fprintf(&b, "  %s\n", dimStyle.Render(fmt.Sprintf("Left out as gaps: %s, %s", fmtDuration(s.GapSec), fmtMiles(s.GapMiles))))
 	}
@@ -960,3 +960,6 @@ func (m model) entryForm() string {
 	row(fNote, "Note", m.note.View())
 	return b.String()
 }
+
+// labeled is a dim label and its value, the value padded to width w (0: no padding).
+func labeled(k, v string, w int) string { return label(k) + " " + fmt.Sprintf("%-*s", w, v) }
