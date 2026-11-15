@@ -22,6 +22,9 @@ func TestSeedDev(t *testing.T) {
 	for _, r := range h.Rows {
 		days[r.Session.StartedAt.Local().Format("2006-01-02")]++
 		carriers[r.Carrier] = true
+		if r.Trips == 0 || r.Summary.Miles > r.Session.EndedAt.Sub(r.Session.StartedAt).Hours()*20.5 {
+			t.Errorf("session with %d trips and %.0f miles in %s", r.Trips, r.Summary.Miles, r.Session.EndedAt.Sub(r.Session.StartedAt))
+		}
 		if r.Session.EndedAt == nil || r.Summary.GrossCents < 0 {
 			t.Errorf("bad row %+v", r)
 		}

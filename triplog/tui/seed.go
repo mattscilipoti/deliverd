@@ -52,7 +52,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 	// One session: jobs from start, gas near the end; the odometer moves on from where the last one ended.
 	session := func(start time.Time, hours float64, carrier string, isOpen bool) error {
 		s := Session{ID: core.NewID(), StartedAt: start, StartOdometer: fptr(odo), Carrier: &carrier}
-		miles := float64(15 + rng.Intn(90))
+		miles := float64(int(hours * float64(8+rng.Intn(13)))) // 8 to 20 miles an hour, so a short session is not a long drive
 		if isOpen {
 			miles = 14
 		} else {
@@ -95,7 +95,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 			done := Entry{OccurredAt: start.Add(time.Duration(at) * time.Minute), Action: ActionDeliver, Carrier: &carrier,
 				Vendor: &vendor, Odometer: fptr(odo + miles*float64(2*j+2)/float64(2*jobs+1))}
 			switch {
-			case rng.Intn(8) == 0:
+			case j > 0 && rng.Intn(6) == 0: // the first job of a session is never canceled, so every session has a trip
 				done.Action, done.Reason = ActionCancel, sptr(core.Reasons[rng.Intn(len(core.Reasons))])
 				if rng.Intn(2) == 0 {
 					done.PayCents = 500 + rng.Intn(800)
