@@ -41,6 +41,9 @@ func (r Route) HomeLeg() string {
 
 // wantsHomeLeg is true for a route with a destination whose drive home is not known for that destination.
 func wantsHomeLeg(r Route) bool {
+	if r.HomeFrom == "" && (r.HomeMiles > 0 || r.HomeDuration > 0) {
+		return false // typed in: left alone, like typed travel to the origin
+	}
 	return r.Destination != "" && r.HomeFrom != r.Destination
 }
 

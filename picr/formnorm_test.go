@@ -36,7 +36,8 @@ func TestLeavingAFieldReplacesWhatWasTypedWithWhatItMeans(t *testing.T) {
 		{fOrigin, "Bowie", "Bowie, MD"},
 		{fDestination, "Reston, Virginia", "Reston, VA"},
 		{fHeaviest, "60.0", "60"},
-		{fTravelDuration, "45m", "45m"},
+		{fFromHome, "8.50 mi 45m", "8.5 mi 45m"},
+		{fToHome, "12 1 05", "12 mi 1h:05m"},
 	} {
 		m = leave(m, c.field, c.typed)
 		if got := m.inputs[c.field].Value(); got != c.want {

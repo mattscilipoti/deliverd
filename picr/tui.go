@@ -74,9 +74,9 @@ const (
 	fHeaviest
 	fTotalLb
 	fMaxDim
-	fTravelMiles
-	fTravelDuration
-	fNotes // free text, drawn on a line of its own under the columns
+	fFromHome // the drive from home to the origin: miles and time together
+	fToHome   // the drive from the destination home
+	fNotes    // free text, drawn on a line of its own under the columns
 	numFields
 )
 
@@ -131,7 +131,7 @@ func (m *model) setPrompts() {
 
 var fieldLabels = [numFields]string{
 	"Carrier", "Offered", "Accepted", "Denied", "Vendor", "Pay $", "Miles", "Duration", "Deliveries", "Fit", "Confirmed", "Posted", "Closed", "Multi-pickup", "Origin", "Destination",
-	"Items", "Heaviest lb", "Total lb", "Max dim in", "Travel mi", "Travel dur", "Notes",
+	"Items", "Heaviest lb", "Total lb", "Max dim in", "From home", "To home", "Notes",
 }
 
 var fieldHints = [numFields]string{
@@ -139,7 +139,7 @@ var fieldHints = [numFields]string{
 	"", "", "1h:30m, 5 39 or 90m", "", "easy, tight, no or ? (unknown)", "when the fit was checked (optional)", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "y or n (optional)",
 	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
-	"longest side, inches (optional)", "getting there (optional)", "1h:30m, 5 39 or 90m (optional)", "anything to remember about this gig (optional)",
+	"longest side, inches (optional)", "dist, time from home", "dist, time to home", "anything to remember about this gig (optional)",
 }
 
 type mode int
@@ -493,7 +493,7 @@ func (m model) parseForm() (Route, error) {
 		dst   *float64
 	}{
 		{fHeaviest, "heaviest", &r.HeaviestLb}, {fTotalLb, "total weight", &r.TotalLb},
-		{fMaxDim, "max dimension", &r.MaxDimIn}, {fTravelMiles, "travel miles", &r.TravelMiles},
+		{fMaxDim, "max dimension", &r.MaxDimIn},
 	} {
 		if v(f.field) == "" {
 			continue
@@ -502,10 +502,11 @@ func (m model) parseForm() (Route, error) {
 			return r, err
 		}
 	}
-	if v(fTravelDuration) != "" {
-		if r.TravelDuration, err = ParseDuration(v(fTravelDuration)); err != nil {
-			return r, errors.New("travel duration must look like 1h:30m")
-		}
+	if r.TravelMiles, r.TravelDuration, err = ParseLeg(v(fFromHome), "from home"); err != nil {
+		return r, err
+	}
+	if r.HomeMiles, r.HomeDuration, err = ParseLeg(v(fToHome), "to home"); err != nil {
+		return r, err
 	}
 	return r, nil
 }
@@ -546,11 +547,8 @@ func (m *model) loadForm(r Route) {
 	opt(fHeaviest, r.HeaviestLb)
 	opt(fTotalLb, r.TotalLb)
 	opt(fMaxDim, r.MaxDimIn)
-	opt(fTravelMiles, r.TravelMiles)
-	set(fTravelDuration, "")
-	if r.TravelDuration > 0 {
-		set(fTravelDuration, FormatDuration(r.TravelDuration))
-	}
+	set(fFromHome, FormatLeg(r.TravelMiles, r.TravelDuration))
+	set(fToHome, FormatLeg(r.HomeMiles, r.HomeDuration))
 }
 
 func (m *model) submit() {
@@ -566,9 +564,10 @@ func (m *model) submit() {
 	m.err = nil
 	if m.editing >= 0 {
 		old := m.routes[m.editing]
-		lookedUp := old.TravelFrom != "" && r.TravelMiles == old.TravelMiles && r.TravelDuration == old.TravelDuration
+		lookedUp := old.TravelFrom != "" && sameLeg(r.TravelMiles, r.TravelDuration, old.TravelMiles, old.TravelDuration)
 		switch {
 		case lookedUp && r.Origin == old.Origin && r.Vendor == old.Vendor:
+			r.TravelMiles, r.TravelDuration = old.TravelMiles, old.TravelDuration
 			r.TravelFrom, r.TravelTo, r.TravelAddress, r.VendorPick = old.TravelFrom, old.TravelTo, old.TravelAddress, old.VendorPick // still the looked-up number
 		case lookedUp:
 			r.TravelMiles, r.TravelDuration = 0, 0 // the old origin's or vendor's number; look it up again
@@ -585,8 +584,12 @@ func (m *model) submit() {
 			r.ClosedAt = old.ClosedAt // unchanged: keep the seconds (23:59:59)
 		}
 		r.Entry, r.ID = old.Entry, old.ID
-		if r.Destination == old.Destination { // still the destination the drive home was measured from
+		homeLooked := old.HomeFrom != "" && sameLeg(r.HomeMiles, r.HomeDuration, old.HomeMiles, old.HomeDuration)
+		switch {
+		case homeLooked && r.Destination == old.Destination: // still the destination the drive home was measured from
 			r.HomeMiles, r.HomeDuration, r.HomeFrom = old.HomeMiles, old.HomeDuration, old.HomeFrom
+		case homeLooked:
+			r.HomeMiles, r.HomeDuration = 0, 0 // the old destination's number; look it up again
 		}
 		m.routes[m.editing] = r
 		m.entered, m.enteredAt = r, m.editing+1
@@ -922,7 +925,7 @@ const formCellWidth = 52
 const flagsCellWidth = 21 // ⚑⚑ accept Nov 3 15:45
 const vendorCellWidth = formCellWidth - flagsCellWidth - 2
 
-// travelInfo is what the form says beside the Travel mi field about the route it shows: the icon for
+// travelInfo is what the form says beside the From home field about the route it shows: the icon for
 // what the travel was measured to, then the street address of the vendor's shop, or "city centre".
 // The city and state are left off; the route already names them.
 func (m model) travelInfo() string {
@@ -935,8 +938,11 @@ func (m model) travelInfo() string {
 		return ""
 	}
 	where := "city centre"
-	if r.TravelTo == TravelToVendor {
+	switch {
+	case r.TravelTo == TravelToVendor:
 		where = r.TravelAddress
+	case mark == ZipMark:
+		where = "ZIP " + zipIn(r.Origin)
 	}
 	return " " + dimStyle.Render(strings.TrimSpace(mark+" "+where))
 }
@@ -960,22 +966,13 @@ func (m model) shownRoute() (Route, bool) {
 // origin and the drive home are measured from and to it, so nothing is calculated without it.
 const NeedsHomeHint = "Home config required"
 
-// needsHome is true for a travel field that cannot be calculated yet for want of a Home: Travel dur always
-// (it also shows the drive home), Travel mi unless you are somewhere else (l), where travel can start from.
+// needsHome is true for a travel field that cannot be calculated yet for want of a Home: To home always, From
+// home unless you are somewhere else (l), where travel can start from.
 func (m model) needsHome(field int) bool {
 	if !m.settings.Home().Empty() {
 		return false
 	}
-	return field == fTravelDuration || field == fTravelMiles && m.here == ""
-}
-
-// homeInfo is the drive home from the shown route's destination, dim, to follow the Travel dur field.
-func (m model) homeInfo() string {
-	r, ok := m.shownRoute()
-	if !ok || r.HomeLeg() == "" {
-		return ""
-	}
-	return " " + dimStyle.Render(HomeMark+" home "+r.HomeLeg())
+	return field == fToHome || field == fFromHome && m.here == ""
 }
 
 // fitCellWidth is the room for the Fit line before its confirmation.
@@ -1081,16 +1078,7 @@ func (m model) formViewWith(withNotes bool) string {
 					shown.Width = lipgloss.Width(shown.Prompt) + runewidth.StringWidth(m.originSuggest)
 					cell = shown.View() + "   " + hintStyle.Render(TabCue)
 				}
-				if field == fTravelDuration {
-					if info := m.homeInfo(); info != "" {
-						shown := ins[field]
-						if v := shown.Value(); v != "" {
-							shown.Width = runewidth.StringWidth(v)
-						}
-						cell = shown.View() + info
-					}
-				}
-				if field == fTravelMiles {
+				if field == fFromHome {
 					if info := m.travelInfo(); info != "" {
 						// Not padded out to the field's width: the info follows the value.
 						shown := ins[field]
@@ -2321,12 +2309,15 @@ The rest is optional and shows up as notes when you compare.
   Items          how many (optional); Heaviest lb comes next, flagged heavy from 50 lb
   Total lb       the weight of everything (optional)
   Max dim in     the longest side of the largest item, inches (optional)
-  Travel mi/dur getting to the origin, on top of the route (optional). Left blank, it is looked
+  From home     the drive to the origin, miles and time together (12.3 mi 25m), on top of the route (optional).
+                 Left blank, it is looked
                  up as road miles on OpenStreetMap from home (set on the costs screen, g) or from where
                  you are (l, in command mode, takes the highlighted route's destination; L goes home). A looked-up
                  number shows as ~12mi in the notes; type one to replace it. With a vendor and an origin it is
                  measured to the vendor's shop in that city (🛍️, else the city 🚕); V says the shop is the
-                 wrong one and looks for the next.
+                 wrong one and looks for the next. The icon after it says what it was measured to: 🛍️ the shop,
+                 📮 a ZIP typed in the origin, 🚕 the city's centre.
+  To home       the drive from the destination home, miles and time together; looked up the same way, or typed.
 
 Net is pay minus the driving cost for the route's miles and its travel miles, and Net/hr
 spreads it over the route's time and its travel time. The default basis, "route only", charges

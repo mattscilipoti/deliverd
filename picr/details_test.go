@@ -21,7 +21,7 @@ func TestTheOptionalFieldsFollowTheDestinationInTheRequestedOrder(t *testing.T) 
 		label string
 	}{
 		{fDestination, "Destination"}, {fItems, "Items"}, {fHeaviest, "Heaviest lb"}, {fTotalLb, "Total lb"},
-		{fMaxDim, "Max dim in"}, {fTravelMiles, "Travel mi"}, {fTravelDuration, "Travel dur"},
+		{fMaxDim, "Max dim in"}, {fFromHome, "From home"}, {fToHome, "To home"},
 	}
 	for i, o := range order {
 		if fieldLabels[o.field] != o.label {
@@ -58,13 +58,13 @@ func required() map[int]string {
 func TestTheOptionalFieldsAreParsed(t *testing.T) {
 	vals := required()
 	vals[fItems], vals[fHeaviest], vals[fTotalLb] = "12", "45", "310.5"
-	vals[fMaxDim], vals[fTravelMiles], vals[fTravelDuration] = "52", "8.5", "1 05"
+	vals[fMaxDim], vals[fFromHome], vals[fToHome] = "52", "8.5 mi 1 05", "12 25m"
 	m := fill(newModel(Store{}), vals)
 	r, err := m.parseForm()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Items != 12 || r.HeaviestLb != 45 || r.TotalLb != 310.5 || r.MaxDimIn != 52 || r.TravelMiles != 8.5 || r.TravelDuration != 65*time.Minute {
+	if r.Items != 12 || r.HeaviestLb != 45 || r.TotalLb != 310.5 || r.MaxDimIn != 52 || r.TravelMiles != 8.5 || r.TravelDuration != 65*time.Minute || r.HomeMiles != 12 || r.HomeDuration != 25*time.Minute {
 		t.Errorf("route = %+v", r)
 	}
 	// All of them are optional.
@@ -80,14 +80,15 @@ func TestBadOptionalFieldsAreRejectedWithAMessage(t *testing.T) {
 		value string
 		want  string
 	}{
-		"items not a number":             {fItems, "lots", "items"},
-		"zero items":                     {fItems, "0", "items"},
-		"fractional items":               {fItems, "2.5", "items"},
-		"negative total":                 {fTotalLb, "-5", "total weight"},
-		"max dimension not a number":     {fMaxDim, "long", "max dimension"},
-		"negative travel miles":          {fTravelMiles, "-1", "travel miles"},
-		"travel duration not a duration": {fTravelDuration, "soon", "travel duration"},
-		"zero travel time":               {fTravelDuration, "0m", "travel duration"},
+		"items not a number":            {fItems, "lots", "items"},
+		"zero items":                    {fItems, "0", "items"},
+		"fractional items":              {fItems, "2.5", "items"},
+		"negative total":                {fTotalLb, "-5", "total weight"},
+		"max dimension not a number":    {fMaxDim, "long", "max dimension"},
+		"negative travel miles":         {fFromHome, "-1", "from home"},
+		"travel not miles and a time":   {fFromHome, "soon", "from home"},
+		"zero travel time":              {fFromHome, "0m", "from home"},
+		"drive home not miles and time": {fToHome, "far away", "to home"},
 	} {
 		vals := required()
 		vals[c.field] = c.value
@@ -109,7 +110,7 @@ func TestTheOptionalFieldsRoundTripThroughTheFormAndASavedSet(t *testing.T) {
 	}
 	// Blank again when a route has none.
 	m.loadForm(Route{Fit: FitEasy, Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1})
-	for _, f := range []int{fItems, fHeaviest, fTotalLb, fMaxDim, fTravelMiles, fTravelDuration} {
+	for _, f := range []int{fItems, fHeaviest, fTotalLb, fMaxDim, fFromHome, fToHome} {
 		if m.inputs[f].Value() != "" {
 			t.Errorf("%s should be blank, is %q", fieldLabels[f], m.inputs[f].Value())
 		}
@@ -337,7 +338,7 @@ func TestNotesShowTheOptionalDetails(t *testing.T) {
 func TestTheFormTakesTheNewFieldsAndAddsTheRoute(t *testing.T) {
 	m := newModel(Store{})
 	m = fill(m, map[int]string{fPay: "60", fMiles: "14", fDuration: "1h:15m", fDeliveries: "4",
-		fItems: "9", fHeaviest: "40", fTravelMiles: "6", fTravelDuration: "20m"})
+		fItems: "9", fHeaviest: "40", fFromHome: "6 20m"})
 	m.focus = fFit
 	m = press(m, tea.KeyEnter) // past Deliveries, Enter adds the route
 	if m.err != nil || len(m.routes) != 1 {
@@ -347,7 +348,7 @@ func TestTheFormTakesTheNewFieldsAndAddsTheRoute(t *testing.T) {
 		t.Errorf("route = %+v", r)
 	}
 	// The form is reset, optional fields included.
-	for _, f := range []int{fItems, fHeaviest, fTotalLb, fMaxDim, fTravelMiles, fTravelDuration} {
+	for _, f := range []int{fItems, fHeaviest, fTotalLb, fMaxDim, fFromHome, fToHome} {
 		if m.inputs[f].Value() != "" {
 			t.Errorf("%s should be cleared after adding", fieldLabels[f])
 		}

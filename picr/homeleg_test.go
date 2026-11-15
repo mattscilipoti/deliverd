@@ -114,7 +114,7 @@ func TestDriveHomeIsShownInTheFormAndBreakdown(t *testing.T) {
 	m = homeRun(m, m.estimateHomeLegs())
 	m.mode = modeCommand
 	m.sel = 0
-	if !strings.Contains(plainText(m.formView()), HomeMark+" home ~55.0mi 55m") {
+	if !strings.Contains(plainText(m.formView()), "To home ·····55 mi 55m") {
 		t.Errorf("form does not show it:\n%s", plainText(m.formView()))
 	}
 	if got := strings.Join(breakdownLines(m.routes[0], m.settings), "\n"); !strings.Contains(got, "Home from") {

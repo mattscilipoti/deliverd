@@ -72,7 +72,7 @@ func TestTheNotesFieldIsLastTakesSpacesAndALongNoteAndTheRouteAddsFromIt(t *test
 	}
 	m.loadForm(Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitEasy})
 	m.mode = modeForm
-	m.setFocus(fTravelDuration)
+	m.setFocus(fToHome)
 	m = press(m, tea.KeyTab)
 	if m.focus != fNotes {
 		t.Fatalf("Tab from the last field reaches Notes: %d", m.focus)

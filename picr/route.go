@@ -263,6 +263,9 @@ func (r Route) TravelMark() string {
 	case r.TravelTo == TravelToVendor:
 		return VendorMark
 	case r.TravelTo == TravelToCity, r.TravelFrom != "": // looked up before the vendor could be: the city
+		if zipIn(r.Origin) != "" {
+			return ZipMark // a ZIP was typed in the origin, and it is the ZIP's centre
+		}
 		return CityMark
 	}
 	return ""

@@ -44,6 +44,9 @@ func breakdownLines(r Route, s Settings) []string {
 	}
 	if tm := r.TravelMark(); tm != "" { // looked up: say to what, and from where
 		where := r.Origin + " (the city)"
+		if tm == ZipMark {
+			where = r.Origin + " (the ZIP)"
+		}
 		if r.TravelTo == TravelToVendor {
 			where = r.Vendor
 			if r.TravelAddress != "" {

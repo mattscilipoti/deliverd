@@ -33,7 +33,13 @@ func (m *model) normalizeField(i int) {
 		if f, err = ParseNumber(v, "miles"); err == nil {
 			out = trim(f)
 		}
-	case fDuration, fTravelDuration:
+	case fFromHome, fToHome:
+		var miles float64
+		var d time.Duration
+		if miles, d, err = ParseLeg(v, strings.ToLower(fieldLabels[i])); err == nil {
+			out = FormatLeg(miles, d)
+		}
+	case fDuration:
 		var d time.Duration
 		if d, err = ParseDuration(v); err == nil {
 			out = FormatDuration(d)
@@ -85,7 +91,7 @@ func (m *model) normalizeField(i int) {
 		}
 	case fOrigin, fDestination:
 		out = WithHomeState(v, m.settings.HomeState)
-	case fHeaviest, fTotalLb, fMaxDim, fTravelMiles:
+	case fHeaviest, fTotalLb, fMaxDim:
 		var f float64
 		if f, err = ParseNumber(v, strings.ToLower(fieldLabels[i])); err == nil {
 			out = trim(f)
