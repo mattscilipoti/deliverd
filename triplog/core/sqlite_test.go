@@ -264,7 +264,7 @@ func TestValidateRejectsBadOptionalFields(t *testing.T) {
 	base := Entry{ID: NewID(), SessionID: NewID(), OccurredAt: t0, Action: ActionDeliver}
 	bad, early := 101, t0.Add(-time.Minute)
 	for name, mut := range map[string]func(*Entry){
-		"expense kind": func(e *Entry) { e.ExpenseKind = sp("parking") },
+		"expense kind": func(e *Entry) { e.ExpenseKind = sp("meal") },
 		"source":       func(e *Entry) { e.Source = sp("phone") },
 		"confidence":   func(e *Entry) { e.ReadConfidence = &bad },
 		"ended before": func(e *Entry) { e.EndedAt = &early },

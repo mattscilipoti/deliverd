@@ -43,7 +43,7 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   is left off, so only places away from home show a state. Addresses show only when entries have one
   (the TUI does not ask for one yet).
 - Expenses: `tab` from History opens the expenses screen (`tab` again returns to the session). Almost every
-  expense (gas, tolls) is reimbursed, so each one is tracked: **to request**, **requested** (waiting),
+  expense (gas, tolls, parking) can be paid back (tolls and parking usually are, gas usually is not), so each one is tracked: **to request**, **requested** (waiting),
   **received**, or **not reimbursable**. The summary shows expenses, reimbursed and unreimbursed, and the
   amounts to request, requested and not reimbursable (plus any short-paid). The list is what is still
   **to process**, oldest first; `a` switches to every expense, newest first, where a not reimbursable one

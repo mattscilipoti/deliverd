@@ -1,4 +1,4 @@
-// Expenses: paying back what the driver spent (gas, tolls). Almost every expense is reimbursed, so each one
+// Expenses: paying back what the driver spent (gas, tolls, parking). Tolls and parking are usually reimbursed and gas usually is not, but any can be, so each one
 // moves through to request -> requested -> received, or is marked not reimbursable. A received
 // reimbursement stops counting against net pay (see Summarize); everything else still does.
 

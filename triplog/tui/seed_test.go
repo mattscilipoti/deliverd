@@ -62,10 +62,18 @@ func TestSeedDev(t *testing.T) {
 	if exp.Count[core.Received] == 0 || exp.Count[core.ToRequest] == 0 || len(exp.ToProcess) == 0 {
 		t.Errorf("expense states: %v", exp.Count)
 	}
+	kinds := map[string]bool{}
 	for _, e := range exp.All {
+		kinds[expenseKind(e)] = true
+		if k := expenseKind(e); k == "toll" && (e.ExpenseCents < 200 || e.ExpenseCents > 1000) || k == "parking" && (e.ExpenseCents < 300 || e.ExpenseCents > 3000) {
+			t.Errorf("%s of %d cents is outside its range", k, e.ExpenseCents)
+		}
 		if e.ReimbursedAt != nil && (e.ReimbursedAt.After(ss.cur) || e.RequestedAt == nil || e.RequestedAt.After(*e.ReimbursedAt)) {
 			t.Errorf("bad dates: %+v", e)
 		}
+	}
+	if !kinds["gas"] || !kinds["toll"] || !kinds["parking"] {
+		t.Errorf("expense kinds seeded: %v", kinds)
 	}
 	if err := seedDev(ss.s, ss.cur, rand.New(rand.NewSource(1)), io.Discard, nil); err == nil {
 		t.Error("seeding a non-empty database should fail")

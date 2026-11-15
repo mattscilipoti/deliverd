@@ -126,15 +126,26 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 				break
 			}
 		}
-		if !isOpen && rng.Intn(2) == 0 { // gas, and now and then a toll
-			expenses := []Entry{{OccurredAt: start.Add(time.Duration(spanMin-5) * time.Minute), Action: ActionGas,
-				ExpenseCents: 1800 + rng.Intn(2500), Odometer: fptr(odo + miles)}}
+		if !isOpen {
+			// Gas is usually not reimbursed; tolls ($2 to $10) and parking ($3 to $30) usually are.
+			var expenses []Entry
+			if rng.Intn(2) == 0 {
+				e := Entry{OccurredAt: start.Add(time.Duration(spanMin-5) * time.Minute), Action: ActionGas,
+					ExpenseCents: 1800 + rng.Intn(2500), ExpenseKind: sptr("gas"), Odometer: fptr(odo + miles)}
+				expenses = append(expenses, seedReimbursement(e, now, rng, 85))
+			}
 			if rng.Intn(4) == 0 {
-				expenses = append(expenses, Entry{OccurredAt: start.Add(time.Duration(spanMin/2) * time.Minute), Action: ActionGas,
-					ExpenseCents: 150 + rng.Intn(600), ExpenseKind: sptr("toll"), Odometer: fptr(odo + miles/2)})
+				e := Entry{OccurredAt: start.Add(time.Duration(spanMin/2) * time.Minute), Action: ActionGas,
+					ExpenseCents: 200 + rng.Intn(801), ExpenseKind: sptr("toll"), Odometer: fptr(odo + miles/2)}
+				expenses = append(expenses, seedReimbursement(e, now, rng, 5))
+			}
+			if rng.Intn(4) == 0 {
+				e := Entry{OccurredAt: start.Add(time.Duration(spanMin/3) * time.Minute), Action: ActionGas,
+					ExpenseCents: 300 + rng.Intn(2701), ExpenseKind: sptr("parking"), Odometer: fptr(odo + miles/3)}
+				expenses = append(expenses, seedReimbursement(e, now, rng, 5))
 			}
 			for _, e := range expenses {
-				if err := put(seedReimbursement(e, now, rng)); err != nil {
+				if err := put(e); err != nil {
 					return err
 				}
 			}
@@ -176,15 +187,19 @@ func sortInts(a []int) {
 func fptr(v float64) *float64 { return &v }
 func sptr(v string) *string   { return &v }
 
-// seedReimbursement gives an expense a reimbursement state as an old one would have: mostly received
-// (a few paid short), some requested and waiting, a few not reimbursable, and the newest still to request.
-// Dates stay in the past.
-func seedReimbursement(e Entry, now time.Time, rng *rand.Rand) Entry {
+// seedReimbursement gives an expense a reimbursement state as an old one would have. pctNot percent are not
+// reimbursable; of the rest, most are received (a few paid short), some requested and waiting, and the newest
+// still to request. Dates stay in the past.
+func seedReimbursement(e Entry, now time.Time, rng *rand.Rand, pctNot int) Entry {
 	days := func(lo, hi int) time.Time {
 		return e.OccurredAt.Add(time.Duration(lo+rng.Intn(hi-lo+1)) * 24 * time.Hour)
 	}
+	if rng.Intn(100) < pctNot {
+		e.NotReimbursable = true
+		return e
+	}
 	switch r := rng.Intn(100); {
-	case r < 55:
+	case r < 65:
 		if got := days(2, 6); got.Before(now) {
 			asked := e.OccurredAt.Add(time.Duration(6+rng.Intn(30)) * time.Hour) // within the first two days: before it was received
 			e.RequestedAt, e.ReimbursedAt, e.ReimbursedCents = &asked, &got, e.ExpenseCents
@@ -192,12 +207,10 @@ func seedReimbursement(e Entry, now time.Time, rng *rand.Rand) Entry {
 				e.ReimbursedCents = max(e.ExpenseCents-100-rng.Intn(200), 0)
 			}
 		}
-	case r < 70:
+	case r < 80:
 		if asked := days(1, 3); asked.Before(now) {
 			e.RequestedAt = &asked
 		}
-	case r < 82:
-		e.NotReimbursable = true
 	}
 	return e
 }

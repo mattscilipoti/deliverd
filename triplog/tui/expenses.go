@@ -1,4 +1,4 @@
-// Expenses screen: what was spent (gas, tolls) and how much of it has been paid back. A summary at the top,
+// Expenses screen: what was spent (gas, tolls, parking) and how much of it has been paid back. A summary at the top,
 // then the expenses still to process (to request, or requested and waiting), with keys to record that a
 // reimbursement was requested or received, or that an expense is not reimbursable. `a` shows every expense
 // instead, where the not reimbursable ones stay marked. Opened with tab from the history screen.
