@@ -86,7 +86,7 @@ func eiaServer(t *testing.T, wantKey string) {
 // saveCosts presses Enter through the costs screen, keeping every command it starts, and runs them.
 func saveCosts(m model) model {
 	var cmds []tea.Cmd
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		m = nm.(model)
 		cmds = append(cmds, cmd)
@@ -112,17 +112,29 @@ func TestSavingAKeyChecksItAndSaysSo(t *testing.T) {
 		t.Fatalf("the key is on the screen as typed:\n%s", v)
 	}
 	var cmds []tea.Cmd
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		m = nm.(model)
 		cmds = append(cmds, cmd)
 	}
-	if m.err != nil || m.mode != modeCommand || !strings.Contains(m.status, "EIA key saved, checking it") {
-		t.Fatalf("err=%v mode=%v status=%q; want it saved and being checked", m.err, m.mode, m.status)
+	if m.err != nil || m.mode != modeCosts || !strings.Contains(m.status, "EIA key saved, checking it") {
+		t.Fatalf("err=%v mode=%v status=%q; want it saved and being checked, on the costs screen", m.err, m.mode, m.status)
+	}
+	if v := plainText(m.View()); !strings.Contains(v, "Checking the key") || strings.Contains(v, testKey) {
+		t.Errorf("the costs screen says it is checking, and never shows the key:\n%s", v)
+	}
+	if m.costInputs[firstSecretField].Value() != "" {
+		t.Errorf("a saved key is cleared from the field")
 	}
 	m = run(m, tea.Batch(cmds...))
+	if m.mode != modeCommand {
+		t.Errorf("mode = %v: once the key works it goes on to the routes", m.mode)
+	}
 	if !strings.Contains(m.status, "EIA key works: gas $3.15/gal, PADD 1B, week of 2026-10-26") {
 		t.Errorf("status = %q; want the follow-up to say the key works and what came back", m.status)
+	}
+	if n := len(m.activity); n == 0 || !strings.Contains(m.activity[n-1].Text, "EIA key works") {
+		t.Errorf("the result is in the activity log to read later: %+v", m.activity)
 	}
 	if strings.Contains(m.status, testKey) {
 		t.Error("the key is in the status line")
@@ -140,6 +152,15 @@ func TestAKeyTheServiceRejectsIsSavedButReportedAsNotWorking(t *testing.T) {
 	m := costsModel(t)
 	m.costInputs[firstSecretField].SetValue(testKey)
 	m = saveCosts(m)
+	if m.mode != modeCosts {
+		t.Errorf("mode = %v: a key that is rejected keeps you on the costs screen", m.mode)
+	}
+	if v := plainText(m.View()); !strings.Contains(v, "rejected the key") || !strings.Contains(v, "Enter the key again") || strings.Contains(v, testKey) {
+		t.Errorf("the costs screen shows the rejection and what to do, not the key:\n%s", v)
+	}
+	if n := len(m.activity); n == 0 || !strings.Contains(m.activity[n-1].Text, "rejected the key") {
+		t.Errorf("the rejection is in the activity log: %+v", m.activity)
+	}
 	if !strings.Contains(m.status, "rejected the key") || !strings.Contains(m.status, "Check it") || strings.Contains(m.status, testKey) {
 		t.Errorf("status = %q; want a rejection that doesn't show the key", m.status)
 	}
@@ -160,6 +181,17 @@ func TestAKeyThatCouldNotBeCheckedSaysSoAndIsNotCalledBad(t *testing.T) {
 	m = saveCosts(m)
 	if !strings.Contains(m.status, "couldn't be checked") || strings.Contains(m.status, "rejected") || strings.Contains(m.status, testKey) {
 		t.Errorf("status = %q; want 'couldn't be checked', no rejection, no key", m.status)
+	}
+	if m.mode != modeCosts {
+		t.Errorf("mode = %v: a key that could not be checked is not confirmed, so the screen stays", m.mode)
+	}
+	// Esc leaves; the message is already in the activity log.
+	m = press(m, tea.KeyEsc)
+	if m.mode != modeCommand || m.keyChecking != 0 {
+		t.Errorf("Esc leaves: mode %v", m.mode)
+	}
+	if n := len(m.activity); n == 0 || !strings.Contains(m.activity[n-1].Text, "couldn't be checked") {
+		t.Errorf("the message is in the activity log: %+v", m.activity)
 	}
 }
 

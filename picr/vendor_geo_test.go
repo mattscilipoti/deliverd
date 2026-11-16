@@ -223,12 +223,12 @@ func TestThereIsNoGapBetweenTheTravelValueAndItsInfo(t *testing.T) {
 	m = run(m, m.estimateTravel())
 	m.enterCommandMode()
 	for _, l := range strings.Split(plainText(m.formView()), "\n") {
-		if strings.Contains(l, "From home") {
-			if !strings.Contains(l, "4 mi 8m  "+VendorMark+" 7800 Ritchie Highway") {
+		if strings.Contains(l, "Origin") {
+			if !strings.Contains(l, "Glen Burnie, MD  "+VendorMark+" 7800 Ritchie Highway") {
 				t.Errorf("the info follows the value closely: %q", l)
 			}
 			return
 		}
 	}
-	t.Error("no From home line")
+	t.Error("no Origin line")
 }

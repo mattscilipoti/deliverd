@@ -171,7 +171,7 @@ func TestTypingAGasPriceOnTheCostsScreenKeepsTheEIAPriceBesideIt(t *testing.T) {
 	m.mode = modeCommand
 	m = typeInto(m, "g")
 	m.costInputs[1].SetValue("3.99")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err != nil || m.settings.GasPerGal != 3.99 || !m.settings.GasManual || m.settings.GasRef != 3.5 || m.settings.GasSource == "" {
@@ -180,7 +180,7 @@ func TestTypingAGasPriceOnTheCostsScreenKeepsTheEIAPriceBesideIt(t *testing.T) {
 	// Typing the EIA's own price again goes back to following it.
 	m = typeInto(m, "g")
 	m.costInputs[1].SetValue("3.5")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.settings.GasManual {
@@ -257,7 +257,7 @@ func TestTheDateOfAUserCostIsKeptWhenSavedAndClearedWhenChangedBack(t *testing.T
 	m.mode = modeCommand
 	m = typeInto(m, "g")
 	m.costInputs[3].SetValue("0.15")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if !m.settings.WearSetAt.Equal(m.now()) {
@@ -270,7 +270,7 @@ func TestTheDateOfAUserCostIsKeptWhenSavedAndClearedWhenChangedBack(t *testing.T
 		t.Errorf("a saved manual cost should keep the date it was set:\n%s", v)
 	}
 	m.costInputs[3].SetValue("0.18")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if !m.settings.WearSetAt.IsZero() {
@@ -298,7 +298,7 @@ func TestGasSaysWhereItCameFromWhenItIsNotOverridden(t *testing.T) {
 	m := gasModel(t, &fakeGas{})
 	m.mode = modeCommand
 	m = typeInto(m, "g")
-	if v := plainText(m.View()); !strings.Contains(v, "AAA $4.09") || strings.Contains(v, "Source: "+eiaCredit) {
+	if v := plainText(m.View()); !strings.Contains(v, "AAA $4.09") || strings.Contains(strings.Join(strings.Fields(v), " "), "Source: "+eiaCredit) {
 		t.Errorf("default gas should name AAA and not the EIA:\n%s", v)
 	}
 	m.settings.GasRef, m.settings.GasPerGal, m.settings.GasSource, m.settings.GasFetched = 4.25, 4.25, "EIA PADD 1B, week of 2026-10-26", m.now()
@@ -308,7 +308,8 @@ func TestGasSaysWhereItCameFromWhenItIsNotOverridden(t *testing.T) {
 	if !strings.Contains(v, "EIA $4.25 26-11-02, Δ 0 (0%)") || strings.Contains(v, "User 26-11-02, EIA") {
 		t.Errorf("fetched gas has no EIA line, or calls itself manual:\n%s", v)
 	}
-	if !strings.Contains(v, "Fetched: EIA PADD 1B, week of 2026-10-26, retrieved 2026-11-02.") || !strings.Contains(v, "Source: "+eiaCredit) {
+	flat := strings.Join(strings.Fields(v), " ") // the hint wraps its lines
+	if !strings.Contains(flat, "Fetched: EIA PADD 1B, week of 2026-10-26, retrieved 2026-11-02.") || !strings.Contains(flat, "Source: "+eiaCredit) {
 		t.Errorf("fetched gas has no attribution below:\n%s", v)
 	}
 }
@@ -319,7 +320,7 @@ func TestBlankHomeStateIsTakenFromTheCity(t *testing.T) {
 	m = typeInto(m, "g")
 	m.costInputs[4].SetValue("")
 	m.costInputs[5].SetValue("Sterling, VA")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err != nil || m.settings.HomeState != "VA" || m.settings.HomeCity != "Sterling, VA" {
@@ -332,7 +333,7 @@ func TestBlankHomeStateIsTakenFromTheCity(t *testing.T) {
 	m = typeInto(m, "g")
 	m.costInputs[4].SetValue("MD")
 	m.costInputs[5].SetValue("Sterling, VA")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.settings.HomeState != "MD" {
@@ -341,7 +342,7 @@ func TestBlankHomeStateIsTakenFromTheCity(t *testing.T) {
 	m = typeInto(m, "g")
 	m.costInputs[4].SetValue("")
 	m.costInputs[5].SetValue("Sterling")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.settings.HomeState != "" || m.settings.HomeCity != "Sterling" {

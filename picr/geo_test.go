@@ -355,7 +355,7 @@ func TestSavingCostsReportsTheHomeLookupOnTheMainScreen(t *testing.T) {
 	m.costInputs[6].SetValue("21061")
 	var save tea.Cmd
 	var cmds []tea.Cmd
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		nm, save = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		m = nm.(model)
 		cmds = append(cmds, save)
@@ -398,7 +398,7 @@ func TestSavingCostsOnlyLooksUpAndReportsTheHomeWhenItChanged(t *testing.T) {
 	// save presses Enter through the costs screen, keeping every command it starts.
 	save := func(m model) model {
 		var cmds []tea.Cmd
-		for i := 0; i < 8; i++ {
+		for i := 0; i < len(m.costInputs); i++ {
 			nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 			m = nm.(model)
 			cmds = append(cmds, cmd)
@@ -422,5 +422,99 @@ func TestSavingCostsOnlyLooksUpAndReportsTheHomeWhenItChanged(t *testing.T) {
 	m = save(m)
 	if !strings.Contains(m.status, "Home: ") || !strings.Contains(m.status, "Baltimore, MD") || calls.Load() == seen {
 		t.Errorf("calls %d -> %d, status %q; a new city should be looked up and reported", seen, calls.Load(), m.status)
+	}
+}
+
+func TestAHomeAddressIsLookedUpAndUsedBecauseItIsTheSmallestArea(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		q := r.URL.Query()
+		switch {
+		case strings.HasPrefix(q.Get("q"), "123 Main St"):
+			fmt.Fprint(w, `[{"lat":"39.1612","lon":"-76.6201","boundingbox":["39.1611","39.1613","-76.6202","-76.6200"]}]`)
+		case strings.HasPrefix(q.Get("q"), "Glen Burnie"):
+			fmt.Fprint(w, `[{"lat":"39.17","lon":"-76.61","boundingbox":["39.10","39.22","-76.70","-76.55"]}]`)
+		default:
+			fmt.Fprint(w, `[]`)
+		}
+	}))
+	defer srv.Close()
+	g := testGeo(srv, t.TempDir())
+	home := Place{Street: "123 Main St", City: "Glen Burnie, MD", Zip: "21061"}
+	res := g.Explain(context.Background(), home)
+	if res.Used < 0 || res.Candidates[res.Used].Kind != "Address" || res.Candidates[res.Used].Text != "123 Main St, Glen Burnie, MD 21061" {
+		t.Fatalf("resolution = %+v, want the address used", res)
+	}
+	if home.String() != "123 Main St, Glen Burnie, MD 21061" || (Place{City: "Glen Burnie, MD", Zip: "21061"}).String() != "Glen Burnie, MD 21061" {
+		t.Errorf("the street is part of the place's text: %q", home.String())
+	}
+	// An address that cannot be found falls back to the city; a place with only an address is not empty.
+	res = g.Explain(context.Background(), Place{Street: "1 Nowhere Rd", City: "Glen Burnie, MD"})
+	if res.Used < 0 || res.Candidates[res.Used].Kind != "City" {
+		t.Errorf("fallback = %+v", res)
+	}
+	if (Place{Street: "123 Main St"}).Empty() {
+		t.Error("an address alone is a place")
+	}
+}
+
+func TestTheHomeAddressIsSavedOnTheCostsScreenAndUsedAsHome(t *testing.T) {
+	dir := t.TempDir()
+	m := newModel(Store{Dir: dir})
+	m.mode = modeCommand
+	m = typeInto(m, "g")
+	m.costInputs[5].SetValue("Glen Burnie, MD")
+	m.costInputs[7].SetValue("  123 Main St ")
+	for i := 0; i < len(m.costInputs); i++ {
+		m = press(m, tea.KeyEnter)
+	}
+	if m.err != nil || m.settings.HomeAddress != "123 Main St" {
+		t.Fatalf("err=%v settings=%+v", m.err, m.settings)
+	}
+	if got := m.settings.Home(); got.Street != "123 Main St" || got.City != "Glen Burnie, MD" {
+		t.Errorf("home = %+v", got)
+	}
+	if again := newModel(Store{Dir: dir}); again.settings.HomeAddress != "123 Main St" {
+		t.Errorf("not saved: %+v", again.settings)
+	}
+	bad := m.settings
+	bad.HomeAddress = strings.Repeat("x", MaxHomeAddress+1)
+	if err := bad.Validate(); err == nil {
+		t.Error("a very long address is rejected")
+	}
+	if !strings.Contains(plainText(m.costsView()), "Home address") {
+		t.Errorf("the costs screen has the field")
+	}
+}
+
+func TestAnAddressTheMapFilesUnderAnotherLocalityIsFoundByStateAndZip(t *testing.T) {
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("q")
+		queries = append(queries, q)
+		switch {
+		case q == "123 Main St, MD 21061": // the map's locality is not the mailing city
+			fmt.Fprint(w, `[{"lat":"39.1612","lon":"-76.6201","boundingbox":["39.1611","39.1613","-76.6202","-76.6200"]}]`)
+		case strings.HasPrefix(q, "Glen Burnie"):
+			fmt.Fprint(w, `[{"lat":"39.17","lon":"-76.61","boundingbox":["39.10","39.22","-76.70","-76.55"]}]`)
+		default:
+			fmt.Fprint(w, `[]`)
+		}
+	}))
+	defer srv.Close()
+	g := testGeo(srv, t.TempDir())
+	res := g.Explain(context.Background(), Place{Street: "123 Main St", City: "Glen Burnie, MD", Zip: "21061"})
+	if res.Used < 0 || res.Candidates[res.Used].Kind != "Address" || res.Candidates[res.Used].Text != "123 Main St, MD 21061" {
+		t.Fatalf("resolution = %+v, want the address found by state and ZIP", res)
+	}
+	if len(queries) < 2 || queries[0] != "123 Main St, Glen Burnie, MD 21061" || queries[1] != "123 Main St, MD 21061" {
+		t.Errorf("queries = %q: most exact first, then without the city", queries)
+	}
+	// With no ZIP there is no second text: the city is the fallback.
+	queries = nil
+	res = g.Explain(context.Background(), Place{Street: "123 Main St", City: "Glen Burnie, MD"})
+	if res.Used < 0 || res.Candidates[res.Used].Kind != "City" {
+		t.Errorf("without a ZIP: %+v", res)
 	}
 }

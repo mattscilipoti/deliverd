@@ -100,9 +100,10 @@ func (m model) verifySecrets(changes []secretChange) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// applyVerify says on the status line whether the key works, with what came back. A price it fetched
-// is used like a weekly refresh. The key stays saved either way, since a failed check may be the network.
-func (m *model) applyVerify(v verifyMsg) {
+// applyVerify says on the status line whether the key works, with what came back, and returns whether it does.
+// A price it fetched is used like a weekly refresh. The key stays saved either way, since a failed check may be
+// the network.
+func (m *model) applyVerify(v verifyMsg) (works bool) {
 	var rejected *KeyRejectedError
 	switch {
 	case v.err == nil:
@@ -110,9 +111,36 @@ func (m *model) applyVerify(v verifyMsg) {
 			m.applyGas(gasMsg{price: p, auto: true})
 		}
 		m.status = info(fmt.Sprintf("%s works: %s", v.sec.Label, v.detail))
+		return true
 	case errors.As(v.err, &rejected):
 		m.status = info(fmt.Sprintf("%s saved, but %s. Check it and enter it again.", v.sec.Label, v.err))
 	default:
 		m.status = info(fmt.Sprintf("%s saved, but couldn't be checked: %v", v.sec.Label, v.err))
 	}
+	return false
+}
+
+// countVerifiable is how many of the saved keys have a check to wait for (a removed one has none).
+func countVerifiable(changes []secretChange) int {
+	n := 0
+	for _, c := range changes {
+		if !c.removed && c.sec.Verify != nil {
+			n++
+		}
+	}
+	return n
+}
+
+// keyCheckView is what the costs screen says under the fields about a key just saved: that it is being
+// checked, then what the check found. A key that works takes you on to the routes; one that does not keeps
+// you here to enter it again (Esc leaves). Either way the message is also on the status line and in the
+// activity log.
+func (m model) keyCheckView() string {
+	switch {
+	case m.keyChecking > 0:
+		return dimStyle.Render("Checking the key… Esc leaves; the result goes to the activity log either way.") + "\n"
+	case m.keyLine != "" && m.keyFailed:
+		return warnStyle.Render(m.keyLine) + "\n" + dimStyle.Render("Enter the key again and press Enter, or Esc to leave (the key stays saved).") + "\n"
+	}
+	return ""
 }

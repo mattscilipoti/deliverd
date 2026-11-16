@@ -79,14 +79,14 @@ func TestTheFromHomeIconSaysShopCityOrZip(t *testing.T) {
 	m.routes[0].TravelFrom, m.routes[0].TravelTo = "Glen Burnie, MD 21061", TravelToCity
 	m.mode, m.sel = modeCommand, 0
 	for _, l := range strings.Split(plainText(m.formView()), "\n") {
-		if strings.Contains(l, "From home") {
-			if !strings.Contains(l, "12 mi 25m  "+ZipMark+" ZIP 20774") {
-				t.Errorf("From home line: %q", l)
+		if strings.Contains(l, "Origin") {
+			if !strings.Contains(l, "Largo, MD 20774  "+ZipMark+" ZIP 20774") {
+				t.Errorf("Origin line: %q", l)
 			}
 			return
 		}
 	}
-	t.Error("no From home line")
+	t.Error("no Origin line")
 }
 
 func TestATypedDriveHomeIsKeptAndNotLookedUp(t *testing.T) {

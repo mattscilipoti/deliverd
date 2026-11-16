@@ -35,15 +35,23 @@ const (
 // Place is where someone is, as text. A ZIP, a city, or both: the smaller of the
 // two areas is used, so a ZIP wins in a big city and a city in a big rural ZIP.
 type Place struct {
-	City string
-	Zip  string
+	Street string // a street address ("123 Main St"), which with the city and ZIP is the most exact
+	City   string
+	Zip    string
 }
 
-func (p Place) Empty() bool { return strings.TrimSpace(p.City) == "" && strings.TrimSpace(p.Zip) == "" }
+func (p Place) Empty() bool {
+	return strings.TrimSpace(p.Street) == "" && strings.TrimSpace(p.City) == "" && strings.TrimSpace(p.Zip) == ""
+}
 
-// String is the place as shown: "Glen Burnie, MD 21061".
+// String is the place as shown: "Glen Burnie, MD 21061", with the street first when there is one
+// ("123 Main St, Glen Burnie, MD 21061"), so a drive is looked up again when the address is added or changed.
 func (p Place) String() string {
-	return strings.TrimSpace(strings.TrimSpace(p.City) + " " + strings.TrimSpace(p.Zip))
+	base := strings.TrimSpace(strings.TrimSpace(p.City) + " " + strings.TrimSpace(p.Zip))
+	if s := strings.TrimSpace(p.Street); s != "" {
+		return s + ", " + base
+	}
+	return base
 }
 
 // Where a Point came from. The first two need no network.
@@ -71,7 +79,9 @@ func (p Point) SourceLabel() string {
 // the geocoder gave for it (a small box means a precise spot).
 type Point struct {
 	Lat, Lon, Area float64
-	Source         string `json:"-"` // where it came from: srcCensus, srcCache or srcOSM
+	Label          string `json:"label,omitempty"` // what the map calls the place it found: "975, Waterview Drive, Sunrise Beach, ..."
+	Rank           int    `json:"rank,omitempty"`  // the map's place_rank: 30 is a building or house number, lower is a street or an area
+	Source         string `json:"-"`               // where it came from: srcCensus, srcCache or srcOSM
 }
 
 // Leg is one drive: road miles and time.
@@ -258,7 +268,7 @@ func (g *Geo) get(ctx context.Context, u string, into any) error {
 	return json.NewDecoder(resp.Body).Decode(into)
 }
 
-// locate geocodes one text (a city or a ZIP) to a point. A ZIP comes from the embedded Census
+// locate geocodes one text (an address, a city or a ZIP) to a point. A ZIP comes from the embedded Census
 // table when it is there, else is looked up as a postal code; a city is free text. Both are US only.
 func (g *Geo) locate(ctx context.Context, kind, text string) (Point, error) {
 	if kind == "zip" {
@@ -278,9 +288,11 @@ func (g *Geo) locate(ctx context.Context, kind, text string) (Point, error) {
 		q.Set("q", text)
 	}
 	var found []struct {
-		Lat string   `json:"lat"`
-		Lon string   `json:"lon"`
-		Box []string `json:"boundingbox"` // south, north, west, east
+		Lat  string   `json:"lat"`
+		Lon  string   `json:"lon"`
+		Box  []string `json:"boundingbox"` // south, north, west, east
+		Name string   `json:"display_name"`
+		Rank int      `json:"place_rank"`
 	}
 	if err := g.get(ctx, g.NominatimURL+"/search?"+q.Encode(), &found); err != nil {
 		return Point{}, err
@@ -293,7 +305,7 @@ func (g *Geo) locate(ctx context.Context, kind, text string) (Point, error) {
 	if err1 != nil || err2 != nil {
 		return Point{}, fmt.Errorf("bad position for %q", text)
 	}
-	p := Point{Lat: lat, Lon: lon, Area: math.Inf(1)}
+	p := Point{Lat: lat, Lon: lon, Area: math.Inf(1), Label: found[0].Name, Rank: found[0].Rank}
 	if len(found[0].Box) == 4 {
 		var b [4]float64
 		ok := true
@@ -315,9 +327,9 @@ func (g *Geo) locate(ctx context.Context, kind, text string) (Point, error) {
 	return p, nil
 }
 
-// Candidate is one lookup made for a place: its ZIP or its city.
+// Candidate is one lookup made for a place: its address, its ZIP or its city.
 type Candidate struct {
-	Kind  string // "ZIP" or "City"
+	Kind  string // "Address", "ZIP" or "City"
 	Text  string
 	Point Point
 	Err   error
@@ -349,20 +361,69 @@ func (g *Geo) Explain(ctx context.Context, pl Place) Resolution {
 	return res
 }
 
-// resolve looks up the ZIP and the city of a place; the smaller area is used.
+// resolve looks up the address, the ZIP and the city of a place; the smallest area is used.
 func (g *Geo) resolve(ctx context.Context, pl Place) Resolution {
 	res := Resolution{Used: -1}
-	for _, c := range []struct{ kind, text string }{{"ZIP", strings.TrimSpace(pl.Zip)}, {"City", strings.TrimSpace(pl.City)}} {
-		if c.text == "" {
-			continue
+	for _, c := range []struct{ kind, text string }{{"Address", ""}, {"ZIP", strings.TrimSpace(pl.Zip)}, {"City", strings.TrimSpace(pl.City)}} {
+		var p Point
+		var err error
+		if c.kind == "Address" {
+			if strings.TrimSpace(pl.Street) == "" {
+				continue
+			}
+			c.text, p, err = g.locateAddress(ctx, pl)
+		} else {
+			if c.text == "" {
+				continue
+			}
+			p, err = g.locate(ctx, strings.ToLower(c.kind), c.text)
 		}
-		p, err := g.locate(ctx, strings.ToLower(c.kind), c.text)
 		res.Candidates = append(res.Candidates, Candidate{Kind: c.kind, Text: c.text, Point: p, Err: err})
 		if err == nil && (res.Used < 0 || p.Area < res.Candidates[res.Used].Point.Area) {
 			res.Used = len(res.Candidates) - 1
 		}
 	}
 	return res
+}
+
+// addressQueries are the texts an address is tried as, most exact first: with the city and ZIP, then with the
+// state and ZIP alone. The second is for the mailing city that the map does not use for that street (a
+// "Crownsville" address that OpenStreetMap files under another locality); the ZIP still pins it down.
+func addressQueries(pl Place) []string {
+	street, city, zip := strings.TrimSpace(pl.Street), strings.TrimSpace(pl.City), strings.TrimSpace(pl.Zip)
+	join := func(parts ...string) string {
+		var keep []string
+		for _, p := range parts {
+			if p != "" {
+				keep = append(keep, p)
+			}
+		}
+		return strings.Join(keep, ", ")
+	}
+	qs := []string{join(street, strings.TrimSpace(city+" "+zip))}
+	if _, state := splitState(city); state != "" && zip != "" {
+		qs = append(qs, join(street, state+" "+zip))
+	}
+	return qs
+}
+
+// locateAddress finds an address, trying addressQueries in turn; it returns the text that found it, or the
+// first text and the error if none did.
+func (g *Geo) locateAddress(ctx context.Context, pl Place) (text string, p Point, err error) {
+	qs := addressQueries(pl)
+	for i, q := range qs {
+		pt, e := g.locate(ctx, "address", q)
+		if e == nil {
+			return q, pt, nil
+		}
+		if i == 0 {
+			text, err = q, e
+		}
+		if errors.As(e, new(*RateLimitedError)) || errors.Is(e, context.DeadlineExceeded) {
+			break // not "not found": the next text would be refused too
+		}
+	}
+	return text, Point{}, err
 }
 
 // point is the point resolve used, or the first error.

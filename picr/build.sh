@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build a static picr executable for Linux (Ubuntu, Debian and other distros),
-# compiled inside the official golang Docker image, so Go need not be installed.
-# Run this where Docker is available (e.g. the dev machine), not on the target.
+# Build a static picr executable for Linux with the Go toolchain in this dev environment
+# (the dev container has Go and the module cache). Use ./build-docker.sh instead on a
+# machine that has Docker but not Go.
 #
 # Usage: ./build.sh [amd64|arm64]     (default: amd64)
 # Output: ../dist/picr-linux-<arch>
@@ -13,24 +13,16 @@ case "$arch" in
   *) echo "usage: $0 [amd64|arm64]" >&2; exit 2 ;;
 esac
 
-command -v docker >/dev/null || { echo "docker is not installed or not on PATH" >&2; exit 1; }
+command -v go >/dev/null || { echo "go is not installed or not on PATH (use ./build-docker.sh)" >&2; exit 1; }
 
 cd "$(dirname "$0")"
 mkdir -p ../dist
-# The image tag follows go.mod's Go version (e.g. 1.27.3); override with GO_IMAGE.
-gover="$(awk '/^go /{print $2; exit}' go.mod)"
-image="${GO_IMAGE:-golang:${gover}}"
-out="picr-linux-${arch}"
+out="../dist/picr-linux-${arch}"
 
 # CGO off gives a static binary with no libc dependency; -s -w strips debug info.
 # The ZIP table and time zone data are embedded, so nothing else needs installing.
-# Cross-compiling needs no emulation: GOARCH picks the target. Files written by the
-# container are chowned back to the caller.
-docker run --rm \
-  -v "$PWD/..:/src" -w /src/picr \
-  -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH="$arch" \
-  -e GOFLAGS=-buildvcs=false -e GOCACHE=/tmp/gocache -e GOMODCACHE=/tmp/gomod \
-  "$image" \
-  sh -c "go build -trimpath -ldflags='-s -w' -o /src/dist/${out} . && chown $(id -u):$(id -g) /src/dist/${out}"
+# Cross-compiling needs no emulation: GOARCH picks the target.
+CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+  go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$out" .
 
-echo "built ../dist/${out} ($(du -h "../dist/${out}" | cut -f1)) with ${image}"
+echo "built ${out} ($(du -h "$out" | cut -f1)) with $(go version | awk '{print $3}')"

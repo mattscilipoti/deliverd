@@ -1,6 +1,6 @@
 // Wires the geo lookup into the TUI: picks where you travel from (home or where you are), fills blank travel
-// miles and time in the background, and shows the home lookup on the costs screen and, once the
-// costs are saved, on the status line.
+// miles and time in the background (starting on the route being typed, before it is added), and shows
+// the home lookup on the costs screen and, once the costs are saved, on the status line.
 
 package main
 
@@ -97,27 +97,67 @@ func (m *model) estimateTravel() tea.Cmd {
 		m.travelBusy++
 		m.batch.total++
 		to, vendor, pick, travel := r.Origin, r.Vendor, r.VendorPick, m.travel
-		cmds = append(cmds, func() tea.Msg {
-			msg := travelMsg{from: here, to: to, vendor: vendor, pick: pick, kind: TravelToCity}
-			if vt, ok := travel.(VendorTravel); ok && vendor != "" {
-				leg, addr, err := vt.DriveToVendor(context.Background(), from, vendor, to, pick) // times itself, from its turn
-				switch {
-				case err == nil:
-					msg.leg, msg.address, msg.kind = leg, addr, TravelToVendor
-					return msg
-				case errors.Is(err, ErrNoVenue) && pick > 0:
-					msg.wrapped = true // asked for another location and there is none
-					return msg
-				case !errors.Is(err, ErrNoVenue):
-					msg.err = err
-					return msg
-				} // no such shop: the city will do
-			}
-			msg.leg, msg.err = travel.Drive(context.Background(), from, Place{City: to})
-			return msg
-		})
+		cmds = append(cmds, func() tea.Msg { return lookupTravel(travel, from, here, to, vendor, pick) })
 	}
 	return tea.Batch(cmds...)
+}
+
+// lookupTravel measures the drive from from to a route's origin: to the vendor's shop when it has one
+// and the map has it, else to the city. It is what estimateTravel sends for a route and warmTravel
+// sends for one still being typed.
+func lookupTravel(travel Travel, from Place, here, to, vendor string, pick int) travelMsg {
+	msg := travelMsg{from: here, to: to, vendor: vendor, pick: pick, kind: TravelToCity}
+	if vt, ok := travel.(VendorTravel); ok && vendor != "" {
+		leg, addr, err := vt.DriveToVendor(context.Background(), from, vendor, to, pick) // times itself, from its turn
+		switch {
+		case err == nil:
+			msg.leg, msg.address, msg.kind = leg, addr, TravelToVendor
+			return msg
+		case errors.Is(err, ErrNoVenue) && pick > 0:
+			msg.wrapped = true // asked for another location and there is none
+			return msg
+		case !errors.Is(err, ErrNoVenue):
+			msg.err = err
+			return msg
+		} // no such shop: the city will do
+	}
+	msg.leg, msg.err = travel.Drive(context.Background(), from, Place{City: to})
+	return msg
+}
+
+// warmTravel starts the lookup for the route being typed as soon as its origin and vendor are settled,
+// so the answer is already in the geo cache by the time the route is added and the real lookup is
+// instant. The form opens with both prefilled from the last route, so this can start the moment the form
+// does. It waits while either field is being typed in (a half-typed city would spend a turn in the
+// rate-limited queue on nothing). Nothing is applied to any route and errors are ignored: the real
+// lookup, once the route is added, does its own retrying and reporting.
+func (m *model) warmTravel() tea.Cmd {
+	if m.travel == nil || m.mode != modeForm || m.focus == fOrigin || m.focus == fVendor {
+		return nil
+	}
+	from, ok := m.travelFrom()
+	if !ok {
+		return nil
+	}
+	origin := WithHomeState(strings.TrimSpace(m.inputs[fOrigin].Value()), m.settings.HomeState)
+	if origin == "" {
+		return nil
+	}
+	vendor := strings.TrimSpace(m.inputs[fVendor].Value())
+	here := from.String()
+	key := travelKey(here, vendorKey(Route{Origin: origin, Vendor: vendor}))
+	if m.asked[key] || m.warmed[key] {
+		return nil
+	}
+	if m.warmed == nil {
+		m.warmed = map[string]bool{}
+	}
+	m.warmed[key] = true
+	travel := m.travel
+	return func() tea.Msg {
+		lookupTravel(travel, from, here, origin, vendor, 0)
+		return nil
+	}
 }
 
 // travelRetries is how many times a lookup that timed out is tried again before it is given up on.
@@ -235,13 +275,13 @@ func (m model) homeInputs() Place {
 	if code, ok := NormalizeState(strings.TrimSpace(m.costInputs[4].Value())); ok && city != "" {
 		city = WithHomeState(city, code)
 	}
-	return Place{City: city, Zip: strings.TrimSpace(m.costInputs[6].Value())}
+	return Place{Street: strings.TrimSpace(m.costInputs[7].Value()), City: city, Zip: strings.TrimSpace(m.costInputs[6].Value())}
 }
 
 // lookupHome shows what the costs screen's home looks up as. It waits until the
 // cursor is out of the city and ZIP fields, so it doesn't search on every key.
 func (m *model) lookupHome() tea.Cmd {
-	if m.mode != modeCosts || m.costFocus == 5 || m.costFocus == 6 {
+	if m.mode != modeCosts || m.costFocus == 5 || m.costFocus == 6 || m.costFocus == 7 {
 		return nil
 	}
 	return m.startHomeLookup(m.homeInputs())
@@ -250,7 +290,7 @@ func (m *model) lookupHome() tea.Cmd {
 // startHomeLookup looks up pl in the background unless that is already done or under way.
 func (m *model) startHomeLookup(pl Place) tea.Cmd {
 	ex, ok := m.travel.(Explainer)
-	key := pl.City + "|" + pl.Zip
+	key := homeLookupKey(pl)
 	if !ok || key == m.homeKey {
 		return nil
 	}

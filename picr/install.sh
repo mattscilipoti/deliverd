@@ -5,8 +5,8 @@
 #   default   copies picr to ~/.local/bin (no sudo)
 #   --system  copies picr to /usr/local/bin (uses sudo if not root)
 #
-# The binary comes from ./build.sh (run where Docker is available) as
-# ../dist/picr-linux-<arch>; copy that file, or the whole dist/ folder, to this
+# The binary comes from ./build.sh (in the dev environment) or ./build-docker.sh (where there is
+# Docker but no Go), as ../dist/picr-linux-<arch>; copy that file, or the whole dist/ folder, to this
 # machine next to this script, or pass its path.
 # Saved sets live in ~/.config/deliverd/picr and are never touched here.
 set -euo pipefail
@@ -29,7 +29,7 @@ if [ -z "$bin" ]; then
   for c in "../dist/picr-linux-${arch}" "dist/picr-linux-${arch}" "picr-linux-${arch}"; do
     [ -f "$c" ] && { bin="$c"; break; }
   done
-  [ -n "$bin" ] || { echo "no picr-linux-${arch} found; build it with ./build.sh ${arch} (needs Docker) and copy it here" >&2; exit 1; }
+  [ -n "$bin" ] || { echo "no picr-linux-${arch} found; build it with ./build.sh ${arch} (has Go) or ./build-docker.sh ${arch} (has Docker) and copy it here" >&2; exit 1; }
 fi
 [ -f "$bin" ] || { echo "$bin not found" >&2; exit 1; }
 
