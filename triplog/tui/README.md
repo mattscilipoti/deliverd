@@ -150,7 +150,9 @@ module `triplog/core` (see its README); `core.go` here aliases them so the TUI r
 
 ## Reading the odometer from the car
 
-When a form opens (new entry, start, end), the TUI runs `obdx -odo` in the background
+When a form opens (new entry, start, end), the TUI first looks in the obdx recorder's database
+(`~/.local/share/obdx/db`, `-obdx-db DIR`, `off` skips it) for an odometer recorded in the last 2 minutes
+(`-odo-age`); the answer is instant. With none that fresh it runs `obdx -odo` in the background
 (`tools/obdx`, BLE to the OBD adapter, about 10 s) and shows "reading OBD…" beside the odometer.
 Only one read runs at a time because the adapter takes one connection. It needs the host's
 Bluetooth and the car awake. `-obdx PATH` names the executable; by default it looks for `obdx` on

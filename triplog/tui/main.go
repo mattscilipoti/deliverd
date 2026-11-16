@@ -27,6 +27,8 @@ func main() {
 	devFlag := flag.Bool("dev", false, "use development data (the default when run with go run; see -prod)")
 	prod := flag.Bool("prod", false, "use real data even when run with go run")
 	where := flag.Bool("where", false, "print the data directory, database and scans locations, and exit")
+	obdxDB := flag.String("obdx-db", "", "obdx recorder database directory to read the odometer from (default ~/.local/share/obdx/db; \"off\" reads live only)")
+	odoAge := flag.Duration("odo-age", 2*time.Minute, "oldest recorded odometer reading to use before reading live")
 	obdx := flag.String("obdx", "", "obdx executable that reads the car's odometer (default: obdx on PATH or beside triplog; \"off\" disables)")
 	importPath := flag.String("import", "", "import a file of reviewed sessions (from scanin) and print what it would do; add -apply to write it")
 	apply := flag.Bool("apply", false, "with -import or -import-gigs: write the import (without it, only a dry run is shown)")
@@ -124,8 +126,18 @@ func main() {
 	m.homeState = strings.ToUpper(strings.TrimSpace(*homeState))
 	m.importGigs() // gigs accepted while triplog was closed
 	exe, _ := os.Executable()
+	var live OdoReader
 	if p := findObdx(*obdx, filepath.Dir(exe)); p != "" {
-		m.obd = ObdxReader(p)
+		live = ObdxReader(p)
+	}
+	m.obd = live
+	if dir := *obdxDB; dir != "off" && *obdx != "off" {
+		if dir == "" {
+			dir = defaultObdxDB()
+		}
+		if dir != "" {
+			m.obd = RecorderReader(dir, *odoAge, live, time.Now) // the recorder's recent reading, else live
+		}
 	}
 	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
