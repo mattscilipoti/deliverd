@@ -174,8 +174,8 @@ func TestActionLetterPicksAction(t *testing.T) {
 	if ss.m.action != ActionGas {
 		t.Errorf("action = %s", ss.m.action)
 	}
-	if v := ss.m.visible(); v[len(v)-4] != fExpenseKind || v[len(v)-3] != fExpense || v[len(v)-2] != fReimbursable {
-		t.Errorf("visible = %v, want kind, expense, reimburse before note", v)
+	if v := ss.m.visible(); v[len(v)-2] != fExpense {
+		t.Errorf("visible = %v, want expense before note", v)
 	}
 }
 

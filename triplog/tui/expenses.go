@@ -108,7 +108,7 @@ func (m *model) changeReimbursement(e Entry, key string) {
 		out, err = core.SetReimbursable(e, false)
 		said = "marked not reimbursable (it stays against net pay)"
 	}
-	m.saveReimbursement(out, err, expenseName(e)+" "+said)
+	m.saveReimbursement(out, err, m.expenseName(e)+" "+said)
 }
 
 func (m *model) saveReimbursement(e Entry, err error, said string) {
@@ -123,11 +123,22 @@ func (m *model) saveReimbursement(e Entry, err error, said string) {
 	m.say(said)
 }
 
+// expenseWhere is the store the expense belongs to: the vendor of its trip, or of the gas stop itself.
+func (m model) expenseWhere(e Entry) string {
+	if e.TripID != nil {
+		if t, ok := m.exp.Trips[*e.TripID]; ok && t.Vendor != nil {
+			return *t.Vendor
+		}
+		return ""
+	}
+	return deref(e.Vendor)
+}
+
 // expenseName is how an expense is called in messages: "Fri 11-13 CVS gas $25.00".
-func expenseName(e Entry) string {
+func (m model) expenseName(e Entry) string {
 	name := e.OccurredAt.In(time.Local).Format("Mon 01-02") + " "
-	if e.Vendor != nil && *e.Vendor != "" {
-		name += *e.Vendor + " "
+	if w := m.expenseWhere(e); w != "" {
+		name += w + " "
 	}
 	return name + expenseKind(e) + " " + fmtMoney(int64(e.ExpenseCents))
 }
@@ -208,7 +219,7 @@ func (m model) saveReimburse() (tea.Model, tea.Cmd) {
 	var said string
 	if m.reimb == "requested" {
 		out, err = core.MarkRequested(e, at)
-		said = fmt.Sprintf("%s requested %s", expenseName(e), at.In(time.Local).Format("01-02 15:04"))
+		said = fmt.Sprintf("%s requested %s", m.expenseName(e), at.In(time.Local).Format("01-02 15:04"))
 	} else {
 		cents := e.ExpenseCents // a blank amount is the whole expense
 		if strings.TrimSpace(m.pay.Value()) != "" {
@@ -218,9 +229,9 @@ func (m model) saveReimburse() (tea.Model, tea.Cmd) {
 			}
 		}
 		out, err = core.MarkReceived(e, at, cents)
-		said = fmt.Sprintf("%s received %s, %s (net pay no longer includes it)", expenseName(e), fmtMoney(int64(cents)), at.In(time.Local).Format("01-02 15:04"))
+		said = fmt.Sprintf("%s received %s, %s (net pay no longer includes it)", m.expenseName(e), fmtMoney(int64(cents)), at.In(time.Local).Format("01-02 15:04"))
 		if cents < e.ExpenseCents {
-			said = fmt.Sprintf("%s received %s of it, %s", expenseName(e), fmtMoney(int64(cents)), at.In(time.Local).Format("01-02 15:04"))
+			said = fmt.Sprintf("%s received %s of it, %s", m.expenseName(e), fmtMoney(int64(cents)), at.In(time.Local).Format("01-02 15:04"))
 		}
 	}
 	if err != nil {
@@ -330,10 +341,7 @@ func (m model) expensesView() string {
 }
 
 func (m model) expenseRow(e Entry, i, w int) string {
-	where := ""
-	if e.Vendor != nil {
-		where = *e.Vendor
-	}
+	where := m.expenseWhere(e)
 	if r := []rune(where); len(r) > 18 {
 		where = string(r[:17]) + "…"
 	}
@@ -372,7 +380,7 @@ func (m model) reimburseForm() string {
 	if m.reimb == "received" {
 		verb = "Reimbursement received"
 	}
-	b.WriteString("\n  " + titleStyle.Render(verb) + " " + dimStyle.Render(expenseName(e)) + "\n")
+	b.WriteString("\n  " + titleStyle.Render(verb) + " " + dimStyle.Render(m.expenseName(e)) + "\n")
 	b.WriteString("  " + label("Time:") + "   " + m.when.View() + dimStyle.Render("  (now)") + "\n")
 	if m.reimb == "received" {
 		b.WriteString("  " + label("Amount:") + " " + m.pay.View() + dimStyle.Render("  (the whole expense unless it paid less)") + "\n")

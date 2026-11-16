@@ -32,12 +32,17 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
     only replaces a default you haven't touched, and only if it is not below the last record.
   - Pay (on pickup and deliver, in case you know it at pickup; enter a
     delivery's pay once, because the totals add up every entry), Note.
-  - Expense (on Action `gas`, which is the expense action): **Kind** (`←/→` or `g` `t` `p` `o`: gas, toll,
-    parking, other, most likely first), **Expense $**, and **Reimburse** (`yes`/`no`, `←/→` or `y` `n`).
-    Reimburse starts at the usual answer for the kind (toll and parking yes; gas and other no) and follows
-    the kind until you set it yourself; a dim note says when you chose against the usual. An expense set
-    to no never shows in the to-process list on the Expenses screen. Editing keeps what the Expenses
-    screen recorded (requested and received); a received expense cannot be switched to no here.
+  - Expenses come in two kinds. **Gas** is its own action (`g`) with just an Expense $ row; it is never
+    reimbursed. **Tolls, parking and other expenses** belong to the trip that caused them (a pickup,
+    delivery or cancel), so they can be reimbursed with it: a trip has one pay and any number of
+    expenses, usually none or one. On a trip's form the **Expense** row (kind: `←/→` or `t` `p` `o`,
+    or none) and **Expense $** add the first one: type an amount and it is a toll unless you pick
+    another kind (a kind with no amount is refused). More take a few steps: select the trip (or one of
+    its expenses) in the list and press `E`, which opens on the amount (toll) so the usual one is a
+    number and `enter`. Expenses show under their trip as `↳ toll`. `e` on a trip edits its first
+    expense in the same rows (clear the amount and set the kind to none to remove it, and it says when
+    there are more); `e` on an expense edits that one (time, kind, amount, note), keeping what the
+    Expenses screen recorded. Deleting a trip deletes its expenses.
   - `enter` saves, `esc` cancels.
 - History: `tab` (from the session screen or the idle screen) opens the review of finished sessions,
   newest first: start and end time, hours, miles, gross, gross per hour and carrier, with the
@@ -49,7 +54,7 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   is left off, so only places away from home show a state. Addresses show only when entries have one
   (the TUI does not ask for one yet).
 - Expenses: `tab` from History opens the expenses screen (`tab` again returns to the session). Almost every
-  expense (gas, tolls, parking) can be paid back (tolls and parking usually are, gas usually is not), so each one is tracked: **to request**, **requested** (waiting),
+  expense can be paid back (tolls, parking and other trip expenses are; gas is not, so it only shows with `a`), so each one is tracked: **to request**, **requested** (waiting),
   **received**, or **not reimbursable**. The summary shows expenses, reimbursed and unreimbursed, and the
   amounts to request, requested and not reimbursable (plus any short-paid). The list is what is still
   **to process**, oldest first; `a` switches to every expense, newest first, where a not reimbursable one

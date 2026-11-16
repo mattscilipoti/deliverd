@@ -27,6 +27,7 @@ const (
 	ActionGas     = core.ActionGas
 	ActionHome    = core.ActionHome
 	ActionCancel  = core.ActionCancel
+	ActionExpense = core.ActionExpense
 )
 
 var (
@@ -34,6 +35,8 @@ var (
 	carriers = core.Carriers
 	reasons  = core.Reasons
 	kinds    = core.ExpenseKinds
+	// tripKinds are the expenses a trip can cause (gas is its own action and is never reimbursed).
+	tripKinds = []string{"toll", "parking", "other"}
 )
 
 func NewID() string                                { return core.NewID() }

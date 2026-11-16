@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"time"
 )
@@ -43,10 +44,11 @@ func buildEntry(id, sessionID string, at time.Time, v formValues) (Entry, error)
 		if e.ExpenseCents, err = parseMoney(v.Expense); err != nil {
 			return Entry{}, err
 		}
-		if v.Kind != "" {
-			e.ExpenseKind = &v.Kind
+		// Gas is its own action and is never reimbursed (tolls, parking and the like are expense entries on a trip).
+		if e.ExpenseCents > 0 {
+			gas := "gas"
+			e.ExpenseKind, e.NotReimbursable = &gas, true
 		}
-		e.NotReimbursable = e.ExpenseCents > 0 && v.Reimbursable == "no"
 	}
 	if note := strings.TrimSpace(v.Note); note != "" {
 		e.Note = &note
@@ -54,10 +56,68 @@ func buildEntry(id, sessionID string, at time.Time, v formValues) (Entry, error)
 	return e, validateEntry(e)
 }
 
+// buildExpense builds an expense entry on a trip from the form's kind, amount and note. It starts from
+// existing when there is one, so what the Expenses screen recorded (requested, received) is kept.
+func buildExpense(existing *Entry, sessionID, tripID string, at time.Time, kind, amount, note string) (Entry, error) {
+	var e Entry
+	if existing != nil {
+		e = *existing
+	} else {
+		e = Entry{ID: NewID(), SessionID: sessionID, Action: ActionExpense}
+	}
+	e.OccurredAt = at
+	if tripID != "" {
+		e.TripID = &tripID
+	}
+	var err error
+	if e.ExpenseCents, err = parseMoney(amount); err != nil {
+		return Entry{}, err
+	}
+	if kind == "" {
+		kind = "toll"
+	}
+	e.ExpenseKind = &kind
+	e.Note = nil
+	if note = strings.TrimSpace(note); note != "" {
+		e.Note = &note
+	}
+	return e, validateEntry(e)
+}
+
+// buildTripExpense is the expense typed into a trip's Expense rows, or nil when they are blank. A kind with no
+// amount is a mistake (the amount is what matters); an amount with no kind is a toll, the usual one.
+func buildTripExpense(trip Entry, existing *Entry, kind, amount string) (*Entry, error) {
+	cents, err := parseMoney(amount)
+	if err != nil {
+		return nil, err
+	}
+	if cents == 0 {
+		if kind != "" {
+			return nil, errors.New("the expense needs an amount (or set its kind to none)")
+		}
+		return nil, nil
+	}
+	var note string
+	if existing != nil {
+		note = deref(existing.Note)
+	}
+	e, err := buildExpense(existing, trip.SessionID, trip.ID, trip.OccurredAt, kind, amount, note)
+	if err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
 // nextAction suggests what the driver logs next: a deliver after a pickup, otherwise a pickup.
 func nextAction(entries []Entry) string {
-	if n := len(entries); n > 0 && entries[n-1].Action == ActionPickup {
-		return ActionDeliver
+	for i := len(entries) - 1; i >= 0; i-- {
+		if entries[i].Action == ActionExpense { // a trip's expense says nothing about what comes next
+			continue
+		}
+		if entries[i].Action == ActionPickup {
+			return ActionDeliver
+		}
+		break
 	}
 	return ActionPickup
 }

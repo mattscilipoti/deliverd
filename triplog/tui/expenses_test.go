@@ -232,103 +232,253 @@ func TestEditingAnEntryKeepsItsReimbursement(t *testing.T) {
 	}
 }
 
-// openGasForm opens a new gas entry's form with the focus on the kind.
-func openGasForm(ss *session) {
-	ss.press("s", "enter", "g")
-	ss.m.setFocus(fExpenseKind)
+// tripSession has an open session with a delivery to CVS ($45 pay) selected, ready for expenses.
+func tripSession(t *testing.T) (*session, Entry) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.at(30)
+	ss.press("d")
+	ss.m.vendor.SetValue("CVS")
+	ss.m.pay.SetValue("45.00")
+	ss.press("enter")
+	if ss.m.statusIn || len(ss.m.entries) != 1 {
+		t.Fatalf("setup: %q %d", ss.m.status, len(ss.m.entries))
+	}
+	return ss, ss.m.entries[0]
 }
 
-func TestExpenseKindFormDefaults(t *testing.T) {
-	ss := newSession(t)
-	openGasForm(ss)
-	v := ss.m.View()
-	if ss.m.expKind != "gas" || ss.m.reimburse != "no" || !strings.Contains(v, "Kind") || !strings.Contains(v, "Reimburse") {
-		t.Fatalf("defaults: kind %q reimburse %q\n%s", ss.m.expKind, ss.m.reimburse, v)
+func (ss *session) expensesOf(id string) []Entry {
+	all, err := ss.s.ExpenseEntries()
+	if err != nil {
+		ss.t.Fatal(err)
 	}
-	// Order of likelihood: gas, toll, parking, other.
-	want := []struct{ key, kind, reimburse string }{
-		{"right", "toll", "yes"}, {"right", "parking", "yes"}, {"right", "other", "no"}, {"right", "gas", "no"}, {"left", "other", "no"},
-		{"t", "toll", "yes"}, {"p", "parking", "yes"}, {"o", "other", "no"}, {"g", "gas", "no"},
-	}
-	for _, w := range want {
-		ss.press(w.key)
-		if ss.m.expKind != w.kind || ss.m.reimburse != w.reimburse {
-			t.Fatalf("after %s: kind %q reimburse %q, want %q %q", w.key, ss.m.expKind, ss.m.reimburse, w.kind, w.reimburse)
+	var out []Entry
+	for _, e := range all {
+		if e.TripID != nil && *e.TripID == id {
+			out = append(out, e)
 		}
 	}
+	return out
 }
 
-func TestReimburseChoiceSticksWhenTheKindChanges(t *testing.T) {
+func TestGasIsItsOwnActionAndNeverReimbursed(t *testing.T) {
 	ss := newSession(t)
-	openGasForm(ss)
-	ss.press("t")                // toll: reimbursable by default
-	ss.m.setFocus(fReimbursable) // the driver says this one is not
-	ss.press("n")
-	if ss.m.reimburse != "no" || !strings.Contains(ss.m.View(), "(usual for toll: yes)") {
-		t.Fatalf("n should set no and say what is usual:\n%s", ss.m.View())
+	ss.press("s", "enter", "g")
+	v := ss.m.View()
+	if !strings.Contains(v, "Expense $") || strings.Contains(v, "Kind") || strings.Contains(v, "Reimburse") {
+		t.Fatalf("gas form should have just the amount:\n%s", v)
 	}
-	ss.m.setFocus(fExpenseKind)
-	ss.press("p") // parking: the driver's choice stays
-	if ss.m.reimburse != "no" {
-		t.Errorf("a chosen answer should survive a change of kind, got %q", ss.m.reimburse)
+	ss.m.expense.SetValue("31.40")
+	ss.press("enter")
+	all, _ := ss.s.ExpenseEntries()
+	if len(all) != 1 || all[0].Action != ActionGas || all[0].ExpenseKind == nil || *all[0].ExpenseKind != "gas" || !all[0].NotReimbursable {
+		t.Fatalf("stored gas: %+v", all)
 	}
-	ss.m.setFocus(fReimbursable)
-	ss.press("right")
-	if ss.m.reimburse != "yes" {
-		t.Errorf("right toggles, got %q", ss.m.reimburse)
+	rep, _ := core.BuildExpenses(ss.s)
+	if len(rep.ToProcess) != 0 || rep.Count[core.NotReimbursable] != 1 {
+		t.Errorf("gas should not be to process: %v", rep.Count)
+	}
+	if strings.Contains(ss.m.View(), "not reimbursable") {
+		t.Errorf("the session list should not tag every gas entry:\n%s", ss.m.View())
 	}
 }
 
-func TestSavingAnExpenseStoresKindAndReimbursable(t *testing.T) {
+func TestTripFormHasExpenseRowsAndSavesAnExpenseWithTheTrip(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.at(30)
+	ss.press("d")
+	v := ss.m.View()
+	if !strings.Contains(v, "Pay $") || !strings.Contains(v, "Expense") || !strings.Contains(v, "none") {
+		t.Fatalf("a delivery form should have the pay and expense rows:\n%s", v)
+	}
+	ss.m.vendor.SetValue("CVS")
+	ss.m.pay.SetValue("45")
+	ss.m.expense.SetValue("4.50") // an amount with no kind: a toll
+	ss.press("enter")
+	if ss.m.statusIn {
+		t.Fatal(ss.m.status)
+	}
+	trip := ss.m.entries[0]
+	exp := ss.expensesOf(trip.ID)
+	if len(ss.m.entries) != 2 || len(exp) != 1 || exp[0].ExpenseCents != 450 || *exp[0].ExpenseKind != "toll" || exp[0].NotReimbursable || !exp[0].OccurredAt.Equal(trip.OccurredAt) {
+		t.Fatalf("entries %d, expenses %+v", len(ss.m.entries), exp)
+	}
+	v = ss.m.View()
+	if !strings.Contains(v, "↳ toll") || !strings.Contains(v, "Net $40.50") {
+		t.Errorf("session screen:\n%s", v)
+	}
+	// It is to be reimbursed, and the Expenses screen says which trip it was for.
+	ss.press("tab", "tab")
+	if v = ss.m.View(); !strings.Contains(v, "To process (1)") || !strings.Contains(v, "CVS") || !strings.Contains(v, "toll") {
+		t.Errorf("expenses screen:\n%s", v)
+	}
+}
+
+func TestTripExpenseKindAndBlankHandling(t *testing.T) {
 	for _, c := range []struct {
-		keys                []string
-		kind                string
-		notReimbursable     bool
-		wantExpensesToDoLen int
+		keys   []string
+		amount string
+		kind   string // "" no expense
 	}{
-		{[]string{"g"}, "gas", true, 0},
-		{[]string{"t"}, "toll", false, 1},
-		{[]string{"p"}, "parking", false, 1},
-		{[]string{"o"}, "other", true, 0},
+		{nil, "", ""},
+		{[]string{"p"}, "12", "parking"},
+		{[]string{"o"}, "7.25", "other"},
+		{nil, "3", "toll"},
 	} {
 		ss := newSession(t)
-		openGasForm(ss)
+		ss.press("s", "enter")
+		ss.at(30)
+		ss.press("d")
+		ss.m.setFocus(fExpenseKind)
 		ss.press(c.keys...)
-		ss.m.expense.SetValue("12.50")
+		ss.m.expense.SetValue(c.amount)
 		ss.press("enter")
 		if ss.m.statusIn {
-			t.Fatalf("%s: %s", c.kind, ss.m.status)
+			t.Fatalf("%v %q: %s", c.keys, c.amount, ss.m.status)
 		}
-		all, _ := ss.s.ExpenseEntries()
-		if len(all) != 1 || all[0].ExpenseKind == nil || *all[0].ExpenseKind != c.kind || all[0].NotReimbursable != c.notReimbursable {
-			t.Errorf("%s: stored %+v", c.kind, all)
-			continue
+		exp := ss.expensesOf(ss.m.entries[0].ID)
+		switch {
+		case c.kind == "" && len(exp) != 0:
+			t.Errorf("blank rows made an expense: %+v", exp)
+		case c.kind != "" && (len(exp) != 1 || *exp[0].ExpenseKind != c.kind):
+			t.Errorf("%v %q: stored %+v, want %s", c.keys, c.amount, exp, c.kind)
 		}
-		rep, _ := core.BuildExpenses(ss.s)
-		if len(rep.ToProcess) != c.wantExpensesToDoLen {
-			t.Errorf("%s: %d to process, want %d", c.kind, len(rep.ToProcess), c.wantExpensesToDoLen)
-		}
+	}
+	// A kind with no amount is refused.
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.at(30)
+	ss.press("d")
+	ss.m.setFocus(fExpenseKind)
+	ss.press("t")
+	ss.press("enter")
+	if !ss.m.statusIn || !strings.Contains(ss.m.status, "needs an amount") || ss.m.mode != modeEntry {
+		t.Errorf("a kind without an amount: %q", ss.m.status)
 	}
 }
 
-func TestEditShowsAndKeepsKindAndReimbursable(t *testing.T) {
-	ss, es := expenseSession(t) // es[0] is gas ($25), kind gas, still reimbursable by flag (made before this default)
-	got, _ := core.MarkReceived(es[0], at(200), 2500)
+func TestEAddsAnotherExpenseToTheSelectedTrip(t *testing.T) {
+	ss, trip := tripSession(t)
+	ss.press("E")
+	if ss.m.mode != modeEntry || ss.m.action != ActionExpense || ss.m.focus != fExpense || ss.m.expKind != "toll" || !strings.Contains(ss.m.View(), "New expense for deliver CVS") {
+		t.Fatalf("E form: mode %v action %q focus %v\n%s", ss.m.mode, ss.m.action, ss.m.focus, ss.m.View())
+	}
+	ss.m.expense.SetValue("4")
+	ss.press("enter")
+	ss.press("E") // the cursor is on the new expense now: it adds to the same trip
+	ss.m.setFocus(fExpenseKind)
+	ss.press("p")
+	ss.m.expense.SetValue("18.00")
+	ss.press("enter")
+	exp := ss.expensesOf(trip.ID)
+	if len(exp) != 2 || exp[0].ExpenseCents+exp[1].ExpenseCents != 2200 {
+		t.Fatalf("expenses: %+v", exp)
+	}
+	if v := ss.m.View(); !strings.Contains(v, "Net $23.00") || strings.Count(v, "↳") != 2 {
+		t.Errorf("session screen:\n%s", v)
+	}
+	// Select something that is not a trip: refused.
+	ss.press("S")
+	ss.press("esc")
+}
+
+func TestEOnABreakIsRefused(t *testing.T) {
+	ss := newSession(t)
+	ss.press("s", "enter")
+	ss.at(10)
+	ss.press("b", "enter")
+	ss.press("E")
+	if ss.m.mode != modeView || !ss.m.statusIn || !strings.Contains(ss.m.status, "pickup, delivery or cancel") {
+		t.Errorf("E on a break: mode %v status %q", ss.m.mode, ss.m.status)
+	}
+}
+
+func TestEditingATripShowsAndChangesItsFirstExpense(t *testing.T) {
+	ss, trip := tripSession(t)
+	ss.press("E")
+	ss.m.expense.SetValue("4")
+	ss.press("enter")
+	ss.press("E")
+	ss.m.setFocus(fExpenseKind)
+	ss.press("p")
+	ss.m.expense.SetValue("10")
+	ss.press("enter") // the trip now has a toll and a parking expense
+
+	ss.m.cursor = 0
+	ss.press("e")
+	if ss.m.expKind != "toll" || ss.m.expense.Value() != "4.00" || ss.m.tripMore != 1 || !strings.Contains(ss.m.View(), "+1 more on this trip") {
+		t.Fatalf("edit form: kind %q amount %q more %d\n%s", ss.m.expKind, ss.m.expense.Value(), ss.m.tripMore, ss.m.View())
+	}
+	ss.m.expense.SetValue("5.25")
+	ss.press("enter")
+	exp := ss.expensesOf(trip.ID)
+	var cents []int
+	for _, e := range exp {
+		cents = append(cents, e.ExpenseCents)
+	}
+	if len(exp) != 2 || cents[0]+cents[1] != 1525 {
+		t.Fatalf("after changing the first expense: %v", cents)
+	}
+	// Clearing the rows removes the first one only.
+	ss.m.cursor = 0
+	ss.press("e")
+	ss.m.setFocus(fExpenseKind)
+	ss.press("left") // toll -> none
+	ss.m.expense.SetValue("")
+	ss.press("enter")
+	if exp = ss.expensesOf(trip.ID); len(exp) != 1 || *exp[0].ExpenseKind != "parking" {
+		t.Errorf("clearing should remove the first expense only: %+v", exp)
+	}
+}
+
+func TestEditingAnExpenseDirectlyKeepsItsReimbursement(t *testing.T) {
+	ss, trip := tripSession(t)
+	ss.press("E")
+	ss.m.expense.SetValue("4")
+	ss.press("enter")
+	e := ss.expensesOf(trip.ID)[0]
+	got, _ := core.MarkReceived(e, ss.cur, 400)
 	if err := ss.s.PutEntry(got); err != nil {
 		t.Fatal(err)
 	}
-	ended, _ := ss.s.EndedSessions()
-	entries, _ := ss.s.Entries(ended[0].ID)
-	ss.m.session, ss.m.entries = &ended[0], entries
-	ss.m.openEdit(entries[2]) // the toll (E-ZPass, $4)
-	if ss.m.expKind != "toll" || ss.m.reimburse != "yes" {
-		t.Fatalf("edit form shows kind %q reimburse %q", ss.m.expKind, ss.m.reimburse)
+	ss.m.reload()
+	ss.m.cursor = 1 // the expense row
+	ss.press("e")
+	if ss.m.action != ActionExpense || !strings.Contains(ss.m.View(), "Edit expense for deliver CVS") {
+		t.Fatalf("edit form:\n%s", ss.m.View())
 	}
-	// Marking a received expense not reimbursable is refused with a pointer to the Expenses screen.
-	ss.m.openEdit(entries[0])
-	ss.m.setFocus(fReimbursable)
-	ss.press("n", "enter")
-	if !ss.m.statusIn || !strings.Contains(ss.m.status, "Expenses screen") || ss.stored(es[0].ID).NotReimbursable {
-		t.Errorf("status %q, stored %+v", ss.m.status, ss.stored(es[0].ID))
+	ss.m.note.SetValue("E-ZPass, Bay Bridge")
+	ss.press("enter")
+	after := ss.expensesOf(trip.ID)[0]
+	if ss.m.statusIn || after.ReimbursedAt == nil || after.ReimbursedCents != 400 || after.Note == nil || *after.Note != "E-ZPass, Bay Bridge" {
+		t.Errorf("status %q, stored %+v", ss.m.status, after)
+	}
+}
+
+func TestDeletingATripDeletesItsExpenses(t *testing.T) {
+	ss, trip := tripSession(t)
+	ss.press("E")
+	ss.m.expense.SetValue("4")
+	ss.press("enter")
+	ss.m.cursor = 0
+	ss.press("x")
+	if !strings.Contains(ss.m.View(), "and its 1 expense(s)") {
+		t.Errorf("the prompt should name the expenses:\n%s", ss.m.View())
+	}
+	ss.press("y")
+	if len(ss.m.entries) != 0 || len(ss.expensesOf(trip.ID)) != 0 {
+		t.Errorf("entries %d, expenses %d", len(ss.m.entries), len(ss.expensesOf(trip.ID)))
+	}
+}
+
+func TestNextActionIgnoresExpenseEntries(t *testing.T) {
+	pickup := Entry{Action: ActionPickup}
+	expense := Entry{Action: ActionExpense}
+	if got := nextAction([]Entry{pickup, expense}); got != ActionDeliver {
+		t.Errorf("after a pickup and its expense: %s, want deliver", got)
+	}
+	if got := nextAction([]Entry{{Action: ActionDeliver}, expense}); got != ActionPickup {
+		t.Errorf("after a delivery and its expense: %s, want pickup", got)
 	}
 }
