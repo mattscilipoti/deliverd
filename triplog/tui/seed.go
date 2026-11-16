@@ -133,6 +133,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 		}
 		// Tolls ($2 to $10), parking ($3 to $30) and other expenses ($2 to $20) belong to the trip that caused
 		// them, and are usually reimbursed. Most trips have none; a few have two.
+		tolls := []string{"Bay Bridge", "895 Tunnel", "95Tunnel", "95 Express", "Delaware Mem. Bridge"}
 		for _, trip := range trips {
 			for _, k := range []struct {
 				kind     string
@@ -144,6 +145,9 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 				}
 				e := Entry{OccurredAt: trip.OccurredAt, Action: ActionExpense, TripID: &trip.ID, ExpenseKind: sptr(k.kind),
 					ExpenseCents: k.min + rng.Intn(k.max-k.min+1)}
+				if k.kind == "toll" {
+					e.Vendor = sptr(tolls[rng.Intn(len(tolls))])
+				}
 				if err := put(seedReimbursement(e, now, rng, 5)); err != nil {
 					return err
 				}

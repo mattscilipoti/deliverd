@@ -877,7 +877,7 @@ func (m model) help() string {
 	case modeHistory:
 		return "↑↓ select · pgup/pgdn/home/end jump · tab expenses · esc back to the session · q quit"
 	case modeExpenses:
-		return "↑↓ select · r requested · R received · n not reimbursable (again to undo) · u clear · a all/to process · tab/esc back · q quit"
+		return "↑↓ select · r requested · R received · n not reimbursable (again to undo) · u clear · a all/reimbursable · tab/esc back · q quit"
 	case modeReimburse:
 		return "enter save · tab time/amount · esc cancel"
 	case modeDelete:

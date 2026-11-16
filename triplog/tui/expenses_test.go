@@ -51,7 +51,7 @@ func TestExpensesScreenListsWhatIsToProcess(t *testing.T) {
 	ss, es := expenseSession(t)
 	ss.press("tab", "tab")
 	v := ss.m.View()
-	for _, want := range []string{"Expenses", "Reimbursed", "Unreimbursed", "$47.00", "To process (3)", "CVS", "E-ZPass", "toll", "Expense", "Owed", "to request"} {
+	for _, want := range []string{"Expenses", "Reimbursed", "Unreimbursed", "$47.00", "Reimbursable expenses (3)", "CVS", "E-ZPass", "toll", "Expense", "Owed", "to request"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("screen lacks %q:\n%s", want, v)
 		}
@@ -80,7 +80,7 @@ func TestReceivedWithoutRequestedFillsBothAndStopsCostingNet(t *testing.T) {
 		t.Errorf("received time = %v, want now %v", got.ReimbursedAt, ss.cur)
 	}
 	v := ss.m.View()
-	if !strings.Contains(v, "To process (2)") || strings.Count(v, "CVS") != 1 || !strings.Contains(v, "net pay no longer includes it") { // CVS only in the message
+	if !strings.Contains(v, "Reimbursable expenses (3)") || strings.Count(v, "CVS") != 2 || !strings.Contains(v, "net pay no longer includes it") { // CVS in the list (received stays) and the message
 		t.Errorf("after receiving:\n%s", v)
 	}
 	if ss.m.exp.Reimbursed != 2500 || ss.m.exp.Unreimbursed != 2200 {
@@ -102,7 +102,7 @@ func TestRequestedThenReceivedWithPartialAmount(t *testing.T) {
 	if got.RequestedAt == nil || got.ReimbursedAt != nil || got.ReimbursementStatus() != core.Requested {
 		t.Fatalf("requested: %+v", got)
 	}
-	if !strings.Contains(ss.m.View(), "requested") || !strings.Contains(ss.m.View(), "To process (3)") {
+	if !strings.Contains(ss.m.View(), "requested") || !strings.Contains(ss.m.View(), "Reimbursable expenses (3)") {
 		t.Errorf("a requested expense stays in the list:\n%s", ss.m.View())
 	}
 	ss.press("R")
@@ -129,7 +129,7 @@ func TestNotReimbursableLeavesTheListButStaysMarkedInAll(t *testing.T) {
 		t.Fatalf("stored: %+v", got)
 	}
 	v := ss.m.View()
-	if strings.Count(v, "CVS") != 1 || !strings.Contains(v, "To process (2)") || !strings.Contains(v, "Not reimbursable $25.00 (1)") || !strings.Contains(v, "stays against net pay") {
+	if strings.Count(v, "CVS") != 1 || !strings.Contains(v, "Reimbursable expenses (2)") || !strings.Contains(v, "Not reimbursable $25.00 (1)") || !strings.Contains(v, "stays against net pay") {
 		t.Errorf("to-process view:\n%s", v)
 	}
 	ss.press("a")
@@ -310,7 +310,7 @@ func TestTripFormHasExpenseRowsAndSavesAnExpenseWithTheTrip(t *testing.T) {
 	}
 	// It is to be reimbursed, and the Expenses screen says which trip it was for.
 	ss.press("tab", "tab")
-	if v = ss.m.View(); !strings.Contains(v, "To process (1)") || !strings.Contains(v, "CVS") || !strings.Contains(v, "toll") {
+	if v = ss.m.View(); !strings.Contains(v, "Reimbursable expenses (1)") || !strings.Contains(v, "CVS") || !strings.Contains(v, "toll") {
 		t.Errorf("expenses screen:\n%s", v)
 	}
 }

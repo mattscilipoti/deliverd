@@ -56,12 +56,12 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 - Expenses: `tab` from History opens the expenses screen (`tab` again returns to the session). Almost every
   expense can be paid back (tolls, parking and other trip expenses are; gas is not, so it only shows with `a`), so each one is tracked: **to request**, **requested** (waiting),
   **received**, or **not reimbursable**. The summary shows expenses, reimbursed and unreimbursed, and the
-  amounts to request, requested and not reimbursable (plus any short-paid). The list is what is still
-  **to process**, oldest first; `a` switches to every expense, newest first, where a not reimbursable one
-  stays marked `✗`. Keys: `r` requested, `R` received (each asks for the time, defaulting to now; received
+  amounts to request, requested and not reimbursable (plus any short-paid). The list shows the
+  **reimbursable** expenses (any status), oldest first, with a Vendor column (the toll plaza, else the
+  trip's store); `a` switches to every expense, newest first, where a not reimbursable one stays marked `✗`. Keys: `r` requested, `R` received (each asks for the time, defaulting to now; received
   also asks the amount, defaulting to the whole expense, so a short payment can be entered); received
   without a request fills the request with the same time. `n` marks an expense not reimbursable (again to
-  undo; it leaves the to-process list but still counts against net pay), `u` clears requested and
+  undo; it leaves the reimbursable list but still counts against net pay), `u` clears requested and
   received. With 100 columns or more the list shows Expense, Reimbursed and Owed; narrower shows only
   Owed (expense less reimbursed). The list scrolls under a fixed header, like History.
 - **Net pay and reimbursement.** Net is gross less expenses, plus what has been reimbursed: once a

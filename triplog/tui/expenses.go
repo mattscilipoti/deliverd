@@ -39,12 +39,18 @@ func (m *model) reloadExpenses(id string) {
 	m.expCursor = max(min(m.expCursor, len(list)-1), 0)
 }
 
-// expList is the list shown: the expenses to process (oldest first), or all of them (newest first).
+// expList is the list shown: the reimbursable expenses (whatever their status), or every expense with a to switch.
 func (m model) expList() []Entry {
 	if m.expAll {
 		return m.exp.All
 	}
-	return m.exp.ToProcess
+	var out []Entry
+	for i := len(m.exp.All) - 1; i >= 0; i-- { // oldest first, the order to work through
+		if e := m.exp.All[i]; !e.NotReimbursable {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func (m model) selectedExpense() (Entry, bool) {
@@ -123,9 +129,9 @@ func (m *model) saveReimbursement(e Entry, err error, said string) {
 	m.say(said)
 }
 
-// expenseWhere is the store the expense belongs to: the vendor of its trip, or of the gas stop itself.
+// expenseWhere is the vendor of the expense: the toll plaza or lot it names, else the vendor of its trip (or of the gas stop itself).
 func (m model) expenseWhere(e Entry) string {
-	if e.TripID != nil {
+	if e.TripID != nil && e.Vendor == nil {
 		if t, ok := m.exp.Trips[*e.TripID]; ok && t.Vendor != nil {
 			return *t.Vendor
 		}
@@ -272,10 +278,10 @@ func (m model) expensesTop() string {
 		line += " · " + label("Short-paid") + " " + fmtMoney(r.ShortPaid)
 	}
 	b.WriteString(line + "\n")
-	title := fmt.Sprintf("To process (%d)", len(r.ToProcess))
-	other := "a shows every expense"
+	title := fmt.Sprintf("Reimbursable expenses (%d)", len(m.expList()))
+	other := "a shows every expense, including not reimbursable"
 	if m.expAll {
-		title, other = fmt.Sprintf("All expenses (%d)", len(r.All)), "a shows only those to process"
+		title, other = fmt.Sprintf("All expenses (%d)", len(r.All)), "a shows only the reimbursable ones"
 	}
 	b.WriteString("\n  " + titleStyle.Render(title) + "  " + dimStyle.Render(other) + "\n")
 	return b.String()
@@ -309,7 +315,7 @@ func (m model) expensesView() string {
 		if m.expAll {
 			b.WriteString("\n  No expenses yet.\n")
 		} else {
-			b.WriteString("\n  Nothing to process.\n")
+			b.WriteString("\n  No reimbursable expenses.\n")
 		}
 		return b.String()
 	}
@@ -317,7 +323,7 @@ func (m model) expensesView() string {
 	top := scrollTop(m.expTop, m.expCursor, room, len(list))
 	end := min(top+room, len(list))
 	w := len(fmt.Sprint(len(list)))
-	head := fmt.Sprintf("%*s  %-10s %-5s %-18s ", w, "#", "Date", "Kind", "Where")
+	head := fmt.Sprintf("%*s  %-10s %-5s %-20s ", w, "#", "Date", "Kind", "Vendor")
 	if m.wide() {
 		head += fmt.Sprintf("%9s %10s %9s  %s", "Expense", "Reimbursed", "Owed", "Status")
 	} else {
@@ -342,8 +348,8 @@ func (m model) expensesView() string {
 
 func (m model) expenseRow(e Entry, i, w int) string {
 	where := m.expenseWhere(e)
-	if r := []rune(where); len(r) > 18 {
-		where = string(r[:17]) + "…"
+	if r := []rune(where); len(r) > 20 {
+		where = string(r[:19]) + "…"
 	}
 	status := e.ReimbursementStatus().String()
 	switch e.ReimbursementStatus() {
@@ -354,7 +360,7 @@ func (m model) expenseRow(e Entry, i, w int) string {
 	case core.NotReimbursable:
 		status = "✗ " + status
 	}
-	line := fmt.Sprintf("%*d  %-10s %-5s %-18s ", w, i+1, e.OccurredAt.In(time.Local).Format("Mon 01-02"), expenseKind(e), where)
+	line := fmt.Sprintf("%*d  %-10s %-5s %-20s ", w, i+1, e.OccurredAt.In(time.Local).Format("Mon 01-02"), expenseKind(e), where)
 	if m.wide() {
 		got := "-"
 		if e.ReimbursedAt != nil {
