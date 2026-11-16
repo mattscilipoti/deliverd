@@ -200,3 +200,26 @@ func dbDirOrDefault(d string) string {
 	}
 	return d
 }
+
+// runRedecode is obdx -redecode: rebuild decoded rows from the raw rows in every monthly file.
+// Run it after a decoding is added or corrected (stop the recorder first, or it may find the file busy).
+func runRedecode(list, dbdir string) {
+	dbdir = dbDirOrDefault(dbdir)
+	files, _ := filepath.Glob(filepath.Join(dbdir, "obdx-*.db"))
+	if len(files) == 0 {
+		fatal("no database files in " + dbdir)
+	}
+	var names []string
+	for _, n := range strings.Split(list, ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			names = append(names, n)
+		}
+	}
+	for _, f := range files {
+		ok, failed, err := store.Redecode(f, names...)
+		if err != nil {
+			fatal(f + ": " + err.Error())
+		}
+		fmt.Printf("%s: %d rows decoded, %d could not be\n", filepath.Base(f), ok, failed)
+	}
+}

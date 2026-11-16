@@ -99,3 +99,22 @@ func TestEmptyChannelListTurnsACategoryOff(t *testing.T) {
 		t.Errorf("fast only should be about 82%%, got %.0f%%", pct)
 	}
 }
+
+func TestDerivedChannelsAreVerifiedButNeverRequested(t *testing.T) {
+	n := 0
+	for _, c := range Registry {
+		if c.Kind != KindDerived {
+			continue
+		}
+		n++
+		if !c.Verified || c.Request != "" || c.Decode == "" || c.Decode == "raw only" {
+			t.Errorf("%s: a derived channel is verified, has a decoding and no request: %+v", c.Name, c)
+		}
+	}
+	if n != 5 {
+		t.Errorf("derived channels = %d, want 5", n)
+	}
+	if _, err := LoadFrom(write(t, `{"sampling":{"slow":{"channels":["mg1_inv"]}}}`)); err == nil || !strings.Contains(err.Error(), "cannot be sampled") {
+		t.Errorf("a derived channel in a plan must be refused: %v", err)
+	}
+}

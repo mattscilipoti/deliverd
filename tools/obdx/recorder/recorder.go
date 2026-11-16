@@ -734,6 +734,13 @@ func (r *Recorder) keep(c sampling.Channel, p []byte, at time.Time) {
 			r.latest[c.Name] = Reading{Value: res.Value, Text: res.Text, At: at}
 		}
 	}
+	for _, dn := range decode.DerivedOf(c.Name) { // verified bytes of a hybrid-ECU block
+		if d, ok := decode.For(dn); ok {
+			if res, err := d.Fn(p); err == nil {
+				r.latest[dn] = Reading{Value: res.Value, At: at}
+			}
+		}
+	}
 }
 
 // Mark records a note at the moment it is called (a key press on the screen). It returns at once;

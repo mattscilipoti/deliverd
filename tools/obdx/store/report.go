@@ -51,7 +51,7 @@ func Report(dir string, now time.Time) (string, error) {
 	fmt.Fprintf(&b, "\n%-15s %9s %9s  %-14s %s\n", "channel", "raw rows", "decoded", "newest", "value")
 	rows, err = db.Query(`SELECT c.name,
 		(SELECT COUNT(*) FROM raw WHERE ch=c.id), (SELECT COUNT(*) FROM decoded WHERE ch=c.id),
-		(SELECT MAX(ts) FROM raw WHERE ch=c.id), (SELECT value FROM decoded WHERE ch=c.id ORDER BY ts DESC LIMIT 1)
+		COALESCE((SELECT MAX(ts) FROM raw WHERE ch=c.id), (SELECT MAX(ts) FROM decoded WHERE ch=c.id)), (SELECT value FROM decoded WHERE ch=c.id ORDER BY ts DESC LIMIT 1)
 		FROM channels c ORDER BY c.id`)
 	if err != nil {
 		return b.String(), err
@@ -62,7 +62,7 @@ func Report(dir string, now time.Time) (string, error) {
 		var ts sql.NullInt64
 		var val sql.NullFloat64
 		rows.Scan(&name, &raw, &dec, &ts, &val)
-		if raw == 0 {
+		if raw == 0 && dec == 0 { // derived channels have decoded rows only
 			continue
 		}
 		v := ""

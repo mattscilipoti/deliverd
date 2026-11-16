@@ -116,6 +116,7 @@ func main() {
 	out := flag.String("o", "probe.log", "probe log file")
 	note := flag.String("note", "", "free text for the log, e.g. dash odometer reading")
 	direct := flag.Bool("direct", false, "connect to the adapter yourself even if a recorder is running (it will normally hold the only connection)")
+	redecode := flag.String("redecode", "", "rebuild the decoded rows of these channels (comma-separated, e.g. mg1_inv,inv_coolant) in every database file of -dbdir from the stored raw rows, then exit")
 	ctlOp := flag.String("ctl", "", "talk to the running recorder and exit: wake | status | mark:<label> (uses -dbdir)")
 	flag.Parse()
 	if err := units.Init(); err != nil {
@@ -132,6 +133,10 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Print(out)
+		return
+	}
+	if *redecode != "" {
+		runRedecode(*redecode, *dbDir)
 		return
 	}
 	if *ctlOp != "" {

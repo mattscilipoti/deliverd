@@ -34,6 +34,7 @@ const (
 	KindBlock   = "block"   // a service 21 block, stored raw until its decoding is verified
 	KindPassive = "passive" // read from a broadcast CAN frame, not requested
 	KindDTC     = "dtc"     // trouble codes (services 03, 07, 0A)
+	KindDerived = "derived" // one value read out of another channel's raw bytes; never requested
 )
 
 // Channel is something the recorder can read.
@@ -72,6 +73,13 @@ var Registry = []Channel{
 	{"hv_2171", "Hybrid ECU block 2171", KindBlock, "7E2", "2171", "raw only", false},
 	{"hv_2174", "Hybrid ECU block 2174", KindBlock, "7E2", "2174", "raw only", false},
 	{"hv_2175", "Hybrid ECU block 2175", KindBlock, "7E2", "2175", "raw only", false},
+	// Derived channels: decoded from the raw bytes of a hybrid-ECU block (see decode/ for which block).
+	// Verified against Car Scanner on 2026-11-14 and 2026-11-16 (OBD-NOTES.md, section 9).
+	{"mg1_inv", "MG1 inverter temperature", KindDerived, "", "", "block 2170 byte 0 - 40 (C)", true},
+	{"mg1_inv_max", "MG1 inverter temperature, maximum seen", KindDerived, "", "", "block 2170 byte 2 - 40 (C)", true},
+	{"mg2_inv", "MG2 inverter temperature", KindDerived, "", "", "block 2171 byte 0 - 40 (C)", true},
+	{"mg2_inv_max", "MG2 inverter temperature, maximum seen", KindDerived, "", "", "block 2171 byte 2 - 40 (C)", true},
+	{"inv_coolant", "Inverter coolant temperature", KindDerived, "", "", "block 2175 last byte - 40 (C)", true},
 }
 
 // Lookup finds a channel by name.

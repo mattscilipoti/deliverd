@@ -56,6 +56,21 @@ func dsn(path, mode string) string {
 	return "file:" + path + "?mode=" + mode + "&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 }
 
+// syncChannels writes the channel dictionary: one row per registry channel, so a file made before a
+// channel was added gains its row the next time it is opened.
+func syncChannels(tx *sql.Tx) {
+	for i, c := range sampling.Registry {
+		dn, dv := "", 0
+		if d, ok := decode.For(c.Name); ok {
+			dn, dv = d.Name, d.Version
+		}
+		// Keep an older decoder_version until Redecode runs, so a file records what built its decoded rows.
+		tx.Exec(`INSERT INTO channels(id,name,kind,header,request,decoder,decoder_version) VALUES(?,?,?,?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, header=excluded.header, request=excluded.request`,
+			i+1, c.Name, c.Kind, c.Header, c.Request, dn, dv)
+	}
+}
+
 // openFile opens or creates a monthly file with the schema and channel dictionary.
 func openFile(path, month, version string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", dsn(path, "rwc"))
@@ -75,16 +90,7 @@ func openFile(path, month, version string) (*sql.DB, error) {
 	for k, v := range map[string]string{"schema_version": SchemaVersion, "month": month, "recorder_version": version} {
 		tx.Exec(`INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, k, v)
 	}
-	for i, c := range sampling.Registry {
-		dn, dv := "", 0
-		if d, ok := decode.For(c.Name); ok {
-			dn, dv = d.Name, d.Version
-		}
-		// Keep an older decoder_version until Redecode runs, so a file records what built its decoded rows.
-		tx.Exec(`INSERT INTO channels(id,name,kind,header,request,decoder,decoder_version) VALUES(?,?,?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, header=excluded.header, request=excluded.request`,
-			i+1, c.Name, c.Kind, c.Header, c.Request, dn, dv)
-	}
+	syncChannels(tx)
 	if err := tx.Commit(); err != nil {
 		db.Close()
 		return nil, err
@@ -203,6 +209,24 @@ func (s *Store) write(rs []reading) error {
 		if _, err := rawq.Exec(r.ch, ms, r.payload); err != nil {
 			return err
 		}
+		// Derived channels: one verified byte of a hybrid-ECU block, stored as its own decoded series.
+		for _, dn := range decode.DerivedOf(r.name) {
+			dd, _ := decode.For(dn)
+			dres, derr := dd.Fn(r.payload)
+			if derr != nil {
+				s.DecodeErrors[dn]++
+				if !s.failed[dn] {
+					s.failed[dn] = true
+					marks = append(marks, fmt.Sprintf("%s: %v (raw % X); later errors for this channel are only counted", dn, derr, r.payload))
+					markTs = append(markTs, ms)
+				}
+				continue
+			}
+			did, _ := ChannelID(dn)
+			if _, err := decq.Exec(did, ms, dres.Value); err != nil {
+				return err
+			}
+		}
 		d, ok := decode.For(r.name)
 		if !ok {
 			continue
@@ -304,6 +328,7 @@ func Redecode(path string, channels ...string) (ok, failed int, err error) {
 		return 0, 0, err
 	}
 	defer tx.Rollback()
+	syncChannels(tx) // a file older than a new channel has no row for it yet
 	for _, name := range channels {
 		id, found := ChannelID(name)
 		d, hasDec := decode.For(name)
@@ -312,7 +337,11 @@ func Redecode(path string, channels ...string) (ok, failed int, err error) {
 		}
 		tx.Exec(`DELETE FROM decoded WHERE ch=?`, id)
 		tx.Exec(`DELETE FROM details WHERE ch=?`, id)
-		rows, err := tx.Query(`SELECT ts, payload FROM raw WHERE ch=? ORDER BY ts`, id)
+		srcID := id // a derived channel is rebuilt from its block's raw rows
+		if src, derived := decode.Source(name); derived {
+			srcID, _ = ChannelID(src)
+		}
+		rows, err := tx.Query(`SELECT ts, payload FROM raw WHERE ch=? ORDER BY ts`, srcID)
 		if err != nil {
 			return 0, 0, err
 		}

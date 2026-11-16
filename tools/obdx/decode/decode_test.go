@@ -52,3 +52,58 @@ func TestRawOnlyHasNoDecoder(t *testing.T) {
 		t.Error("hv_2101 must stay raw only until verified")
 	}
 }
+
+// The bytes below are real replies from the car (obdx-logs/db), paired with Car Scanner readings
+// on 2026-11-16 (OBD-NOTES.md, section 9). Byte minus 40 is degrees C.
+func TestInverterDecodersAgainstRealReplies(t *testing.T) {
+	cold2170 := []byte{0x61, 0x70, 0x38, 0x38, 0x38, 0x80}
+	after2170 := []byte{0x61, 0x70, 0x3E, 0x3F, 0x53, 0x00} // 22, 23, 43 C: the app's MG1 max was 43 C
+	after2171 := []byte{0x61, 0x71, 0x3C, 0x3D, 0x47, 0x00} // 20, 21, 31 C: the app's MG2 max was 31 C
+	cold2175 := []byte{0x61, 0x75, 0x40, 0x01, 0xF4, 0x2B}  // last byte 3 C: the app's inverter coolant was 3
+	after2175 := []byte{0x61, 0x75, 0x20, 0x0C, 0xB2, 0x3B} // last byte 19 C: the app's was 19
+	for _, c := range []struct {
+		ch   string
+		in   []byte
+		want float64
+	}{
+		{"mg1_inv", cold2170, 16}, {"mg1_inv_max", cold2170, 16},
+		{"mg1_inv", after2170, 22}, {"mg1_inv_max", after2170, 43},
+		{"mg2_inv", after2171, 20}, {"mg2_inv_max", after2171, 31},
+		{"inv_coolant", cold2175, 3}, {"inv_coolant", after2175, 19},
+	} {
+		d, ok := For(c.ch)
+		if !ok {
+			t.Fatalf("%s: no decoder", c.ch)
+		}
+		if r, err := d.Fn(c.in); err != nil || r.Value != c.want {
+			t.Errorf("%s % X: got %v, %v; want %v", c.ch, c.in, r.Value, err, c.want)
+		}
+	}
+}
+
+func TestInverterDecodersRefuseWrongOrShortReplies(t *testing.T) {
+	bad := map[string][]byte{
+		"mg1_inv":     {0x61, 0x71, 0x38, 0x38, 0x38}, // the other block
+		"mg1_inv_max": {0x61, 0x70, 0x38, 0x38},       // too short for byte 2
+		"mg2_inv":     {0x41, 0x05, 0x7B},             // not a block reply
+		"inv_coolant": {0x61, 0x75, 0x40, 0x01, 0xF4}, // 2175 must be 6 bytes: the last byte is the coolant
+	}
+	for ch, p := range bad {
+		d, _ := For(ch)
+		if _, err := d.Fn(p); err == nil {
+			t.Errorf("%s accepted % X", ch, p)
+		}
+	}
+}
+
+func TestDerivedChannelsKnowTheirBlock(t *testing.T) {
+	if s, ok := Source("inv_coolant"); !ok || s != "hv_2175" {
+		t.Errorf("inv_coolant source %q %v", s, ok)
+	}
+	if got := DerivedOf("hv_2170"); len(got) != 2 || got[0] != "mg1_inv" || got[1] != "mg1_inv_max" {
+		t.Errorf("hv_2170 derives %v", got)
+	}
+	if len(DerivedOf("hv_2174")) != 0 || len(DerivedOf("hv_2161")) != 0 {
+		t.Error("blocks that are not yet settled must stay raw only")
+	}
+}

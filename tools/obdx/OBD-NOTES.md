@@ -462,7 +462,7 @@ Source: `obdx-logs/app-readings-20261116.txt`. Offset-40 reading (stored byte mi
   - `2171` = MG2 inverter: **byte 2 = maximum seen** (31 C against 31 C; 16 C cold). Byte 0 is the current temperature (27 C on 11-14 against 27; 16 cold; 20 C at B against 21), within 1 C each time; byte 1 was 28 C on 11-14 (app 27) and 21 C at B (app 21).
   - `2175` **last byte = inverter coolant temperature**: 3 C cold (app 3), 19 C at B (app 19); on 11-14 25 C against the app's 26.
 - **Not settled:** `2174` (boost converter). Cold it read 16 C, the app's 16 C, and on 11-14 byte 3 was 65 C, the app's boost line 149 F (65 C). At B the app's boost converter was 68 F (20 C) but `2174` bytes 0 to 2 read 24, 24, 23 C at 08:39:39 (they had been 19, 18, 23 at 08:38:10 and rose 4 C in the last 30 s), and byte 3 was 49 C with no app maximum to compare. The block holds boost-converter temperatures, but which byte is the app's number is not settled, so `2174` stays raw. `2161` and `2162` are still unmatched (the app lines for motor and transaxle were blank); at 51 to 52 C and 45 to 49 C after the drive, with the engine coolant at 71 C and the inverters at 20 C, they are likely motor and transaxle-fluid temperatures [unverified].
-- **Not yet in `inverter-pids.json`.**
+- **Decoded in the recorder since 2026-11-16** as the derived channels `mg1_inv`, `mg1_inv_max`, `mg2_inv`, `mg2_inv_max` and `inv_coolant` (byte minus 40, C); the boost converter and `2161`/`2162` stay raw. Not yet in `inverter-pids.json` (coolmon's own table) or used by coolmon.
 
 ### A phone app holding the adapter, 2026-11-16
 
@@ -473,6 +473,7 @@ After reading A the user restarted the recorder (07:30:51) while Car Scanner was
 Run `coolmon -discover` in three states and compare which bytes track `0105` and which do not: cold parked (ignition ON, engine off, after hours of sitting), right after a 15 to 20 minute drive (hot), and again after 30 minutes of sitting. A byte is verified only after two different conditions both fit a reference. Candidates are not verified until the user reads the same value on another app or screen, or takes a measurement.
 
 ## Change log
+- 2026-11-16: decoder for the verified inverter bytes (derived channels `mg1_inv`, `mg1_inv_max`, `mg2_inv`, `mg2_inv_max`, `inv_coolant`; `obdx -redecode` fills in older data). On a copy of the real database it decoded all 280 stored readings of each block; values at 08:39:39 are 22, 43, 20, 31 and 19 C, as in the table above.
 - 2026-11-16: inverter bytes matched under three conditions: `2170` (MG1) and `2171` (MG2) byte 0 current and byte 2 maximum; `2175` last byte inverter coolant; `2174` (boost converter) not settled. Recorder screen key `w` (look for the adapter now) and a sleep that wakes for it; a phone app holding the adapter cost the first half of a drive.
 - 2026-11-14: first paired readings (Car Scanner against the stored blocks): `2170`, `2171`, `2174` match the MG1/MG2 inverter and boost converter temperatures, including a maximum of 65 C and 50 C. One condition only; not verified, `inverter-pids.json` unchanged. A 2 min suspend during the 30 min drive.
 - 2026-11-14: first real sighting of the 30 s silence rule (session-end 31 s after the last reading, no link drop this time); a short drive recorded with 99% coverage. See section 9.

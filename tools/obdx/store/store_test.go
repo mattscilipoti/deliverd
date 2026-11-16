@@ -35,7 +35,7 @@ func count(t *testing.T, path, table string) int {
 
 // The registry is append-only: these ids are written into every file.
 func TestChannelIDsArePinned(t *testing.T) {
-	want := "coolant rpm speed load throttle ambient voltage intake_air run_time coolant_hybrid odometer dtc_stored dtc_pending dtc_permanent hv_2101 hv_2161 hv_2162 hv_2170 hv_2171 hv_2174 hv_2175"
+	want := "coolant rpm speed load throttle ambient voltage intake_air run_time coolant_hybrid odometer dtc_stored dtc_pending dtc_permanent hv_2101 hv_2161 hv_2162 hv_2170 hv_2171 hv_2174 hv_2175 mg1_inv mg1_inv_max mg2_inv mg2_inv_max inv_coolant"
 	var got []string
 	for _, c := range sampling.Registry[:len(strings.Fields(want))] {
 		got = append(got, c.Name)
@@ -264,5 +264,51 @@ func TestReport(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("report lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+// A block reading also writes the derived temperatures, and Redecode rebuilds them from raw.
+func TestDerivedValuesAreStoredAndRedecoded(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir, "test")
+	t0 := at("2026-11-16T13:39:39Z")
+	s.Add(t0, "hv_2170", []byte{0x61, 0x70, 0x3E, 0x3F, 0x53, 0x00})
+	s.Add(t0, "hv_2175", []byte{0x61, 0x75, 0x20, 0x0C, 0xB2, 0x3B})
+	s.Add(t0, "hv_2161", []byte{0x61, 0x61, 0x5B, 0x5B, 0x5C, 0x80, 0x00})
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	db, err := sql.Open("sqlite", dsn(filepath.Join(dir, MonthFile(t0)), "rw"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(name string) (float64, bool) {
+		var v float64
+		err := db.QueryRow(`SELECT value FROM readings WHERE name=?`, name).Scan(&v)
+		return v, err == nil
+	}
+	for name, want := range map[string]float64{"mg1_inv": 22, "mg1_inv_max": 43, "inv_coolant": 19} {
+		if v, ok := get(name); !ok || v != want {
+			t.Errorf("%s = %v (found %v), want %v", name, v, ok, want)
+		}
+	}
+	if _, ok := get("mg2_inv"); ok {
+		t.Error("no 2171 was stored, so mg2_inv must have no rows")
+	}
+	if n := count(t, filepath.Join(dir, MonthFile(t0)), "decoded"); n != 3 {
+		t.Errorf("decoded rows = %d, want 3 (the 2161 block stays raw only)", n)
+	}
+	db.Exec(`DELETE FROM decoded`)
+	db.Close()
+	if n := count(t, filepath.Join(dir, MonthFile(t0)), "decoded"); n != 0 {
+		t.Fatalf("setup: decoded rows = %d, want 0", n)
+	}
+	ok, failed, err := Redecode(filepath.Join(dir, MonthFile(t0)), "mg1_inv", "mg1_inv_max", "inv_coolant")
+	if err != nil || ok != 3 || failed != 0 {
+		t.Fatalf("redecode: %d ok, %d failed, %v", ok, failed, err)
+	}
+	if n := count(t, filepath.Join(dir, MonthFile(t0)), "decoded"); n != 3 {
+		t.Errorf("after Redecode decoded rows = %d, want 3", n)
 	}
 }

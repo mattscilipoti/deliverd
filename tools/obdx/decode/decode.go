@@ -6,7 +6,9 @@
 //     service byte, for example 41 05 7B for coolant (service 41, PID 05, A = 7B).
 //     Multi-frame replies are already reassembled and cut to their declared length.
 //   - odometer: the 8 data bytes of the broadcast CAN frame with ID 611.
-//   - hybrid-ECU blocks (hv_*): the reassembled reply; no decoder yet.
+//   - hybrid-ECU blocks (hv_*): the reassembled reply, for example 61 70 3E 3F 53 00 for block 2170.
+//     The blocks are stored raw and have no decoder of their own; the verified bytes are
+//     decoded as derived channels (mg1_inv, ... see derived below), each reading one block.
 //
 // A decoder is added only once its meaning is verified (rules in OBD-NOTES.md).
 // Each has a version; raise it when the decoding changes, then run store.Redecode.
@@ -73,6 +75,53 @@ var decoders = map[string]Decoder{
 	"dtc_stored":     dtc("43"),
 	"dtc_pending":    dtc("47"),
 	"dtc_permanent":  dtc("4A"),
+
+	// Derived channels: each decodes one verified byte of a hybrid-ECU block (decode.Source says which
+	// block). Verified on this car against Car Scanner on 2026-11-14 and 2026-11-16 (OBD-NOTES.md,
+	// section 9); the other bytes of these blocks and the other blocks stay raw.
+	"mg1_inv":     blockTemp("block 2170 byte 0 - 40 (C)", 0x70, 2, 0),
+	"mg1_inv_max": blockTemp("block 2170 byte 2 - 40 (C)", 0x70, 4, 0),
+	"mg2_inv":     blockTemp("block 2171 byte 0 - 40 (C)", 0x71, 2, 0),
+	"mg2_inv_max": blockTemp("block 2171 byte 2 - 40 (C)", 0x71, 4, 0),
+	"inv_coolant": blockTemp("block 2175 last byte - 40 (C)", 0x75, 5, 6),
+}
+
+// sources names the raw block each derived channel is read from.
+var sources = map[string]string{
+	"mg1_inv": "hv_2170", "mg1_inv_max": "hv_2170",
+	"mg2_inv": "hv_2171", "mg2_inv_max": "hv_2171",
+	"inv_coolant": "hv_2175",
+}
+
+// Source returns the raw channel a derived channel is decoded from.
+func Source(channel string) (string, bool) {
+	s, ok := sources[channel]
+	return s, ok
+}
+
+// DerivedOf lists the derived channels read from a raw channel, in a fixed order.
+func DerivedOf(raw string) []string {
+	var out []string
+	for _, n := range []string{"mg1_inv", "mg1_inv_max", "mg2_inv", "mg2_inv_max", "inv_coolant"} {
+		if sources[n] == raw {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// blockTemp decodes a temperature (byte - 40, degC) from a mode 21 block reply: 61, the block id,
+// then data. at is the index in the payload; exact, when not 0, is the length the reply must have.
+func blockTemp(name string, block byte, at, exact int) Decoder {
+	return Decoder{Name: name, Version: 1, Fn: func(p []byte) (Result, error) {
+		if len(p) < 2 || p[0] != 0x61 || p[1] != block {
+			return Result{}, fmt.Errorf("not a reply to 21%02X: % X", block, p)
+		}
+		if len(p) <= at || (exact != 0 && len(p) != exact) {
+			return Result{}, fmt.Errorf("block 21%02X reply is %d bytes: % X", block, len(p), p)
+		}
+		return Result{Value: float64(p[at]) - 40}, nil
+	}}
 }
 
 // pct converts a one-byte percentage and rounds to 0.1 so the stored value is short.

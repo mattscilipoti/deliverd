@@ -167,6 +167,7 @@ Question: the recorder runs on the laptop in the car; is there a sample rate tha
 - **Trouble codes:** read at session start and again every 60 minutes (`session.interval_s` in the config, default 3600).
 - **Commit** every 2 s.
 - **Lock:** while it runs it holds `/tmp/obdx.lock`: the cron snapshot (`flock -n`) skips silently, the wake job (`flock -w 60`) gives up after a minute, and the experiments (`flock`, blocking) wait. Stop the recorder before running an experiment until they go through it.
+- **Derived channels (built 2026-11-16):** the registry gained five channels of kind `derived` (ids 22 to 26), decoded from a hybrid block's raw bytes and stored in `decoded` only (`decode.Source` names the block; the store writes them with the block reading, `Redecode` rebuilds them from raw). The blocks themselves stay raw. See README.md for the list.
 - **Control socket (built 2026-11-13, tested with fakes and the real recorder, not yet on the car):** `<dbdir>/obdx.sock`, newline JSON; a tool asks for a "turn", the recorder pauses through `Do()`, forwards read-only requests, and resumes when the tool ends or hangs up (cap 30 min). The tools use it automatically when a recorder answers (`-direct` overrides); `-capabilities`, `-buswatch`, `-snapshot`, `-startup` are refused while it runs. `-ctl wake|status|mark:<label>` need no turn. Details in README.md.
 - **Not done:** the installers do not send `SIGUSR1` on resume (the gap detection covers it).
 
