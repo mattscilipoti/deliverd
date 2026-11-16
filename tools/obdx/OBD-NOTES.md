@@ -432,11 +432,48 @@ Source: `obdx-logs/app-readings-20261114.txt` (Car Scanner, phone clock 17:20, m
 - **Suspend during the drive:** the laptop went to sleep at 17:11:09 and the recorder saw `resume: no tick for 2m13s` at 17:13:22, with a new session at 17:13:24, 2 s after the wake. 134 s of the drive were not recorded. The cause is unknown (lid closed, or automatic suspend).
 - **Marks:** `ig-on` twice (16:44:14 and :17, the second a repeat), `ready` at 16:44:23. No `off` mark; the recorder was stopped at 17:19:00.
 
+### Second and third paired readings, 2026-11-16 (Car Scanner against the stored blocks; times EST, the user's file gives UTC)
+
+Source: `obdx-logs/app-readings-20261116.txt`. Offset-40 reading (stored byte minus 40 = degC). The app gave F; C in parentheses.
+
+**Reading A, cold (IG-ON, app at 07:26:29; stored rows every 30 s at 07:23:21 to 07:24:51, recorder stopped 07:25:16).** Ambient 36 F (2 C), engine coolant 37 F (3 C), inverter coolant 3 (unit not given; 3 C), MG1, MG2 and boost converter 61 F (16 C), both inverter maxima 61 F (16 C), aux battery 2, HV intake air 40 F (4 C).
+
+| Block | Stored bytes | Reading |
+|---|---|---|
+| `2170` | `38 38 38 80` | 16, 16, 16 C: matches MG1 inverter 16 C and its max 16 C |
+| `2171` | `38 38 38 80` | 16, 16, 16 C: matches MG2 inverter 16 C and its max 16 C |
+| `2174` | `38 38 38 38 80 00 00 00 00` | 16, 16, 16, 16 C: matches the boost converter 16 C |
+| `2175` last byte | `2b` | **3 C: matches the inverter coolant 3** |
+| `2161`, `2162` | `2b 2b 2b` | 3, 3, 3 C (same as coolant and ambient, so no information) |
+
+**Reading B, after the drive (READY; recorder stopped 08:40:05, app read at 08:40:23, the user's corrected times; the last stored rows are 08:38:10 to 08:39:39, so the newest is 44 s before the app reading).** Ambient 43 F (6 C), engine coolant 160 F (71 C), inverter coolant 19, MG1 and MG2 70 F (21 C), boost converter 68 F (20 C), MG1 max 109 F (43 C), MG2 max 88 F (31 C).
+
+| Block | Stored bytes at 08:39:39 (earlier rows in the same minute differ by 1 to 3 C) | Reading |
+|---|---|---|
+| `2170` | `3e 3f 53` | 22, 23, 43 C: byte 2 = **43 C = MG1 max, exact** |
+| `2171` | `3c 3d 47` | 20, 21, 31 C: byte 2 = **31 C = MG2 max, exact** |
+| `2174` | `40 40 3f 59 ...` | 24, 24, 23, 49 C: the boost converter 20 C sits in the first bytes (19 to 20 C at 08:38:10); byte 3 = 49 C is a held maximum (65 C on 11-14) |
+| `2175` last byte | `3b` | **19 C = the inverter coolant 19, exact** |
+| `2161` | `5b 5b 5c` | 51, 51, 52 C: no app value near it |
+| `2162` | `55 56 59` | 45, 46, 49 C: no app value near it |
+
+- **Reading [matched under three conditions: 11-14 hot (27, 26, 65, 50 C), 11-16 cold (16 C all, coolant 3), 11-16 after a drive (43, 31 maxima, coolant 19)]:**
+  - `2170` = MG1 inverter: **byte 2 = maximum seen** (43 C against the app's 43 C; 16 C cold). Byte 0 is the current temperature: 27 C on 11-14 (app 27), 16 C cold (app 16), 22 C against the app's 21 C at B (off by 1, with the stored row 44 s older and rising about 1 C every 30 s). Byte 1 fits worse (29 C on 11-14).
+  - `2171` = MG2 inverter: **byte 2 = maximum seen** (31 C against 31 C; 16 C cold). Byte 0 is the current temperature (27 C on 11-14 against 27; 16 cold; 20 C at B against 21), within 1 C each time; byte 1 was 28 C on 11-14 (app 27) and 21 C at B (app 21).
+  - `2175` **last byte = inverter coolant temperature**: 3 C cold (app 3), 19 C at B (app 19); on 11-14 25 C against the app's 26.
+- **Not settled:** `2174` (boost converter). Cold it read 16 C, the app's 16 C, and on 11-14 byte 3 was 65 C, the app's boost line 149 F (65 C). At B the app's boost converter was 68 F (20 C) but `2174` bytes 0 to 2 read 24, 24, 23 C at 08:39:39 (they had been 19, 18, 23 at 08:38:10 and rose 4 C in the last 30 s), and byte 3 was 49 C with no app maximum to compare. The block holds boost-converter temperatures, but which byte is the app's number is not settled, so `2174` stays raw. `2161` and `2162` are still unmatched (the app lines for motor and transaxle were blank); at 51 to 52 C and 45 to 49 C after the drive, with the engine coolant at 71 C and the inverters at 20 C, they are likely motor and transaxle-fluid temperatures [unverified].
+- **Not yet in `inverter-pids.json`.**
+
+### A phone app holding the adapter, 2026-11-16
+
+After reading A the user restarted the recorder (07:30:51) while Car Scanner was still connected. The recorder could not connect (the adapter takes one connection) and sat in its search back-off until the user restarted it at 08:12:30. **The first half of the drive, 07:31 to 08:12, was not recorded**; reading B comes from the second half. Fix built the same day: the recorder screen's `w` key looks for the adapter now; `Wake`, a mark and a borrowed turn also end a long back-off sleep immediately (before, a wake during a 15-minute back-off only took effect when the sleep ended). The remedy for the cause is to close the app first.
+
 ### Next experiments (need the user; read-only; car parked safely)
 
 Run `coolmon -discover` in three states and compare which bytes track `0105` and which do not: cold parked (ignition ON, engine off, after hours of sitting), right after a 15 to 20 minute drive (hot), and again after 30 minutes of sitting. A byte is verified only after two different conditions both fit a reference. Candidates are not verified until the user reads the same value on another app or screen, or takes a measurement.
 
 ## Change log
+- 2026-11-16: inverter bytes matched under three conditions: `2170` (MG1) and `2171` (MG2) byte 0 current and byte 2 maximum; `2175` last byte inverter coolant; `2174` (boost converter) not settled. Recorder screen key `w` (look for the adapter now) and a sleep that wakes for it; a phone app holding the adapter cost the first half of a drive.
 - 2026-11-14: first paired readings (Car Scanner against the stored blocks): `2170`, `2171`, `2174` match the MG1/MG2 inverter and boost converter temperatures, including a maximum of 65 C and 50 C. One condition only; not verified, `inverter-pids.json` unchanged. A 2 min suspend during the 30 min drive.
 - 2026-11-14: first real sighting of the 30 s silence rule (session-end 31 s after the last reading, no link drop this time); a short drive recorded with 99% coverage. See section 9.
 - 2026-11-14: control socket (`ctl/`) tried on the car: the recorder paused for a borrowed `-hybridlog` run and resumed (19 s). Warm-start data point recorded (section 9: coolant 113 F (45 C) 2.4 minutes after starting, 3 h 50 min after a 70-mile drive).

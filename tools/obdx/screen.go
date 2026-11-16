@@ -89,6 +89,8 @@ func (m screenModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case " ":
 			m.rec.Mark("mark")
+		case "w":
+			m.rec.Wake() // look for the adapter now, skipping the back-off wait
 		default:
 			for _, mk := range markKeys {
 				if k == mk.key {
@@ -172,7 +174,7 @@ func renderScreen(st recorder.Status, logs []string, now time.Time, width int) s
 	for _, mk := range markKeys {
 		b.WriteString(scKey.Render(" "+mk.key+" ") + " " + mk.hint + "   ")
 	}
-	b.WriteString(scKey.Render(" space ") + " mark   " + scKey.Render(" q ") + " quit\n")
+	b.WriteString(scKey.Render(" space ") + " mark   " + scKey.Render(" w ") + " look for adapter now   " + scKey.Render(" q ") + " quit\n")
 
 	b.WriteString("\n" + scTitle.Render("Marks") + scDim.Render(" (newest first)") + "\n")
 	if len(st.Marks) == 0 {

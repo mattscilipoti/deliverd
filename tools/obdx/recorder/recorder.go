@@ -189,6 +189,7 @@ type Recorder struct {
 	mu         sync.Mutex
 	status     Status
 	wake       chan struct{}
+	kick       chan struct{} // cuts a long sleep short: a wake, a mark or a job is waiting
 	jobs       chan job
 	stats      Stats
 }
@@ -199,7 +200,7 @@ func New(ad Adapter, st *store.Store, plan sampling.Plan, clk Clock, cfg Config,
 		cfg.DTCEvery = time.Duration(plan.Session.IntervalS * float64(time.Second))
 	}
 	cfg.defaults()
-	r := &Recorder{ad: ad, st: st, clk: clk, cfg: cfg, reconnect: reconnect, jobs: make(chan job, 1), wake: make(chan struct{}, 1), markq: make(chan Mark, 64), latest: map[string]Reading{},
+	r := &Recorder{ad: ad, st: st, clk: clk, cfg: cfg, reconnect: reconnect, jobs: make(chan job, 1), wake: make(chan struct{}, 1), kick: make(chan struct{}, 1), markq: make(chan Mark, 64), latest: map[string]Reading{},
 		stats: Stats{Reads: map[string]int{}, Misses: map[string]int{}, Skipped: map[string]int{}}}
 	add := func(g sampling.Group) error {
 		for _, n := range g.Channels {
@@ -262,6 +263,7 @@ func (r *Recorder) Do(ctx context.Context, reason string, fn func(Adapter) error
 	j := job{reason, fn, make(chan error, 1)}
 	select {
 	case r.jobs <- j:
+		r.nudge()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -281,6 +283,37 @@ func (r *Recorder) Wake() {
 	case r.wake <- struct{}{}:
 	default:
 	}
+	r.nudge()
+}
+
+// nudge ends the loop's current sleep, so a wake, a mark or a job is not left waiting behind a
+// long back-off (up to two hours while searching).
+func (r *Recorder) nudge() {
+	select {
+	case r.kick <- struct{}{}:
+	default:
+	}
+}
+
+// sleep waits d, but a nudge ends it early. Short waits go straight to the clock.
+func (r *Recorder) sleep(ctx context.Context, d time.Duration) {
+	if d <= time.Second {
+		r.clk.Sleep(ctx, d)
+		return
+	}
+	sctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-r.kick:
+			cancel()
+		case <-sctx.Done():
+		}
+		close(done)
+	}()
+	r.clk.Sleep(sctx, d)
+	cancel()
+	<-done
 }
 
 // Run loops until ctx ends, then writes a stop marker and flushes.
@@ -298,7 +331,7 @@ func (r *Recorder) Run(ctx context.Context) error {
 	}
 	for ctx.Err() == nil {
 		d := r.Tick()
-		r.clk.Sleep(ctx, d)
+		r.sleep(ctx, d)
 	}
 	r.endSession(r.clk.Now())
 	r.marker(r.clk.Now(), "recorder-stop", "")
@@ -710,6 +743,7 @@ func (r *Recorder) Mark(label string) {
 	case r.markq <- Mark{At: r.clk.Now(), Label: label}:
 	default: // the queue is full of unwritten marks; drop rather than block
 	}
+	r.nudge()
 }
 
 // Status returns the latest snapshot.

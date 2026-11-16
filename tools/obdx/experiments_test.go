@@ -257,7 +257,7 @@ func TestRecorderScreenShowsValuesKeysAndMarksNewestFirst(t *testing.T) {
 	}
 	out := renderScreen(st, []string{"22:00:00  session started"}, now, 100)
 	for _, want := range []string{"RECORDING", "session 3m0s", "190 F (88 C)", "1538", "71 km/h (44 mph)", "14.6 V", "(ready)", "262293 mi", "none stored",
-		" 3 ", "IG-ON", " space ", "21:59:10", "21:59:50", "session started"} {
+		" 3 ", "IG-ON", " space ", " w ", "look for adapter now", "21:59:10", "21:59:50", "session started"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("screen lacks %q:\n%s", want, out)
 		}
