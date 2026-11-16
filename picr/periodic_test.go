@@ -105,9 +105,10 @@ func TestThePeriodicTableIsFormattedLikeTheRoutesTable(t *testing.T) {
 		"# Periodic how every last done next due",
 		"1 Gas price auto weekly never now",
 		"2 IRS rate manual Jan/Jul 26-10-31 (2 days ago) 27-01-01 (in 2 months)",
-		"3 Costs check manual 3 months 26-10-31 (2 days ago) 27-01-31 (in 3 months)",
-		"4 Maintenance manual yearly never 27-08-06 (in 9 months)",
-		"6 Your mpg manual yearly 26-10-31 (2 days ago) 27-10-31 (in 1 year)",
+		"3 Fed tax auto yearly 26-11-16 (in 2 weeks) 27-01-01 (in 2 months)",
+		"5 Costs check manual 3 months 26-10-31 (2 days ago) 27-01-31 (in 3 months)",
+		"6 Maintenance manual yearly never 27-08-06 (in 9 months)",
+		"8 Your mpg manual yearly 26-10-31 (2 days ago) 27-10-31 (in 1 year)",
 	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("periodic table is missing %q:\n%s", want, v)
@@ -162,7 +163,7 @@ func TestTheRowsForTheFocusedCostAreUnderlinedAndTheBandIsReversed(t *testing.T)
 
 func TestOnlyTheFocusedCostShowsItsDetailAndWhereToCheck(t *testing.T) {
 	m := costsAt(t, 2) // IRS
-	v := plainText(m.View())
+	v := squash(plainText(m.View()))
 	for _, want := range []string{"irs.gov/tax-professionals/standard-mileage-rates", "never gas on top of it",
 		"IRS rate: check irs.gov/tax-professionals/standard-mileage-rates", "Ctrl+T checked today", costsMD} {
 		if !strings.Contains(v, want) {
@@ -178,18 +179,18 @@ func TestOnlyTheFocusedCostShowsItsDetailAndWhereToCheck(t *testing.T) {
 		}
 	}
 	m = press(m, tea.KeyShiftTab) // gas
-	v = plainText(m.View())
+	v = squash(plainText(m.View()))
 	for _, want := range []string{"gasprices.aaa.com/?state=DC", "Ctrl+G update now", "runs itself once there is an EIA key", "AAA default: check gasprices.aaa.com"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("gas detail is missing %q:\n%s", want, v)
 		}
 	}
 	m = costsAt(t, 3) // wear
-	if v := plainText(m.View()); !strings.Contains(v, "NOT measured") || !strings.Contains(v, "Maintenance: check your service records") {
+	if v := squash(plainText(m.View())); !strings.Contains(v, "NOT measured") || !strings.Contains(v, "Maintenance: check your service records") {
 		t.Errorf("wear detail:\n%s", v)
 	}
 	m = costsAt(t, 0)
-	if v := plainText(m.View()); !strings.Contains(v, "first published as 42") {
+	if v := squash(plainText(m.View())); !strings.Contains(v, "first published as 42") {
 		t.Errorf("mpg detail:\n%s", v)
 	}
 }
@@ -198,11 +199,11 @@ func TestTheTableCountsWhatIsDueAndTheMainScreenWarnsOfManualItems(t *testing.T)
 	m := costsAt(t, 0)
 	m.now = func() time.Time { return d(2027, 1, 5) }
 	v := squash(plainText(m.View()))
-	if !strings.Contains(v, "(2 due)") || !strings.Contains(v, "27-01-01 (4 days late)") {
+	if !strings.Contains(v, "(4 due)") || !strings.Contains(v, "27-01-01 (4 days late)") {
 		t.Errorf("after January 1:\n%s", v)
 	}
 	w := m.periodicWarning()
-	if !strings.Contains(w, "IRS rate") || strings.Contains(w, "Gas price") || strings.Contains(w, "Costs check") {
+	if !strings.Contains(w, "IRS rate") || !strings.Contains(w, "Fed tax") || !strings.Contains(w, "MD tax") || strings.Contains(w, "Gas price") || strings.Contains(w, "Costs check") {
 		t.Errorf("main-screen warning = %q; want the IRS check, and not the auto gas price or the costs review", w)
 	}
 	// Soonest first: the never-done gas price, then the overdue one.
@@ -263,7 +264,7 @@ func TestCtrlGRunsTheGasFetchOrSaysWhereToCheck(t *testing.T) {
 func TestPeriodicLinesFitEightyColumns(t *testing.T) {
 	m := costsAt(t, 0)
 	m.now = func() time.Time { return d(2028, 3, 1) } // everything overdue: the longest wording
-	for field := 0; field <= 6; field++ {
+	for field := 0; field <= firstTaxField+3; field++ {
 		for m.costFocus != field {
 			m = press(m, tea.KeyTab)
 		}

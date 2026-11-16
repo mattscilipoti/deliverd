@@ -31,6 +31,20 @@ This is AAA's own calculator, but its figure is nearly twice AAA's 11.04¢ categ
 
 The page's other lines are fixed ownership costs and are not used. Its fuel line, 8.6¢/mi, is a cross-check on the 10.0¢ picr computes from 41 mpg and $4.0896.
 
+## Tax rules (the after-tax basis)
+
+Read **2026-11-16**. The user chose: married filing jointly, the 12% federal bracket, Anne Arundel County, MD. Refresh every January (the periodic table's Fed tax and MD tax rows check the sources by themselves).
+
+| Number | Default | Source | Notes |
+|---|---|---|---|
+| Federal rate | 12% | 2026 married-filing-jointly 12% bracket, $24,801-$100,800 of taxable income, Rev. Proc. 2025-32, as reported by NerdWallet, Pennycalc and others. | **Not read from the IRS.** The IRS page <https://www.irs.gov/filing/federal-income-tax-rates-and-brackets> still showed the 2025 tables (12% to $96,950) when read, with the 2026 ones in a news release. Check Rev. Proc. 2025-32 itself. |
+| Maryland rate | 4.75% | Comptroller of Maryland 2026 withholding memo (<https://www.marylandcomptroller.gov/content/dam/mdcomp/md/state-payroll/memos/2026/2026-maryland-state-and-local-withholding-information.pdf>): the 4.75% band, $3,000 to $100,000, **for single filers**. | **Unverified: the joint filer limit** of that band ($150,000 as I recall it) was not read from a document. |
+| County rate | 2.70% | Comptroller of Maryland Tax Alert, revised 2025-12-22 (read by extracting the PDF's text): Anne Arundel has three brackets; 2.94% applies from $75,001 to $480,000 for joint filers ($50,001 to $400,000 single), and the first bracket is below that. The 2026 withholding memo lists 2.70% to $50,000 and 2.94% to $400,000 for single filers. DLS "Local Income Tax Rates in Maryland" 2026 lists Anne Arundel as graduated ("Varies"). | The 2.70% first bracket for joint filers (up to $75,000) is inferred from those, not quoted. Above $75,000 of Maryland taxable income the rate is 2.94%. A third-party calculator said 2.81%, which was Anne Arundel's middle rate in 2023-24. |
+| Self-employment tax | 15.3% of 92.35% | IRC section 1401, Schedule SE. | Not modeled: the Social Security wage base ($184,500 for 2026 per search summaries, not verified), which matters only at high income. |
+| Business income deduction | 20% | IRC section 199A. | I believe it is permanent as of 2025 law; **not re-verified**. |
+
+The tax is a marginal estimate on each route (see the README): it ignores the standard deduction, credits, the 2026 Maryland itemized/standard deduction changes and the Maryland rate steps above $150,000.
+
 ## What is shaky
 
 - **AAA category figure for hybrids: not verified** (the Prius-specific AAA page above is the best AAA number we have now). A search summary said 9.75¢/mi for hybrids but flagged that older AAA brochures disagree. The fact sheet PDF (<https://newsroom.aaa.com/wp-content/uploads/2025/09/UPDATE-AAA-Fact-Sheet-Your-Driving-Cost-9.2025-1.pdf>) is image-only to WebFetch, and <https://exchange.aaa.com/automotive/aaas-your-driving-costs> keeps its category table in an image dated 2022. **Ask the user to open the AAA brochure/calculator (<https://www.aaa.com/autorepair/drivingcosts>) and read the hybrid maintenance, repair and tires cents/mile.**
@@ -40,11 +54,13 @@ The page's other lines are fixed ownership costs and are not used. Its fuel line
 - **Tires** is an assumption.
 - **Annual mileage:** 15,000 for the low estimate (AAA's convention), 20,000 for the high one (from its URL). A gig driver may do more, which makes fixed-ish costs per mile lower.
 
-## Why three bases
+## Why five bases
 
 - **Estimate** (gas + wear): closest to what a route costs you in the pocket. Default.
 - **IRS rate**: the figure for a standard mileage deduction. It already includes fuel, insurance and depreciation for an average car, so never add gas on top. Don't edit it to fit the Prius: it's a number you file, not an estimate.
 - **Gas only**: a floor.
+- **Route only**: the estimate on the route's own miles and time, with no travel to the pickup. The default.
+- **After tax**: route only, less the tax the pay owes (see Tax rules).
 
 ## Open asks to the user
 

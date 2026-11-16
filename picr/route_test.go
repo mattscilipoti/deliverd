@@ -534,10 +534,9 @@ func TestCostsScreen(t *testing.T) {
 	m.costInputs[2].SetValue("0.7")
 	m = press(m, tea.KeyEnter)
 	m.costInputs[3].SetValue("0.15")
-	m = press(m, tea.KeyEnter)
-	m = press(m, tea.KeyEnter)
-	m = press(m, tea.KeyEnter)
-	m = press(m, tea.KeyEnter)
+	for m.costFocus != len(m.costInputs)-1 {
+		m = press(m, tea.KeyEnter)
+	}
 	m = press(m, tea.KeyEnter) // past the secrets: saves
 	if m.err != nil || m.mode != modeCommand || m.settings.MPG != 50 || m.settings.IRSPerMile != 0.7 || m.settings.WearPerMile != 0.15 {
 		t.Fatalf("err=%v mode=%v settings=%+v", m.err, m.mode, m.settings)
@@ -548,7 +547,7 @@ func TestCostsScreen(t *testing.T) {
 	// Bad input stays on the screen.
 	m = typeInto(m, "g")
 	m.costInputs[0].SetValue("0")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err == nil || m.mode != modeCosts {
@@ -563,7 +562,7 @@ func TestBasisToggleOrder(t *testing.T) {
 		t.Fatalf("default basis = %v, want route only", m.settings.Basis)
 	}
 	m = press(m, tea.KeyEsc)
-	for _, want := range []CostBasis{BasisEstimate, BasisIRS, BasisGas, BasisRoute} {
+	for _, want := range []CostBasis{BasisEstimate, BasisIRS, BasisGas, BasisAfterTax, BasisRoute} {
 		m = typeInto(m, "x")
 		if m.settings.Basis != want {
 			t.Fatalf("x gave %v, want %v", m.settings.Basis, want)
@@ -659,7 +658,7 @@ func TestStaleWarningShownAndClearedBySaving(t *testing.T) {
 	}
 	// Saving the costs screen is.
 	m = typeInto(m, "g")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err != nil || strings.Contains(m.View(), "Costs last updated") {
@@ -1194,7 +1193,7 @@ func TestHomeStateSettingAndCostsScreen(t *testing.T) {
 		t.Fatalf("home state input = %q", m.costInputs[4].Value())
 	}
 	m.costInputs[4].SetValue("Virginia")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err != nil || m.settings.HomeState != "VA" {
@@ -1206,7 +1205,7 @@ func TestHomeStateSettingAndCostsScreen(t *testing.T) {
 	// Not a state: stays on the screen.
 	m = typeInto(m, "g")
 	m.costInputs[4].SetValue("Narnia")
-	for i := 0; i < 8; i++ {
+	for i := 0; i < len(m.costInputs); i++ {
 		m = press(m, tea.KeyEnter)
 	}
 	if m.err == nil || m.mode != modeCosts || m.settings.HomeState != "VA" {
@@ -1622,7 +1621,7 @@ func TestTheRouteOnlyBasisChargesGasAndWearOnTheRouteAndIgnoresTheTravel(t *test
 	if !strings.Contains(lines, "100.0 mi route (travel of 50.0 mi not counted)") || !strings.Contains(lines, "2h:00m route (travel of 1h:00m not counted)") || strings.Contains(lines, "150.0 mi") {
 		t.Errorf("the breakdown says what is left out:\n%s", lines)
 	}
-	if (Settings{MPG: 40, Basis: BasisRoute + 1}).Validate() == nil || (Settings{MPG: 40, Basis: BasisRoute}).Validate() != nil {
-		t.Error("the route basis is valid and the one after it is not")
+	if (Settings{MPG: 40, Basis: BasisAfterTax + 1}).Validate() == nil || (Settings{MPG: 40, Basis: BasisAfterTax}).Validate() != nil {
+		t.Error("the after-tax basis is valid and the one after it is not")
 	}
 }

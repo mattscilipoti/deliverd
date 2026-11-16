@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -145,18 +146,19 @@ var fieldHints = [numFields]string{
 type mode int
 
 const (
-	modeForm    mode = iota // typing a route
-	modeCommand             // inputs blurred; single-key commands active
-	modeSave                // typing a name to save the routes under
-	modeFilter              // typing how recently a route must have been posted to show
-	modeCosts               // editing mpg, gas price and the IRS rate
-	modeOpen                // choosing a saved set to open
-	modeConfirm             // waiting for y/n
-	modeHelp                // showing the ? screen
-	modePalette             // choosing a command by name
-	modeClose               // typing when a route stopped being available
-	modeBid                 // typing when a bid was offered or accepted
-	modeCompare             // two routes side by side
+	modeForm     mode = iota // typing a route
+	modeCommand              // inputs blurred; single-key commands active
+	modeSave                 // typing a name to save the routes under
+	modeFilter               // typing how recently a route must have been posted to show
+	modeCosts                // editing mpg, gas price and the IRS rate
+	modeOpen                 // choosing a saved set to open
+	modeConfirm              // waiting for y/n
+	modeHelp                 // showing the ? screen
+	modePalette              // choosing a command by name
+	modeClose                // typing when a route stopped being available
+	modeBid                  // typing when a bid was offered or accepted
+	modeCompare              // two routes side by side
+	modeAnalysis             // the analysis of every saved offer (analysis_ui.go)
 )
 
 type model struct {
@@ -170,6 +172,12 @@ type model struct {
 	alertsInPanel          bool            // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
 	added                  addedAlerts     // the alerts about the route just added, after the Alerts count
 	saidNoHome             bool            // the "set your home" note has been shown
+	keyChecking            int             // saved keys still being checked: the costs screen stays up until they are
+	keyFailed              bool            // one of them was rejected or could not be checked
+	keyLine                string          // what the check said, shown on the costs screen
+	costsAsk               bool            // the costs screen is asking whether to keep a loosely matched home address
+	savePending            bool            // Enter was pressed on the costs screen; saving waits for the home lookup
+	homeAck                map[string]bool // home addresses you said y to, so they are not asked about again
 	originSuggest          string          // the origin shown gray in an empty Origin field, taken (and saved) only by Tab
 	gigs                   *GigLog         // the exchange file for accepted gigs, nil when off
 	gigNote                string          // what the exchange file last said, until it is put on the status line
@@ -243,6 +251,9 @@ type model struct {
 	height        int  // the terminal height, once known
 
 	checked    map[string]time.Time // periodic items you marked checked, by ID (.periodic.json)
+	taxChecks  map[string]TaxCheck  // what the last look at each tax source found (.taxcheck.json)
+	analysis   analysisView         // the analysis screen's state
+	pages      Pages                // fetches the tax source pages; nil turns the tax checks off
 	periodicOn bool                 // warn on the main screen about due periodic items (set by main; tests leave it off)
 	gas        GasPrices            // looks up the weekly gas price; nil turns that off
 	travel     Travel               // looks up road miles to an origin; nil turns that off
@@ -252,6 +263,7 @@ type model struct {
 	homeReport bool                 // report the home lookup on the status line when it lands
 	homeBusy   bool                 // the lookup is still out
 	asked      map[string]bool      // travel lookups sent (in flight, done or failed), by where from and origin
+	warmed     map[string]bool      // lookups started early for the route being typed, same keys; only the geo cache keeps their answer
 }
 
 func routesKey(routes []Route) string { return fmt.Sprint(routes) }
@@ -272,6 +284,9 @@ func newModel(store Store) model {
 	}
 	if m.checked, err = store.LoadPeriodic(); err != nil {
 		m.status = "ignoring the periodic dates: " + err.Error()
+	}
+	if m.taxChecks, err = store.LoadTaxChecks(); err != nil {
+		m.status = "ignoring the tax checks: " + err.Error()
 	}
 	m.activity = store.LoadActivity()
 	m.activitySeen = len(m.activity)
@@ -305,21 +320,31 @@ func newModel(store Store) model {
 	return m
 }
 
-// firstSecretField is where the masked secret fields start in the costs screen's inputs: after
-// mpg, gas, IRS rate, wear, home state, home city and home ZIP.
-const firstSecretField = 7
+// The costs screen's inputs, in order: 0-3 the cost numbers (mpg, gas, IRS rate, wear), 4-7 the home
+// fields (state, city, ZIP, address), 8-11 the tax fields (federal %, state %, county %, target $/hr), then the
+// masked secrets from firstSecretField on.
+const (
+	firstHomeField   = 4
+	firstTaxField    = 8
+	firstSecretField = 12
+)
 
 func newCostInputs() []textinput.Model {
-	labels := []string{"Vehicle mpg", "Gas $/gal", "IRS $/mile", "Wear $/mile", "Home state", "Home city", "Home ZIP"}
+	labels := []string{"Vehicle mpg", "Gas $/gal", "IRS $/mile", "Wear $/mile", "Home state", "Home city", "Home ZIP", "Home address",
+		"Fed tax %", "State tax %", "County tax %", "Target $/hr"}
 	in := make([]textinput.Model, len(labels))
 	for i, l := range labels {
 		t := textinput.New()
-		t.Prompt = fmt.Sprintf("%-12s", l)
+		t.Prompt = fmt.Sprintf("%-13s", l) // room for the longest, "Home address", and a space
 		t.CharLimit = 10
 		t.Width = 8
 		if l == "Home city" {
 			t.CharLimit, t.Width = 40, 22 // "Glen Burnie, MD"
 			t.Placeholder = "city, state (optional)"
+		}
+		if l == "Home address" {
+			t.CharLimit, t.Width = MaxHomeAddress, 40
+			t.Placeholder = "street address (optional)"
 		}
 		if l == "Home ZIP" {
 			t.CharLimit, t.Width = 5, 5
@@ -333,7 +358,7 @@ func newCostInputs() []textinput.Model {
 	}
 	for _, sec := range Secrets { // a masked field for each secret, after the others
 		t := textinput.New()
-		t.Prompt = fmt.Sprintf("%-12s", sec.Label)
+		t.Prompt = fmt.Sprintf("%-13s", sec.Label)
 		t.EchoMode, t.EchoCharacter = textinput.EchoPassword, '•'
 		t.CharLimit, t.Width = 200, 22
 		in = append(in, t)
@@ -341,7 +366,7 @@ func newCostInputs() []textinput.Model {
 	return in
 }
 
-func (m model) Init() tea.Cmd { return tea.Batch(textinput.Blink, m.autoGas(), dayTick()) }
+func (m model) Init() tea.Cmd { return tea.Batch(textinput.Blink, m.autoGas(), m.autoTax(), dayTick()) }
 
 func (m *model) setFocus(i int) tea.Cmd {
 	// Saving the first field is when a new route is taken to have been posted.
@@ -667,11 +692,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // step handles msg, then starts any travel lookups the change made necessary.
 func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if vm, ok := msg.(verifyMsg); ok {
-		m.applyVerify(vm)
+		works := m.applyVerify(vm)
+		if m.keyChecking > 0 {
+			m.keyChecking--
+			m.keyLine, m.keyFailed = m.status, m.keyFailed || !works
+			if m.keyChecking == 0 && !m.keyFailed && m.mode == modeCosts {
+				m.enterCommandMode() // confirmed: on to the routes, where the message is in the activity log
+			}
+		}
 		return m, nil
 	}
 	if gm, ok := msg.(gasMsg); ok {
 		m.applyGas(gm)
+		return m, nil
+	}
+	if tm, ok := msg.(taxMsg); ok {
+		m.applyTax(tm)
 		return m, nil
 	}
 	if hm, ok := msg.(homeMsg); ok {
@@ -681,9 +717,17 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 				var rl *RateLimitedError
 				if errors.As(c.Err, &rl) {
 					m.homeKey = "" // tab out of the field again to retry
+					if m.savePending {
+						m.savePending = false
+						m.err = errors.New("the map service asked picr to wait: press Enter again in a minute")
+					}
 				}
 			}
 			m.reportHome()
+			if m.mode == modeCosts && m.savePending && !m.homeBusy && m.homeKey != "" {
+				m.savePending = false
+				return m.updateCosts(tea.KeyMsg{Type: tea.KeyEnter}) // the lookup it was waiting for has landed
+			}
 		}
 		return m, nil
 	}
@@ -717,7 +761,7 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	next, cmd := m.update(msg)
 	if nm, ok := next.(model); ok {
-		more := tea.Batch(nm.estimateTravel(), nm.estimateHomeLegs())
+		more := tea.Batch(nm.estimateTravel(), nm.warmTravel(), nm.estimateHomeLegs())
 		nm.askTravelSave()
 		return nm, tea.Batch(cmd, more, nm.lookupHome(), nm.flashCmd())
 	}
@@ -766,6 +810,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateOpen(key)
 	case modeCompare:
 		return m.updateCompare(key)
+	case modeAnalysis:
+		return m.updateAnalysis(key)
 	case modeCommand:
 		return m.updateCommand(key)
 	}
@@ -925,7 +971,7 @@ const formCellWidth = 52
 const flagsCellWidth = 21 // ⚑⚑ accept Nov 3 15:45
 const vendorCellWidth = formCellWidth - flagsCellWidth - 2
 
-// travelInfo is what the form says beside the From home field about the route it shows: the icon for
+// travelInfo is what the form says after the Origin value about the route it shows: the icon for
 // what the travel was measured to, then the street address of the vendor's shop, or "city centre".
 // The city and state are left off; the route already names them.
 func (m model) travelInfo() string {
@@ -1079,9 +1125,10 @@ func (m model) formViewWith(withNotes bool) string {
 					shown.Width = width
 					cell = shown.View() + "   " + hintStyle.Render(TabCue)
 				}
-				if field == fFromHome {
+				if field == fOrigin && !(m.mode == modeForm && m.focus == fOrigin) {
+					// The origin's address (the shop's street address, the ZIP or the city's centre, with its
+					// icon) follows the value on the same line. It goes while Origin has the cursor.
 					if info := m.travelInfo(); info != "" {
-						// Not padded out to the field's width: the info follows the value.
 						shown := ins[field]
 						if v := shown.Value(); v != "" {
 							shown.Width = runewidth.StringWidth(v)
@@ -1190,6 +1237,7 @@ func (m model) updateFilter(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *model) beginCosts() {
 	m.mode = modeCosts
 	m.err = nil
+	m.keyChecking, m.keyFailed, m.keyLine = 0, false, ""
 	m.fillCosts(m.settings)
 	m.costFocus = 0
 }
@@ -1199,9 +1247,13 @@ func (m *model) fillCosts(s Settings) {
 		m.costInputs[i].SetValue(strconv.FormatFloat(v, 'f', -1, 64))
 		m.costInputs[i].CursorEnd()
 	}
-	for i, v := range []string{s.HomeState, s.HomeCity, s.HomeZip} {
-		m.costInputs[4+i].SetValue(v)
-		m.costInputs[4+i].CursorEnd()
+	for i, v := range []string{s.HomeState, s.HomeCity, s.HomeZip, s.HomeAddress} {
+		m.costInputs[firstHomeField+i].SetValue(v)
+		m.costInputs[firstHomeField+i].CursorEnd()
+	}
+	for i, v := range []float64{s.FedRate * 100, s.StateRate * 100, s.CountyRate * 100, s.NetHrTarget} {
+		m.costInputs[firstTaxField+i].SetValue(strconv.FormatFloat(math.Round(v*1e4)/1e4, 'f', -1, 64))
+		m.costInputs[firstTaxField+i].CursorEnd()
 	}
 	for i := firstSecretField; i < len(m.costInputs); i++ {
 		m.costInputs[i].SetValue("") // a saved secret is never shown; blank keeps it
@@ -1216,9 +1268,14 @@ func (m *model) focusCost(i int) tea.Cmd {
 }
 
 func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.costsAsk {
+		return m.updateCostsAsk(key)
+	}
+	m.savePending = false // a key of your own stops the waiting
 	switch key.String() {
 	case "esc":
 		m.err = nil
+		m.keyChecking = 0 // leaving: the result still lands on the status line and in the activity log
 		m.costInputs[m.costFocus].Blur()
 		m.enterCommandMode()
 		return m, nil
@@ -1241,6 +1298,9 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if m.costFocus < len(m.costInputs)-1 {
 			return m, m.focusCost(m.costFocus + 1)
+		}
+		if proceed, cmd := m.homeGate(); !proceed {
+			return m, cmd // waiting for the home lookup, or asking about it, on this screen
 		}
 		next := m.settings
 		var err error
@@ -1270,6 +1330,22 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			next.HomeCity = WithHomeState(next.HomeCity, next.HomeState)
 		}
 		next.HomeZip = strings.TrimSpace(m.costInputs[6].Value())
+		next.HomeAddress = strings.TrimSpace(m.costInputs[7].Value())
+		for i, dst := range []*float64{&next.FedRate, &next.StateRate, &next.CountyRate} {
+			pct, err := ParseNumber(m.costInputs[firstTaxField+i].Value(), strings.ToLower(strings.TrimSpace(m.costInputs[firstTaxField+i].Prompt)))
+			if err != nil {
+				m.err = err
+				return m, nil
+			}
+			*dst = math.Round(pct/100*1e6) / 1e6
+		}
+		next.NetHrTarget = 0 // blank: no target
+		if v := strings.TrimSpace(m.costInputs[firstTaxField+3].Value()); v != "" {
+			if next.NetHrTarget, err = ParseNumber(v, "target $/hr"); err != nil {
+				m.err = err
+				return m, nil
+			}
+		}
 		if err := next.Validate(); err != nil {
 			m.err = err
 			return m, nil
@@ -1299,8 +1375,16 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if stateFilled {
 			m.status += "  " + info("Home state set to "+next.HomeState+" from the city")
 		}
-		m.enterCommandMode()
 		keyCmd := m.verifySecrets(secretsSaved)
+		for i := firstSecretField; i < len(m.costInputs); i++ { // a saved key is never shown: blank keeps it
+			m.costInputs[i].SetValue("")
+			m.costInputs[i].Placeholder = m.secretPlaceholder(Secrets[i-firstSecretField])
+		}
+		if m.keyChecking = countVerifiable(secretsSaved); m.keyChecking > 0 {
+			m.keyFailed, m.keyLine = false, "" // stay here until the key is confirmed (see applyVerify)
+		} else {
+			m.enterCommandMode()
+		}
 		if !homeChanged {
 			return m, keyCmd // the home, and so everything looked up from it, is as it was
 		}
@@ -1318,16 +1402,24 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m model) costsView() string {
 	var b strings.Builder
 	b.WriteString(m.askHeading("Costs") + "\n\n")
-	notes := m.costNotes()
+	notes := append(m.costNotes(), m.taxNotes()...) // none for the home fields, which sit between the two
 	for i, in := range m.costInputs {
 		b.WriteString(in.View())
-		if i >= len(notes) { // the home fields: what each is used for, and what is shared
-			pad := 0 // line the three notes up
-			for _, h := range m.costInputs[len(notes):] {
+		if i >= firstTaxField && i < firstSecretField {
+			if n := notes[4+i-firstTaxField]; n.text != "" {
+				style := dimStyle
+				if n.differs {
+					style = warnStyle
+				}
+				b.WriteString(" " + style.Render(n.text))
+			}
+		} else if i >= 4 && i < firstTaxField || i >= firstSecretField { // the home fields: what each is used for, and what is shared
+			pad := 0 // line the notes up
+			for _, h := range m.costInputs[4:] {
 				pad = max(pad, lipgloss.Width(h.View()))
 			}
 			note := ""
-			if k := i - len(notes); k < len(homePurposes) {
+			if k := i - 4; k < len(homePurposes) {
 				note = homePurposes[k]
 			} else {
 				note = m.secretNote(Secrets[i-firstSecretField])
@@ -1339,7 +1431,7 @@ func (m model) costsView() string {
 				}
 			}
 		}
-		if i < len(notes) {
+		if i < 4 {
 			style := dimStyle
 			if notes[i].differs {
 				style = warnStyle
@@ -1349,13 +1441,12 @@ func (m model) costsView() string {
 		b.WriteString("\n")
 	}
 	b.WriteString(m.homeView())
+	b.WriteString(m.homeAskView())
+	b.WriteString(m.keyCheckView())
 	if m.err != nil {
 		b.WriteString("\n" + badStyle.Render(m.err.Error()) + "\n")
 	} else {
 		b.WriteString("\n")
-	}
-	if m.travel != nil {
-		b.WriteString(dimStyle.Render("Home: the smaller of the city and the ZIP is used. Tab out of them to look them up.") + "\n")
 	}
 	b.WriteString(m.costDetail(m.costFocus))
 	b.WriteString(m.periodicCheck(m.costFocus))
@@ -1443,6 +1534,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.paste()
 	case "O":
 		return m.showAllSets()
+	case "A":
+		return m.openAnalysis()
 	case ":":
 		return m, m.beginPalette()
 	case "u":
@@ -1734,7 +1827,7 @@ func (m model) View() string {
 			b.WriteString(styled(warnStyle, info(w)) + "\n")
 		}
 	}
-	if m.mode == modeHelp || m.mode == modePalette || m.mode == modeOpen || m.mode == modeCosts || m.mode == modeCompare {
+	if m.mode == modeHelp || m.mode == modePalette || m.mode == modeOpen || m.mode == modeCosts || m.mode == modeCompare || m.mode == modeAnalysis {
 		b.WriteString("\n")
 	} else {
 		b.WriteString(m.modeHeading() + "\n") // which of the form and the table has the keys
@@ -1755,6 +1848,10 @@ func (m model) View() string {
 		return b.String()
 	case modeCompare:
 		b.WriteString(m.compareView())
+		b.WriteString("\n" + m.footer() + "\n")
+		return b.String()
+	case modeAnalysis:
+		b.WriteString(m.analysisScreen())
 		b.WriteString("\n" + m.footer() + "\n")
 		return b.String()
 	}
@@ -1909,7 +2006,12 @@ func (m model) footer() string {
 	case modeFilter:
 		return hintLines("Enter apply  Esc cancel")
 	case modeCosts:
+		if m.costsAsk {
+			return two("y keep the address  n remove it and save", "Esc go back to editing")
+		}
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+G update  Ctrl+T checked  Ctrl+R defaults  Esc cancel")
+	case modeAnalysis:
+		return two("1-7 or ←→ tab  s sort  x net basis  f which offers  r which dates  l miles/hours", "↑↓ PgUp PgDn scroll  Esc, q or A back to the table  Ctrl+C quit")
 	case modeCompare:
 		return two("↑↓ B steps through the other routes  x swap A and B", "Esc, c or q back to the table  Ctrl+C quit")
 	case modeCommand:
@@ -2316,8 +2418,8 @@ The rest is optional and shows up as notes when you compare.
                  you are (l, in command mode, takes the highlighted route's destination; L goes home). A looked-up
                  number shows as ~12mi in the notes; type one to replace it. With a vendor and an origin it is
                  measured to the vendor's shop in that city (🛍️, else the city 🚕); V says the shop is the
-                 wrong one and looks for the next. The icon after it says what it was measured to: 🛍️ the shop,
-                 📮 a ZIP typed in the origin, 🚕 the city's centre.
+                 wrong one and looks for the next. After the Origin value, an icon says what it was measured
+                 to: 🛍️ the shop (and its address), 📮 a ZIP typed in the origin, 🚕 the city's centre.
   To home       the drive from the destination home, miles and time together; looked up the same way, or typed.
 
 Net is pay minus the driving cost for the route's miles and its travel miles, and Net/hr
@@ -2415,7 +2517,11 @@ Esc switches to command mode (a or Enter goes back to the form):
          with the rows for the cost you are on marked ▸. Ctrl+G updates that cost now (the gas
          price) or says where to check; Ctrl+T marks it checked today
   x      net pay basis: route only (gas + wear on the route, travel not counted; the default),
-         estimate (gas + wear, travel counted), IRS rate, gas only
+         estimate (gas + wear, travel counted), IRS rate, gas only, after tax (route only, less
+         the tax the pay owes; rates are on the costs screen)
+  A      analysis of every saved offer: summary with taxes, what to take, what to watch for, the
+         best time to look, whether short or long routes pay better (per vendor too), and a
+         breakdown by carrier, vendor, origin, hour, weekday and length
   f      filter: show only routes posted in the last so long, like 2h or 90m (blank clears)
   w      save (asks for a name the first time)
   W      save as a new name    o   open a set or folder (Space marks several)

@@ -1,6 +1,6 @@
 // Periodic actions: the things picr needs redone now and then (the weekly gas price, the 3-month
 // review of the costs, the IRS rate, the yearly checks) with how often, when last done, when next
-// due and whether it runs itself. They are shown for the focused field of the costs screen, where
+// due and whether it runs itself (the gas price, and the federal and Maryland tax rules, see tax_check.go). They are shown for the focused field of the costs screen, where
 // Ctrl+G updates one and Ctrl+T marks it checked. The registry is the one place that lists them.
 
 package main
@@ -68,6 +68,10 @@ var PeriodicItems = []Periodic{
 		FirstDue: time.Date(2027, time.August, 6, 0, 0, 0, 0, time.UTC)},
 	{ID: "zip", Label: "ZIP table", Period: "yearly", Field: 6, Where: "census.gov Gazetteer, then data/build_zcta.py (README)",
 		Dates: func(Settings) []time.Time { return []time.Time{ZCTARetrieved} }, Next: yearly},
+	{ID: fedTaxID, Label: "Fed tax", Period: "yearly", Field: firstTaxField, Auto: true, Runnable: true, Where: "irs.gov/filing/federal-income-tax-rates-and-brackets",
+		Dates: func(Settings) []time.Time { return []time.Time{TaxRulesDate} }, Next: nextNewYear},
+	{ID: mdTaxID, Label: "MD tax", Period: "yearly", Field: firstTaxField + 1, Auto: true, Runnable: true, Where: "marylandcomptroller.gov (withholding information memo, rate Tax Alert)",
+		Dates: func(Settings) []time.Time { return []time.Time{TaxRulesDate} }, Next: nextNewYear},
 	{ID: "costs", Label: "Costs check", Period: "3 months", Field: -1,
 		Dates: func(s Settings) []time.Time { return []time.Time{s.UpdatedAt} },
 		Next:  func(last time.Time) time.Time { return last.AddDate(0, CostsStaleMonths, 0) }},
@@ -212,7 +216,7 @@ func (m model) periodicTable() string {
 	cells := func(label, how, every, last, next string) string {
 		return fmt.Sprintf("%-11s %-6s %-8s %-23s %s", label, how, every, last, next)
 	}
-	head := rankHeader(len(rows)) + cells("Periodic", "how", "every", "last done", "next due")
+	head := fmt.Sprintf("%-*s ", digits+1, "#") + cells("Periodic", "how", "every", "last done", "next due")
 	var lines []string
 	for rank, r := range rows {
 		how := "manual"
@@ -239,9 +243,11 @@ func (m model) periodicTable() string {
 		if focused {
 			style = style.Underline(true)
 		}
-		rankCell := style.Render(fmt.Sprintf("%-*d ", digits, rank+1)) + style.Render("  ")
+		// One space after the rank, not the routes table's two: with ten rows the rank is two digits wide, and
+		// the longest line must still fit 80 columns.
+		rankCell := style.Render(fmt.Sprintf("%-*d ", digits, rank+1)) + style.Render(" ")
 		if focused {
-			rankCell = lipgloss.NewStyle().Reverse(true).Render(fmt.Sprintf("%-*d ", digits, rank+1)) + style.Render("  ")
+			rankCell = lipgloss.NewStyle().Reverse(true).Render(fmt.Sprintf("%-*d ", digits, rank+1)) + style.Render(" ")
 		}
 		lines = append(lines, rankCell+style.Render(cells(r.Item.Label, how, r.Item.Period, last, next)))
 	}
@@ -269,7 +275,21 @@ func (m model) periodicCheck(field int) string {
 	runnable := false
 	for _, r := range rows {
 		switch {
-		case r.Item.Runnable && (m.gas == nil || !m.gas.HasKey()):
+		case isTaxID(r.Item.ID):
+			if c, ok := m.taxChecks[r.Item.ID]; ok {
+				line := r.Item.Label + ": last looked " + c.At.Format(shortDate) + ": " + c.Summary
+				if c.Changed {
+					line += ". CHANGED: read " + r.Item.Where
+				}
+				for _, l := range wrapWords(line, 76) {
+					b.WriteString(dimStyle.Render("  "+l) + "\n")
+				}
+			} else {
+				for _, l := range wrapWords(r.Item.Label+": not looked at yet; checks itself when due. Source: "+r.Item.Where, 76) {
+					b.WriteString(dimStyle.Render("  "+l) + "\n")
+				}
+			}
+		case r.Item.ID == "gas" && r.Item.Runnable && (m.gas == nil || !m.gas.HasKey()):
 			b.WriteString(dimStyle.Render("  "+r.Item.Label+": runs itself once there is an EIA key (the field below)") + "\n")
 		case r.Item.Where != "":
 			b.WriteString(dimStyle.Render("  "+r.Item.Label+": check "+r.Item.Where) + "\n")
@@ -311,6 +331,13 @@ func (m *model) markChecked(field int) string {
 	var done []string
 	for _, r := range rows {
 		m.checked[r.Item.ID] = m.now()
+		if c, ok := m.taxChecks[r.Item.ID]; ok && c.Changed { // read it: the next look compares with this one
+			c.Changed = false
+			m.taxChecks[r.Item.ID] = c
+			if err := m.store.SaveTaxChecks(m.taxChecks); err != nil {
+				m.err = err
+			}
+		}
 		done = append(done, r.Item.Label)
 	}
 	if err := m.store.SavePeriodic(m.checked); err != nil {
@@ -325,7 +352,13 @@ func (m *model) markChecked(field int) string {
 func (m model) runPeriodic(field int) (tea.Cmd, string) {
 	rows := m.itemsFor(field)
 	for _, r := range rows {
-		if r.Item.Runnable && m.gas != nil {
+		switch {
+		case isTaxID(r.Item.ID):
+			if m.pages == nil {
+				return nil, "The tax check is off. Check " + r.Item.Where + ", then Ctrl+T"
+			}
+			return taxCmd(m.pages, r.Item.ID, m.now(), false), "Looking at the " + r.Item.Label + " source…"
+		case r.Item.Runnable && m.gas != nil:
 			return fetchGas(m.gas, m.settings.HomeState, false), "Looking up this week's gas price…"
 		}
 	}

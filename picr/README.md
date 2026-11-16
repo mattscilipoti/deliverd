@@ -11,15 +11,21 @@ go run . -dir ./sets     # keep saved sets somewhere else
 
 ## Install (Ubuntu / Linux)
 
-The target machine needs neither Go nor Docker. Build the executable where Docker is available, then install it:
+The target machine needs neither Go nor Docker. There are two ways to build the executable, both writing `../dist/picr-linux-<arch>`:
 
 ```
-./build.sh [amd64|arm64]   # compiles in the golang Docker image -> ../dist/picr-linux-<arch>
+./build.sh [amd64|arm64]          # in the dev environment: uses the Go toolchain there
+./build-docker.sh [amd64|arm64]   # anywhere with Docker but no Go: compiles in the golang image
+```
+
+Then install it:
+
+```
 ./install.sh               # copies it to ~/.local/bin/picr
 ./install.sh --system      # copies it to /usr/local/bin/picr (sudo)
 ```
 
-To install on another machine, copy `install.sh` and `picr-linux-<arch>` (or the `dist/` folder, with `install.sh` beside it) there and run `./install.sh`, or pass the binary's path: `./install.sh ./picr-linux-amd64`. The binary is static (no libc, no other packages; the ZIP table and time zones are built in). `build.sh` uses the `golang` image tagged with the version in `go.mod`; set `GO_IMAGE` to use another. Saved sets are kept in `~/.config/deliverd/picr`; installing never touches them. Use a UTF-8 terminal.
+To install on another machine, copy `install.sh` and `picr-linux-<arch>` (or the `dist/` folder, with `install.sh` beside it) there and run `./install.sh`, or pass the binary's path: `./install.sh ./picr-linux-amd64`. The binary is static (no libc, no other packages; the ZIP table and time zones are built in). `build-docker.sh` uses the `golang` image tagged with the version in `go.mod`; set `GO_IMAGE` to use another. Saved sets are kept in `~/.config/deliverd/picr`; installing never touches them. Use a UTF-8 terminal.
 
 Press `?` for the key list and field formats; its last section lists every hotkey A to Z, for the table and for the form (kept in step with the keys by a test, `hotkeys.go`). The help is cut to the terminal's height, so it never runs off the top; if it is taller, `↑` `↓` (or `k` `j`), `PgUp` `PgDn`, `Home` and `End` scroll it and any other key goes back.
 
@@ -84,7 +90,7 @@ When you leave a field (Tab, Enter or the arrows) what you typed is replaced by 
 | Heaviest lb | optional; flagged as heavy from 50 lb |
 | Total lb | optional; the weight of everything |
 | Max dim in | optional; the longest side of the largest item, in inches |
-| From home | optional; the drive to the origin, miles and time together (`12.3 mi 25m`; the time is entered like the Duration field, and miles may be left out or the time alone), on top of the route's own. Left blank it is looked up (below). After a looked-up value an icon says what it was measured to: 🛍️ the vendor's shop (with its street address), 📮 a ZIP typed in the origin, 🚕 the city's centre. Saved as `travelMiles` and `travelDuration` |
+| From home | optional; the drive to the origin, miles and time together (`12.3 mi 25m`; the time is entered like the Duration field, and miles may be left out or the time alone), on top of the route's own. Left blank it is looked up (below). Saved as `travelMiles` and `travelDuration`. What it was measured to is shown after the **Origin** value (below) |
 | To home | optional; the drive from the destination home, in the same form, looked up the same way or typed (a typed one is kept and never looked up). Saved as `homeMiles` and `homeDuration`. Not counted in net pay |
 | Notes | optional; anything you want to remember about the gig, in your own words (up to 300 characters). It is the last field, on a line of its own under the two columns, and it takes spaces like any text. Saved with the route as `notes`. In the table it ends the Notes column as `✎ ask for Dana`, cut to 40 cells (the form has all of it); a copy keeps it. A very short terminal (under about 25 rows) leaves the line out of the form to make room |
 
@@ -103,6 +109,7 @@ Each route shows **Net Pay** (pay minus the cost of driving its miles, travel to
 1. **Estimate** (the default): gas plus wear. Wear is a per-mile allowance for maintenance, repairs, tires and a hybrid battery reserve. It leaves out insurance and registration (the same whichever route you take) and depreciation.
 2. **IRS rate**: miles × the IRS business rate. The rate already includes fuel, so gas is not added on top. This is the figure for a standard mileage deduction; it is not an estimate of what the car costs you.
 3. **Gas only**: miles ÷ mpg × the gas price. A floor.
+4. **After tax**: the route-only estimate, less the tax the pay would owe (see Taxes below).
 
 The list starts ranked by net $/hr (`DefaultSort` in `route.go`); `s` steps on from there, left to right through the table's columns, and `S` steps back. The ranked column's header has an arrow: ▼ means biggest first, ▲ means smallest first (miles, time and deliveries). Costs are saved in `.settings.json` in the saved-sets folder, which is not listed as a set, along with the date you last saved them on the costs screen (switching the basis with `x` does not change that date).
 
@@ -118,7 +125,7 @@ The sources, the arithmetic, what is still unverified and how to refresh each nu
 
 The gas price and IRS rate change, so update them on the costs screen. picr fetches only the gas price itself (from the EIA, see below); the IRS rate is yours to check. A settings file saved before the estimate basis existed is switched to the estimate with the default wear the first time it loads.
 
-The **cost basis** is how net pay charges the driving, and `x` steps through the four: **route only (gas + wear)**, the default and first, charges your vehicle's gas and wear on the route's own miles and spreads the net over the route's own time, leaving out the drive from home (or wherever you are) to the pickup, so a route's net does not depend on where you happen to be; **estimate (gas + wear)** charges the same per mile but counts the travel miles and travel time too; **IRS rate** charges the IRS mileage rate, travel included; **gas only** charges fuel alone, travel included. A settings file that already has a basis keeps it (it is saved as a number, and route only is `3`); only new settings start on route only. The travel alert (`⇢`) still reports how much the travel takes, whatever the basis.
+The **cost basis** is how net pay charges the driving, and `x` steps through the five: **route only (gas + wear)**, the default and first, charges your vehicle's gas and wear on the route's own miles and spreads the net over the route's own time, leaving out the drive from home (or wherever you are) to the pickup, so a route's net does not depend on where you happen to be; **estimate (gas + wear)** charges the same per mile but counts the travel miles and travel time too; **IRS rate** charges the IRS mileage rate, travel included; **gas only** charges fuel alone, travel included; **after tax** is route only less the tax (see Taxes). A settings file that already has a basis keeps it (it is saved as a number, and route only is `3`); only new settings start on route only. The travel alert (`⇢`) still reports how much the travel takes, whatever the basis.
 
 ## Comparing routes
 
@@ -303,6 +310,8 @@ The message that a set was saved names the folder it went to (`Saved "today" in 
 
 ## Travel miles and the home location (From home, To home)
 
+**The hint area.** Under the costs screen's fields, a **Hint** area (the label in the text colour, the content in the hint colour with the field's name in bold) says about the field you are on: for the costs where the number comes from, for the four home fields what each is for and how it is used (the state fills in bare places and picks the EIA region; the city is looked up on OpenStreetMap; the ZIP is looked up offline in the Census table; the address is the exact start, tried with the city and ZIP and then the state and ZIP, and beats both when found). It fits 80 columns.
+
 **Drive home.** A route with a destination also gets the drive from that destination to home, looked up the same way (same cache and limits) and saved with the route as `homeMiles`, `homeDuration` and `homeFrom` (the destination it was measured from; change the destination and it is looked up again, edit anything else and it is kept). It shows in the **To home** field (`55 mi 55m`), in the Notes column (`🏠 home ~55.0mi 55m`) and in the breakdown ("Home from"). It is information only: net pay does not count it. Type over it and the typed numbers are kept and not looked up again. It needs a home set on the costs screen (`g`): until there is one, the From home and To home fields say `Home config required` in place of their hints (From home does not when you are somewhere else with `l`), and the status line says so once.
 
 Blank travel miles are looked up as road miles on OpenStreetMap (Nominatim for places, OSRM for the drive), from home or from where you are (`l` / `L`). Answers are cached in `.geo.json` beside the saved sets, and requests are spaced and backed off to respect the services' limits. The lookup for a route starts **while you type it**, not after you add it: the form opens with the origin and vendor from your last route, and a lookup starts for them as soon as the form is open (and again whenever you move off the Vendor or Origin field with new text, never mid-word). It only fills the cache, so adding the route then finds its travel miles already answered. Nothing is applied until the route is added.
@@ -311,15 +320,37 @@ Lookups queue one behind another (about three seconds each for a new place), so 
 
 **To the vendor's shop.** When a route has both a vendor and an origin, the drive is measured to the vendor's shop in the origin's city (a place search for `Walmart, Glen Burnie, MD`), not to the city's centre, and that more accurate number is the route's travel. The first match is used. The notes column marks what the travel was measured to: `🛍️` the vendor's shop (the street address found, without the city, is beside Travel mi in the form, on the status line, in the breakdown under "Travel to" and in the lookup summary; the city case says `city centre`) or `🚕` the city (no vendor, or the shop wasn't on the map). If the first match is the wrong branch, **`V`** on the route clears its travel and looks for the next match (up to 5; past the last it goes back to the first); the choice is saved with the route as `vendorPick`. Routes measured to their city before the vendor could be found are measured again to the vendor. Editing a route's vendor or origin looks the travel up again; typed travel numbers are never replaced. Searches, including ones that found nothing, are cached in `.geo.json`.
 
-Home can be a city, a ZIP, or both; the smaller area is used (shown on the costs screen, `g`, and summarised on the status line after saving; each result says whether it was found offline, from the Census table or the cache, or needed the network). ZIPs are looked up **offline** from the Census Bureau's 2025 ZCTA Gazetteer (`data/zcta.csv.gz`, 33,791 ZIPs with centre and land area). To refresh it, download the new Gazetteer ZCTA file and run `python3 -I data/build_zcta.py <file>.txt data/zcta.csv.gz`. A ZIP missing from the table falls back to Nominatim.
+**The origin's address.** After a looked-up origin's value, on the same line, picr shows what the drive was measured to, with an icon: 🛍️ the vendor's shop and its street address, 📮 a ZIP typed in the origin, 🚕 the city's centre. It is not cut, so on a narrow terminal the line runs on; it goes while Origin has the cursor.
+
+Home can be a street address, a city, a ZIP, or any of them together; the smallest area is used, so an address makes **From home** and **To home** more exact than a city or ZIP (the **Home address** field of the costs screen, `g`, takes `123 Main St`, with the city and state above it; it is sent to OpenStreetMap's Nominatim like the city, and nowhere else; saved as `homeAddress`; adding or changing it measures travel from home again from the more exact place). If the map files the address under another locality than your mailing city, it is also tried by state and ZIP. **The address is checked before it is saved, without leaving the costs screen:** Tab out of the city, ZIP and address fields and the lookup appears under the fields (the one used is marked `◀ used`). When you press Enter on the last field with a changed home that has an address, picr waits for that lookup if it is not done (any key stops the wait) and, if the match is doubtful, keeps you on the screen with the map's own name for what it found and the reason: found without the city, found as a street but not that house number, or not found at all (home would be the city's or ZIP's centre). `y` keeps the address and saves, `n` removes it and saves, `Esc` goes back to editing. An exact match, a home with no address and an unchanged home are saved at once (shown on the costs screen, `g`, and summarised on the status line after saving; each result says whether it was found offline, from the Census table or the cache, or needed the network). ZIPs are looked up **offline** from the Census Bureau's 2025 ZCTA Gazetteer (`data/zcta.csv.gz`, 33,791 ZIPs with centre and land area). To refresh it, download the new Gazetteer ZCTA file and run `python3 -I data/build_zcta.py <file>.txt data/zcta.csv.gz`. A ZIP missing from the table falls back to Nominatim.
 
 ## Gas price from the EIA
 
 `p` (or the palette's "Fetch this week's gas price") sets the gas price to the US Energy Information Administration's latest weekly regular-gasoline average for your home state's region (Maryland is PADD 1B, the Central Atlantic; a state with no regional price gets the national average). With a key set, picr also refreshes it at startup once a week. A price you type on the costs screen is kept: only `p` replaces it, and the EIA price stays beside yours for comparison.
 
-It needs a free API key: register at <https://www.eia.gov/opendata/register.php> (the key is emailed), then enter it in the **EIA key** field at the bottom of the costs screen (`g`). The field is masked, a saved key is never shown again, a blank field keeps it and `-` removes it. Saving a key checks it with a real request and the status line then says whether it works (and what came back), was rejected by the service, or couldn't be checked (for example no network). It stays saved in all three cases. A key that works also fetches the gas price at once. Keys are kept one per file in `.secrets/` beside the saved sets (folder `0700`, file `0600`), and the environment variable `EIA_API_KEY` overrides a saved key if you set it. The key is only ever sent to api.eia.gov and is removed from any error message. The client is in `eia.go`, the secret files in `secrets.go`; a new secret is one line in the `Secrets` list and gets its own masked field.
+It needs a free API key: register at <https://www.eia.gov/opendata/register.php> (the key is emailed), then enter it in the **EIA key** field at the bottom of the costs screen (`g`). The field is masked, a saved key is never shown again, a blank field keeps it and `-` removes it. Saving a key checks it with a real request, and **the costs screen stays up until it is confirmed**: it says `Checking the key…`, then, when the key works, goes on to the routes. A key that is rejected by the service or couldn't be checked (for example no network) keeps you on the screen with what came back and `Enter the key again…` (Esc leaves). The message is also on the status line and always in the activity log, so it can be read later on the routes screen. The key stays saved in all three cases. A key that works also fetches the gas price at once. Keys are kept one per file in `.secrets/` beside the saved sets (folder `0700`, file `0600`), and the environment variable `EIA_API_KEY` overrides a saved key if you set it. The key is only ever sent to api.eia.gov and is removed from any error message. The client is in `eia.go`, the secret files in `secrets.go`; a new secret is one line in the `Secrets` list and gets its own masked field.
 
 The price is data from the U.S. Energy Information Administration (EIA), and picr names it wherever it shows it. picr is not endorsed or approved by the EIA, and it does not use the EIA logo, which is trademarked.
+
+## Taxes and the after-tax basis
+
+Gig pay is self-employment income. The **after-tax** basis (`x`, the fifth) takes off, per route, what its pay would owe: the pay less the IRS mileage deduction on the route's own miles is the profit; **self-employment tax** is 15.3% of 92.35% of it; **federal income tax** is your rate on the profit less half the self-employment tax and a 20% business-income deduction; **Maryland and county income tax** are your rates on the profit less half the self-employment tax. The arithmetic is in `tax.go`. It uses marginal rates, as if each route were the next dollars you earn, and ignores the standard deduction, credits and the Social Security wage base, so it is a planning estimate for choosing jobs, not tax advice.
+
+The rates are on the costs screen (`g`), each with its source and date like the cost numbers, and start as a married couple filing jointly in the 12% federal bracket in Anne Arundel County: **12%** federal, **4.75%** Maryland, **2.70%** county (read 2026-11-16: the IRS rates page still showed 2025 tables, the 2026 bracket comes from Rev. Proc. 2025-32 as reported by NerdWallet; Maryland from the Comptroller's 2026 withholding memo, which lists single filers, so the joint upper limit of the 4.75% band is not read from a document; the county from the Comptroller's Tax Alert of 2025-12-22). The same screen has a **Target $/hr**, the net $/hr you call a good job (blank: the top quarter of the offers is good).
+
+Two rows of the periodic table watch the tax rules, and check themselves when due (every January 1) at startup, or with `Ctrl+G`: **Fed tax** reads the IRS rates page's joint-filer table and its tax year, and **MD tax** looks for the Comptroller's withholding memo for this and next year (the Maryland rates page needs a browser). A page that matches the last look marks the item checked by itself. One that differs, or the first look, leaves it due and says what to read; a program cannot safely turn a changed page into new rates, so you read it, update the rate if it moved, and press `Ctrl+T`. The fingerprints are in `.taxcheck.json` beside the saved sets. The code is `tax_check.go`.
+
+## Analysis
+
+`A` in the table opens an analysis of **every saved offer** (all the sets, read when you open it, so unsaved changes on screen are not in it). An offer entered twice (the same vendor, three of pay, miles, time and deliveries alike, posted within a day) counts once; the screen says how many it left out.
+
+- **Summary**: offers, pay, hours, miles, $/hr, net $/hr and median net $/hr on the screen's basis, pay per mile, how many offers are good, and **the tax**: what these offers would owe if you took them all (or, filtered to accepted, what you owe), split into self-employment, federal, Maryland and county, with the share to set aside. Rates are totals over totals, so a long route counts for more than a short one; the median is of the offers' own net $/hr.
+- **Good** is your Target $/hr (`g`) or, with none set, the top quarter of the offers on screen.
+- **Advice**: *Take* (vendors, origins and carriers whose median net $/hr is good, over at least 3 offers), *Watch for* (good ones with too few offers to call yet, and those whose offers usually go within an hour), *Best time to look* (the hours and weekday where good offers are more common than overall) and *Route length*: whether shorter or longer routes pay better overall and **per vendor** (for example, prefer short routes for one vendor and long ones for another), only when the two bands being compared each have 3 offers and differ by at least $2/hr.
+- **Tabs** `1`-`7` (or `←` `→`): carrier, vendor, origin, hour posted, weekday, length, and a **vendor × length** matrix of median net $/hr per length band with the best band in green. Groups under 3 offers are dim and left out of the advice. `s` changes the sort, `l` switches the length bands between route miles (under 30, 30-60, 60-100, 100+) and route hours (under 1, 1-2, 2-4, 4+).
+- `x` changes the screen's own net basis (it starts on route only, whatever the table is on, and leaving does not change the table's), `f` cycles all offers, bid on, accepted, and `r` all time, 7 days, 30 days. `↑` `↓` scroll.
+
+The thresholds are named variables at the top of `analysis.go` (`MinGroupN`, `GoodTopShare`, `WatchOpen`, `LengthEdge`, `LengthBandsMi`, `LengthBandsHr`). "Open" in the table is how long you took to close an offer by hand, not how long it was really up.
 
 ## Where the costs came from
 
@@ -342,6 +373,7 @@ Underlined rows are for the cost you are on. Yellow: due or late.
 |---|---|---|
 | Gas price (EIA) | weekly | yes, at startup, with a key; `Ctrl+G` or `p` runs it now |
 | IRS rate | Jan 1 and Jul 1 | no |
+| Fed tax, MD tax (the tax rules) | yearly, from Jan 1 | yes, at startup when due, or `Ctrl+G`: it fetches the page and compares it with the last look |
 | Your mpg, EPA rating, AAA default price, ZIP table | yearly | no |
 | Maintenance (your real cost) | first due 27-08-06, then yearly | no |
 | Costs check | every 3 months (the stale-costs warning) | no |

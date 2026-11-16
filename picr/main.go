@@ -6,6 +6,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,6 +75,7 @@ func main() {
 	eia := NewEIA()
 	eia.Lookup = func() string { v, _ := m.store.SecretValue(EIAKey); return v }
 	m.gas = eia
+	m.pages = HTTPPages{Client: &http.Client{Timeout: 30 * time.Second}}
 	exe, _ := os.Executable()
 	m.noCtrlP = devInVSCode(os.Getenv("TERM_PROGRAM"), exe)
 	if _, err := tea.NewProgram(m).Run(); err != nil {

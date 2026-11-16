@@ -112,6 +112,32 @@ func (m model) costNotes() []costNote {
 	}
 }
 
+// taxNotes has the line for each of the costs screen's tax fields (federal %, state %, county %, target $/hr), as typed now:
+// the same "User date, SRC reference date, difference" as the cost fields, in percent. The target has no source: it is yours.
+func (m model) taxNotes() []costNote {
+	pct := func(f float64) string { return strconv.FormatFloat(math.Round(f*100)/100, 'f', -1, 64) + "%" }
+	same := func(typed string, ref float64) bool {
+		v, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
+		return err == nil && pct(v) == pct(ref)
+	}
+	s, in := m.settings, func(i int) string { return m.costInputs[firstTaxField+i].Value() }
+	rules := TaxRulesDate.Format(shortDate)
+	spec := func(i int, saved float64, setAt time.Time, ref float64, label string) costNote {
+		return costSpec{valueText: in(i), saved: saved * 100, setAt: setAt, manual: !same(in(i), ref*100),
+			label: label, ref: ref * 100, refDate: rules, format: pct, deltaFmt: pct}.line(m.now())
+	}
+	target := costNote{text: "none: the top quarter of offers counts as good"}
+	if v, err := strconv.ParseFloat(strings.TrimSpace(in(3)), 64); err == nil && v > 0 {
+		target.text = "your target for a good job's net $/hr (analysis screen)"
+	}
+	return []costNote{
+		spec(0, s.FedRate, s.FedSetAt, DefaultFedRate, "IRS MFJ 12%"),
+		spec(1, s.StateRate, s.StateSetAt, DefaultStateRate, "MD"),
+		spec(2, s.CountyRate, s.CountySetAt, DefaultCountyRate, "Anne Arundel"),
+		target,
+	}
+}
+
 // markSetByHand records today as the date of each cost the save changed to something other than
 // its source's number, and clears the date of one changed back.
 func markSetByHand(old, next *Settings, now time.Time) {
@@ -132,12 +158,16 @@ func markSetByHand(old, next *Settings, now time.Time) {
 	stamp(old.GasPerGal, next.GasPerGal, gasRef, &next.GasSetAt)
 	stamp(old.IRSPerMile, next.IRSPerMile, DefaultIRSPerMile, &next.IRSSetAt)
 	stamp(old.WearPerMile, next.WearPerMile, DefaultWearPerMile, &next.WearSetAt)
+	stamp(old.FedRate, next.FedRate, DefaultFedRate, &next.FedSetAt)
+	stamp(old.StateRate, next.StateRate, DefaultStateRate, &next.StateSetAt)
+	stamp(old.CountyRate, next.CountyRate, DefaultCountyRate, &next.CountySetAt)
 }
 
 // homePurposes say, beside the home fields, what each is used for and what leaves your computer.
-// Home state, home city and home ZIP, in that order.
-var homePurposes = [3]string{
+// Home state, home city, home ZIP and home address, in that order.
+var homePurposes = [4]string{
 	"fills in bare starts, short labels, EIA gas region",
 	"where travel starts; sent to OpenStreetMap",
 	"where travel starts; looked up offline",
+	"the exact start, if given; sent to OpenStreetMap",
 }

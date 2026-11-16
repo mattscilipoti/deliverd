@@ -31,10 +31,15 @@ const (
 	// from home, or from wherever you are, to the pickup is not counted. It is the first basis and
 	// the default, since it does not depend on where you happen to be.
 	BasisRoute
+	// BasisAfterTax is the route-only estimate (gas + wear, travel not counted) less the income and
+	// self-employment tax the pay would owe (see tax.go). It is the one basis that is not the cost of driving.
+	BasisAfterTax
 )
 
 func (b CostBasis) String() string {
 	switch b {
+	case BasisAfterTax:
+		return "after tax (gas + wear + tax)"
 	case BasisGas:
 		return "gas only"
 	case BasisEstimate:
@@ -45,7 +50,7 @@ func (b CostBasis) String() string {
 	return "IRS rate"
 }
 
-// Next is the x key's order: route only, estimate, IRS rate, gas only, and round again.
+// Next is the x key's order: route only, estimate, IRS rate, gas only, after tax, and round again.
 func (b CostBasis) Next() CostBasis {
 	switch b {
 	case BasisRoute:
@@ -54,6 +59,8 @@ func (b CostBasis) Next() CostBasis {
 		return BasisIRS
 	case BasisIRS:
 		return BasisGas
+	case BasisGas:
+		return BasisAfterTax
 	}
 	return BasisRoute
 }
@@ -100,15 +107,27 @@ var CostsStaleMonths = 3
 // Settings are the vehicle and cost numbers behind net pay.
 type Settings struct {
 	MPG         float64   `json:"mpg"`
-	GasPerGal   float64   `json:"gasPerGal"`            // USD
-	IRSPerMile  float64   `json:"irsPerMile"`           // USD
-	WearPerMile float64   `json:"wearPerMile"`          // USD: maintenance, repairs, tires, battery
-	HomeState   string    `json:"homeState"`            // two letters; the state left out of an origin's initials
-	HomeCity    string    `json:"homeCity,omitempty"`   // "Glen Burnie, MD": where the first trip of a day starts from
-	HomeZip     string    `json:"homeZip,omitempty"`    // five digits; the smaller of the city and the ZIP is used
-	Timezone    string    `json:"timezone,omitempty"`   // "America/New_York": the zone times are shown in and days end in
-	TimeFormat  string    `json:"timeFormat,omitempty"` // "24-hour" (15:45) or "12-hour" (3:45pm): how clock times are shown
+	GasPerGal   float64   `json:"gasPerGal"`             // USD
+	IRSPerMile  float64   `json:"irsPerMile"`            // USD
+	WearPerMile float64   `json:"wearPerMile"`           // USD: maintenance, repairs, tires, battery
+	HomeState   string    `json:"homeState"`             // two letters; the state left out of an origin's initials
+	HomeCity    string    `json:"homeCity,omitempty"`    // "Glen Burnie, MD": where the first trip of a day starts from
+	HomeZip     string    `json:"homeZip,omitempty"`     // five digits; the smallest of the address, the city and the ZIP is used
+	HomeAddress string    `json:"homeAddress,omitempty"` // "123 Main St": the street address, the most exact home; sent to OpenStreetMap
+	Timezone    string    `json:"timezone,omitempty"`    // "America/New_York": the zone times are shown in and days end in
+	TimeFormat  string    `json:"timeFormat,omitempty"`  // "24-hour" (15:45) or "12-hour" (3:45pm): how clock times are shown
 	Basis       CostBasis `json:"basis"`
+	// The tax rates behind the after-tax basis (tax.go), as fractions: 0.12 is 12%. Marginal rates for the
+	// income the gig pay lands on top of, not the average on all your income.
+	FedRate    float64 `json:"fedRate"`    // federal income tax
+	StateRate  float64 `json:"stateRate"`  // Maryland income tax
+	CountyRate float64 `json:"countyRate"` // county income tax, collected with the state's
+	// NetHrTarget is the net $/hr you call a good job, for the analysis screen; 0 means none, and the
+	// analysis then calls the top quarter of offers good.
+	NetHrTarget float64   `json:"netHrTarget"`
+	FedSetAt    time.Time `json:"fedSetAt,omitzero"`
+	StateSetAt  time.Time `json:"stateSetAt,omitzero"`
+	CountySetAt time.Time `json:"countySetAt,omitzero"`
 	// The last gas price fetched from the EIA, kept even when you type your own price so the two can
 	// be compared: GasRef is the price, GasSource says what it was ("EIA PADD 1B, week of
 	// 2026-10-26") and GasFetched when. GasManual is set when GasPerGal is your own, so the weekly
@@ -177,20 +196,26 @@ func ApplyTimezone(name string) error {
 func DefaultSettings() Settings {
 	return Settings{
 		MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile,
-		WearPerMile: DefaultWearPerMile, HomeState: DefaultHomeState, Timezone: DefaultTimezone, TimeFormat: DefaultTimeFmt, Basis: BasisRoute, UpdatedAt: DefaultsUpdated,
+		WearPerMile: DefaultWearPerMile, FedRate: DefaultFedRate, StateRate: DefaultStateRate, CountyRate: DefaultCountyRate,
+		HomeState: DefaultHomeState, Timezone: DefaultTimezone, TimeFormat: DefaultTimeFmt, Basis: BasisRoute, UpdatedAt: DefaultsUpdated,
 	}
 }
 
 // Validate rejects numbers that would break the cost maths. A zero Settings
 // (no costs) is not valid for saving but is fine as "no costs" in tests.
 func (s Settings) Validate() error {
-	for _, v := range []float64{s.MPG, s.GasPerGal, s.IRSPerMile, s.WearPerMile} {
+	for _, v := range []float64{s.MPG, s.GasPerGal, s.IRSPerMile, s.WearPerMile, s.NetHrTarget} {
 		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
 			return errors.New("settings must be non-negative numbers")
 		}
 	}
 	if s.MPG <= 0 {
 		return errors.New("mpg must be more than zero")
+	}
+	for _, v := range []float64{s.FedRate, s.StateRate, s.CountyRate} {
+		if math.IsNaN(v) || v < 0 || v >= 1 {
+			return errors.New("tax rates must be from 0% up to (not including) 100%")
+		}
 	}
 	if s.TimeFormat != "" && s.TimeFormat != Clock24Hour && s.TimeFormat != Clock12Hour {
 		return errors.New(`timeFormat must be "24-hour" or "12-hour"`)
@@ -205,10 +230,13 @@ func (s Settings) Validate() error {
 			return errors.New("home state must be a two-letter US state code like MD")
 		}
 	}
+	if len(s.HomeAddress) > MaxHomeAddress {
+		return fmt.Errorf("home address must be %d characters or fewer", MaxHomeAddress)
+	}
 	if z := s.HomeZip; z != "" && (len(z) != 5 || strings.Trim(z, "0123456789") != "") {
 		return errors.New("home ZIP must be five digits")
 	}
-	if s.Basis < BasisIRS || s.Basis > BasisRoute {
+	if s.Basis < BasisIRS || s.Basis > BasisAfterTax {
 		return errors.New("unknown cost basis")
 	}
 	return nil
@@ -228,14 +256,14 @@ func (s Settings) Cost(miles float64) float64 {
 	switch s.Basis {
 	case BasisGas:
 		return s.GasCost(miles)
-	case BasisEstimate, BasisRoute:
+	case BasisEstimate, BasisRoute, BasisAfterTax:
 		return s.GasCost(miles) + miles*s.WearPerMile
 	}
 	return s.IRSCost(miles)
 }
 
-// CountsTravel is whether the basis counts the drive to the pickup: all but the route-only basis do.
-func (s Settings) CountsTravel() bool { return s.Basis != BasisRoute }
+// CountsTravel is whether the basis counts the drive to the pickup: all but the two route-only bases do.
+func (s Settings) CountsTravel() bool { return s.Basis != BasisRoute && s.Basis != BasisAfterTax }
 
 // DrivenMiles is the miles the cost is charged on: the route's, and the travel to it unless the basis leaves it out.
 func (s Settings) DrivenMiles(r Route) float64 {
@@ -254,7 +282,14 @@ func (s Settings) DrivenDuration(r Route) time.Duration {
 }
 
 // Net is the pay less the cost of every mile driven: the route's and, on most bases, the travel to it.
-func (s Settings) Net(r Route) float64 { return r.Pay - s.Cost(s.DrivenMiles(r)) }
+// On the after-tax basis it is also less the tax the pay owes.
+func (s Settings) Net(r Route) float64 {
+	net := r.Pay - s.Cost(s.DrivenMiles(r))
+	if s.Basis == BasisAfterTax {
+		net -= s.Tax(r).Total()
+	}
+	return net
+}
 
 // NetPerHour spreads the net pay over the route's time and, on most bases, the travel time.
 func (s Settings) NetPerHour(r Route) float64 { return s.Net(r) / s.DrivenDuration(r).Hours() }
@@ -284,6 +319,9 @@ func (s Settings) Describe() string {
 	case BasisRoute:
 		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi (against IRS $%.3f/mi), route only: travel not counted",
 			s.GasCost(1), s.WearPerMile, s.Cost(1), s.IRSPerMile)
+	case BasisAfterTax:
+		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) - tax on the pay less the IRS mileage deduction ($%.3f/mi), route only: travel not counted",
+			s.GasCost(1), s.WearPerMile, s.IRSPerMile)
 	}
 	return fmt.Sprintf("Net = pay - IRS rate ($%.3f/mi), travel included", s.IRSPerMile)
 }
@@ -323,6 +361,22 @@ func (s Store) LoadSettings() (Settings, error) {
 	}
 	var probe struct {
 		Wear *float64 `json:"wearPerMile"`
+	}
+	var rates struct {
+		Fed    *float64 `json:"fedRate"`
+		State  *float64 `json:"stateRate"`
+		County *float64 `json:"countyRate"`
+	}
+	if json.Unmarshal(data, &rates) == nil { // saved before the tax rates existed: adopt their defaults
+		if rates.Fed == nil {
+			set.FedRate = DefaultFedRate
+		}
+		if rates.State == nil {
+			set.StateRate = DefaultStateRate
+		}
+		if rates.County == nil {
+			set.CountyRate = DefaultCountyRate
+		}
 	}
 	if json.Unmarshal(data, &probe) == nil && probe.Wear == nil {
 		// Saved before the estimate basis existed: adopt it and its default.
@@ -376,7 +430,12 @@ func (s Store) SaveSettings(set Settings) error {
 }
 
 // Home is where the first trip starts from; Empty if neither city nor ZIP is set.
-func (s Settings) Home() Place { return Place{City: s.HomeCity, Zip: s.HomeZip} }
+func (s Settings) Home() Place {
+	return Place{Street: s.HomeAddress, City: s.HomeCity, Zip: s.HomeZip}
+}
+
+// MaxHomeAddress is the longest home address (a street address, without the city) that is saved.
+const MaxHomeAddress = 80
 
 // postedHint is the hint in the Posted field: a clock time, or a date and a clock time, in the format shown.
 func postedHint() string {

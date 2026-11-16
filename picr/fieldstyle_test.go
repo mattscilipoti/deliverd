@@ -237,3 +237,65 @@ func TestAHighlightedRoutesVendorIsBoldThroughoutAndNeverCarriesAStrayCompletion
 		}
 	}
 }
+
+func TestTheCostsScreenHasALabelledHintForEachHomeField(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(old)
+
+	for field, c := range map[int]struct{ name, how string }{
+		4: {"state", "EIA gas-price region"},
+		5: {"city", "smallest of your address, ZIP and city"},
+		6: {"ZIP", "offline in the Census ZIP table"},
+		7: {"address", "beats the ZIP and city"},
+	} {
+		m := newModel(Store{})
+		m.beginCosts()
+		m.costFocus = field
+		hint := m.costDetail(field)
+		if hint == "" {
+			t.Fatalf("field %d has no hint", field)
+		}
+		first := strings.Split(hint, "\n")[0]
+		if !strings.HasPrefix(first, HintLabel+"  ") {
+			t.Errorf("%s: the label is in the text colour, with no style before it: %q", c.name, first)
+		}
+		chars, bold := visibleBold(first)
+		text := string(chars)
+		at := strings.Index(text, c.name)
+		if at < 0 || !strings.HasPrefix(text, HintLabel) {
+			t.Fatalf("%s: label and name in %q", c.name, text)
+		}
+		for k := range []rune(c.name) {
+			if !bold[len([]rune(text[:at]))+k] {
+				t.Errorf("%s: the field name is bold", c.name)
+			}
+		}
+		for k := 0; k < len([]rune(HintLabel)); k++ {
+			if bold[k] {
+				t.Errorf("%s: the label is not bold", c.name)
+			}
+		}
+		if !strings.Contains(first, "38;5;65") {
+			t.Errorf("%s: the content is in the hint colour: %q", c.name, first)
+		}
+		if flat := strings.Join(strings.Fields(plainText(hint)), " "); !strings.Contains(flat, c.how) {
+			t.Errorf("%s: the hint says how it is used (%q): %q", c.name, c.how, flat)
+		}
+		// It is on the screen only while that field has the cursor, and fits 80 columns.
+		if !strings.Contains(plainText(m.costsView()), HintLabel+"  ") {
+			t.Errorf("%s: the hint is on the costs screen", c.name)
+		}
+		for _, l := range strings.Split(plainText(hint), "\n") {
+			if w := lipgloss.Width(l); w > hintWidth {
+				t.Errorf("%s: %d cells wide: %q", c.name, w, l)
+			}
+		}
+	}
+	m := newModel(Store{})
+	m.beginCosts()
+	m.costFocus = firstSecretField // the EIA key
+	if m.costDetail(firstSecretField) != "" {
+		t.Errorf("a field with no hint shows none")
+	}
+}

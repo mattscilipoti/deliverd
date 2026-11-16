@@ -72,6 +72,12 @@ func breakdownLines(r Route, s Settings) []string {
 			row("Gas", fmt.Sprintf("%.1f mi ÷ %g mpg × $%.4f/gal", total, s.MPG, s.GasPerGal), loss(s.GasCost(total))),
 			row("", "(wear is not counted on this basis)", ""),
 		)
+	case BasisAfterTax: // gas and wear share a line, to leave one for the tax and keep the panel's height
+		tx := s.Tax(r)
+		lines = append(lines,
+			row("Gas + wear", fmt.Sprintf("%.1f mi × ($%.3f gas + $%.3f wear)/mi", total, s.GasCost(1), s.WearPerMile), loss(s.Cost(total))),
+			row("Tax", fmt.Sprintf("%s profit: SE %s, fed %s, state+county %s", money(tx.Profit), money(tx.SE), money(tx.Fed), money(tx.State+tx.County)), loss(tx.Total())),
+		)
 	default:
 		lines = append(lines,
 			row("Gas", fmt.Sprintf("%.1f mi ÷ %g mpg × $%.4f/gal", total, s.MPG, s.GasPerGal), loss(s.GasCost(total))),
@@ -79,7 +85,7 @@ func breakdownLines(r Route, s Settings) []string {
 		)
 	}
 	lines = append(lines,
-		row("Net pay", fmt.Sprintf("%s - %s", money(r.Pay), money(s.Cost(total))), money(s.Net(r))),
+		row("Net pay", fmt.Sprintf("%s - %s", money(r.Pay), money(r.Pay-s.Net(r))), money(s.Net(r))),
 		row("Net/hr", fmt.Sprintf("%s ÷ %s", money(s.Net(r)), fmt.Sprintf("%s (%.2f h)", FormatDuration(s.DrivenDuration(r)), s.DrivenDuration(r).Hours())), money(s.NetPerHour(r))),
 	)
 	return lines

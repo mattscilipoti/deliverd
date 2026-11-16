@@ -18,6 +18,7 @@ type hotkey struct {
 
 // tableHotkeys are the keys of the table, in command mode (Esc from the form).
 var tableHotkeys = []hotkey{
+	{"A", "analysis of every saved offer: what to take, what to watch for, when to look, taxes"},
 	{"a / i / Enter", "go back to the form to add a route"},
 	{"b", "a bid was offered: ask the time, or clear the offer"},
 	{"B", "the bid was accepted (also marks it offered)"},
@@ -27,7 +28,7 @@ var tableHotkeys = []hotkey{
 	{"e", "edit the highlighted route in the form"},
 	{"F", "confirm a tight fit: it was checked and does fit"},
 	{"f", "filter: show only routes posted in the last so long"},
-	{"g", "costs: mpg, gas, the IRS rate, wear, home, time zone and clock"},
+	{"g", "costs: mpg, gas, the IRS rate, wear, home, tax rates and target, time zone and clock"},
 	{"j / ↓", "select the next route"},
 	{"k / ↑", "select the previous route"},
 	{"L", "I am home: measure travel from home"},
@@ -48,7 +49,7 @@ var tableHotkeys = []hotkey{
 	{"W", "save as a new name"},
 	{"w", "save (asks for a name the first time)"},
 	{"X", "cut the highlighted route to the clipboard"},
-	{"x", "net pay basis: route only, estimate, IRS rate, gas only"},
+	{"x", "net pay basis: route only, estimate, IRS rate, gas only, after tax"},
 	{"y", "copy the highlighted route to the clipboard"},
 	{"z", "the bid was denied (also marks it offered)"},
 	{"1 / 2 / 3", "panel tab: Alerts, Activity, Working (the same key again goes back to Alerts)"},

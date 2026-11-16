@@ -44,8 +44,8 @@ var paletteCommands = []paletteCommand{
 	{"Show how the net pay is worked out: the Working tab (again to go back)", "3", false},
 	{"Typical values row: next view", "n", false},
 	{"Route column: next layout", "r", false},
-	{"Net pay basis: next (route only, estimate, IRS rate, gas only)", "x", false},
-	{"Edit the costs (mpg, gas, IRS rate, wear, home)", "g", false},
+	{"Net pay basis: next (route only, estimate, IRS rate, gas only, after tax)", "x", false},
+	{"Edit the costs (mpg, gas, IRS rate, wear, home, tax rates)", "g", false},
 	{"Fetch this week's gas price from the EIA", "p", false},
 	{"I'm at the highlighted route's destination: measure travel from there", "l", true},
 	{"I'm home: measure travel from home", "L", false},
@@ -54,6 +54,7 @@ var paletteCommands = []paletteCommand{
 	{"Open a saved set", "o", false},
 	{"Show all the saved sets together, read-only (again to go back)", "O", false},
 	{"New session (clear the routes, no set open)", "N", false},
+	{"Analysis of every saved offer: take, watch for, best time, route length, taxes", "A", false},
 	{"Help", "?", false},
 	{"Quit", "q", false},
 }
