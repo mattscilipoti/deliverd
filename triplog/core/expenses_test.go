@@ -141,15 +141,89 @@ func TestBuildExpenses(t *testing.T) {
 	}
 }
 
-func TestDefaultReimbursable(t *testing.T) {
-	for kind, want := range map[string]bool{"gas": false, "toll": true, "parking": true, "other": false, "": false} {
-		if got := DefaultReimbursable(kind); got != want {
-			t.Errorf("DefaultReimbursable(%q) = %v, want %v", kind, got, want)
-		}
-	}
+func TestExpenseKindsAreValid(t *testing.T) {
 	for _, k := range ExpenseKinds {
 		if err := ValidateEntry(Entry{ID: NewID(), SessionID: NewID(), OccurredAt: time.Now(), Action: ActionGas, ExpenseCents: 100, ExpenseKind: &k}); err != nil {
 			t.Errorf("kind %q refused: %v", k, err)
 		}
+	}
+}
+
+func TestTripExpensesBelongToTheTripAndAreReportedWithIt(t *testing.T) {
+	st, err := OpenSQLite(filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	sid := "11111111-1111-4111-8111-111111111111"
+	start := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
+	if err := st.PutSession(Session{ID: sid, StartedAt: start}); err != nil {
+		t.Fatal(err)
+	}
+	trip := Entry{ID: NewID(), SessionID: sid, OccurredAt: start.Add(time.Hour), Action: ActionDeliver, PayCents: 4500, Vendor: &sid}
+	toll := Entry{ID: NewID(), SessionID: sid, OccurredAt: trip.OccurredAt, Action: ActionExpense, ExpenseCents: 400, ExpenseKind: &[]string{"toll"}[0], TripID: &trip.ID}
+	parking := toll
+	parking.ID, parking.ExpenseCents, parking.ExpenseKind = NewID(), 1500, &[]string{"parking"}[0]
+	for _, e := range []Entry{trip, toll, parking} {
+		if err := st.PutEntry(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := BuildExpenses(st)
+	if err != nil || len(r.All) != 2 || r.Total != 1900 {
+		t.Fatalf("report: %+v %v", r, err)
+	}
+	if got, ok := r.Trips[trip.ID]; !ok || got.PayCents != 4500 {
+		t.Errorf("trips = %+v", r.Trips)
+	}
+	// Both expenses count against the session's net, with the delivery's pay.
+	s := Summarize(Session{ID: sid, StartedAt: start}, []Entry{trip, toll, parking}, start.Add(2*time.Hour))
+	if s.GrossCents != 4500 || s.ExpenseCents != 1900 || s.NetCents != 2600 {
+		t.Errorf("summary %+v", s)
+	}
+	// Validation: an expense entry needs an amount; only an expense entry has a trip.
+	bad := toll
+	bad.ExpenseCents = 0
+	if ValidateEntry(bad) == nil {
+		t.Error("an expense entry with no amount should be refused")
+	}
+	notExpense := trip
+	notExpense.TripID = &trip.ID
+	if ValidateEntry(notExpense) == nil {
+		t.Error("a delivery with a trip id should be refused")
+	}
+	if got, _ := st.Entry(toll.ID); got == nil || got.TripID == nil || *got.TripID != trip.ID {
+		t.Errorf("trip id lost in storage: %+v", got)
+	}
+	if got, _ := st.Entry(NewID()); got != nil {
+		t.Errorf("a missing entry should be nil")
+	}
+}
+
+func TestEntriesPutATripBeforeItsExpensesEvenAfterTheTripIsEdited(t *testing.T) {
+	st, err := OpenSQLite(filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	sid := "11111111-1111-4111-8111-111111111111"
+	at := time.Date(2026, 11, 1, 15, 0, 0, 0, time.UTC)
+	if err := st.PutSession(Session{ID: sid, StartedAt: at.Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	trip := Entry{ID: NewID(), SessionID: sid, OccurredAt: at, Action: ActionDeliver}
+	toll := Entry{ID: NewID(), SessionID: sid, OccurredAt: at, Action: ActionExpense, ExpenseCents: 400, TripID: &trip.ID}
+	for _, e := range []Entry{trip, toll} {
+		if err := st.PutEntry(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trip.PayCents = 100 // editing the trip stamps it newer than its expense
+	if err := st.PutEntry(trip); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := st.Entries(sid)
+	if len(got) != 2 || got[0].ID != trip.ID || got[1].ID != toll.ID {
+		t.Errorf("order: %v", []string{got[0].Action, got[1].Action})
 	}
 }

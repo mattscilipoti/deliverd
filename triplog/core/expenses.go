@@ -24,10 +24,6 @@ func (s ReimbursementStatus) String() string {
 	return [...]string{"to request", "requested", "received", "not reimbursable"}[s]
 }
 
-// DefaultReimbursable says whether an expense of this kind is usually paid back: tolls and parking are,
-// gas and anything else are not. It is only the starting point; the driver can change it on each expense.
-func DefaultReimbursable(kind string) bool { return kind == "toll" || kind == "parking" }
-
 // ReimbursementStatus is where an expense stands.
 func (e Entry) ReimbursementStatus() ReimbursementStatus {
 	switch {
@@ -95,8 +91,9 @@ func ClearReimbursement(e Entry) (Entry, error) {
 
 // ExpenseReport is every expense with the totals by state.
 type ExpenseReport struct {
-	All                             []Entry // every expense, newest first
-	ToProcess                       []Entry // not reimbursable excluded, received excluded: oldest first, the order to work through
+	All                             []Entry          // every expense, newest first
+	Trips                           map[string]Entry // the pickup, delivery or cancel each expense entry belongs to, by id
+	ToProcess                       []Entry          // not reimbursable excluded, received excluded: oldest first, the order to work through
 	Count                           map[ReimbursementStatus]int
 	Cents                           map[ReimbursementStatus]int64 // the expense totals by state
 	Total, Reimbursed, Unreimbursed int64
@@ -109,17 +106,24 @@ func BuildExpenses(st Store) (ExpenseReport, error) {
 	if err != nil {
 		return ExpenseReport{}, err
 	}
-	r := ExpenseReport{All: all, Count: map[ReimbursementStatus]int{}, Cents: map[ReimbursementStatus]int64{}}
+	r := ExpenseReport{All: all, Trips: map[string]Entry{}, Count: map[ReimbursementStatus]int{}, Cents: map[ReimbursementStatus]int64{}}
 	for _, e := range all {
-		st := e.ReimbursementStatus()
-		r.Count[st]++
-		r.Cents[st] += int64(e.ExpenseCents)
+		if e.TripID != nil {
+			if t, err := st.Entry(*e.TripID); err != nil {
+				return ExpenseReport{}, err
+			} else if t != nil {
+				r.Trips[t.ID] = *t
+			}
+		}
+		state := e.ReimbursementStatus()
+		r.Count[state]++
+		r.Cents[state] += int64(e.ExpenseCents)
 		r.Total += int64(e.ExpenseCents)
 		r.Reimbursed += int64(e.ReimbursedCents)
-		if st == Received {
+		if state == Received {
 			r.ShortPaid += int64(e.Owed())
 		}
-		if st == ToRequest || st == Requested {
+		if state == ToRequest || state == Requested {
 			r.ToProcess = append(r.ToProcess, e)
 		}
 	}

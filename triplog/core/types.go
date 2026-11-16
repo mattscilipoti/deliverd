@@ -19,6 +19,10 @@ const (
 	ActionGas     = "gas"
 	ActionHome    = "home"
 	ActionCancel  = "cancel" // a delivery that was canceled; Reason says why
+	// ActionExpense is a toll, parking or other expense caused by a trip (a pickup, delivery or cancel): TripID names
+	// that entry, so the expense can be reimbursed with it. It is not an action the driver picks, so it is not in
+	// Actions. Gas is separate: its own action, and not reimbursed.
+	ActionExpense = "expense"
 )
 
 var (
@@ -75,6 +79,7 @@ type Entry struct {
 	Source         *string    // where the entry came from: "scan" for one imported from a handwritten log
 	SourceRef      *string    // which scan row, such as 20261102_log#r7
 	ReadConfidence *int       // 0-100: how sure the reading of a scanned row was
+	TripID         *string    // on an expense entry: the pickup, delivery or cancel that caused it
 
 	// Paying back ExpenseCents (almost every expense is reimbursed). Once ReimbursedAt is set, the
 	// ReimbursedCents no longer count against net pay.
@@ -115,7 +120,7 @@ func ValidateEntry(e Entry) error {
 		return errors.New("session_id must be a uuid")
 	case e.OccurredAt.IsZero():
 		return errors.New("occurred_at is required")
-	case !contains(Actions, e.Action):
+	case !contains(Actions, e.Action) && e.Action != ActionExpense:
 		return errors.New("action must be one of pickup, deliver, break, gas, home, cancel")
 	case e.Carrier != nil && !contains(Carriers, *e.Carrier):
 		return errors.New("carrier must be one of roadie, doordash, other")
@@ -143,6 +148,12 @@ func ValidateEntry(e Entry) error {
 		return errors.New("reimbursement requested after it was received")
 	case e.ExpenseCents == 0 && (e.NotReimbursable || e.RequestedAt != nil || e.ReimbursedAt != nil):
 		return errors.New("only an expense can be reimbursed")
+	case e.Action == ActionExpense && e.ExpenseCents <= 0:
+		return errors.New("an expense entry needs an amount")
+	case e.TripID != nil && e.Action != ActionExpense:
+		return errors.New("only an expense entry belongs to a trip")
+	case e.TripID != nil && !uuidRe.MatchString(*e.TripID):
+		return errors.New("trip_id must be a uuid")
 	case e.PayCents < 0 || e.ExpenseCents < 0:
 		return errors.New("pay_cents and expense_cents must not be negative")
 	case e.Odometer != nil && *e.Odometer < 0:

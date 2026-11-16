@@ -17,6 +17,8 @@ type Store interface {
 	DeleteSession(id string) error
 	// Entries returns a session's live entries ordered by time.
 	Entries(sessionID string) ([]Entry, error)
+	// Entry returns the live entry with this id, or nil.
+	Entry(id string) (*Entry, error)
 	// ExpenseEntries returns every live entry that has an expense, newest first, across all sessions.
 	ExpenseEntries() ([]Entry, error)
 	// PutEntry inserts or replaces the entry with e.ID, so retrying a save is harmless.
