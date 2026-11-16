@@ -72,6 +72,14 @@ func TestSeedDev(t *testing.T) {
 			t.Errorf("bad dates: %+v", e)
 		}
 	}
+	for _, e := range exp.All {
+		if e.Action == ActionExpense && (e.TripID == nil || exp.Trips[*e.TripID].ID == "") {
+			t.Errorf("a trip expense with no trip: %+v", e)
+		}
+		if e.Action == ActionGas && !e.NotReimbursable {
+			t.Errorf("seeded gas should not be reimbursable: %+v", e)
+		}
+	}
 	if !kinds["gas"] || !kinds["toll"] || !kinds["parking"] {
 		t.Errorf("expense kinds seeded: %v", kinds)
 	}

@@ -65,7 +65,10 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 			return err
 		}
 		put := func(e Entry) error {
-			e.ID, e.SessionID = core.NewID(), s.ID
+			if e.ID == "" {
+				e.ID = core.NewID()
+			}
+			e.SessionID = s.ID
 			if err := validateEntry(e); err != nil {
 				return fmt.Errorf("seed entry: %w", err)
 			}
@@ -76,6 +79,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 			jobs = 2
 		}
 		spanMin := hours * 60
+		var trips []Entry // the deliveries and cancels: tolls and parking belong to these
 		// Most sessions have no break (about 4 in 5); the rest have one of 5 to 30 minutes.
 		breakMin := 0
 		if !isOpen && rng.Intn(5) == 0 {
@@ -95,7 +99,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 			if isOpen && j == jobs-1 {
 				break // the current pickup is still in progress
 			}
-			done := Entry{OccurredAt: start.Add(time.Duration(at) * time.Minute), Action: ActionDeliver, Carrier: &carrier,
+			done := Entry{ID: core.NewID(), OccurredAt: start.Add(time.Duration(at) * time.Minute), Action: ActionDeliver, Carrier: &carrier,
 				Vendor: &vendor, Odometer: fptr(odo + miles*float64(2*j+2)/float64(2*jobs+1))}
 			switch {
 			case rng.Intn(6) == 0 && (j > 0 || rng.Intn(2) == 0): // a cancel; less often on a session's first job, so a few sessions have no trip
@@ -111,6 +115,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 			if err := put(done); err != nil {
 				return err
 			}
+			trips = append(trips, done)
 			at += 20 + rng.Float64()*40
 			if breakMin > 0 && at+float64(breakMin) < spanMin-10 {
 				from := start.Add(time.Duration(at) * time.Minute)
@@ -126,28 +131,29 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 				break
 			}
 		}
-		if !isOpen {
-			// Gas is usually not reimbursed; tolls ($2 to $10) and parking ($3 to $30) usually are.
-			var expenses []Entry
-			if rng.Intn(2) == 0 {
-				e := Entry{OccurredAt: start.Add(time.Duration(spanMin-5) * time.Minute), Action: ActionGas,
-					ExpenseCents: 1800 + rng.Intn(2500), ExpenseKind: sptr("gas"), Odometer: fptr(odo + miles)}
-				expenses = append(expenses, seedReimbursement(e, now, rng, 85))
-			}
-			if rng.Intn(4) == 0 {
-				e := Entry{OccurredAt: start.Add(time.Duration(spanMin/2) * time.Minute), Action: ActionGas,
-					ExpenseCents: 200 + rng.Intn(801), ExpenseKind: sptr("toll"), Odometer: fptr(odo + miles/2)}
-				expenses = append(expenses, seedReimbursement(e, now, rng, 5))
-			}
-			if rng.Intn(4) == 0 {
-				e := Entry{OccurredAt: start.Add(time.Duration(spanMin/3) * time.Minute), Action: ActionGas,
-					ExpenseCents: 300 + rng.Intn(2701), ExpenseKind: sptr("parking"), Odometer: fptr(odo + miles/3)}
-				expenses = append(expenses, seedReimbursement(e, now, rng, 5))
-			}
-			for _, e := range expenses {
-				if err := put(e); err != nil {
+		// Tolls ($2 to $10), parking ($3 to $30) and other expenses ($2 to $20) belong to the trip that caused
+		// them, and are usually reimbursed. Most trips have none; a few have two.
+		for _, trip := range trips {
+			for _, k := range []struct {
+				kind     string
+				percent  int
+				min, max int
+			}{{"toll", 12, 200, 1000}, {"parking", 10, 300, 3000}, {"other", 4, 200, 2000}} {
+				if rng.Intn(100) >= k.percent {
+					continue
+				}
+				e := Entry{OccurredAt: trip.OccurredAt, Action: ActionExpense, TripID: &trip.ID, ExpenseKind: sptr(k.kind),
+					ExpenseCents: k.min + rng.Intn(k.max-k.min+1)}
+				if err := put(seedReimbursement(e, now, rng, 5)); err != nil {
 					return err
 				}
+			}
+		}
+		// Gas is its own action and is not reimbursed.
+		if !isOpen && rng.Intn(2) == 0 {
+			if err := put(Entry{OccurredAt: start.Add(time.Duration(spanMin-5) * time.Minute), Action: ActionGas,
+				ExpenseCents: 1800 + rng.Intn(2500), ExpenseKind: sptr("gas"), NotReimbursable: true, Odometer: fptr(odo + miles)}); err != nil {
+				return err
 			}
 		}
 		odo += miles
