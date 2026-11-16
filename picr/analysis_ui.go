@@ -141,9 +141,9 @@ func (m model) analysisLines() []string {
 	}
 
 	sum := Summarize(routes, s)
-	add("Offers %d · pay %s · %.1f h · %.0f mi", sum.Offers, money(sum.Pay), sum.Hours, sum.Miles)
+	add("Offers %d · a typical offer pays %s (median %s) for %.1f h and %.0f mi", sum.Offers, money(sum.AvgPay), money(sum.MedianPay), sum.AvgHours, sum.AvgMiles)
 	add("$/hr %s · net $/hr %s · median net $/hr %s · pay per mile %s", money(sum.PerHour), money(sum.NetPerHour), money(sum.MedianNPH), money(sum.PerMile))
-	add("Net pay %s after %s of driving cost%s", money(sum.Net), money(sum.Pay-sum.Net-taxIf(s, sum)), taxNote(s))
+	add("Net pay per offer %s, after %s of driving cost%s", money(sum.AvgNet), money((sum.Pay-sum.Net-taxIf(s, sum))/float64(sum.Offers)), taxNote(s))
 	goodLine := fmt.Sprintf("Good job: net $/hr of %s or more (%s): %d of %d offers, %s", money(sum.Good), sum.GoodRule, sum.GoodOffers, sum.Offers, Pct(float64(sum.GoodOffers)/float64(sum.Offers)))
 	if s.NetHrTarget == 0 {
 		goodLine += ". g sets a target"
@@ -220,10 +220,10 @@ func (m model) groupLines(routes []Route, good float64) []string {
 	for _, g := range groups {
 		nameW = max(nameW, min(runewidth.StringWidth(g.Name), 28))
 	}
-	head := fit(d.String(), nameW) + " " + rjust("offers", 6) + " " + rjust("pay", 9) + " " + rjust("$/hr", 7) + " " + rjust("net/hr", 7) + " " + rjust("median", 7) + " " + rjust("% good", 6) + " " + rjust("open", 7)
+	head := fit(d.String(), nameW) + " " + rjust("offers", 6) + " " + rjust("avg pay", 8) + " " + rjust("med pay", 8) + " " + rjust("$/hr", 7) + " " + rjust("net/hr", 7) + " " + rjust("median", 7) + " " + rjust("% good", 6) + " " + rjust("open", 7)
 	out := []string{lipgloss.NewStyle().Reverse(true).Bold(true).Render(head), dimStyle.Render(fmt.Sprintf("%s · dim rows have under %d offers · open: median time before you closed them by hand", sortNote(d, a.sort), MinGroupN))}
 	for _, g := range groups {
-		row := fit(g.Name, nameW) + " " + rjust(fmt.Sprint(g.N), 6) + " " + rjust(money(g.Pay), 9) + " " + rjust(money(g.PerHour), 7) + " " + rjust(money(g.NetPerHour), 7) + " " + rjust(money(g.MedianNPH), 7) + " " + rjust(Pct(g.GoodShare), 6) + " " + rjust(openText(g), 7)
+		row := fit(g.Name, nameW) + " " + rjust(fmt.Sprint(g.N), 6) + " " + rjust(money(g.AvgPay), 8) + " " + rjust(money(g.MedianPay), 8) + " " + rjust(money(g.PerHour), 7) + " " + rjust(money(g.NetPerHour), 7) + " " + rjust(money(g.MedianNPH), 7) + " " + rjust(Pct(g.GoodShare), 6) + " " + rjust(openText(g), 7)
 		switch {
 		case !g.Enough():
 			row = dimStyle.Render(row)

@@ -65,6 +65,9 @@ func TestSummarizeWorkedByHand(t *testing.T) {
 	s := simpleSettings()
 	// $50 over 20 mi in 1 h nets 50 - 4 = 46; $100 over 40 mi in 2 h nets 100 - 8 = 92: 138 over 3 h = 46/hr.
 	sum := Summarize([]Route{offer("A", 20, 1, 50), offer("A", 40, 2, 100)}, s)
+	if !near(sum.AvgPay, 75) || !near(sum.MedianPay, 75) || !near(sum.AvgNet, 69) || !near(sum.AvgHours, 1.5) || !near(sum.AvgMiles, 30) {
+		t.Errorf("per offer: %+v", sum)
+	}
 	if sum.Offers != 2 || !near(sum.Pay, 150) || !near(sum.Hours, 3) || !near(sum.PerHour, 50) || !near(sum.NetPerHour, 46) || !near(sum.Net, 138) {
 		t.Errorf("%+v", sum)
 	}
@@ -111,7 +114,10 @@ func TestGroupByVendorAndTheClock(t *testing.T) {
 	if len(groups) != 2 || groups[0].Name != "Tractor Supply" || groups[0].N != 4 {
 		t.Fatalf("%+v", groups)
 	}
-	g := groups[0] // nets 28, 48, 68, 88: median 58, three of four at or above 40
+	g := groups[0]                                     // nets 28, 48, 68, 88: median 58, three of four at or above 40
+	if !near(g.AvgPay, 60) || !near(g.MedianPay, 60) { // pays 30, 50, 70, 90
+		t.Errorf("pay %v median %v", g.AvgPay, g.MedianPay)
+	}
 	if !near(g.MedianNPH, 58) || g.GoodN != 3 || g.OpenN != 1 || g.MedianOpen != 20*time.Minute {
 		t.Errorf("%+v", g)
 	}

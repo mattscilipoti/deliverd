@@ -183,6 +183,11 @@ type Summary struct {
 	NetPerHour  float64 // net / hours, on the basis
 	PerMile     float64
 	MedianNPH   float64 // the median of the offers' own net $/hr
+	AvgPay      float64 // per offer: the totals above are for the rates, since you cannot take every offer
+	MedianPay   float64
+	AvgHours    float64
+	AvgMiles    float64
+	AvgNet      float64
 	Tax         TaxBreakdown
 	Good        float64 // the net $/hr that counts as good
 	GoodRule    string  // where Good came from
@@ -235,6 +240,13 @@ func Summarize(routes []Route, s Settings) Summary {
 		sum.PerMile = sum.Pay / sum.Miles
 	}
 	sum.MedianNPH = median(netPerHours(routes, s))
+	if n := float64(len(routes)); n > 0 {
+		pays := make([]float64, 0, len(routes))
+		for _, r := range routes {
+			pays = append(pays, r.Pay)
+		}
+		sum.AvgPay, sum.MedianPay, sum.AvgHours, sum.AvgMiles, sum.AvgNet = sum.Pay/n, median(pays), sum.Hours/n, sum.Miles/n, sum.Net/n
+	}
 	sum.Good, sum.GoodRule = GoodLine(routes, s)
 	for _, r := range routes {
 		if s.NetPerHour(r) >= sum.Good {
@@ -269,8 +281,10 @@ type Group struct {
 	Name       string
 	Order      int // the dimension's own order, for the hour, weekday and length
 	N          int
-	Pay, Hours float64
+	Pay, Hours float64 // totals, for the rates only: you cannot take every offer, so the screen shows AvgPay and MedianPay
 	Net, Miles float64
+	AvgPay     float64 // the pay of a typical offer: the mean and the median
+	MedianPay  float64
 	PerHour    float64
 	NetPerHour float64
 	PerMile    float64
@@ -379,6 +393,7 @@ func GroupBy(routes []Route, s Settings, good float64, d Dim, b Bands) []Group {
 	type acc struct {
 		g    Group
 		nph  []float64
+		pay  []float64
 		open []float64
 	}
 	by := map[string]*acc{}
@@ -402,6 +417,7 @@ func GroupBy(routes []Route, s Settings, good float64, d Dim, b Bands) []Group {
 		a.g.Miles += s.DrivenMiles(r)
 		a.g.Net += s.Net(r)
 		a.nph = append(a.nph, nph)
+		a.pay = append(a.pay, r.Pay)
 		if nph >= good {
 			a.g.GoodN++
 		}
@@ -420,6 +436,7 @@ func GroupBy(routes []Route, s Settings, good float64, d Dim, b Bands) []Group {
 			g.PerMile = g.Pay / g.Miles
 		}
 		g.MedianNPH = median(a.nph)
+		g.AvgPay, g.MedianPay = g.Pay/float64(g.N), median(a.pay)
 		g.GoodShare = float64(g.GoodN) / float64(g.N)
 		g.OpenN = len(a.open)
 		g.MedianOpen = time.Duration(median(a.open))
