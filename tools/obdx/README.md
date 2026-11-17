@@ -233,3 +233,14 @@ Read these as given:
 - **Engine starts** counts every rpm 0 to above 0, so mid-drive hybrid restarts are included. It is not a cold-start count (the cold-start protocol in COLDSTART.md decides that). A session marked "joined mid-drive" began with the engine already running, so its count is low.
 - **Miles** needs two odometer reads in the session. The recorder reads the odometer 30 s after a session starts, then every 10 minutes while recording (`OdometerEvery`; a boost from triplog can make it faster, never slower), and tries once more when the session ends. If the car is already silent by then, or the link dropped, the summary uses the newest value stored earlier. A session shorter than the first 10-minute read has only the start value, so no miles.
 - Summaries are not yet written to `snapshots.jsonl` or `startups.jsonl`, so cron and the wake service still do that. Replacing them is the next step. The preventive-info app is meant to read the database (these rows, or the readings), never the adapter.
+
+## Sleep lock
+
+The laptop used to suspend from inactivity in the middle of a drive, which drops the adapter and ends the record. While a session is open (from "session started" to "session ended", or a lost adapter), the recorder holds a systemd-logind inhibitor lock that blocks suspend and idle-suspend. It runs `systemd-inhibit --what=sleep:idle ... cat` as a child; the lock lasts while that child lives, and the child ends when the recorder releases it or dies, so a crash can never leave the laptop unable to sleep.
+
+- Searching and watching hold **no** lock, so a parked laptop with no car nearby sleeps normally. The catch: a laptop that suspended before the car woke up cannot catch the start, which is what the wake service (or opening the lid) is for.
+- Closing the lid is a separate setting (`HandleLidSwitch` in logind) and is not blocked.
+- Check it: `systemd-inhibit --list` shows a "obdx ... recording a drive" line during a session. The live screen and the log say "sleep lock held" and "sleep lock released".
+- If the lock cannot be taken, the recorder writes a `sleep-lock-failed` marker with the reason and keeps recording.
+- `-no-sleep-lock` turns it off. It is also off when `systemd-inhibit` is not installed.
+- A long idle session (car parked, ignition on) keeps the laptop awake until the engine ECU goes quiet, about 30 s after the car shuts down.

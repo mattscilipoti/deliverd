@@ -1,6 +1,8 @@
 package recorder
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -304,5 +306,50 @@ func TestSummaryReachesTheLastOdometerRead(t *testing.T) {
 	}
 	if !strings.Contains(js, `"miles":`) {
 		t.Errorf("no miles in the summary although the odometer was read several times: %s", js)
+	}
+}
+
+// The sleep lock is held from the session start to its end, and a refusal is a marker, not a stop.
+func TestSleepLockLastsOneSession(t *testing.T) {
+	off := t0.Add(10 * time.Minute)
+	r := newRig(t, sampling.Default(), func(n time.Time) bool { return n.Before(off) })
+	held := 0
+	r.rec.cfg.SleepLock = func(string) (func(), error) {
+		held++
+		return func() { held-- }, nil
+	}
+	r.begin()
+	r.advance(5 * time.Minute)
+	if held != 1 {
+		t.Errorf("during the session held = %d, want 1", held)
+	}
+	r.advance(10 * time.Minute)
+	if held != 0 {
+		t.Errorf("after the session held = %d, want 0 (taken and released once)", held)
+	}
+}
+
+func TestSleepLockReleasedWhenTheLinkDrops(t *testing.T) {
+	r := newRig(t, sampling.Default(), always)
+	held := 0
+	r.rec.cfg.SleepLock = func(string) (func(), error) { held++; return func() { held-- }, nil }
+	r.begin()
+	r.advance(3 * time.Minute)
+	r.rec.lost(r.clk.now, context.DeadlineExceeded)
+	if held != 0 {
+		t.Errorf("held = %d after the adapter was lost", held)
+	}
+}
+
+func TestSleepLockFailureIsAMarker(t *testing.T) {
+	r := newRig(t, sampling.Default(), always)
+	r.rec.cfg.SleepLock = func(string) (func(), error) { return nil, errors.New("access denied") }
+	r.begin()
+	r.advance(2 * time.Minute)
+	r.rec.st.Flush()
+	var n int
+	r.db(t).QueryRow(`SELECT COUNT(*) FROM markers WHERE kind='sleep-lock-failed'`).Scan(&n)
+	if n != 1 || r.rec.State() != Recording {
+		t.Errorf("markers = %d, state = %s; want one marker and still recording", n, r.rec.State())
 	}
 }

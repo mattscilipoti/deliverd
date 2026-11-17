@@ -67,20 +67,21 @@ const (
 
 // Config holds the timings; zero values take the defaults.
 type Config struct {
-	Ladder        []time.Duration // searching: gaps between reconnect attempts, last one repeats (default 30 s, 1 m, 5 m, 15 m, 1 h, 2 h)
-	ListenWindow  time.Duration   // watching: one passive listen (default 1.5 s)
-	ProbeEvery    time.Duration   // watching, bus active: at most one coolant request this often (default 5 s)
-	BurstAfter    time.Duration   // watching: probe anyway once the bus has been active this long (default 20 s)
-	VoltsLow      float64         // adapter volts at or below this on an active bus mean ignition on (default 12.25)
-	VoltsHigh     float64         // at or above this the hybrid system is ready (default 13.5)
-	EndAfter      time.Duration   // recording: no engine reply for this long ends the session (default 30 s)
-	FlushEvery    time.Duration   // commit interval (default 2 s)
-	ReplyTimeout  time.Duration   // per request (default 4 s)
-	ListenFor     time.Duration   // odometer capture (default 4 s)
-	DTCEvery      time.Duration   // recording: re-read trouble codes this often (the plan's session interval_s)
-	OdometerEvery time.Duration   // recording: read the odometer again this often (default 10 min), so a session's distance is known even if it ends abruptly; a boost (BoostOdometer) can only make it faster
-	OdometerAfter time.Duration   // recording: read the odometer this long after the session starts (default 30 s: the capture blocks requests for about 5 s, so not during the first seconds of a cold start)
-	Log           func(string)    // optional: one line per state change
+	Ladder        []time.Duration                              // searching: gaps between reconnect attempts, last one repeats (default 30 s, 1 m, 5 m, 15 m, 1 h, 2 h)
+	ListenWindow  time.Duration                                // watching: one passive listen (default 1.5 s)
+	ProbeEvery    time.Duration                                // watching, bus active: at most one coolant request this often (default 5 s)
+	BurstAfter    time.Duration                                // watching: probe anyway once the bus has been active this long (default 20 s)
+	VoltsLow      float64                                      // adapter volts at or below this on an active bus mean ignition on (default 12.25)
+	VoltsHigh     float64                                      // at or above this the hybrid system is ready (default 13.5)
+	EndAfter      time.Duration                                // recording: no engine reply for this long ends the session (default 30 s)
+	FlushEvery    time.Duration                                // commit interval (default 2 s)
+	ReplyTimeout  time.Duration                                // per request (default 4 s)
+	ListenFor     time.Duration                                // odometer capture (default 4 s)
+	DTCEvery      time.Duration                                // recording: re-read trouble codes this often (the plan's session interval_s)
+	SleepLock     func(why string) (release func(), err error) // recording: hold the machine awake from session start to end (nil: none)
+	OdometerEvery time.Duration                                // recording: read the odometer again this often (default 10 min), so a session's distance is known even if it ends abruptly; a boost (BoostOdometer) can only make it faster
+	OdometerAfter time.Duration                                // recording: read the odometer this long after the session starts (default 30 s: the capture blocks requests for about 5 s, so not during the first seconds of a cold start)
+	Log           func(string)                                 // optional: one line per state change
 }
 
 func (c *Config) defaults() {
@@ -198,6 +199,7 @@ type Recorder struct {
 	lastStatus time.Time
 	odoDue     time.Time // zero: nothing pending
 	lastOdo    time.Time // when the odometer was last read (or tried): spaces the periodic and boosted reads
+	unlock     func()    // releases the sleep lock; nil when none is held
 	odoAt      time.Time // when the newest odometer row was stored: the session summary reaches at least this far
 	boostMu    sync.Mutex
 	boostEvr   time.Duration // odometer boost: read this often while boostTil is in the future (0: no boost)
@@ -391,7 +393,32 @@ func (r *Recorder) lost(now time.Time, err error) {
 	r.rung = 0
 }
 
+// takeSleepLock keeps the machine from suspending while a session is open: a suspend drops the
+// adapter link and ends the record mid-drive. A failure is a marker, never a reason to stop.
+func (r *Recorder) takeSleepLock() {
+	if r.cfg.SleepLock == nil || r.unlock != nil {
+		return
+	}
+	rel, err := r.cfg.SleepLock("recording a drive")
+	if err != nil {
+		r.marker(r.clk.Now(), "sleep-lock-failed", err.Error())
+		r.cfg.Log("sleep lock failed: " + err.Error())
+		return
+	}
+	r.unlock = rel
+	r.cfg.Log("sleep lock held")
+}
+
+func (r *Recorder) dropSleepLock() {
+	if r.unlock != nil {
+		r.unlock()
+		r.unlock = nil
+		r.cfg.Log("sleep lock released")
+	}
+}
+
 func (r *Recorder) endSession(now time.Time) {
+	r.dropSleepLock()
 	r.clearBoost("session ended")
 	if r.sessID != 0 {
 		r.st.EndSession(r.sessID, r.sessStart, r.lastEngine)
@@ -700,6 +727,7 @@ func (r *Recorder) startSession(now time.Time, volts float64) {
 		r.sessID, r.sessStart = id, now
 	}
 	r.stats.Sessions++
+	r.takeSleepLock()
 	r.state = Recording
 	r.lastEngine = now
 	r.busSince = time.Time{}

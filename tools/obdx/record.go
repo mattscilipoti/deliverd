@@ -26,12 +26,16 @@ import (
 	"obdx/ctl"
 	"obdx/elmble"
 	"obdx/events"
+	"obdx/inhibit"
 	"obdx/recorder"
 	"obdx/sampling"
 	"obdx/store"
 	"obdx/summary"
 	"obdx/units"
 )
+
+// noSleepLock is the -no-sleep-lock flag.
+var noSleepLock bool
 
 // runRecord runs until stopped. dbdir "" uses ~/.local/share/obdx/db.
 func runRecord(addr, dbdir string, plainLog bool) {
@@ -74,7 +78,7 @@ func runRecord(addr, dbdir string, plainLog bool) {
 		}
 		fmt.Println(time.Now().Format("15:04:05") + "  " + msg)
 	}
-	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, recorder.Config{Log: say}, func() (recorder.Adapter, error) {
+	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, recorder.Config{Log: say, SleepLock: sleepLock(noSleepLock)}, func() (recorder.Adapter, error) {
 		l, err := elmble.Connect(addr, say)
 		if err != nil {
 			return nil, err
@@ -274,5 +278,20 @@ func runSummaries(n int, dbdir string) {
 		}
 		fmt.Printf("%-11s %5d %6s %9s %9s %8s %7d %6d %s\n", s.Start.Local().Format("01-02 15:04"), sum.DurS/60,
 			num(sum.Miles, "%.1f"), temp(sum.CoolantFirstC), temp(sum.CoolantMaxC), temp(inv), sum.EngineStarts, sum.DTCStoredMax+sum.DTCPendingMax, strings.TrimSpace(note))
+	}
+}
+
+// sleepLock is the recorder's hook for holding the machine awake during a session, or nil when
+// it is turned off (-no-sleep-lock) or systemd-inhibit is not installed.
+func sleepLock(off bool) func(string) (func(), error) {
+	if off || !inhibit.Available() {
+		return nil
+	}
+	return func(why string) (func(), error) {
+		l, err := inhibit.Take(why)
+		if err != nil {
+			return nil, err
+		}
+		return l.Release, nil
 	}
 }
