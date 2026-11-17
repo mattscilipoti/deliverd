@@ -137,6 +137,7 @@ func main() {
 		}
 		if dir != "" {
 			m.obd = RecorderReader(dir, *odoAge, live, time.Now) // the recorder's recent reading, else live
+			m.boost = SocketBoost(dir)
 		}
 	}
 	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {

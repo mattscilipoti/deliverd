@@ -150,6 +150,11 @@ module `triplog/core` (see its README); `core.go` here aliases them so the TUI r
 
 ## Reading the odometer from the car
 
+While a session is open, triplog asks the recorder over its control socket (`<db dir>/obdx.sock`) to read the
+odometer every 90 s (`odo-fast`, 30 minute time to live, renewed every 10 minutes); ending the session sends
+`odo-normal`, and if triplog dies the recorder returns to its normal rate by itself. Without a recorder
+nothing happens and the odometer is read live.
+
 When a form opens (new entry, start, end), the TUI first looks in the obdx recorder's database
 (`~/.local/share/obdx/db`, `-obdx-db DIR`, `off` skips it) for an odometer recorded in the last 2 minutes
 (`-odo-age`); the answer is instant. With none that fresh it runs `obdx -odo` in the background

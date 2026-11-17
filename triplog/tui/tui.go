@@ -90,6 +90,9 @@ type model struct {
 	obd      OdoReader
 	obdMiles *float64
 	reading  bool
+	boost    OdoBoost  // asks the recorder for faster odometer reads while a session is open (nil: off)
+	boosted  bool      // the recorder has been asked and the session is still open
+	boostAt  time.Time // when it was last asked
 
 	// Entry form.
 	editing    *Entry    // the entry being edited, nil for a new one
@@ -198,6 +201,17 @@ func (m *model) fail(err error) { m.status, m.statusIn = err.Error(), true }
 func (m *model) say(s string)   { m.status, m.statusIn = s, false }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	if nm, ok := next.(model); ok {
+		if c := nm.syncBoost(); c != nil {
+			cmd = tea.Batch(cmd, c)
+		}
+		return nm, cmd
+	}
+	return next, cmd
+}
+
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
