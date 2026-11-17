@@ -270,3 +270,18 @@ func TestRecorderScreenShowsValuesKeysAndMarksNewestFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestRunDetailSaysWhenARunBorrowedTheRecordersAdapter(t *testing.T) {
+	for _, c := range []struct {
+		detail string
+		via    bool
+		want   string
+	}{
+		{"", false, ""}, {"warm-sample", false, "warm-sample"},
+		{"", true, "via the recorder"}, {"3 rounds", true, "via the recorder; 3 rounds"},
+	} {
+		if got := runDetail(c.detail, c.via); got != c.want {
+			t.Errorf("runDetail(%q, %v) = %q, want %q", c.detail, c.via, got, c.want)
+		}
+	}
+}

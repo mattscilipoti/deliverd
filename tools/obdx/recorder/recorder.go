@@ -148,6 +148,12 @@ type Status struct {
 	BoostEvery time.Duration // zero when not boosted
 }
 
+// markerEv is a database marker queued for the loop to write (the store belongs to the loop's goroutine).
+type markerEv struct {
+	at           time.Time
+	kind, detail string
+}
+
 type chanState struct {
 	ch       sampling.Channel
 	interval time.Duration // 0 for session channels
@@ -194,6 +200,7 @@ type Recorder struct {
 	recent     []Mark
 	adapterV   float64
 	markq      chan Mark
+	evq        chan markerEv // markers asked for from other goroutines (the boost), written by the loop
 	mu         sync.Mutex
 	status     Status
 	wake       chan struct{}
@@ -208,7 +215,7 @@ func New(ad Adapter, st *store.Store, plan sampling.Plan, clk Clock, cfg Config,
 		cfg.DTCEvery = time.Duration(plan.Session.IntervalS * float64(time.Second))
 	}
 	cfg.defaults()
-	r := &Recorder{ad: ad, st: st, clk: clk, cfg: cfg, reconnect: reconnect, jobs: make(chan job, 1), wake: make(chan struct{}, 1), kick: make(chan struct{}, 1), markq: make(chan Mark, 64), latest: map[string]Reading{},
+	r := &Recorder{ad: ad, st: st, clk: clk, cfg: cfg, reconnect: reconnect, jobs: make(chan job, 1), wake: make(chan struct{}, 1), kick: make(chan struct{}, 1), markq: make(chan Mark, 64), evq: make(chan markerEv, 64), latest: map[string]Reading{},
 		stats: Stats{Reads: map[string]int{}, Misses: map[string]int{}, Skipped: map[string]int{}}}
 	add := func(g sampling.Group) error {
 		for _, n := range g.Channels {
@@ -342,6 +349,7 @@ func (r *Recorder) Run(ctx context.Context) error {
 		r.sleep(ctx, d)
 	}
 	r.endSession(r.clk.Now())
+	r.drainMarks()
 	r.marker(r.clk.Now(), "recorder-stop", "")
 	if c, ok := r.ad.(interface{ Close() }); ok {
 		c.Close()
@@ -781,8 +789,19 @@ func (r *Recorder) BoostOdometer(every, ttl time.Duration) {
 	switch {
 	case !was:
 		r.cfg.Log(fmt.Sprintf("odometer boost started: every %s for up to %s", every, ttl))
+		r.queueMarker(now, "odometer-boost", fmt.Sprintf("started: every %s for up to %s", every, ttl))
 	case prev != every:
 		r.cfg.Log(fmt.Sprintf("odometer boost interval changed: every %s (was %s)", every, prev))
+		r.queueMarker(now, "odometer-boost", fmt.Sprintf("interval changed: every %s (was %s)", every, prev))
+	}
+	r.nudge()
+}
+
+// queueMarker asks the loop to write a marker (safe from any goroutine; dropped if 64 are waiting).
+func (r *Recorder) queueMarker(at time.Time, kind, detail string) {
+	select {
+	case r.evq <- markerEv{at, kind, detail}:
+	default:
 	}
 	r.nudge()
 }
@@ -798,6 +817,7 @@ func (r *Recorder) clearBoost(why string) {
 	r.boostMu.Unlock()
 	if was {
 		r.cfg.Log("odometer boost ended: " + why)
+		r.queueMarker(r.clk.Now(), "odometer-boost", "ended: "+why)
 	}
 }
 
@@ -870,6 +890,8 @@ func (r *Recorder) publish() {
 func (r *Recorder) drainMarks() {
 	for {
 		select {
+		case e := <-r.evq:
+			r.marker(e.at, e.kind, e.detail)
 		case m := <-r.markq:
 			r.marker(m.At, "mark", m.Label)
 			r.recent = append(r.recent, m)

@@ -231,3 +231,36 @@ func TestBoostRenewalAndStatusAndLogVolume(t *testing.T) {
 		t.Errorf("an invalid request changed the boost to %s", every)
 	}
 }
+
+// The database says when a boost began, changed and ended, so the 5 s gaps it causes are explained.
+func TestBoostIsWrittenToTheDatabaseAsMarkers(t *testing.T) {
+	r := newRig(t, sampling.Default(), carAwakeFrom(10*time.Second))
+	r.begin()
+	r.advance(80 * time.Second)
+	r.rec.BoostOdometer(90*time.Second, 5*time.Minute)
+	r.advance(5 * time.Second)
+	r.rec.BoostOdometer(90*time.Second, 5*time.Minute) // a renewal: no marker
+	r.advance(5 * time.Second)
+	r.rec.BoostOdometer(60*time.Second, 5*time.Minute)
+	r.advance(time.Minute)
+	r.rec.ClearBoost()
+	r.advance(5 * time.Second)
+	r.rec.BoostOdometer(30*time.Second, time.Minute) // runs out
+	r.advance(3 * time.Minute)
+	r.rec.st.Flush()
+	rows, err := r.db(t).Query(`SELECT detail FROM markers WHERE kind='odometer-boost' ORDER BY ts, rowid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var d string
+		rows.Scan(&d)
+		got = append(got, d)
+	}
+	want := []string{"started: every 1m30s for up to 5m0s", "interval changed: every 1m0s (was 1m30s)", "ended: asked to stop", "started: every 30s for up to 1m0s", "ended: time ran out"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("markers:\n got %q\nwant %q", got, want)
+	}
+}

@@ -5,7 +5,7 @@
 // how those numbers trend over days and hours. A Setup tab checks that the cron
 // entry and the wake service are actually installed.
 //
-//	obdx-tui              interactive dashboard (tabs 1-5, r refresh, q quit)
+//	obdx-tui              interactive dashboard (tabs 1-6, r refresh, q quit)
 //	obdx-tui -summary     print the same views as plain text and exit
 package main
 
@@ -28,6 +28,7 @@ import (
 
 	"obdx/ctl"
 	"obdx/events"
+	"obdx/units"
 )
 
 var (
@@ -41,7 +42,7 @@ var (
 	headerSt = lipgloss.NewStyle().Bold(true).Underline(true)
 )
 
-var tabNames = []string{"Overview", "Trends", "Events", "Setup", "Run"}
+var tabNames = []string{"Overview", "Trends", "Events", "Setup", "Run", "Recorder"}
 
 type setupItem struct {
 	name, state, detail string
@@ -63,6 +64,8 @@ type model struct {
 	filter int
 	loaded time.Time
 	run    *runState
+	dbdir  string // the recorder's database directory (Recorder tab)
+	rec    recInfo
 }
 
 var filters = []string{"all", "not ok", "failures", "cron", "wake", "manual"}
@@ -77,6 +80,7 @@ func (m *model) load() {
 }
 
 type tickMsg time.Time
+
 type setupMsg []setupItem
 
 func tick() tea.Cmd { return tea.Tick(5*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) }) }
@@ -85,7 +89,7 @@ func checkSetup(s events.Summary) tea.Cmd {
 	return func() tea.Msg { return setupMsg(runSetupChecks(s)) }
 }
 
-func (m model) Init() tea.Cmd { return tea.Batch(tick(), checkSetup(m.sum)) }
+func (m model) Init() tea.Cmd { return tea.Batch(tick(), checkSetup(m.sum), loadRecorderCmd(m.dbdir)) }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -93,7 +97,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.w, m.h = msg.Width, msg.Height
 	case tickMsg:
 		m.load()
-		return m, tick()
+		return m, tea.Batch(tick(), loadRecorderCmd(m.dbdir))
+	case recMsg:
+		m.rec = recInfo(msg)
 	case setupMsg:
 		m.setup = msg
 	case runLineMsg:
@@ -108,7 +114,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "q", "ctrl+c":
 			m.run.stop()
 			return m, tea.Quit
-		case "1", "2", "3", "4", "5":
+		case "1", "2", "3", "4", "5", "6":
 			m.tab = int(msg.String()[0] - '1')
 			m.scroll = 0
 		case "tab", "right", "l":
@@ -119,7 +125,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scroll = 0
 		case "r":
 			m.load()
-			return m, checkSetup(m.sum)
+			return m, tea.Batch(checkSetup(m.sum), loadRecorderCmd(m.dbdir))
 		case "f":
 			m.filter = (m.filter + 1) % len(filters)
 			m.scroll = 0
@@ -177,9 +183,11 @@ func (m model) View() string {
 		body = setupView(m.setup, m.data, m.sum, m.logs, m.logsFI)
 	case 4:
 		body = m.run.view(m.h - 8)
+	case 5:
+		body = recorderView(m.rec, time.Now(), m.w)
 	}
 	extra := map[int]string{2: " · f filter · j/k scroll", 4: " · j/k select · enter run · esc cancel"}[m.tab]
-	help := dim.Render("1-5/tab switch · r refresh · q quit" + extra)
+	help := dim.Render("1-6/tab switch · r refresh · q quit" + extra)
 	return head + body + "\n" + help + "\n"
 }
 
@@ -733,15 +741,23 @@ func main() {
 	days := flag.Int("days", 14, "days of daily trend")
 	summary := flag.Bool("summary", false, "print the views as plain text and exit")
 	logsDir := flag.String("logs", "obdx-logs", "directory of experiment logs (where obdx -hybridlog, -buswatch and -capabilities write)")
+	dbDir := flag.String("db", "", "the recorder's database directory (default <dir>/db)")
 	obdxPath := flag.String("obdx", "", "obdx binary the Run tab starts (default: the one beside this binary, else PATH)")
 	flag.Parse()
-	m := model{logs: *logsDir, dir: *dir, days: max(1, *days), tab: 0, w: 110, h: 40, run: newRunState(findObdx(*obdxPath))}
+	if err := units.Init(); err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	if *dbDir == "" {
+		*dbDir = filepath.Join(*dir, "db")
+	}
+	m := model{dbdir: *dbDir, logs: *logsDir, dir: *dir, days: max(1, *days), tab: 0, w: 110, h: 40, run: newRunState(findObdx(*obdxPath))}
 	m.load()
 	if *summary {
 		fmt.Println(title.Render("obdx system") + "  " + *dir + "\n")
 		fmt.Println(overview(m.sum, m.data))
 		fmt.Println(trends(m.sum))
 		fmt.Println(setupView(runSetupChecks(m.sum), m.data, m.sum, m.logs, m.logsFI))
+		fmt.Println(recorderView(loadRecorder(m.dbdir, time.Now()), time.Now(), m.w))
 		return
 	}
 	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {

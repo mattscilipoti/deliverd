@@ -91,3 +91,69 @@ func (r *Reader) Series(name string, since time.Time) ([]Reading, error) {
 	}
 	return out, rows.Err()
 }
+
+// SessionInfo is one engine-ECU-awake period.
+type SessionInfo struct {
+	Start, End time.Time // End is zero while the session is open
+	Open       bool
+	Note       string
+}
+
+// RecentSessions returns up to n sessions, newest first (this month and the previous one).
+func (r *Reader) RecentSessions(n int) ([]SessionInfo, error) {
+	q := `SELECT start_ts, end_ts, note FROM sessions`
+	if r.prev {
+		q = `SELECT start_ts, end_ts, note FROM (SELECT start_ts, end_ts, note FROM prev.sessions UNION ALL SELECT start_ts, end_ts, note FROM sessions)`
+	}
+	rows, err := r.db.Query(q+` ORDER BY start_ts DESC LIMIT ?`, n)
+	if err != nil {
+		return nil, fmt.Errorf("sessions: %w", err)
+	}
+	defer rows.Close()
+	var out []SessionInfo
+	for rows.Next() {
+		var s int64
+		var e sql.NullInt64
+		var note sql.NullString
+		if err := rows.Scan(&s, &e, &note); err != nil {
+			return nil, err
+		}
+		x := SessionInfo{Start: time.UnixMilli(s), Open: !e.Valid, Note: note.String}
+		if e.Valid {
+			x.End = time.UnixMilli(e.Int64)
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// MarkerInfo is one event that explains a gap or a change.
+type MarkerInfo struct {
+	At           time.Time
+	Kind, Detail string
+}
+
+// RecentMarkers returns up to n markers, newest first (this month and the previous one).
+func (r *Reader) RecentMarkers(n int) ([]MarkerInfo, error) {
+	q := `SELECT ts, kind, detail FROM markers`
+	if r.prev {
+		q = `SELECT ts, kind, detail FROM (SELECT ts, kind, detail FROM prev.markers UNION ALL SELECT ts, kind, detail FROM markers)`
+	}
+	rows, err := r.db.Query(q+` ORDER BY ts DESC LIMIT ?`, n)
+	if err != nil {
+		return nil, fmt.Errorf("markers: %w", err)
+	}
+	defer rows.Close()
+	var out []MarkerInfo
+	for rows.Next() {
+		var ms int64
+		var x MarkerInfo
+		var d sql.NullString
+		if err := rows.Scan(&ms, &x.Kind, &d); err != nil {
+			return nil, err
+		}
+		x.At, x.Detail = time.UnixMilli(ms), d.String
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}

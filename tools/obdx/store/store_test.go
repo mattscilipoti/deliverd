@@ -312,3 +312,31 @@ func TestDerivedValuesAreStoredAndRedecoded(t *testing.T) {
 		t.Errorf("after Redecode decoded rows = %d, want 3", n)
 	}
 }
+
+func TestReaderListsRecentSessionsAndMarkers(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir, "test")
+	t0 := at("2026-11-11T12:00:00Z")
+	id, err := s.StartSession(t0, "ecu-awake", "adapter 14.8 V at the start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.EndSession(id, t0, t0.Add(10*time.Minute))
+	s.StartSession(t0.Add(time.Hour), "ecu-awake", "")
+	s.Marker(t0.Add(time.Minute), "mark", "ready")
+	s.Marker(t0.Add(2*time.Minute), "odometer-boost", "started: every 1m30s for up to 30m0s")
+	s.Close()
+	r, err := OpenReader(dir, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	ss, err := r.RecentSessions(5)
+	if err != nil || len(ss) != 2 || !ss[0].Open || ss[1].Open || ss[1].End.Sub(ss[1].Start) != 10*time.Minute || ss[1].Note != "adapter 14.8 V at the start" {
+		t.Errorf("sessions %+v %v", ss, err)
+	}
+	ms, err := r.RecentMarkers(1)
+	if err != nil || len(ms) != 1 || ms[0].Kind != "odometer-boost" || ms[0].Detail != "started: every 1m30s for up to 30m0s" {
+		t.Errorf("markers %+v %v", ms, err)
+	}
+}

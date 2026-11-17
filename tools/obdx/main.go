@@ -232,6 +232,7 @@ func main() {
 				fatal("the recorder did not hand over the adapter: " + err.Error())
 			}
 			fmt.Println("Got the adapter.")
+			run.via = true
 			send, listen = socketFuncs(cl)
 			disconnectFn = cl.End
 		}

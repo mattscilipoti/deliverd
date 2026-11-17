@@ -20,6 +20,7 @@ var run struct {
 	tries, rssi    int
 	rows           int
 	result, detail string
+	via            bool // the run borrowed the adapter from the recorder instead of connecting
 	done           bool
 }
 
@@ -67,11 +68,23 @@ func runFinish() {
 		Feature:    run.feature,
 		Trigger:    run.trig,
 		Result:     res,
-		Detail:     run.detail,
+		Detail:     runDetail(run.detail, run.via),
 		DurationMS: time.Since(run.start).Milliseconds(),
 		Tries:      run.tries,
 		RSSI:       run.rssi,
 		Rows:       run.rows,
 		Version:    buildTime,
 	})
+}
+
+// runDetail adds "via the recorder" to a run's detail when it went through the control socket, so the
+// system log tells those runs from direct ones.
+func runDetail(detail string, via bool) string {
+	switch {
+	case !via:
+		return detail
+	case detail == "":
+		return "via the recorder"
+	}
+	return "via the recorder; " + detail
 }
