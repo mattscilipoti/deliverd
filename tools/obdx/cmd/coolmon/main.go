@@ -18,6 +18,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"obdx/events"
 	"obdx/units"
 	"os"
 	"path/filepath"
@@ -32,7 +33,9 @@ func main() {
 	service := flag.String("service", "", "test mode: engine | inverter | both (empty = ordinary driving)")
 	profile := flag.String("profile", "", "sampling profile: cold | normal (default: cold in a test, normal otherwise)")
 	miles := flag.Int("miles", 0, "mileage to record (default: read from the car, CAN ID 611)")
-	dir := flag.String("dir", "", "data directory (default ~/.local/share/obdx/coolmon)")
+	dir := flag.String("dir", "", "data directory (default <obdx data folder>/coolmon)")
+	devFlag := flag.Bool("dev", false, "use development data (the default with go run; see -prod)")
+	prodFlag := flag.Bool("prod", false, "use the real data folder even when run with go run")
 	pids := flag.String("pids", "", "inverter parameter table (default <dir>/inverter-pids.json)")
 	sim := flag.String("sim", "", "simulate a car instead of using Bluetooth: normal | climb | dropout")
 	simx := flag.Float64("simx", 1, "with -sim: run the simulated clock this many times faster")
@@ -46,14 +49,17 @@ func main() {
 	urgent := flag.Float64("urgent", DefaultThresholds.Urgent, "rise in F per minute marked urgent (provisional)")
 	mute := flag.Bool("mute", false, "no spoken alerts")
 	flag.Parse()
+	events.SetMode(*devFlag, *prodFlag)
+	if b := events.Banner(); b != "" {
+		fmt.Fprintln(os.Stderr, b)
+	}
 	if err := units.Init(); err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
 	}
 
 	d := *dir
 	if d == "" {
-		home, _ := os.UserHomeDir()
-		d = filepath.Join(home, ".local", "share", "obdx", "coolmon")
+		d = filepath.Join(events.DefaultDir(), "coolmon")
 	}
 	os.MkdirAll(d, 0o755)
 	clock := NewClock(1)

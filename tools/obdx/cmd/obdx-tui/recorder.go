@@ -28,6 +28,7 @@ type recInfo struct {
 	Latest   map[string]recorder.Reading // from the recorder when it runs, else the newest rows in the database
 	FromDB   bool
 	DBPath   string
+	ReadDir  string // the folder this tab reads
 	DBSize   int64
 	DBErr    string
 	Sessions []store.SessionInfo
@@ -38,7 +39,11 @@ type recMsg recInfo
 
 // loadRecorder asks the recorder (if one runs for dbdir) and reads the database.
 func loadRecorder(dbdir string, now time.Time) recInfo {
-	in := recInfo{Loaded: now, DBPath: filepath.Join(dbdir, store.MonthFile(now))}
+	abs, err := filepath.Abs(dbdir)
+	if err != nil {
+		abs = dbdir
+	}
+	in := recInfo{Loaded: now, ReadDir: abs, DBPath: filepath.Join(abs, store.MonthFile(now))}
 	if cl, err := ctl.Dial(dbdir); err == nil {
 		if text, err := cl.Simple("status", ""); err == nil && json.Unmarshal([]byte(text), &in.St) == nil {
 			in.Running, in.Latest = true, in.St.Latest
@@ -96,6 +101,12 @@ func recorderView(in recInfo, now time.Time, width int) string {
 		}
 		fmt.Fprintf(&b, "%s  %s  %s  %s  %.1f V\n", title.Render("Recorder running"), style.Render(state), sess, bus, st.Volts)
 		fmt.Fprintf(&b, "  %d fast readings stored, %d missed or skipped\n", st.Reads, st.Missed)
+		if st.DBDir != "" {
+			fmt.Fprintf(&b, "  recording to %s\n", st.DBDir)
+			if in.ReadDir != "" && filepath.Clean(st.DBDir) != filepath.Clean(in.ReadDir) {
+				fmt.Fprintf(&b, "  %s\n", bad.Render("WARNING: this tab reads "+in.ReadDir+", not the recorder's database. Start obdx-tui with -db "+st.DBDir))
+			}
+		}
 		if st.Boosted {
 			left := st.BoostUntil.Sub(now).Round(time.Second)
 			fmt.Fprintf(&b, "  %s odometer read every %s, for another %s\n", warn.Render("odometer boost:"), st.BoostEvery.Round(time.Second), max(left, 0))

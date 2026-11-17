@@ -472,7 +472,13 @@ After reading A the user restarted the recorder (07:30:51) while Car Scanner was
 
 Run `coolmon -discover` in three states and compare which bytes track `0105` and which do not: cold parked (ignition ON, engine off, after hours of sitting), right after a 15 to 20 minute drive (hot), and again after 30 minutes of sitting. A byte is verified only after two different conditions both fit a reference. Candidates are not verified until the user reads the same value on another app or screen, or takes a measurement.
 
+## 10. Cold-start protocol (draft, 2026-11-16)
+
+How the head-gasket watch defines a cold start, with the first real cases from the recorder data, is in [COLDSTART.md](COLDSTART.md). All thresholds there are provisional.
+
 ## Change log
+- 2026-11-17: development and real data are separate: `go run`/`go test` use `tools/obdx/devdata/` (gitignored), a `build.sh` build uses `~/.local/share/obdx`; `-dev`, `-prod`, `OBDX_DIR`. The recorder reports its database folder (`Status.DBDir`, the live screen, the dashboard), and `-dbstatus` prints the full path.
+- 2026-11-17: `install-recorder.sh` (recorder as a systemd user service), a `service` trigger in the system log, and a recorder-service check in the dashboard's Setup tab. Cron and the wake service are left in place until the recorder produces their rows.
 - 2026-11-16: `obdx-tui` Recorder tab (6): live recorder status over the socket plus sessions, markers and newest values from the database; `odometer-boost` markers; runs through the recorder say "via the recorder" in the system log.
 - 2026-11-17: control-socket ops `odo-fast` and `odo-normal` (recorder reads the odometer every ms for ttl_s seconds on a client's request; each read costs a gap of about 5 s in the fast series). Details in README.md and DATA-STORE.md.
 - 2026-11-16: decoder for the verified inverter bytes (derived channels `mg1_inv`, `mg1_inv_max`, `mg2_inv`, `mg2_inv_max`, `inv_coolant`; `obdx -redecode` fills in older data). On a copy of the real database it decoded all 280 stored readings of each block; values at 08:39:39 are 22, 43, 20, 31 and 19 C, as in the table above.

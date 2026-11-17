@@ -142,6 +142,7 @@ type Status struct {
 	Reads        int // fast readings stored (coolant)
 	Missed       int // requests with no usable reply, plus readings skipped
 	Marks        []Mark
+	DBDir        string // the folder the recorder writes to (absolute), so a client can tell which database is live
 	// Odometer boost (BoostOdometer): another program asked for more frequent odometer reads for a while.
 	Boosted    bool
 	BoostUntil time.Time     // zero when not boosted
@@ -867,7 +868,7 @@ func (r *Recorder) publish() {
 	if v, ok := r.latest["voltage"]; ok && r.state == Recording {
 		volts = v.Value
 	}
-	st := Status{State: r.state, BusActive: !r.busSince.IsZero(), Volts: volts, Reads: r.stats.Reads["coolant"], Missed: missed}
+	st := Status{DBDir: r.st.Dir(), State: r.state, BusActive: !r.busSince.IsZero(), Volts: volts, Reads: r.stats.Reads["coolant"], Missed: missed}
 	if r.sessID != 0 {
 		st.SessionStart = r.sessStart
 	}

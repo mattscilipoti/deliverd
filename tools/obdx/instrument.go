@@ -28,7 +28,7 @@ var run struct {
 func runInit(feature, trigger, path string) {
 	run.start, run.feature, run.path = time.Now(), feature, path
 	switch trigger {
-	case events.TriggerCron, events.TriggerWake:
+	case events.TriggerCron, events.TriggerWake, events.TriggerService:
 		run.trig = trigger
 	default:
 		run.trig = events.TriggerManual

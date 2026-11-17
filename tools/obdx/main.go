@@ -85,7 +85,7 @@ func main() {
 	canmap := flag.Bool("canmap", false, "map active CAN broadcast IDs with filtered captures, then exit (-secs = seconds per ID)")
 	odo := flag.Bool("odo", false, "read the odometer from broadcast CAN ID 611, then exit")
 	snapshot := flag.Bool("snapshot", false, "cron-friendly snapshot logger: append a JSONL row when a rule matches, then exit")
-	snapFile := flag.String("file", "", "with -snapshot: JSONL file (default ~/.local/share/obdx/snapshots.jsonl)")
+	snapFile := flag.String("file", "", "with -snapshot: JSONL file (default <data folder>/snapshots.jsonl)")
 	force := flag.Bool("force", false, "with -snapshot: always write a row")
 	quietFlag := flag.Bool("quiet", false, "less output; with -snapshot exit silently if no adapter is found")
 	minC := flag.Int("minc", 70, "with -snapshot: minimum coolant degC for a warm-engine sample")
@@ -99,13 +99,13 @@ func main() {
 	endC := flag.Int("endc", 85, "with -startup: stop when coolant reaches this degC")
 	coldOnly := flag.Bool("coldonly", false, "with -startup: log only if the first reading is a cold start (coolant within 8 degC of ambient)")
 	trigger := flag.String("trigger", "manual", "what started this run: cron, wake or manual (recorded in events.jsonl)")
-	eventsFile := flag.String("events", "", "events log path (default ~/.local/share/obdx/events.jsonl; \"off\" disables)")
+	eventsFile := flag.String("events", "", "events log path (default <data folder>/events.jsonl; \"off\" disables)")
 	runlog := flag.String("runlog", "", "append a timestamped line per event of this run to this file (verbose run history)")
 	hybridlog := flag.Bool("hybridlog", false, "read-only time-series log of hybrid/engine ECU blocks plus context PIDs, then exit (-rounds, -every, -note, -file)")
 	rounds := flag.Int("rounds", 12, "with -hybridlog: number of rounds")
 	record := flag.Bool("record", false, "run the recorder: read the sampling plan while the car is awake and write the database (-dbdir)")
 	dbStatus := flag.Bool("dbstatus", false, "print what the recorder has stored this month (read only; safe while it runs; -dbdir)")
-	dbDir := flag.String("dbdir", "", "with -record: database directory (default ~/.local/share/obdx/db)")
+	dbDir := flag.String("dbdir", "", "database directory for -record, -dbstatus, -redecode, -ctl (default <data folder>/db; the data folder is ~/.local/share/obdx for a release build and tools/obdx/devdata for go run)")
 	caps := flag.Bool("capabilities", false, "time the adapter's commands (needs ignition ON), then exit")
 	busWatch := flag.Bool("buswatch", false, "listen passively for CAN bus activity and log adapter voltage; sends nothing (-watchmin, -file)")
 	plain := flag.Bool("plain", false, "with -buswatch: no guided script, just watch and log lines you type as marks; with -record: plain log lines instead of the live screen")
@@ -115,10 +115,16 @@ func main() {
 	secs := flag.Int("secs", 20, "with -listen: seconds to capture")
 	out := flag.String("o", "probe.log", "probe log file")
 	note := flag.String("note", "", "free text for the log, e.g. dash odometer reading")
+	devFlag := flag.Bool("dev", false, "use development data (the default with go run; see -prod)")
+	prodFlag := flag.Bool("prod", false, "use the real data folder even when run with go run")
 	direct := flag.Bool("direct", false, "connect to the adapter yourself even if a recorder is running (it will normally hold the only connection)")
 	redecode := flag.String("redecode", "", "rebuild the decoded rows of these channels (comma-separated, e.g. mg1_inv,inv_coolant) in every database file of -dbdir from the stored raw rows, then exit")
 	ctlOp := flag.String("ctl", "", "talk to the running recorder and exit: wake | status | mark:<label> (uses -dbdir)")
 	flag.Parse()
+	events.SetMode(*devFlag, *prodFlag)
+	if b := events.Banner(); b != "" && !*quietFlag {
+		fmt.Fprintln(os.Stderr, b)
+	}
 	if err := units.Init(); err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
 	}
@@ -413,8 +419,7 @@ func main() {
 	if *startup {
 		file := *snapFile
 		if file == "" {
-			home, _ := os.UserHomeDir()
-			file = filepath.Join(home, ".local", "share", "obdx", "startups.jsonl")
+			file = filepath.Join(events.DefaultDir(), "startups.jsonl")
 		}
 		runStartup(send, listen, file, *every, *maxMin, *waitMin, *endC, *coldOnly)
 		return
@@ -423,8 +428,7 @@ func main() {
 	if *snapshot {
 		file := *snapFile
 		if file == "" {
-			home, _ := os.UserHomeDir()
-			file = filepath.Join(home, ".local", "share", "obdx", "snapshots.jsonl")
+			file = filepath.Join(events.DefaultDir(), "snapshots.jsonl")
 		}
 		runSnapshot(send, listen, file, *force, *minC, *minRun, *maxWarm, *warmGap)
 		return

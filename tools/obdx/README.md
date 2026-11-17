@@ -186,3 +186,39 @@ It holds `/tmp/obdx.lock` while it runs, so the cron snapshot and the wake job s
 **Inverter temperatures (decoded since 2026-11-16).** The recorder stores the hybrid-ECU blocks raw, and also decodes the verified bytes into five channels you can query like any other: `mg1_inv` and `mg1_inv_max` (block 2170, bytes 0 and 2), `mg2_inv` and `mg2_inv_max` (block 2171, bytes 0 and 2), `inv_coolant` (block 2175, last byte); each is the byte minus 40, in C. The `_max` values are the largest the car has seen (they climb during a drive and fall when it resets). The boost converter (block 2174) and blocks 2161 and 2162 are not settled and stay raw. Data recorded before the decoder existed is filled in from its raw rows with `obdx -redecode mg1_inv,mg1_inv_max,mg2_inv,mg2_inv_max,inv_coolant -dbdir <dir>` (stop the recorder first). `-dbstatus` lists the new channels with their newest value.
 - `odo-fast` and `odo-normal` (for a program that wants fresher miles, such as triplog): `{"op":"odo-fast","ms":90000,"ttl_s":1800}` makes the recorder read the odometer every `ms` for `ttl_s` seconds, answered with `{"ok":true}`; `{"op":"odo-normal"}` ends it at once. `ms` must be at least 30000 and `ttl_s` from 1 to 7200 (otherwise `{"ok":false,"err":"..."}`). Sending `odo-fast` again replaces both values, so a client can renew it as a heartbeat; the boost also ends by itself when the time runs out and when the session ends (send it again for the next one). Reads happen only while the recorder is recording, never in the first 30 s of a session (the session's own read comes first and counts as the last read), and the first boosted read comes at the next pass when the last read is older than `ms`. The default plan is unchanged. Each read blocks requests for about 5 s, which shows as a gap in the 1 s series (see DATA-STORE.md); the database gets an `odometer-boost` marker when a boost starts, changes interval or ends (renewals at the same interval write nothing). `-ctl status` shows `Boosted`, `BoostEvery` (nanoseconds) and `BoostUntil`. The log says "odometer boost started", "interval changed" and "ended" (renewals at the same interval are not logged).
 
+**Running the recorder as a service.** `tools/obdx/install-recorder.sh` installs `obdx -record -plain -trigger service` as a systemd *user* service (`obdx-recorder`; no sudo needed), starts it, and records the install in the system log. Options: `--dir` (where `obdx-linux-amd64` is; default `~/develop/clients/GreatEnough/deliverd/dist`), `--dbdir` (the database folder; default `~/.local/share/obdx/db`, so pass `--dbdir obdx-logs/db` to keep using the development data), `--linger` (also start at boot without a login; asks for sudo), `--dry-run` (print the unit, change nothing) and `--remove`.
+
+- **Changing the database folder later** (for example from `obdx-logs/db` to the default `~/.local/share/obdx/db`): run the installer again with the new `--dbdir` (or none for the default). It replaces the unit file and restarts the service, so the change takes effect at once:
+
+  ```
+  tools/obdx/install-recorder.sh
+  ```
+
+  The old folder is left as it is, and the new one starts empty. To carry the old data over, stop the service first so the files are closed, copy the monthly files into an empty new folder, then reinstall (a month that exists in both places would be overwritten):
+
+  ```
+  systemctl --user stop obdx-recorder
+  mkdir -p ~/.local/share/obdx/db
+  cp obdx-logs/db/obdx-*.db ~/.local/share/obdx/db/
+  tools/obdx/install-recorder.sh
+  ```
+
+  Then check it with `obdx -dbstatus` (no `-dbdir` needed any more; with the default folder `-dbdir`, `-ctl` and `obdx-tui -db` can all be left out). While the service uses `obdx-logs/db`, give `-dbdir obdx-logs/db` to `-dbstatus`, `-ctl`, `-redecode` and `-hybridlog` run through the recorder, and `-db obdx-logs/db` to `obdx-tui`, so they find it.
+- It runs whenever you are logged in and restarts if it dies. It handles laptop sleep and wake by itself.
+- **After rebuilding**, restart it to pick up the new program: `systemctl --user restart obdx-recorder`.
+- Logs: `journalctl --user -u obdx-recorder --since today`. Status: `systemctl --user status obdx-recorder`, or tab 6 of `obdx-tui`.
+- **The live screen needs the service stopped**: `systemctl --user stop obdx-recorder`, then `obdx -record`, then `systemctl --user start obdx-recorder` afterwards. While you run the screen by hand, a still-running service would just fail to get the lock and try again every 30 s, so it takes over again by itself when you quit; stopping it first avoids the noise. Marks can also be saved without the screen: `obdx -ctl mark:<label>`.
+- The existing cron snapshot and wake service are not touched. They stand down while the recorder holds `/tmp/obdx.lock`. Do not remove them until the recorder also produces what they produce (see DATA-STORE.md).
+- `obdx-tui` shows the service in the Setup tab and counts service runs separately ("as a service") in the Recorder row. A service run is one long run that is written to the system log when it ends.
+
+## Development data and real data
+
+A program built by `build.sh` (what lands in `dist/`, and what the service and cron run) uses the **real** data folder, `~/.local/share/obdx`. Anything else (`go run .`, `go test`, a plain `go build`) uses **development** data in `tools/obdx/devdata/`, which is gitignored and disposable, so working on the code never touches the real records. This covers `obdx`, `obdx-tui` and `coolmon`, and everything under the folder: `events.jsonl`, `snapshots.jsonl`, `startups.jsonl`, `db/` (the recorder's database) and `coolmon/`.
+
+- A development run says so on stderr: `DEV data: /…/tools/obdx/devdata (-prod for the real data)`, and `obdx-tui` adds `DEV` to its title.
+- `-prod` uses the real folder even from `go run`; `-dev` uses the development folder even from a release build. The environment variable `OBDX_DIR` names a folder for either mode. An explicit `-dbdir`, `-dir`, `-events` or `-file` always wins.
+- The recorder's database folder is `<data folder>/db`, so `go run . -record` records into `tools/obdx/devdata/db`, and the same command from `dist/` records into `~/.local/share/obdx/db`. The control socket (`obdx.sock`) lives in that folder, so `-ctl`, `-dbstatus` and borrowed runs find the recorder for the folder they resolve to. To talk to the service from `go run`, add `-prod`.
+- The experiment logs (`obdx-logs/` in the folder you run from) are separate from all of this.
+- The folder a recorder writes to is reported: the live screen shows `recording to …`, `obdx -ctl status` has `DBDir`, and tab 6 of `obdx-tui` shows it and warns when it is reading a different one. `obdx -dbstatus` prints the full path of the file it read.
+- To carry the earlier development database over: `mkdir -p tools/obdx/devdata/db && cp obdx-logs/db/obdx-*.db tools/obdx/devdata/db/` (with the recorder stopped).
+

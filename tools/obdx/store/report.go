@@ -14,6 +14,9 @@ import (
 // newest decoded value of each channel, and the latest markers. It opens the file read-only, so it
 // is safe to run while the recorder is writing.
 func Report(dir string, now time.Time) (string, error) {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs // the report names the file it read, whatever the caller's working directory
+	}
 	path := filepath.Join(dir, MonthFile(now))
 	fi, err := os.Stat(path)
 	if err != nil {

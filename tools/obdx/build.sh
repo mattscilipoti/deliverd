@@ -55,6 +55,7 @@ built=0
 would=0
 current=0
 # name  package  extra ldflags
+rel="-X 'obdx/events.release=true'" # a build.sh build uses the real data folder; go run uses devdata/
 for spec in "obdx|.|-X 'main.buildTime=${build_time}'" "obdx-tui|./cmd/obdx-tui|" "coolmon|./cmd/coolmon|"; do
   IFS='|' read -r name pkg extra <<< "$spec"
   hash="$(source_hash "$pkg")"
@@ -79,7 +80,7 @@ for spec in "obdx|.|-X 'main.buildTime=${build_time}'" "obdx-tui|./cmd/obdx-tui|
     continue
   fi
   mkdir -p "$dist"
-  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w $extra" -o "$binary" "$pkg"
+  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w $rel $extra" -o "$binary" "$pkg"
   echo "$hash" > "$stamp" # only reached when the build succeeded
   echo "built $name ($reason): $binary ($(du -h "$binary" | cut -f1))"
   built=$((built + 1))

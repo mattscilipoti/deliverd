@@ -264,3 +264,14 @@ func TestBoostIsWrittenToTheDatabaseAsMarkers(t *testing.T) {
 		t.Errorf("markers:\n got %q\nwant %q", got, want)
 	}
 }
+
+// A client can tell which database is live: the status carries the recorder's folder.
+func TestStatusReportsTheDatabaseFolder(t *testing.T) {
+	r := newRig(t, sampling.Default(), carAwakeFrom(10*time.Second))
+	r.begin()
+	r.advance(3 * time.Second)
+	r.rec.publish()
+	if got := r.rec.Status().DBDir; got != r.dir || got == "" {
+		t.Errorf("DBDir = %q, want %q", got, r.dir)
+	}
+}

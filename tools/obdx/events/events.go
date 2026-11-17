@@ -33,9 +33,10 @@ const (
 
 // Triggers.
 const (
-	TriggerCron   = "cron"
-	TriggerWake   = "wake"
-	TriggerManual = "manual"
+	TriggerCron    = "cron"
+	TriggerWake    = "wake"
+	TriggerService = "service" // the recorder started by its systemd user service
+	TriggerManual  = "manual"
 )
 
 // Event is one line of events.jsonl.
@@ -58,12 +59,6 @@ type Event struct {
 func (e Event) T() time.Time {
 	t, _ := time.Parse(time.RFC3339, e.Time)
 	return t
-}
-
-// DefaultDir is where obdx keeps its data.
-func DefaultDir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share", "obdx")
 }
 
 // DefaultPath is the events file inside DefaultDir.

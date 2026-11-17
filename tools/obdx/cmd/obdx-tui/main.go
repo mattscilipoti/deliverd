@@ -131,7 +131,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scroll = 0
 		case "enter":
 			if m.tab == 4 {
-				return m, m.run.start(m.dir)
+				return m, m.run.start(m.dir, m.dbdir)
 			}
 		case "esc", "ctrl+x":
 			if m.tab == 4 {
@@ -169,7 +169,7 @@ func (m model) View() string {
 			tabs = append(tabs, tabOff.Render(fmt.Sprintf("%d %s", i+1, n)))
 		}
 	}
-	head := title.Render("obdx system") + dim.Render("  "+m.dir+"  updated "+m.loaded.Format("15:04:05")) + "\n" +
+	head := title.Render("obdx system") + warn.Render(devTag()) + dim.Render("  "+m.dir+"  updated "+m.loaded.Format("15:04:05")) + "\n" +
 		strings.Join(tabs, "") + "\n\n"
 	var body string
 	switch m.tab {
@@ -530,7 +530,23 @@ func runSetupChecks(s events.Summary) []setupItem {
 		}
 		items = append(items, setupItem{"wake service", "enabled", detail, true})
 	}
+	items = append(items, recorderServiceCheck(out))
 	return items
+}
+
+// recorderServiceCheck reports the recorder's systemd user service (install-recorder.sh).
+func recorderServiceCheck(out func(name string, args ...string) (string, error)) setupItem {
+	en, err := out("systemctl", "--user", "is-enabled", "obdx-recorder")
+	en = strings.SplitN(en, "\n", 2)[0]
+	switch {
+	case err != nil && (en == "" || strings.Contains(en, "not running") || strings.Contains(en, "Failed to connect")):
+		return setupItem{"recorder service", "n/a", "systemd user services are not available here", false}
+	case en != "enabled":
+		return setupItem{"recorder service", "not installed", "run tools/obdx/install-recorder.sh", false}
+	}
+	act, _ := out("systemctl", "--user", "is-active", "obdx-recorder")
+	act = strings.SplitN(act, "\n", 2)[0]
+	return setupItem{"recorder service", "enabled", "now " + act + " (journalctl --user -u obdx-recorder)", act == "active"}
 }
 
 // ---- Run tab: force a run of each process from the dashboard ----
@@ -642,7 +658,7 @@ func (r *runState) wait() tea.Cmd {
 
 // start launches the selected process (under flock, so it never runs at the same
 // time as cron or the wake service) and returns the command that streams output.
-func (r *runState) start(dir string) tea.Cmd {
+func (r *runState) start(dir, dbdir string) tea.Cmd {
 	if r.running {
 		return nil
 	}
@@ -653,7 +669,7 @@ func (r *runState) start(dir string) tea.Cmd {
 	it := runItems[r.cursor]
 	argv := append([]string{r.obdx}, it.args(dir)...)
 	viaRecorder := false
-	if cl, err := ctl.Dial(filepath.Join(events.DefaultDir(), "db")); err == nil {
+	if cl, err := ctl.Dial(dbdir); err == nil {
 		cl.Close() // a recorder answers: the tool borrows its adapter, so it must not wait for the recorder's lock
 		viaRecorder = true
 	}
@@ -737,13 +753,22 @@ func pad2(styled, plain string, n int) string {
 }
 
 func main() {
-	dir := flag.String("dir", events.DefaultDir(), "obdx data directory")
+	dir := flag.String("dir", "", "obdx data folder (default ~/.local/share/obdx for a release build, tools/obdx/devdata for go run)")
+	devFlag := flag.Bool("dev", false, "use development data (the default with go run; see -prod)")
+	prodFlag := flag.Bool("prod", false, "use the real data folder even when run with go run")
 	days := flag.Int("days", 14, "days of daily trend")
 	summary := flag.Bool("summary", false, "print the views as plain text and exit")
 	logsDir := flag.String("logs", "obdx-logs", "directory of experiment logs (where obdx -hybridlog, -buswatch and -capabilities write)")
 	dbDir := flag.String("db", "", "the recorder's database directory (default <dir>/db)")
 	obdxPath := flag.String("obdx", "", "obdx binary the Run tab starts (default: the one beside this binary, else PATH)")
 	flag.Parse()
+	events.SetMode(*devFlag, *prodFlag)
+	if *dir == "" {
+		*dir = events.DefaultDir()
+	}
+	if b := events.Banner(); b != "" {
+		fmt.Fprintln(os.Stderr, b)
+	}
 	if err := units.Init(); err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)
 	}
@@ -764,4 +789,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// devTag marks the title when development data is in use, so it cannot be mistaken for the real records.
+func devTag() string {
+	if events.DevMode() {
+		return " DEV"
+	}
+	return ""
 }

@@ -36,13 +36,14 @@ func TestRecorderViewWhenRunning(t *testing.T) {
 		},
 		Sessions: []store.SessionInfo{{Start: now.Add(-5 * time.Minute), Open: true, Note: "adapter 14.8 V at the start"}},
 		Markers:  []store.MarkerInfo{{At: now.Add(-time.Minute), Kind: "odometer-boost", Detail: "started: every 1m30s for up to 30m0s"}},
-		DBPath:   "/tmp/db/obdx-2026-11.db", DBSize: 1_500_000,
+		DBPath:   "/tmp/db/obdx-2026-11.db", DBSize: 1_500_000, ReadDir: "/tmp/db",
 	}
+	in.St.DBDir = "/tmp/db"
 	out := recorderView(in, now, 120)
 	for _, want := range []string{"Recorder running", "RECORDING", "session 5m0s", "14.6 V", "300 fast readings",
 		"odometer boost:", "every 1m30s", "another 20m0s", "190 F (88 C)", "61 km/h (38 mph)", "262748 mi",
 		"MG1 inverter", "70 F (21 C)", "max 109 F (43 C)", "MG2 inverter", "max 88 F (31 C)", "inverter coolant", "66 F (19 C)",
-		"adapter 14.8 V at the start", "odometer-boost", "started: every 1m30s", "1.5 MB"} {
+		"adapter 14.8 V at the start", "odometer-boost", "started: every 1m30s", "1.5 MB", "recording to /tmp/db"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view lacks %q:\n%s", want, out)
 		}
@@ -113,5 +114,50 @@ func TestTabSixIsTheRecorder(t *testing.T) {
 	}
 	if v := next.View(); !strings.Contains(v, "6 Recorder") || !strings.Contains(v, "Recorder not running") {
 		t.Errorf("view:\n%s", v)
+	}
+}
+
+func TestRecorderServiceCheck(t *testing.T) {
+	run := func(answers map[string]string) func(string, ...string) (string, error) {
+		return func(name string, args ...string) (string, error) {
+			k := strings.Join(args, " ")
+			if a, ok := answers[k]; ok {
+				if a == "ERR" {
+					return "", os.ErrNotExist
+				}
+				return a, nil
+			}
+			return "", os.ErrNotExist
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		answers map[string]string
+		state   string
+		ok      bool
+	}{
+		{"no systemd", map[string]string{}, "n/a", false},
+		{"not installed", map[string]string{"--user is-enabled obdx-recorder": "disabled"}, "not installed", false},
+		{"enabled and active", map[string]string{"--user is-enabled obdx-recorder": "enabled", "--user is-active obdx-recorder": "active"}, "enabled", true},
+		{"enabled but stopped", map[string]string{"--user is-enabled obdx-recorder": "enabled", "--user is-active obdx-recorder": "inactive"}, "enabled", false},
+	} {
+		got := recorderServiceCheck(run(c.answers))
+		if got.state != c.state || got.ok != c.ok {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+	}
+}
+
+func TestRecorderViewWarnsWhenItReadsAnotherDatabase(t *testing.T) {
+	now := time.Now()
+	in := recInfo{Loaded: now, Running: true, ReadDir: "/home/x/.local/share/obdx/db",
+		St: recorder.Status{State: recorder.Watching, DBDir: "/repo/obdx-logs/db"}}
+	out := recorderView(in, now, 140)
+	if !strings.Contains(out, "recording to /repo/obdx-logs/db") || !strings.Contains(out, "WARNING") || !strings.Contains(out, "-db /repo/obdx-logs/db") {
+		t.Errorf("view:\n%s", out)
+	}
+	in.ReadDir = "/repo/obdx-logs/db/"
+	if strings.Contains(recorderView(in, now, 140), "WARNING") {
+		t.Error("the same folder, written differently, must not warn")
 	}
 }

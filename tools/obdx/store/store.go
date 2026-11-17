@@ -126,6 +126,14 @@ func Open(dir, version string) (*Store, error) {
 	return &Store{dir: dir, version: version, failed: map[string]bool{}, DecodeErrors: map[string]int{}}, nil
 }
 
+// Dir is the folder the store writes to, as an absolute path.
+func (s *Store) Dir() string {
+	if abs, err := filepath.Abs(s.dir); err == nil {
+		return abs
+	}
+	return s.dir
+}
+
 // Path is the file for the month containing t.
 func (s *Store) Path(t time.Time) string { return filepath.Join(s.dir, MonthFile(t)) }
 

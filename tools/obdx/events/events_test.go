@@ -98,3 +98,28 @@ func TestSummarize(t *testing.T) {
 		t.Fatalf("hour buckets wrong")
 	}
 }
+
+func TestRecorderServiceRunsAreCountedSeparately(t *testing.T) {
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	at := func(h int) string { return now.Add(-time.Duration(h) * time.Hour).Format(time.RFC3339) }
+	evs := []Event{
+		{Time: at(30), Kind: KindInstall, Feature: "recorder"},
+		{Time: at(20), Kind: KindRun, Feature: "record", Trigger: TriggerService, Result: ResultOK, Detail: "3 sessions", DurationMS: 3600000},
+		{Time: at(5), Kind: KindRun, Feature: "record", Trigger: TriggerManual, Result: ResultOK},
+	}
+	s := Summarize(evs, now, 3)
+	rows := map[string]FeatureRow{}
+	for _, r := range s.Rows {
+		rows[r.Name] = r
+	}
+	svc, ok := rows["as a service"]
+	if !ok || svc.Runs != 1 || svc.AdoptedFrom != "install" {
+		t.Errorf("service row: %+v (found %v)", svc, ok)
+	}
+	if rows["Recorder"].Runs != 2 || rows["manual"].Runs != 1 {
+		t.Errorf("recorder rows: %+v", rows)
+	}
+	if s.FoundN != 0 {
+		t.Errorf("a long-running service run must not count as a scheduled run that looked for the adapter: found %d", s.FoundN)
+	}
+}

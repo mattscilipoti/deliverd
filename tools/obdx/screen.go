@@ -124,7 +124,11 @@ func renderScreen(st recorder.Status, logs []string, now time.Time, width int) s
 	if st.BusActive || st.State == recorder.Recording {
 		bus = "bus active"
 	}
-	fmt.Fprintf(&b, "%s   %s   %s   %s   %s\n\n", scTitle.Render("obdx recorder"), now.Format("15:04:05"), style.Render(strings.ToUpper(state)), sess, bus)
+	fmt.Fprintf(&b, "%s   %s   %s   %s   %s\n", scTitle.Render("obdx recorder"), now.Format("15:04:05"), style.Render(strings.ToUpper(state)), sess, bus)
+	if st.DBDir != "" {
+		b.WriteString(scDim.Render("recording to "+st.DBDir) + "\n")
+	}
+	b.WriteString("\n")
 
 	val := func(name string) (recorder.Reading, bool) { r, ok := st.Latest[name]; return r, ok }
 	num := func(name, format string, f func(float64) string) string {
