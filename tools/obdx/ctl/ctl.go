@@ -11,6 +11,10 @@
 //	{"op":"listen","ms":4000}             -> {"ok":true,"text":"..."}        (only inside a turn)
 //	{"op":"end"}                          -> {"ok":true}                     (also: closing the connection)
 //	{"op":"wake"} {"op":"mark","label":"x"} {"op":"status"}                 (any time, no turn)
+//	{"op":"odo-fast","ms":90000,"ttl_s":1800} -> {"ok":true}   read the odometer every ms for ttl_s seconds
+//	{"op":"odo-normal"}                       -> {"ok":true}   back to once per session
+//
+// odo-fast needs ms >= 30000 and 0 < ttl_s <= 7200; sending it again replaces both (a heartbeat).
 //
 // Errors come back as {"ok":false,"err":"..."}.
 package ctl
@@ -48,6 +52,8 @@ type Host interface {
 	Wake()
 	Mark(label string)
 	Status() recorder.Status
+	BoostOdometer(every, ttl time.Duration)
+	ClearBoost()
 }
 
 type request struct {
@@ -55,6 +61,7 @@ type request struct {
 	Reason string `json:"reason,omitempty"`
 	Cmd    string `json:"cmd,omitempty"`
 	Ms     int    `json:"ms,omitempty"`
+	TTLs   int    `json:"ttl_s,omitempty"`
 	Label  string `json:"label,omitempty"`
 }
 
@@ -63,6 +70,12 @@ type reply struct {
 	Text string `json:"text,omitempty"`
 	Err  string `json:"err,omitempty"`
 }
+
+// Limits of odo-fast: the shortest interval between odometer reads and the longest boost.
+const (
+	MinBoostMs   = 30000
+	MaxBoostTTLs = 7200
+)
 
 // MaxTurn caps one turn; a tool that dies or hangs cannot keep the recorder paused longer.
 var MaxTurn = 30 * time.Minute
@@ -154,6 +167,20 @@ func serveConn(ctx context.Context, c net.Conn, h Host, logf func(string)) {
 				continue
 			}
 			h.Mark(rq.Label)
+			out.Encode(reply{OK: true})
+		case "odo-fast":
+			if rq.Ms < MinBoostMs {
+				out.Encode(reply{Err: fmt.Sprintf("odo-fast: ms must be at least %d (each odometer read blocks requests for about 5 s)", MinBoostMs)})
+				continue
+			}
+			if rq.TTLs <= 0 || rq.TTLs > MaxBoostTTLs {
+				out.Encode(reply{Err: fmt.Sprintf("odo-fast: ttl_s must be 1 to %d", MaxBoostTTLs)})
+				continue
+			}
+			h.BoostOdometer(time.Duration(rq.Ms)*time.Millisecond, time.Duration(rq.TTLs)*time.Second)
+			out.Encode(reply{OK: true})
+		case "odo-normal":
+			h.ClearBoost()
 			out.Encode(reply{OK: true})
 		case "status":
 			b, _ := json.Marshal(h.Status())
@@ -325,6 +352,19 @@ func (cl *Client) Close() { cl.c.Close() }
 func (cl *Client) End() {
 	cl.call(request{Op: "end"}, 5*time.Second)
 	cl.c.Close()
+}
+
+// OdoFast asks the recorder to read the odometer every `every` for `ttl`.
+func (cl *Client) OdoFast(every, ttl time.Duration) error {
+	_, err := cl.call(request{Op: "odo-fast", Ms: int(every / time.Millisecond), TTLs: int(ttl / time.Second)}, 5*time.Second)
+	cl.c.Close()
+	return err
+}
+
+// OdoNormal ends an odometer boost.
+func (cl *Client) OdoNormal() error {
+	_, err := cl.Simple("odo-normal", "")
+	return err
 }
 
 // Simple runs one of the turn-less operations: wake, mark or status.

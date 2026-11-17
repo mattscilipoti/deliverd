@@ -1,8 +1,11 @@
 package ctl
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,11 +34,13 @@ func (f *fakeAd) Listen(d time.Duration) (string, error) { return "FRAMES", nil 
 
 // fakeHost runs jobs one at a time like the recorder does, and records what happened around them.
 type fakeHost struct {
-	ad     recorder.Adapter
-	mu     sync.Mutex // one turn at a time
-	events []string
-	marks  []string
-	wakes  int
+	ad      recorder.Adapter
+	mu      sync.Mutex // one turn at a time
+	events  []string
+	marks   []string
+	wakes   int
+	boosts  [][2]time.Duration
+	cleared int
 }
 
 func (h *fakeHost) Do(ctx context.Context, reason string, fn func(recorder.Adapter) error) error {
@@ -46,6 +51,10 @@ func (h *fakeHost) Do(ctx context.Context, reason string, fn func(recorder.Adapt
 	h.events = append(h.events, "resumed "+reason)
 	return err
 }
+func (h *fakeHost) BoostOdometer(every, ttl time.Duration) {
+	h.boosts = append(h.boosts, [2]time.Duration{every, ttl})
+}
+func (h *fakeHost) ClearBoost()             { h.cleared++ }
 func (h *fakeHost) Wake()                   { h.wakes++ }
 func (h *fakeHost) Mark(l string)           { h.marks = append(h.marks, l) }
 func (h *fakeHost) Status() recorder.Status { return recorder.Status{Volts: 12.5} }
@@ -220,5 +229,69 @@ func TestIsInitIsExactlyWhatTheServerRefuses(t *testing.T) {
 		if IsInit(c) {
 			t.Errorf("%q must be forwarded", c)
 		}
+	}
+}
+
+func TestOdoFastAndNormal(t *testing.T) {
+	h := &fakeHost{ad: &fakeAd{}}
+	dir := start(t, h)
+	cl, _ := Dial(dir)
+	if err := cl.OdoFast(90*time.Second, 30*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	cl, _ = Dial(dir)
+	if err := cl.OdoFast(45*time.Second, 2*time.Hour); err != nil { // the largest ttl and a changed interval
+		t.Fatal(err)
+	}
+	cl, _ = Dial(dir)
+	if err := cl.OdoNormal(); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.boosts) != 2 || h.boosts[0] != [2]time.Duration{90 * time.Second, 30 * time.Minute} || h.boosts[1] != [2]time.Duration{45 * time.Second, 2 * time.Hour} {
+		t.Errorf("boosts %v", h.boosts)
+	}
+	if h.cleared != 1 {
+		t.Errorf("cleared %d times", h.cleared)
+	}
+}
+
+// The wire format is fixed by the client (triplog): raw JSON lines, so test those exactly.
+func TestOdoFastWireFormatAndRejects(t *testing.T) {
+	h := &fakeHost{ad: &fakeAd{}}
+	dir := start(t, h)
+	send := func(line string) string {
+		c, err := net.Dial("unix", SocketPath(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		fmt.Fprintln(c, line)
+		out, _ := bufio.NewReader(c).ReadString('\n')
+		return strings.TrimSpace(out)
+	}
+	if got := send(`{"op":"odo-fast","ms":90000,"ttl_s":1800}`); got != `{"ok":true}` {
+		t.Errorf("odo-fast reply %s", got)
+	}
+	if got := send(`{"op":"odo-normal"}`); got != `{"ok":true}` {
+		t.Errorf("odo-normal reply %s", got)
+	}
+	before := len(h.boosts)
+	for name, line := range map[string]string{
+		"ms too small":  `{"op":"odo-fast","ms":29999,"ttl_s":1800}`,
+		"ms missing":    `{"op":"odo-fast","ttl_s":1800}`,
+		"ttl zero":      `{"op":"odo-fast","ms":90000,"ttl_s":0}`,
+		"ttl missing":   `{"op":"odo-fast","ms":90000}`,
+		"ttl negative":  `{"op":"odo-fast","ms":90000,"ttl_s":-5}`,
+		"ttl over 7200": `{"op":"odo-fast","ms":90000,"ttl_s":7201}`,
+	} {
+		if got := send(line); !strings.Contains(got, `"err":"odo-fast:`) || strings.Contains(got, `"ok":true`) {
+			t.Errorf("%s: reply %s", name, got)
+		}
+	}
+	if got := send(`{"op":"odo-fast","ms":30000,"ttl_s":7200}`); got != `{"ok":true}` {
+		t.Errorf("the limits themselves are allowed: %s", got)
+	}
+	if len(h.boosts) != before+1 {
+		t.Errorf("a rejected request must not reach the recorder: %v", h.boosts)
 	}
 }

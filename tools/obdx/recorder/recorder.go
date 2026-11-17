@@ -142,6 +142,10 @@ type Status struct {
 	Reads        int // fast readings stored (coolant)
 	Missed       int // requests with no usable reply, plus readings skipped
 	Marks        []Mark
+	// Odometer boost (BoostOdometer): another program asked for more frequent odometer reads for a while.
+	Boosted    bool
+	BoostUntil time.Time     // zero when not boosted
+	BoostEvery time.Duration // zero when not boosted
 }
 
 type chanState struct {
@@ -182,6 +186,10 @@ type Recorder struct {
 	lastTick   time.Time
 	lastStatus time.Time
 	odoDue     time.Time // zero: nothing pending
+	lastOdo    time.Time // when the odometer was last read (or tried): spaces the boosted reads
+	boostMu    sync.Mutex
+	boostEvr   time.Duration // odometer boost: read this often while boostTil is in the future (0: no boost)
+	boostTil   time.Time
 	latest     map[string]Reading
 	recent     []Mark
 	adapterV   float64
@@ -370,6 +378,7 @@ func (r *Recorder) lost(now time.Time, err error) {
 }
 
 func (r *Recorder) endSession(now time.Time) {
+	r.clearBoost("session ended")
 	if r.sessID != 0 {
 		r.st.EndSession(r.sessID, r.sessStart, r.lastEngine)
 		r.sessID = 0
@@ -387,6 +396,7 @@ func (r *Recorder) Tick() time.Duration {
 		r.resetSearch()
 	}
 	r.lastTick = now
+	r.expireBoost(now)
 	select {
 	case <-r.wake:
 		r.cfg.Log("wake requested")
@@ -681,6 +691,7 @@ func (r *Recorder) readSession(codesOnly bool) {
 }
 
 func (r *Recorder) readOdometer() {
+	r.lastOdo = r.clk.Now()
 	for _, c := range []string{"ATCRA611"} {
 		if _, err := r.ad.Send(c, r.cfg.ReplyTimeout); err != nil {
 			r.lost(r.clk.Now(), err)
@@ -753,6 +764,63 @@ func (r *Recorder) Mark(label string) {
 	r.nudge()
 }
 
+// BoostOdometer asks the recorder to read the odometer every `every` for the next `ttl`, instead of
+// once per session. Sending it again replaces both values, so a client can renew it as a heartbeat;
+// the boost ends by itself when ttl passes, with ClearBoost, or when the session ends. Only while
+// Recording are the reads made; the first one comes at the next pass if the last read is older than
+// every. Safe to call from any goroutine. Each read blocks requests for about 5 s.
+func (r *Recorder) BoostOdometer(every, ttl time.Duration) {
+	if every <= 0 || ttl <= 0 {
+		return
+	}
+	now := r.clk.Now()
+	r.boostMu.Lock()
+	was, prev := r.boostEvr != 0 && now.Before(r.boostTil), r.boostEvr
+	r.boostEvr, r.boostTil = every, now.Add(ttl)
+	r.boostMu.Unlock()
+	switch {
+	case !was:
+		r.cfg.Log(fmt.Sprintf("odometer boost started: every %s for up to %s", every, ttl))
+	case prev != every:
+		r.cfg.Log(fmt.Sprintf("odometer boost interval changed: every %s (was %s)", every, prev))
+	}
+	r.nudge()
+}
+
+// ClearBoost ends an odometer boost at once (a no-op when there is none).
+func (r *Recorder) ClearBoost() { r.clearBoost("asked to stop") }
+
+// clearBoost is ClearBoost with a reason for the log.
+func (r *Recorder) clearBoost(why string) {
+	r.boostMu.Lock()
+	was := r.boostEvr != 0
+	r.boostEvr, r.boostTil = 0, time.Time{}
+	r.boostMu.Unlock()
+	if was {
+		r.cfg.Log("odometer boost ended: " + why)
+	}
+}
+
+// expireBoost clears a boost whose time has run out. Called from the loop.
+func (r *Recorder) expireBoost(now time.Time) {
+	r.boostMu.Lock()
+	over := r.boostEvr != 0 && !now.Before(r.boostTil)
+	r.boostMu.Unlock()
+	if over {
+		r.clearBoost("time ran out")
+	}
+}
+
+// boost returns the boost interval when a boost is in force at now.
+func (r *Recorder) boost(now time.Time) (time.Duration, bool) {
+	r.boostMu.Lock()
+	defer r.boostMu.Unlock()
+	if r.boostEvr == 0 || !now.Before(r.boostTil) {
+		return 0, false
+	}
+	return r.boostEvr, true
+}
+
 // Status returns the latest snapshot.
 func (r *Recorder) Status() Status {
 	r.mu.Lock()
@@ -789,6 +857,11 @@ func (r *Recorder) publish() {
 	}
 	st.Latest = lat
 	st.Marks = append([]Mark(nil), r.recent...)
+	if every, on := r.boost(r.clk.Now()); on {
+		r.boostMu.Lock()
+		st.Boosted, st.BoostEvery, st.BoostUntil = true, every, r.boostTil
+		r.boostMu.Unlock()
+	}
 	r.mu.Lock()
 	r.status = st
 	r.mu.Unlock()
@@ -855,6 +928,21 @@ func (r *Recorder) tickRecording(now time.Time) time.Duration {
 	}
 	if !r.odoDue.IsZero() && !now.Before(r.odoDue) {
 		r.odoDue = time.Time{}
+		r.readOdometer()
+		if r.state != Recording {
+			return 0
+		}
+		now = r.clk.Now()
+		for _, c := range r.scheduled {
+			if c.next.Before(now) {
+				c.next = now // no catching up after the capture
+			}
+		}
+	}
+	// A boosted odometer (see BoostOdometer): read again whenever the interval has passed since the last
+	// read. Not while the once-per-session read is still pending, so a boost never puts the 5 s capture
+	// into the first seconds of a cold start; that read counts as the last one.
+	if every, on := r.boost(now); on && r.odoDue.IsZero() && now.Sub(r.lastOdo) >= every {
 		r.readOdometer()
 		if r.state != Recording {
 			return 0
