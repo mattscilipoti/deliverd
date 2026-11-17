@@ -200,6 +200,13 @@ func TestSessionEndsWhenEngineSilent(t *testing.T) {
 	if one(t, db, `SELECT COUNT(*) FROM markers WHERE kind='session-end'`) != 1 {
 		t.Error("session-end marker missing")
 	}
+	if one(t, db, `SELECT COUNT(*) FROM summaries WHERE start_ts=(SELECT start_ts FROM sessions)`) != 1 {
+		t.Error("no session summary stored at the session end")
+	}
+	var js string
+	if err := db.QueryRow(`SELECT json FROM summaries`).Scan(&js); err != nil || !strings.Contains(js, `"coolant_max_c"`) || !strings.Contains(js, `"duration_s":`) {
+		t.Errorf("summary = %q (%v)", js, err)
+	}
 }
 
 func TestLinkLossAndRecovery(t *testing.T) {

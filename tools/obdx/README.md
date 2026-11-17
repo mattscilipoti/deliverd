@@ -222,3 +222,14 @@ A program built by `build.sh` (what lands in `dist/`, and what the service and c
 - The folder a recorder writes to is reported: the live screen shows `recording to …`, `obdx -ctl status` has `DBDir`, and tab 6 of `obdx-tui` shows it and warns when it is reading a different one. `obdx -dbstatus` prints the full path of the file it read.
 - To carry the earlier development database over: `mkdir -p tools/obdx/devdata/db && cp obdx-logs/db/obdx-*.db tools/obdx/devdata/db/` (with the recorder stopped).
 
+
+## Session summaries
+
+When a session ends (the engine ECU goes quiet), the recorder computes one row of totals and stores it in the `summaries` table of that month's database file: start, end, duration; odometer at the first and last read and the miles between them; coolant at the start, the maximum and at the end; ambient; the largest MG1 and MG2 inverter temperatures and inverter coolant; the highest rpm and speed; the lowest voltage; engine starts; the most stored and pending trouble codes seen; and how many fast coolant samples back the numbers. A value the session never measured is left out, never zero. The code is in `summary/`; the recorder never stops for a failed summary, it logs it.
+
+`obdx -summaries 10` prints the last 10 sessions as a table (newest first). It recomputes from the readings, so it also covers sessions recorded before summaries existed, and an open session is summarised up to now.
+
+Read these as given:
+- **Engine starts** counts every rpm 0 to above 0, so mid-drive hybrid restarts are included. It is not a cold-start count (the cold-start protocol in COLDSTART.md decides that). A session marked "joined mid-drive" began with the engine already running, so its count is low.
+- **Miles** needs two odometer reads in the session. The recorder reads the odometer 30 s after a session starts, then every 10 minutes while recording (`OdometerEvery`; a boost from triplog can make it faster, never slower), and tries once more when the session ends. If the car is already silent by then, or the link dropped, the summary uses the newest value stored earlier. A session shorter than the first 10-minute read has only the start value, so no miles.
+- Summaries are not yet written to `snapshots.jsonl` or `startups.jsonl`, so cron and the wake service still do that. Replacing them is the next step. The preventive-info app is meant to read the database (these rows, or the readings), never the adapter.

@@ -13,6 +13,7 @@ package recorder
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"obdx/decode"
 	"sort"
@@ -24,6 +25,7 @@ import (
 	"obdx/elm"
 	"obdx/sampling"
 	"obdx/store"
+	"obdx/summary"
 )
 
 // Adapter is the ELM327 link. Errors mean the link is gone (not "NO DATA", which is a reply).
@@ -76,6 +78,7 @@ type Config struct {
 	ReplyTimeout  time.Duration   // per request (default 4 s)
 	ListenFor     time.Duration   // odometer capture (default 4 s)
 	DTCEvery      time.Duration   // recording: re-read trouble codes this often (the plan's session interval_s)
+	OdometerEvery time.Duration   // recording: read the odometer again this often (default 10 min), so a session's distance is known even if it ends abruptly; a boost (BoostOdometer) can only make it faster
 	OdometerAfter time.Duration   // recording: read the odometer this long after the session starts (default 30 s: the capture blocks requests for about 5 s, so not during the first seconds of a cold start)
 	Log           func(string)    // optional: one line per state change
 }
@@ -94,6 +97,7 @@ func (c *Config) defaults() {
 	set(&c.BurstAfter, 20*time.Second)
 	set(&c.EndAfter, 30*time.Second)
 	set(&c.OdometerAfter, 30*time.Second)
+	set(&c.OdometerEvery, 10*time.Minute)
 	set(&c.FlushEvery, 2*time.Second)
 	set(&c.ReplyTimeout, 4*time.Second)
 	set(&c.ListenFor, 4*time.Second)
@@ -193,7 +197,8 @@ type Recorder struct {
 	lastTick   time.Time
 	lastStatus time.Time
 	odoDue     time.Time // zero: nothing pending
-	lastOdo    time.Time // when the odometer was last read (or tried): spaces the boosted reads
+	lastOdo    time.Time // when the odometer was last read (or tried): spaces the periodic and boosted reads
+	odoAt      time.Time // when the newest odometer row was stored: the session summary reaches at least this far
 	boostMu    sync.Mutex
 	boostEvr   time.Duration // odometer boost: read this often while boostTil is in the future (0: no boost)
 	boostTil   time.Time
@@ -390,8 +395,39 @@ func (r *Recorder) endSession(now time.Time) {
 	r.clearBoost("session ended")
 	if r.sessID != 0 {
 		r.st.EndSession(r.sessID, r.sessStart, r.lastEngine)
+		end := r.lastEngine
+		if r.odoAt.After(end) {
+			end = r.odoAt // an end-of-session odometer read lands just after the engine went quiet
+		}
+		r.summarize(r.sessStart, end)
 		r.sessID = 0
 	}
+}
+
+// summarize stores the session's totals (see package summary) so the preventive-info tools read
+// one row instead of the readings. A failure is logged and never stops recording.
+func (r *Recorder) summarize(start, end time.Time) {
+	if !end.After(start) {
+		return
+	}
+	rd, err := store.OpenReader(r.st.Dir(), start)
+	if err != nil {
+		r.cfg.Log("session summary skipped: " + err.Error())
+		return
+	}
+	defer rd.Close()
+	sum, err := summary.Compute(rd, start, end)
+	if err == nil {
+		var js []byte
+		if js, err = json.Marshal(sum); err == nil {
+			err = r.st.PutSummary(start, js)
+		}
+	}
+	if err != nil {
+		r.cfg.Log("session summary failed: " + err.Error())
+		return
+	}
+	r.cfg.Log(fmt.Sprintf("session summary stored: %d min, %d engine starts", sum.DurS/60, sum.EngineStarts))
 }
 
 // Tick does the work that is due now and returns how long to sleep.
@@ -734,6 +770,7 @@ func (r *Recorder) readOdometer() {
 		if ok {
 			odo, _ := sampling.Lookup("odometer")
 			r.keep(odo, p, at)
+			r.odoAt = at
 			return
 		}
 	}
@@ -942,6 +979,13 @@ func (r *Recorder) tickRecording(now time.Time) time.Duration {
 	}
 	now = r.clk.Now()
 	if now.Sub(r.lastEngine) >= r.cfg.EndAfter {
+		// One last try at the odometer while the bus may still be awake. If the car is already
+		// silent it finds nothing, and the summary uses the newest value stored earlier.
+		r.readOdometer()
+		if r.state != Recording {
+			return 0 // the link dropped during the read; the loss handler ends the session
+		}
+		now = r.clk.Now()
 		r.endSession(now)
 		r.marker(now, "session-end", "engine ECU silent")
 		r.cfg.Log("session ended: engine ECU silent")
@@ -962,10 +1006,14 @@ func (r *Recorder) tickRecording(now time.Time) time.Duration {
 			}
 		}
 	}
-	// A boosted odometer (see BoostOdometer): read again whenever the interval has passed since the last
-	// read. Not while the once-per-session read is still pending, so a boost never puts the 5 s capture
-	// into the first seconds of a cold start; that read counts as the last one.
-	if every, on := r.boost(now); on && r.odoDue.IsZero() && now.Sub(r.lastOdo) >= every {
+	// A periodic odometer read, faster while boosted (see BoostOdometer): read again whenever the interval
+	// has passed since the last read. Not while the once-per-session read is still pending, so it never
+	// puts the 5 s capture into the first seconds of a cold start; that read counts as the last one.
+	every, on := r.boost(now)
+	if p := r.cfg.OdometerEvery; p > 0 && (!on || p < every) {
+		every, on = p, true
+	}
+	if on && r.odoDue.IsZero() && now.Sub(r.lastOdo) >= every {
 		r.readOdometer()
 		if r.state != Recording {
 			return 0

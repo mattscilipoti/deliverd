@@ -157,3 +157,29 @@ func (r *Reader) RecentMarkers(n int) ([]MarkerInfo, error) {
 	}
 	return out, rows.Err()
 }
+
+// Summaries returns up to n stored session summaries as JSON, newest first (this month and the previous one).
+// A file made before summaries existed has no table, which reads as none.
+func (r *Reader) Summaries(n int) ([][]byte, error) {
+	q := `SELECT json FROM summaries`
+	if r.prev {
+		q = `SELECT json FROM (SELECT start_ts, json FROM prev.summaries UNION ALL SELECT start_ts, json FROM summaries)`
+	}
+	rows, err := r.db.Query(q+` ORDER BY start_ts DESC LIMIT ?`, n)
+	if err != nil { // the previous month's file may predate the table: use this month alone
+		rows, err = r.db.Query(`SELECT json FROM summaries ORDER BY start_ts DESC LIMIT ?`, n)
+	}
+	if err != nil {
+		return nil, nil // no table yet
+	}
+	defer rows.Close()
+	var out [][]byte
+	for rows.Next() {
+		var js string
+		if err := rows.Scan(&js); err != nil {
+			return nil, err
+		}
+		out = append(out, []byte(js))
+	}
+	return out, rows.Err()
+}

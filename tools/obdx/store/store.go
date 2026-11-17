@@ -27,6 +27,7 @@ const schema = `
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS channels(id INTEGER PRIMARY KEY, name TEXT UNIQUE, kind TEXT, header TEXT, request TEXT, decoder TEXT, decoder_version INTEGER);
 CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY, start_ts INTEGER, end_ts INTEGER, trigger TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS summaries(start_ts INTEGER PRIMARY KEY, json TEXT);
 CREATE TABLE IF NOT EXISTS markers(ts INTEGER, kind TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS raw(ch INTEGER, ts INTEGER, payload BLOB, PRIMARY KEY(ch, ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS decoded(ch INTEGER, ts INTEGER, value REAL, PRIMARY KEY(ch, ts)) WITHOUT ROWID;
@@ -306,6 +307,19 @@ func (s *Store) EndSession(id int64, started, end time.Time) error {
 		return err
 	}
 	_, err := s.db.Exec(`UPDATE sessions SET end_ts=? WHERE id=?`, end.UnixMilli(), id)
+	return err
+}
+
+// PutSummary stores a session's summary (JSON) in the file of the month the session started in.
+// Writing it again for the same start replaces it.
+func (s *Store) PutSummary(started time.Time, js []byte) error {
+	if err := s.Flush(); err != nil {
+		return err
+	}
+	if err := s.use(started); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO summaries(start_ts,json) VALUES(?,?)`, started.UnixMilli(), string(js))
 	return err
 }
 

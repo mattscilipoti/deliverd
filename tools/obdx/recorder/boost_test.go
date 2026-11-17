@@ -275,3 +275,34 @@ func TestStatusReportsTheDatabaseFolder(t *testing.T) {
 		t.Errorf("DBDir = %q, want %q", got, r.dir)
 	}
 }
+
+// With no boost the odometer is still read every OdometerEvery, so a session that ends abruptly
+// has a recent value, and one more read is tried when the session ends.
+func TestOdometerIsReadPeriodicallyAndAtTheEnd(t *testing.T) {
+	off := t0.Add(25 * time.Minute)
+	r := newRig(t, sampling.Default(), func(n time.Time) bool { return n.Before(off) })
+	r.runFor(30 * time.Minute)
+	times := r.odoTimes(t)
+	// the session's own read (30 s in), then every 10 minutes: 10:30, 20:30 (the car is awake)
+	if len(times) < 3 {
+		t.Fatalf("odometer rows at %v; want the start read and one every 10 minutes", times)
+	}
+	for i := 1; i < len(times); i++ {
+		if d := times[i].Sub(times[i-1]); d < 9*time.Minute {
+			t.Errorf("reads %s apart; want about 10 minutes", d)
+		}
+	}
+}
+
+func TestSummaryReachesTheLastOdometerRead(t *testing.T) {
+	off := t0.Add(25 * time.Minute)
+	r := newRig(t, sampling.Default(), func(n time.Time) bool { return n.Before(off) })
+	r.runFor(30 * time.Minute)
+	var js string
+	if err := r.db(t).QueryRow(`SELECT json FROM summaries`).Scan(&js); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(js, `"miles":`) {
+		t.Errorf("no miles in the summary although the odometer was read several times: %s", js)
+	}
+}

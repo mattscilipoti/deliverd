@@ -29,6 +29,7 @@ import (
 	"obdx/recorder"
 	"obdx/sampling"
 	"obdx/store"
+	"obdx/summary"
 	"obdx/units"
 )
 
@@ -221,5 +222,57 @@ func runRedecode(list, dbdir string) {
 			fatal(f + ": " + err.Error())
 		}
 		fmt.Printf("%s: %d rows decoded, %d could not be\n", filepath.Base(f), ok, failed)
+	}
+}
+
+// runSummaries is obdx -summaries N: print the totals of the last N sessions, newest first. The
+// recorder stores one of these at each session end; this recomputes them from the readings, so it
+// also covers sessions recorded before summaries existed. An open session is summarised up to now.
+func runSummaries(n int, dbdir string) {
+	dbdir = dbDirOrDefault(dbdir)
+	rd, err := store.OpenReader(dbdir, time.Now())
+	if err != nil {
+		fatal("no database for this month in " + dbdir + " (" + err.Error() + ")")
+	}
+	defer rd.Close()
+	sessions, err := rd.RecentSessions(n)
+	if err != nil {
+		fatal(err.Error())
+	}
+	temp := func(v *float64) string {
+		if v == nil {
+			return "-"
+		}
+		return units.Short(*v)
+	}
+	num := func(v *float64, f string) string {
+		if v == nil {
+			return "-"
+		}
+		return fmt.Sprintf(f, *v)
+	}
+	fmt.Printf("%s\n%-11s %5s %6s %9s %9s %8s %7s %6s %s\n", dbdir, "start", "min", "miles", "coolant0", "coolmax", "invmax", "starts", "codes", "")
+	for _, s := range sessions {
+		end := s.End
+		if s.Open {
+			end = time.Now()
+		}
+		sum, err := summary.Compute(rd, s.Start, end)
+		if err != nil {
+			fatal(err.Error())
+		}
+		inv := sum.InvMG1MaxC
+		if sum.InvMG2MaxC != nil && (inv == nil || *sum.InvMG2MaxC > *inv) {
+			inv = sum.InvMG2MaxC
+		}
+		note := ""
+		if sum.JoinedRunning {
+			note = "joined mid-drive"
+		}
+		if s.Open {
+			note += " (open)"
+		}
+		fmt.Printf("%-11s %5d %6s %9s %9s %8s %7d %6d %s\n", s.Start.Local().Format("01-02 15:04"), sum.DurS/60,
+			num(sum.Miles, "%.1f"), temp(sum.CoolantFirstC), temp(sum.CoolantMaxC), temp(inv), sum.EngineStarts, sum.DTCStoredMax+sum.DTCPendingMax, strings.TrimSpace(note))
 	}
 }

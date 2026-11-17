@@ -118,6 +118,7 @@ func main() {
 	devFlag := flag.Bool("dev", false, "use development data (the default with go run; see -prod)")
 	prodFlag := flag.Bool("prod", false, "use the real data folder even when run with go run")
 	direct := flag.Bool("direct", false, "connect to the adapter yourself even if a recorder is running (it will normally hold the only connection)")
+	summaries := flag.Int("summaries", 0, "print the totals of the last N recorded sessions (miles, coolant, inverter, engine starts, trouble codes), then exit")
 	redecode := flag.String("redecode", "", "rebuild the decoded rows of these channels (comma-separated, e.g. mg1_inv,inv_coolant) in every database file of -dbdir from the stored raw rows, then exit")
 	ctlOp := flag.String("ctl", "", "talk to the running recorder and exit: wake | status | mark:<label> (uses -dbdir)")
 	flag.Parse()
@@ -139,6 +140,10 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Print(out)
+		return
+	}
+	if *summaries > 0 {
+		runSummaries(*summaries, *dbDir)
 		return
 	}
 	if *redecode != "" {
