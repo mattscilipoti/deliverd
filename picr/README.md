@@ -378,6 +378,7 @@ Underlined rows are for the cost you are on. Yellow: due or late.
 |---|---|---|
 | Gas price (EIA) | weekly | yes, at startup, with a key; `Ctrl+G` or `p` runs it now |
 | IRS rate | Jan 1 and Jul 1 | no |
+| Pay limits (what a realistic pay is) | every 6 months | yes, at startup when due; `picr -pay-limits -write` runs it by hand |
 | Fed tax, MD tax (the tax rules) | yearly, from Jan 1 | yes, at startup when due, or `Ctrl+G`: it fetches the page and compares it with the last look |
 | Your mpg, EPA rating, AAA default price, ZIP table | yearly | no |
 | Maintenance (your real cost) | first due 27-08-06, then yearly | no |

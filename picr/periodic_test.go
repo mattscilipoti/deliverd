@@ -107,8 +107,8 @@ func TestThePeriodicTableIsFormattedLikeTheRoutesTable(t *testing.T) {
 		"2 IRS rate manual Jan/Jul 26-10-31 (2 days ago) 27-01-01 (in 2 months)",
 		"3 Fed tax auto yearly 26-11-16 (in 2 weeks) 27-01-01 (in 2 months)",
 		"5 Costs check manual 3 months 26-10-31 (2 days ago) 27-01-31 (in 3 months)",
-		"6 Maintenance manual yearly never 27-08-06 (in 9 months)",
-		"8 Your mpg manual yearly 26-10-31 (2 days ago) 27-10-31 (in 1 year)",
+		"7 Maintenance manual yearly never 27-08-06 (in 9 months)",
+		"9 Your mpg manual yearly 26-10-31 (2 days ago) 27-10-31 (in 1 year)",
 	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("periodic table is missing %q:\n%s", want, v)

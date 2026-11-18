@@ -368,7 +368,9 @@ func newCostInputs() []textinput.Model {
 	return in
 }
 
-func (m model) Init() tea.Cmd { return tea.Batch(textinput.Blink, m.autoGas(), m.autoTax(), dayTick()) }
+func (m model) Init() tea.Cmd {
+	return tea.Batch(textinput.Blink, m.autoGas(), m.autoTax(), m.autoPayLimits(), dayTick())
+}
 
 func (m *model) setFocus(i int) tea.Cmd {
 	// Saving the first field is when a new route is taken to have been posted.
@@ -711,6 +713,10 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if gm, ok := msg.(gasMsg); ok {
 		m.applyGas(gm)
+		return m, nil
+	}
+	if pm, ok := msg.(payLimitsMsg); ok {
+		m.applyPayLimits(pm)
 		return m, nil
 	}
 	if tm, ok := msg.(taxMsg); ok {

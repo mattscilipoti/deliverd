@@ -19,15 +19,29 @@ import (
 func main() {
 	dir := flag.String("dir", "", "directory for saved sets (default: user config dir)")
 	fill := flag.Bool("fill-posted", false, "give routes with no Posted time the day in their set's file name, then exit")
-	write := flag.Bool("write", false, "with -fill-posted or -export-gigs, change the files (otherwise only report)")
+	write := flag.Bool("write", false, "with -fill-posted, -export-gigs or -pay-limits, change the files (otherwise only report)")
 	gigsPath := flag.String("gigs", "", `gig exchange file for triplog (default: <config dir>/deliverd/exchange/gigs.jsonl); "off" turns it off`)
 	exportGigs := flag.Bool("export-gigs", false, "give routes already marked Accepted an id and write their gig records, then exit (reports only without -write)")
+	payLimits := flag.Bool("pay-limits", false, "work out the realistic pay limits from the saved sets and report them, then exit (add -write to save them)")
 	flag.Parse()
 
 	storeDir := *dir
 	if storeDir == "" {
 		// An error leaves storeDir empty, which disables saving with a message in the TUI.
 		storeDir, _ = DefaultStoreDir()
+	}
+	if l, ok, err := (Store{Dir: storeDir}).LoadPayLimits(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	} else if ok {
+		l.Apply()
+	}
+	if *payLimits {
+		old, next, err := RefreshPayLimits(Store{Dir: storeDir}, time.Now(), *write)
+		reportPayLimits(os.Stdout, old, next, err, *write)
+		if err != nil {
+			os.Exit(1)
+		}
+		return
 	}
 	if *fill {
 		fills, err := FillPosted(Store{Dir: storeDir}, time.Now(), *write)
