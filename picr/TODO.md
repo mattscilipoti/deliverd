@@ -2,22 +2,20 @@
 
 Things asked for and not built yet. Remove an item when it lands.
 
-## Analysis tab in the Info area (asked 2026-11-18)
+## Analysis by weight (asked 2026-11-18)
 
-Add a fourth tab to the panel under the table (the Alerts, Activity and Working tabs, keys 1, 2, 3): **Analysis**, key 4.
-A very succinct analysis of the routes on screen (the open set or the group shown), compared with all saved
-offers if there is room. Mostly it should give insight into the **highlighted route**, above all set against the
-other routes of **its carrier and its vendor**.
+Are routes with heavier items better pay? And is that so for some carriers and not others? The offers carry
+`HeaviestLb`, `TotalLb`, `Items` and `MaxDimIn` (all optional, so many offers have none), so first count how many
+saved offers have a weight at all and say so on the screen: a comparison needs `MinGroupN` offers per group.
 
-Ideas to start from (all of it exists in `analysis.go`; the screen `A` already works on every saved offer):
-- where the highlighted route's net $/hr falls among the offers of its vendor and of its carrier (rank, percentile, median) and among all;
-- whether its length (miles or hours) is a band that pays well or badly for that vendor (`VendorLength`, `Bands`);
-- whether the hour and weekday it was posted are ones where good offers are more common (`GroupBy` on `DimHour`, `DimWeekday`);
-- one line of advice at most: take, watch for, or skip, and why;
-- the open set's own summary (offers, typical pay, median net $/hr) against all saved offers, one line each.
-
-Needs: a panel tab in `panel.go` (see `tabAlerts`, `tabActivity`, `tabWorking`), the key in `hotkeys.go` and
-`palette.go`, a compact view that fits the panel's height, and tests.
+Ideas to start from (the arithmetic is `GroupBy` and `VendorLength` in `analysis.go`; a new `Dim` and `Bands`):
+- a **Weight** tab on the analysis screen (`A`): bands of heaviest item (for example under 25, 25-50, 50-100, 100+ lb; the
+  alerts already treat 50 lb as heavy and 100 lb as very heavy, `HeavyLb` and `RedHeavyLb`) with median net $/hr per band;
+- a carrier by weight matrix, like vendor by length, with the best band marked and the advice line ("Roadie pays more for
+  heavy items: ... over ... ") only when both bands have enough offers;
+- the same for total weight, and for pay per pound beside net $/hr;
+- one line in the Analysis tab of the panel for the highlighted route: its weight band, and what that band pays for its carrier;
+- watch for: weight is also a fit problem (the Prius v carries about 740 lb with a driver), so say when a band is mostly "tight" or "no" fits.
 
 ## Compare this vehicle's costs against the IRS rate (asked 2026-11-18, to discuss first)
 

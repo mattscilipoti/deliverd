@@ -285,6 +285,7 @@ type model struct {
 	checked    map[string]time.Time // periodic items you marked checked, by ID (.periodic.json)
 	taxChecks  map[string]TaxCheck  // what the last look at each tax source found (.taxcheck.json)
 	analysis   analysisView         // the analysis screen's state
+	allOffers  []Route              // every saved offer, read when the Analysis tab was chosen (paylimits.go: savedOffers)
 	payRead    string               // what was typed in Pay when it was read as cents ("2995"); "" when it was not
 	payReadAs  string               // what the Pay field then held ("29.95"): the note goes when it is changed
 	pages      Pages                // fetches the tax source pages; nil turns the tax checks off
@@ -1773,7 +1774,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	order := Ranked(m.routes, m.sort, m.filter, m.settings)
 	switch key.String() {
-	case "1", "2", "3": // choose a panel tab; the key of the tab shown goes back to Alerts
+	case "1", "2", "3", "4": // choose a panel tab; the key of the tab shown goes back to Alerts
 		m.chooseTab(key.String())
 	case "pgup", "pgdown": // scroll the panel
 		n := m.wantedBody()
@@ -2847,10 +2848,10 @@ Esc switches to command mode (a or Enter goes back to the form):
          save are refused; o opens one set to edit
   FORM / TABLE  the badge above the form says where the keys go: FORM (green) you are typing a route, TABLE (cyan)
          you are selecting one. After an add the table points at the new route while the form waits for the next
-  1 2 3  the panel under the table has three tabs: 1 Alerts (the default, with their count), 2 Activity (every
+  1 2 3 4  the panel under the table has four tabs: 1 Alerts (the default, with their count), 2 Activity (every
          message, newest first, with their count; a yellow ◆N block counts those that came while another tab was showing,
          and the tab blinks when one arrives), 3 Working (how the highlighted route's net pay is worked
-         out). The key of the tab shown goes back to Alerts. PgUp and PgDn scroll the tab
+         out), 4 Analysis (the route against its vendor's and carrier's other offers). The key of the tab shown goes back to Alerts. PgUp and PgDn scroll the tab
   v      make the panel taller for more lines (again for the usual size); the last message is always
          shown on the line under the panel. Alerts about the selected row are set in bold
   n      the row above the headings: the median of each column, then the middle half

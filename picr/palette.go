@@ -42,6 +42,7 @@ var paletteCommands = []paletteCommand{
 	{"Confirm the highlighted route's fit (again to clear)", "F", true},
 	{"Show the Activity tab: every message, newest first", "2", false},
 	{"Show how the net pay is worked out: the Working tab (again to go back)", "3", false},
+	{"Show the Analysis tab: this route against its vendor's and carrier's other offers (again to go back)", "4", false},
 	{"Typical values row: next view", "n", false},
 	{"Route column: next layout", "r", false},
 	{"Net pay basis: next (vehicle + tax, vehicle, IRS rate, gas only)", "x", false},

@@ -26,6 +26,7 @@ const (
 	tabAlerts   panelTab = iota // what to review about the routes
 	tabActivity                 // the messages, newest first
 	tabWorking                  // how the highlighted route's net pay is worked out
+	tabAnalysis                 // how the highlighted route compares with its vendor's and carrier's other offers
 )
 
 // panelTabs are the tabs in the order of the strip, each with the key that chooses it.
@@ -37,6 +38,7 @@ var panelTabs = []struct {
 	{tabAlerts, "1", "Alerts"},
 	{tabActivity, "2", "Activity"},
 	{tabWorking, "3", "Working"},
+	{tabAnalysis, "4", "Analysis"},
 }
 
 // The lines of the panel's body: with no terminal height known, wanted on a terminal of known height,
@@ -102,6 +104,9 @@ func (m *model) chooseTab(key string) {
 				m.panelTab = t.tab
 			}
 			m.panelTop = 0
+			if m.panelTab == tabAnalysis { // the comparison with every saved offer is read when the tab is chosen
+				m.allOffers, _ = savedOffers(m.store)
+			}
 			m.followAlerts()
 			return
 		}
@@ -172,22 +177,61 @@ func (m model) panelLines() []string {
 		return m.activityLines()
 	case tabWorking:
 		return m.workingLines()
+	case tabAnalysis:
+		return m.analysisPanelLines()
 	}
 	return nil
+}
+
+// panelRoute is the route the Working and Analysis tabs are about: the highlighted one in command mode, or the route
+// as far as it is typed.
+func (m model) panelRoute() (Route, bool) {
+	if m.mode == modeCommand {
+		if order := Ranked(m.routes, m.sort, m.filter, m.settings); m.sel >= 0 && m.sel < len(order) {
+			return m.routes[order[m.sel]], true
+		}
+		return Route{}, false
+	}
+	if pr, err := m.parseForm(); err == nil {
+		return pr, true
+	}
+	return Route{}, false
+}
+
+// analysisPanelLines is the Analysis tab: RouteInsight for the route, wrapped to the width, the first line and the
+// advice standing out.
+func (m model) analysisPanelLines() []string {
+	r, ok := m.panelRoute()
+	if !ok {
+		return []string{dimStyle.Render("Highlight a route, or finish typing one, to compare it with its vendor's and carrier's other offers.")}
+	}
+	lines := RouteInsight(r, m.routes, m.allOffers, m.settings, Bands{})
+	var out []string
+	for i, l := range lines {
+		style := dimStyle
+		switch {
+		case i == 0:
+			style = lipgloss.NewStyle()
+		case i == len(lines)-1:
+			style = okStyle
+			if strings.HasPrefix(l, "Skip") {
+				style = warnStyle
+			}
+		}
+		for _, w := range strings.Split(ansi.Wrap(l, m.textWidth(), ""), "\n") {
+			out = append(out, style.Render(w))
+		}
+	}
+	if len(m.allOffers) == 0 && m.store.Dir != "" {
+		out = append(out, dimStyle.Render("(No saved offers were read: press 4 again for the comparison with all of them.)"))
+	}
+	return out
 }
 
 // workingLines show how the net pay is worked out for the highlighted route, or, while a route is being
 // typed, for the route as far as it is typed.
 func (m model) workingLines() []string {
-	var r Route
-	ok := false
-	if m.mode == modeCommand {
-		if order := Ranked(m.routes, m.sort, m.filter, m.settings); m.sel >= 0 && m.sel < len(order) {
-			r, ok = m.routes[order[m.sel]], true
-		}
-	} else if pr, err := m.parseForm(); err == nil {
-		r, ok = pr, true
-	}
+	r, ok := m.panelRoute()
 	if !ok {
 		return []string{dimStyle.Render("Highlight a route, or finish typing one, to see how its net pay is worked out.")}
 	}
@@ -245,7 +289,7 @@ func (m model) panelStrip(body int) string {
 			style = reviewStyle // blinks while a new message has just come
 		}
 		cell := style.Render(" " + label)
-		if t.tab == tabWorking { // the working has no count: it is about one route
+		if t.tab == tabWorking || t.tab == tabAnalysis { // these have no count: they are about one route
 			parts = append(parts, cell+style.Render(" "))
 			continue
 		}
