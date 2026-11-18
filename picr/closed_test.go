@@ -615,3 +615,45 @@ func TestTimesShowInTheSettingsZoneWithItsName(t *testing.T) {
 		t.Error("an unknown zone is invalid")
 	}
 }
+
+func TestPostedLeavesTheDateOffForTodayAndTheColumnShrinksToFit(t *testing.T) {
+	was := Clock24
+	Clock24 = false
+	defer func() { Clock24 = was }()
+	now := time.Date(2026, 11, 18, 15, 0, 0, 0, time.Local)
+	today, yesterday := time.Date(2026, 11, 18, 9, 5, 0, 0, time.Local), time.Date(2026, 11, 17, 21, 40, 0, 0, time.Local)
+	for _, c := range []struct {
+		at   time.Time
+		want string
+	}{{today, "9:05a"}, {yesterday, "11/17 9:40p"}, {time.Time{}, ""}} {
+		if got := postedTextOn(postedNum(Route{PostedAt: c.at}), now); got != c.want {
+			t.Errorf("%v: %q, want %q", c.at, got, c.want)
+		}
+	}
+	m := newModel(Store{})
+	m.now = func() time.Time { return now }
+	m.routes = []Route{
+		{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 1, PostedAt: today},
+		{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 1, PostedAt: today.Add(time.Hour)},
+	}
+	m = press(m, tea.KeyEsc)
+	header := func(m model) string {
+		for _, l := range strings.Split(plainText(m.table()), "\n") {
+			if strings.Contains(l, "Net/hr") && strings.Contains(l, "Route") {
+				return l
+			}
+		}
+		return ""
+	}
+	allToday := header(m)
+	if v := plainText(m.table()); !strings.Contains(v, "9:05a") || strings.Contains(v, "11/18 9:05a") {
+		t.Errorf("a route posted today shows a date:\n%s", v)
+	}
+	m.routes[1].PostedAt = yesterday
+	if v := plainText(m.table()); !strings.Contains(v, "11/17 9:40p") || !strings.Contains(v, "9:05a") {
+		t.Errorf("another day's route shows no date, or today's does:\n%s", v)
+	}
+	if mixed := header(m); lipgloss.Width(allToday) >= lipgloss.Width(mixed) {
+		t.Errorf("the column did not shrink when every route is from today: %d vs %d cells", lipgloss.Width(allToday), lipgloss.Width(mixed))
+	}
+}

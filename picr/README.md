@@ -43,7 +43,7 @@ Every route has a **Posted** time (`postedAt` in the saved set), the moment it w
 
 Clock times are shown as **24-hour** (`15:45`) by default; set `"timeFormat": "12-hour"` in `.settings.json` (beside the saved sets) for `3:45pm`. It applies everywhere a time is shown: the Posted column, the Posted and Closed fields, the bid times, notes, the Activity list and the close prompt. Typing is never restricted: either form is understood, and what you type is shown back in the format set.
 
-The table has a **Posted** column after Pay (`11/2 3:45p`). It is one of the `s`/`S` sorts, newest first (`Posted▼`); the three newest get the ¹ ² ³ marks, a route with no time gets none and is left out of the typical value, and no other alert compares times.
+The table has a **Posted** column after Pay (`11/2 3:45p`; a route posted today shows only the time, `3:45p`, and the column is only as wide as its values, so a table of today's routes saves the room for dates). It is one of the `s`/`S` sorts, newest first (`Posted▼`); the three newest get the ¹ ² ³ marks, a route with no time gets none and is left out of the typical value, and no other alert compares times.
 
 A route is **closed** when it is no longer available (`closedAt`). Two things close one:
 

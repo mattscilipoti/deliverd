@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mattn/go-runewidth"
 )
 
 // A column is one of the table's numeric columns. The table draws them, the
@@ -50,7 +52,11 @@ func count(f float64) string {
 
 // tableColumns are the numeric columns, left to right (the order the s key steps
 // through them); s supplies the costs behind net pay.
-func tableColumns(s Settings) []column {
+func tableColumns(s Settings) []column { return tableColumnsAt(s, time.Now()) }
+
+// tableColumnsAt is tableColumns with the day that "today" is, for the Posted column, which leaves the date off a
+// time posted today to save room.
+func tableColumnsAt(s Settings, now time.Time) []column {
 	manyLevel := func(r Route) (AlertLevel, bool) { return LevelReview, r.Many() }
 	cols := []column{
 		{name: "Net/hr", key: SortNetPerHour, w: 7, num: s.NetPerHour, format: money, money: true}, // coloured from the row's money alerts (MoneyCellLevel)
@@ -58,7 +64,7 @@ func tableColumns(s Settings) []column {
 		{name: "$/hr", key: SortPerHour, w: 5, num: Route.PerHour, format: smallMoney, money: true, small: true},
 		{name: "Net Pay", key: SortNet, w: 9, num: s.Net, format: money, money: true},
 		{name: "Pay", key: SortPay, w: 7, num: func(r Route) float64 { return r.Pay }, format: money, money: true},
-		{name: "Posted", key: SortPosted, w: 12, num: postedNum, format: postedText, money: true}, // newest first; no alert compares times
+		{name: "Posted", key: SortPosted, w: 12, num: postedNum, format: func(f float64) string { return postedTextOn(f, now) }, money: true}, // newest first; no alert compares times
 		{name: "Miles", key: SortMiles, w: 4, num: func(r Route) float64 { return r.Miles }, format: func(f float64) string { return fmt.Sprintf("%.0f", f) }},
 		{name: "Dur", key: SortDuration, w: 8, num: func(r Route) float64 { return r.Duration.Hours() },
 			format: func(f float64) string { return FormatDuration(time.Duration(f * float64(time.Hour))) }},
@@ -75,6 +81,36 @@ func postedNum(r Route) float64 {
 		return 0
 	}
 	return float64(r.PostedAt.Unix())
+}
+
+// postedTextOn is postedText, but a moment on the same day as now is only the time: "3:45p", not "11/2 3:45p".
+func postedTextOn(f float64, now time.Time) string {
+	if f == 0 {
+		return ""
+	}
+	t := time.Unix(int64(f), 0)
+	if y1, m1, d1 := t.Local().Date(); func() bool { y2, m2, d2 := now.Local().Date(); return y1 == y2 && m1 == m2 && d1 == d2 }() {
+		if Clock24 {
+			return t.Format("15:04")
+		}
+		return t.Format("3:04") + strings.ToLower(t.Format("PM"))[:1]
+	}
+	return postedText(f)
+}
+
+// fitPostedColumn makes the Posted column as wide as its widest value among the routes shown (and its heading with
+// the sort arrow), so a table of routes all posted today does not leave the room for dates.
+func fitPostedColumn(cols []column, routes []Route, order []int, now time.Time) {
+	for ci := range cols {
+		if cols[ci].key != SortPosted {
+			continue
+		}
+		w := runewidth.StringWidth(cols[ci].name + SortPosted.Arrow())
+		for _, i := range order {
+			w = max(w, runewidth.StringWidth(cols[ci].format(cols[ci].num(routes[i]))))
+		}
+		cols[ci].w = w
+	}
 }
 
 // postedText is a moment from postedNum as "11/2 3:45p": short, since the table is wide; blank for none.

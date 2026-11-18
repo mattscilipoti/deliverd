@@ -2446,7 +2446,8 @@ func (m model) tableIn(room int) string {
 	for k := SortKey(0); k < numSortKeys; k++ {
 		tops[k] = TopBy(m.routes, k, m.filter, m.settings)
 	}
-	cols := tableColumns(m.settings)
+	cols := tableColumnsAt(m.settings, m.now())
+	fitPostedColumn(cols, m.routes, order, m.now())
 	var b strings.Builder
 	titleHead := fmt.Sprintf("Routes (%s): ranked by ", m.shown())
 	titleSort := titleStyle.Render(m.sort.String())
