@@ -53,7 +53,10 @@ func (m model) openAnalysis() (tea.Model, tea.Cmd) {
 			continue
 		}
 		a.sets++
-		all = append(all, routes...)
+		for _, r := range routes {
+			r.Set = name // so an offer can be found again: its set and its number in it
+			all = append(all, r)
+		}
 	}
 	if len(all) == 0 {
 		m.status = "No saved routes to analyse"
@@ -178,6 +181,16 @@ func (m model) analysisLines() []string {
 	section("Route length ("+a.bands.unit()+" of the route itself)", adv.Length, few)
 	out = append(out, "")
 
+	top, worst := BestAndWorst(routes, s)
+	out = append(out, titleStyle.Render("Best offers, by net $/hr"))
+	for i, r := range top {
+		out = append(out, okStyle.Render(fmt.Sprintf("  %d. ", i+1))+offerLine(r, s))
+	}
+	if worst != nil {
+		out = append(out, titleStyle.Render("Worst offer"), badStyle.Render("  ↓  ")+offerLine(*worst, s))
+	}
+	out = append(out, "")
+
 	// The tabs.
 	var tabs []string
 	for i, n := range tabNames {
@@ -194,6 +207,45 @@ func (m model) analysisLines() []string {
 		return append(out, m.matrixLines(routes, sum.Good)...)
 	}
 	return append(out, m.groupLines(routes, sum.Good)...)
+}
+
+// offerLine describes one offer on a line: its net $/hr, vendor, where it went, pay, miles, time, when it was
+// posted, what became of it, and the set and number to find it by.
+func offerLine(r Route, s Settings) string {
+	vendor := strings.TrimSpace(r.Vendor)
+	if vendor == "" {
+		vendor = "(no vendor)"
+	}
+	where := strings.TrimSpace(r.Origin)
+	if d := strings.TrimSpace(r.Destination); where != "" && d != "" {
+		where += " → " + d
+	} else if d != "" {
+		where = "→ " + d
+	}
+	parts := []string{money(s.NetPerHour(r)) + "/hr net", vendor}
+	if where != "" {
+		parts = append(parts, where)
+	}
+	parts = append(parts, money(r.Pay), fmt.Sprintf("%.0f mi", r.Miles), FormatDuration(r.Duration))
+	if !r.PostedAt.IsZero() {
+		parts = append(parts, "posted "+r.PostedAt.Format("01-02 "+clockLayout()))
+	}
+	switch {
+	case r.Accepted():
+		parts = append(parts, "accepted")
+	case r.Denied():
+		parts = append(parts, "bid denied")
+	case r.Offered():
+		parts = append(parts, "bid offered")
+	}
+	if r.Set != "" {
+		ref := r.Set
+		if r.Entry > 0 {
+			ref += fmt.Sprintf(" #%d", r.Entry)
+		}
+		parts = append(parts, ref)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // taxIf is the tax in the net pay: only the after-tax basis takes it off.

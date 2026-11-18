@@ -212,3 +212,21 @@ func TestAdviceNamesTheBestHours(t *testing.T) {
 		t.Errorf("time advice: %v", adv.Time)
 	}
 }
+
+func TestBestAndWorst(t *testing.T) {
+	s := simpleSettings()
+	var rs []Route
+	for _, pay := range []float64{40, 90, 20, 70, 60} { // 1 h, 10 mi: net = pay - 2
+		rs = append(rs, offer("V", 10, 1, pay))
+	}
+	top, worst := BestAndWorst(rs, s)
+	if len(top) != 3 || top[0].Pay != 90 || top[1].Pay != 70 || top[2].Pay != 60 || worst == nil || worst.Pay != 20 {
+		t.Errorf("top %v worst %v", top, worst)
+	}
+	if top, worst := BestAndWorst(rs[:3], s); len(top) != 3 || worst != nil {
+		t.Errorf("three offers: top %d worst %v (the worst is already in the top)", len(top), worst)
+	}
+	if top, worst := BestAndWorst(nil, s); top != nil || worst != nil {
+		t.Error("no offers gave something")
+	}
+}

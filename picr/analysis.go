@@ -552,6 +552,21 @@ func VendorLength(routes []Route, s Settings, b Bands) []VendorLengthRow {
 	return out
 }
 
+// BestAndWorst ranks the offers by net $/hr on the basis in s: the top three, and the worst one when it is not
+// already among them (there are more than three offers).
+func BestAndWorst(routes []Route, s Settings) (top []Route, worst *Route) {
+	if len(routes) == 0 {
+		return nil, nil
+	}
+	ranked := append([]Route(nil), routes...)
+	sort.SliceStable(ranked, func(i, j int) bool { return s.NetPerHour(ranked[i]) > s.NetPerHour(ranked[j]) })
+	top = ranked[:min(3, len(ranked))]
+	if len(ranked) > 3 {
+		worst = &ranked[len(ranked)-1]
+	}
+	return top, worst
+}
+
 // Advice is the plain-English conclusions, in four kinds.
 type Advice struct {
 	Take, Watch, Time, Length []string

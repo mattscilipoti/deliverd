@@ -45,10 +45,13 @@ func TestAnalysisScreenOpensWithAAndShowsTheSummary(t *testing.T) {
 		t.Fatalf("mode %v, err %v, status %q", m.mode, m.err, m.status)
 	}
 	v := squash(plainText(m.View()))
-	for _, want := range []string{"8 offers from 2 saved sets", "net pay: route only", "Tax if you took them all", "Take", "Watch for", "Best time to look", "1 Carrier", "7 Vendor × length"} {
+	for _, want := range []string{"8 offers from 2 saved sets", "net pay: route only", "Tax if you took them all", "Take", "Watch for", "Best time to look", "Best offers, by net $/hr", "Worst offer", "1 Carrier", "7 Vendor × length"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("screen is missing %q:\n%s", want, v)
 		}
+	}
+	if !strings.Contains(v, "$39.41/hr net · Delta") || !strings.Contains(v, "$35.48/hr net · Omaha Steaks") || !strings.Contains(v, "posted 11-0") || !strings.Contains(v, "· one") || !strings.Contains(v, "· two") {
+		t.Errorf("the best and worst lines do not say what and where:\n%s", v)
 	}
 	if !strings.Contains(v, "1-7 or ←→ tab") {
 		t.Errorf("footer:\n%s", v)
