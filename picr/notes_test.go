@@ -74,8 +74,12 @@ func TestTheNotesFieldIsLastTakesSpacesAndALongNoteAndTheRouteAddsFromIt(t *test
 	m.mode = modeForm
 	m.setFocus(fToHome)
 	m = press(m, tea.KeyTab)
+	if m.focus != fHere {
+		t.Fatalf("Tab from To home reaches Here: %d", m.focus)
+	}
+	m = press(m, tea.KeyTab) // From here and To here only show a value: the cursor skips them
 	if m.focus != fNotes {
-		t.Fatalf("Tab from the last field reaches Notes: %d", m.focus)
+		t.Fatalf("Tab from Here reaches Notes: %d", m.focus)
 	}
 	long := strings.Repeat("gate code 4521, call on arrival; ", 8) // 264 characters
 	m = typeInto(m, long)

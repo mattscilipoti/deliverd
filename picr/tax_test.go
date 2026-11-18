@@ -125,7 +125,7 @@ func TestTheCostBasisAndTheMilesScopeAreTwoChoicesWithTheirOwnNames(t *testing.T
 		t.Errorf("the info line:\n%s", v)
 	}
 	m = typeInto(m, "m")
-	if m.settings.BasisName() != "Vehicle + tax · route + longer leg" || !strings.Contains(m.status, "Miles(2/4): route + longer leg") {
+	if m.settings.BasisName() != "Vehicle + tax · route + longer leg" || !strings.Contains(m.status, "Miles(2/5): route + longer leg") {
 		t.Errorf("after m: %q, status %q", m.settings.BasisName(), m.status)
 	}
 	m = typeInto(m, "m")

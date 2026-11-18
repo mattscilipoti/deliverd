@@ -83,6 +83,9 @@ func (m model) updateAnalysis(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		a.scroll = 0
 	case "m":
 		a.settings.Miles = a.settings.Scope().Next()
+		if a.settings.Miles == MilesHere { // there is no Here for saved offers
+			a.settings.Miles = a.settings.Scope().Next()
+		}
 		a.scroll = 0
 	case "f":
 		a.filter.Status = a.filter.Status.Next()

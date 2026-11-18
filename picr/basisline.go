@@ -9,12 +9,24 @@ import (
 	"strings"
 )
 
-// basisLineRender is the line under the table title: "Basis(1/4), Vehicle + tax [route only]: pay - gas ...".
-func basisLineRender(s Settings) string {
+// basisLineRender is the line under the table title: "Basis(1/4), Vehicle + tax [route only]: pay - gas ...". With
+// the "route + from here" miles it also says, in yellow inside the bracket, what is wrong with the highlighted row's
+// legs: no Here, not calculated, could not be measured, or stale.
+func basisLineRender(m model) string {
+	s := m.settings
 	n, of := s.Basis.Position()
 	_, detail := s.BasisLine()
 	detail = strings.TrimSuffix(detail, "; "+s.scopeNote()) // the bracket says it; m says it in words
-	return titleStyle.Render(fmt.Sprintf("Basis(%d/%d), %s ", n, of, s.Basis)) + infoStyle.Render("["+s.Scope().String()+"]") + titleStyle.Render(":") + " " + dimStyle.Render(detail)
+	scope := infoStyle.Render("[" + s.Scope().String())
+	if s.Scope() == MilesHere {
+		if r, ok := m.shownRoute(); ok {
+			if note := m.hereNote(r); note != "" {
+				scope += warnStyle.Render(" · " + note)
+			}
+		}
+	}
+	scope += infoStyle.Render("]")
+	return titleStyle.Render(fmt.Sprintf("Basis(%d/%d), %s ", n, of, s.Basis)) + scope + titleStyle.Render(":") + " " + dimStyle.Render(detail)
 }
 
 // scopeSentence says what the miles scope counts.
@@ -26,6 +38,8 @@ func scopeSentence(s Settings) string {
 		return "the route plus the drive home from the destination"
 	case MilesLonger:
 		return "the route plus the longer of the drive to the pickup and the drive home"
+	case MilesHere:
+		return "the route plus the drive from Here to the pickup, for the row h was pressed on"
 	}
 	return "the route's own miles and time only"
 }

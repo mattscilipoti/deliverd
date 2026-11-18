@@ -196,11 +196,11 @@ func TestTheFormShowsTheTravelIconAndStreetAddressBesideTravelMiles(t *testing.T
 	m = run(m, m.estimateTravel())
 	m.enterCommandMode()
 	form := plainText(m.formView())
-	if !strings.Contains(form, VendorMark+" 7800 Ritchie Highway") || strings.Contains(form, "Glen Burnie, MD "+VendorMark) {
+	if !strings.Contains(form, "7800 Ritchie Highway") || strings.Contains(form, VendorMark) || !strings.Contains(form, "Origin "+AddressMark) {
 		t.Errorf("the vendor line:\n%s", form)
 	}
 	m.routes[0].TravelTo, m.routes[0].TravelAddress = TravelToCity, ""
-	if form = plainText(m.formView()); !strings.Contains(form, CityMark+" city centre") {
+	if form = plainText(m.formView()); !strings.Contains(form, "city centre") || !strings.Contains(form, "Origin "+CityMark) {
 		t.Errorf("the city line:\n%s", form)
 	}
 	m.routes[0].TravelFrom, m.routes[0].TravelTo = "", ""
@@ -218,14 +218,20 @@ func TestTheTravelIconsAreATaxiForTheCityAndColourShoppingBagsForTheShop(t *test
 	}
 }
 
-func TestThereIsNoGapBetweenTheTravelValueAndItsInfo(t *testing.T) {
+func TestTheOriginAddressIsOnTheLineUnderOriginIndentedUnderItsValue(t *testing.T) {
 	m, _ := vendorModel()
 	m = run(m, m.estimateTravel())
 	m.enterCommandMode()
-	for _, l := range strings.Split(plainText(m.formView()), "\n") {
+	lines := strings.Split(plainText(m.formView()), "\n")
+	for i, l := range lines {
 		if strings.Contains(l, "Origin") {
-			if !strings.Contains(l, "Glen Burnie, MD  "+VendorMark+" 7800 Ritchie Highway") {
-				t.Errorf("the info follows the value closely: %q", l)
+			if strings.Contains(l, "Ritchie") {
+				t.Errorf("the address is still beside the value: %q", l)
+			}
+			next := lines[i+1]
+			at := strings.Index(next, "7800 Ritchie Highway")
+			if at < formCellWidth+13 || strings.TrimSpace(next[formCellWidth:formCellWidth+13]) != "" {
+				t.Errorf("the address is not indented under the value (13 cells into its column): %q at %d", next, at)
 			}
 			return
 		}

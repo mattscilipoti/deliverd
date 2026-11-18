@@ -78,10 +78,15 @@ func TestTheFromHomeIconSaysShopCityOrZip(t *testing.T) {
 	m.routes[0].Origin, m.routes[0].TravelMiles, m.routes[0].TravelDuration = "Largo, MD 20774", 12, 25*time.Minute
 	m.routes[0].TravelFrom, m.routes[0].TravelTo = "Glen Burnie, MD 21061", TravelToCity
 	m.mode, m.sel = modeCommand, 0
-	for _, l := range strings.Split(plainText(m.formView()), "\n") {
+	lines := strings.Split(plainText(m.formView()), "\n")
+	for i, l := range lines {
 		if strings.Contains(l, "Origin") {
-			if !strings.Contains(l, "Largo, MD 20774  "+ZipMark+" ZIP 20774") {
+			// The icon for how exactly it was located is by the label; what it was measured to is under the value.
+			if !strings.Contains(l, "Origin "+ZipMark+" ") || !strings.Contains(l, "Largo, MD 20774") || strings.Contains(l, "ZIP 20774") {
 				t.Errorf("Origin line: %q", l)
+			}
+			if next := lines[i+1]; !strings.Contains(next, strings.Repeat(" ", 13)+"ZIP 20774") {
+				t.Errorf("the line under Origin: %q", next)
 			}
 			return
 		}

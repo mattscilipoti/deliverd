@@ -17,6 +17,10 @@ import (
 func (m *model) normalizeField(i int) {
 	in := &m.inputs[i]
 	v := strings.TrimSpace(in.Value())
+	if i == fHere { // not a route's: kept for the next measurement (here.go), blank clears it
+		m.setHerePlace(v)
+		return
+	}
 	if v == "" {
 		return
 	}

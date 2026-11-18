@@ -115,6 +115,9 @@ type Route struct {
 	// ClosedAt is when the route stopped being available: the time you noticed (taken, closed), or the
 	// end of the day it was posted, set automatically. Zero while it is open. Saved in UTC, held in local time.
 	ClosedAt time.Time `json:"closedAt,omitzero"`
+	// Here holds the legs measured from where you are now (here.go). Never saved: a drive measured from where you
+	// stood is stale once you move.
+	Here HereLegs `json:"-"`
 	// Reopened says you reopened a closed route, so it is not closed automatically again.
 	Reopened bool `json:"reopened,omitempty"`
 }

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -77,6 +78,10 @@ const (
 	fMaxDim
 	fFromHome // the drive from home to the origin: miles and time together
 	fToHome   // the drive from the destination home
+	fHome     // read-only: your home as configured on the costs screen, with an icon for how exactly it was located
+	fHere     // where you are now: kept locally until you change it, never saved with a set (here.go)
+	fFromHere // read-only: the drive from Here to the origin, measured by h for the highlighted row
+	fToHere   // read-only: the drive from the destination to Here
 	fNotes    // free text, drawn on a line of its own under the columns
 	numFields
 )
@@ -130,9 +135,29 @@ func (m *model) setPrompts() {
 	}
 }
 
+// promptWithMark is field i's prompt with an icon just after the label, in the room the leader dots leave: the label
+// (and the required mark), a space, the icon, then the dots, as wide as setPrompts makes the prompt (13 cells).
+func promptWithMark(i int, icon string) string {
+	label, mark := fieldLabels[i], ""
+	used := runewidth.StringWidth(label)
+	if isRequired(i) {
+		mark = dimStyle.Render(RequiredMark)
+		used += runewidth.StringWidth(RequiredMark)
+	}
+	if icon == "" {
+		return dimStyle.Render(label) + mark + strings.Repeat(" ", 13-used)
+	}
+	used += 1 + lipgloss.Width(icon)
+	pad := strings.Repeat(" ", max(13-used, 0))
+	if 13-used >= 2 {
+		pad = " " + dimStyle.Render(strings.Repeat("·", 13-used-1))
+	}
+	return dimStyle.Render(label) + mark + " " + icon + pad
+}
+
 var fieldLabels = [numFields]string{
 	"Carrier", "Offered", "Accepted", "Denied", "Vendor", "Pay $", "Miles", "Duration", "Deliveries", "Fit", "Confirmed", "Posted", "Closed", "Multi-pickup", "Origin", "Destination",
-	"Items", "Heaviest lb", "Total lb", "Max dim in", "From home", "To home", "Notes",
+	"Items", "Heaviest lb", "Total lb", "Max dim in", "From home", "To home", "Home", "Here", "From here", "To here", "Notes",
 }
 
 var fieldHints = [numFields]string{
@@ -140,7 +165,7 @@ var fieldHints = [numFields]string{
 	"45.50, $45.50 or 4550 (cents)", "", "1h:30m, 5 39 or 90m", "", "easy, tight, no or ? (unknown)", "when the fit was checked (optional)", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "y or n (optional)",
 	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
-	"longest side, inches (optional)", "dist, time from home", "dist, time to home", "anything to remember about this gig (optional)",
+	"longest side, inches (optional)", "dist, time from home", "dist, time to home", "set on the costs screen (g)", "where you are now (kept until you change it)", "h measures it", "h measures it", "anything to remember about this gig (optional)",
 }
 
 type mode int
@@ -199,6 +224,13 @@ type model struct {
 	savedVendors           []string        // the vendors in the saved sets, for suggesting
 	savedPlaces            []string        // and the origins and destinations
 	clipboard              []Route         // routes copied or cut, for pasting here or into another set
+	herePlace              string          // where you are now (the Here field), kept in .here.json, never saved with a set
+	hereSetAt              time.Time       // when it was set
+	hereIdx                int             // the route (an index into routes) the "route + from here" miles were engaged on
+	recalcHere             bool            // a new Here was entered while the miles use it: Update measures that row again
+	markHere               bool            // a new Here was entered: Update looks up how exactly it is located
+	homeMark, hereMark     string          // the icons for how exactly Home and Here were located, once looked up (here.go)
+	hereMarkFor            string          // the Here that hereMark is for
 	prefilled              [numFields]bool
 	routes                 []Route
 	sort                   SortKey
@@ -290,6 +322,11 @@ func newModel(store Store) model {
 	if m.taxChecks, err = store.LoadTaxChecks(); err != nil {
 		m.status = "ignoring the tax checks: " + err.Error()
 	}
+	if h, err := store.LoadHere(); err != nil {
+		m.status = "ignoring the saved Here: " + err.Error()
+	} else {
+		m.herePlace, m.hereSetAt = h.Place, h.SetAt
+	}
 	m.activity = store.LoadActivity()
 	m.activitySeen = len(m.activity)
 	m.paletteInput = newPaletteInput()
@@ -310,6 +347,7 @@ func newModel(store Store) model {
 		m.inputs[i] = t
 	}
 	m.inputs[fNotes].CharLimit, m.inputs[fNotes].Width = 300, 70
+	m.inputs[fHere].SetValue(m.herePlace)
 	m.setPrompts()
 	for _, f := range []int{fCarrier, fVendor, fOrigin, fDestination, fFit} {
 		m.inputs[f].ShowSuggestions = true
@@ -369,7 +407,7 @@ func newCostInputs() []textinput.Model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(textinput.Blink, m.autoGas(), m.autoTax(), m.autoPayLimits(), dayTick())
+	return tea.Batch(textinput.Blink, m.autoGas(), m.autoTax(), m.autoPayLimits(), m.markCmds(), dayTick())
 }
 
 func (m *model) setFocus(i int) tea.Cmd {
@@ -396,10 +434,141 @@ func (m *model) setFocus(i int) tea.Cmd {
 	return m.inputs[m.focus].Focus()
 }
 
+// isExtraField says field i is one of the four about where you are (Home, Here, From here, To here): they are not part
+// of the route, and are drawn in the third column, or on lines of their own under the columns (homeLine, hereLine).
+func isExtraField(i int) bool { return i == fHome || i == fHere || i == fFromHere || i == fToHere }
+
+// fOriginInfo stands in a column for the line under Origin that says where its travel was measured to; it is not a field.
+const fOriginInfo = -1
+
+// CountedMark follows the leg (From home, To home or From here) that the miles scope adds to the route's own
+// miles, so the form shows which distance net pay is using.
+const CountedMark = "⊕"
+
+// hereColWidth is the room for a third column of the form: Here, From here and To here under each other. With
+// less width than the two columns and this, they are drawn on a line of their own instead.
+const hereColWidth = 52
+
+// hereColumn says the terminal is wide enough for the Here fields to be a third column.
+func (m model) hereColumn() bool { return m.width >= 2*formCellWidth+hereColWidth }
+
+// legCounted says leg field f (fFromHome, fToHome or fFromHere) is the drive the miles scope adds to route r.
+func (m model) legCounted(f int, r Route) bool {
+	switch m.settings.Scope() {
+	case MilesFrom:
+		return f == fFromHome
+	case MilesTo:
+		return f == fToHome
+	case MilesHere:
+		return f == fFromHere
+	case MilesLonger:
+		_, _, leg := m.settings.Leg(r)
+		return f == fFromHome && leg == "travel" || f == fToHome && leg == "drive home"
+	}
+	return false
+}
+
+// countedSuffix is " ⊕" after a leg's value when that leg is the one in use, else "".
+func (m model) countedSuffix(ins []textinput.Model, f int) string {
+	if ins[f].Value() == "" {
+		return ""
+	}
+	if r, ok := m.shownRoute(); ok && m.legCounted(f, r) {
+		return " " + infoStyle.Render(CountedMark)
+	}
+	return ""
+}
+
+// hereCell is one of the four extra fields as a cell of the form: Home (read-only, with an icon for how exactly it was
+// located), Here (with that icon and when it was set), or one of the two read-only legs from Here (with what the drive
+// was measured to, the counted mark, and a yellow flag when it is stale or could not be measured).
+func (m model) hereCell(ins []textinput.Model, f, width int) string {
+	in := ins[f]
+	// show cuts the value to what is left of width after the prompt (13), an icon and the rest, ending in an ellipsis, so
+	// that the icon is never the part that is cut off.
+	show := func(rest int) string {
+		v := runewidth.Truncate(in.Value(), max(width-13-rest, 4), "…")
+		in.Width = runewidth.StringWidth(v)
+		in.SetValue(v)
+		return v
+	}
+	switch f {
+	case fHome:
+		if in.Value() != "" {
+			show(0)
+			return in.View()
+		}
+		return in.View()
+	case fHere:
+		cell := in.View()
+		if in.Value() != "" && !(m.mode == modeForm && m.focus == fHere) {
+			show(14) // "  set 11/18 9:40am"
+			cell = in.View()
+			if !m.hereSetAt.IsZero() {
+				cell += dimStyle.Render("  set " + FormatWhen(m.hereSetAt, m.now()))
+			}
+		}
+		return cell
+	}
+	if v := in.Value(); v != "" { // cut to what it shows, so the mark and the flag follow it closely and nothing is cut off
+		in.Width = runewidth.StringWidth(v)
+	} else {
+		in.Width = 13 + runewidth.StringWidth(in.Placeholder) // the width counts the prompt for a placeholder
+	}
+	cell := in.View() + m.countedSuffix(ins, f)
+	if r, ok := m.shownRoute(); ok && in.Value() != "" {
+		switch m.hereState(r) {
+		case HereStale:
+			cell += warnStyle.Render("  stale")
+		case HereFailed:
+			cell += warnStyle.Render("  failed")
+		}
+	}
+	return cell
+}
+
+// fitCell cuts a cell to width cells, with an ellipsis, and pads it.
+func fitCell(cell string, width int) string {
+	cell = ansi.Truncate(cell, width-1, "…")
+	return cell + strings.Repeat(" ", max(0, width-lipgloss.Width(cell)))
+}
+
+// homeLine, hereLine and legsLine draw Home, then Here, then From here and To here on lines of their own, for a
+// terminal too narrow for the third column.
+func (m model) homeLine(ins []textinput.Model) string {
+	return strings.TrimRight(fitCell(m.hereCell(ins, fHome, formCellWidth), formCellWidth), " ")
+}
+
+func (m model) hereLine(ins []textinput.Model) string {
+	return strings.TrimRight(fitCell(m.hereCell(ins, fHere, formCellWidth), formCellWidth), " ")
+}
+
+func (m model) legsLine(ins []textinput.Model) string {
+	return strings.TrimRight(fitCell(m.hereCell(ins, fFromHere, formCellWidth), formCellWidth)+fitCell(m.hereCell(ins, fToHere, formCellWidth), formCellWidth), " ")
+}
+
+// isReadOnly says field i only shows a value (the legs measured from home and from Here, and Home itself), so the
+// cursor skips it.
+func isReadOnly(i int) bool {
+	return i == fFromHome || i == fToHome || i == fHome || i == fFromHere || i == fToHere
+}
+
+// stepField is the field after (dir 1) or before (dir -1) field i in the Tab order, skipping the read-only ones.
+func stepField(i, dir int) int {
+	for n := 0; n < numFields; n++ {
+		i = (i + dir + numFields) % numFields
+		if !isReadOnly(i) {
+			return i
+		}
+	}
+	return i
+}
+
 func (m *model) clearForm() {
 	for i := range m.inputs {
 		m.inputs[i].Reset()
 	}
+	m.inputs[fHere].SetValue(m.herePlace) // where you are does not go with the route
 	m.editing = -1
 	m.prefilled = [numFields]bool{}
 	m.inputs[fFit].SetValue(DefaultFit)
@@ -583,6 +752,10 @@ func (m *model) loadForm(r Route) {
 	opt(fMaxDim, r.MaxDimIn)
 	set(fFromHome, FormatLeg(r.TravelMiles, r.TravelDuration))
 	set(fToHome, FormatLeg(r.HomeMiles, r.HomeDuration))
+	set(fHome, m.settings.Home().String()) // not the route's either: where you live
+	set(fHere, m.herePlace)                // and where you are
+	set(fFromHere, hereLegText(r, true))
+	set(fToHere, hereLegText(r, false))
 }
 
 func (m *model) submit() {
@@ -682,6 +855,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		nm.logActivity(nm.err.Error(), true)
 	}
 	nm.clearStaleAdded()
+	nm.leaveHereRow() // the "route + from here" miles are for one row only
+	if nm.markHere {  // a new Here: how exactly it is located is looked up (the geo cache keeps it)
+		nm.markHere = false
+		if ex, ok := nm.travel.(Explainer); ok && strings.TrimSpace(nm.herePlace) != "" {
+			place := nm.herePlace
+			cmd = tea.Batch(cmd, func() tea.Msg {
+				return markMsg{key: place, res: ex.Explain(context.Background(), hereToPlace(place))}
+			})
+		}
+	}
+	if nm.recalcHere { // a new Here while the miles use it: the row they are on is measured again
+		nm.recalcHere = false
+		if c := nm.hereCmd(nm.hereIdx); c != nil && nm.settings.Miles == MilesHere {
+			cmd = tea.Batch(cmd, c)
+			nm.status = info("Here is now " + nm.herePlace + ": measuring this row again…")
+		}
+	}
 	if nm.panelTab == tabAlerts && (nm.sel != m.sel || nm.mode != m.mode || len(nm.routes) != len(m.routes)) {
 		nm.panelTop = 0
 		nm.followAlerts() // the alerts about the highlighted row come into view
@@ -715,6 +905,14 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyGas(gm)
 		return m, nil
 	}
+	if mm, ok := msg.(markMsg); ok {
+		m.applyMark(mm)
+		return m, nil
+	}
+	if hm, ok := msg.(hereMsg); ok {
+		m.applyHere(hm)
+		return m, nil
+	}
 	if pm, ok := msg.(payLimitsMsg); ok {
 		m.applyPayLimits(pm)
 		return m, nil
@@ -724,6 +922,9 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if hm, ok := msg.(homeMsg); ok {
+		if hm.key == homeLookupKey(m.settings.Home()) {
+			m.homeMark = resolutionMark(hm.res)
+		}
 		if hm.key == m.homeKey {
 			m.homeRes, m.homeBusy = hm.res, false
 			for _, c := range hm.res.Candidates {
@@ -920,16 +1121,23 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if key.String() == "tab" && m.acceptSuggestion() {
 			return m, nil
 		}
-		return m, m.setFocus(m.focus + 1)
+		return m, m.setFocus(stepField(m.focus, 1))
 	case "shift+tab", "up":
-		return m, m.setFocus(m.focus - 1)
+		return m, m.setFocus(stepField(m.focus, -1))
 	case "ctrl+x":
 		m.closeNowAndSave()
 		return m, nil
+	case "ctrl+g": // measure the route being edited from Here (h in the table); Ctrl+H is Backspace on many terminals
+		if m.editing < 0 {
+			m.status = info("Add the route first: then h in the table, or Ctrl+G while editing it, measures it from Here")
+			return m, nil
+		}
+		m.normalizeField(m.focus) // a Here just typed counts, as on leaving the field
+		return m.measureHereRow(m.editing)
 	case "enter":
 		// The required fields come first; past them Enter adds the route.
-		if m.focus < fFit {
-			return m, m.setFocus(m.focus + 1)
+		if m.focus < fFit || m.focus == fHere { // Here is not part of the route: Enter keeps it and moves on
+			return m, m.setFocus(stepField(m.focus, 1))
 		}
 		if m.submit(); m.err == nil {
 			m.autosave()
@@ -984,26 +1192,47 @@ const formCellWidth = 52
 const flagsCellWidth = 21 // ⚑⚑ accept Nov 3 15:45
 const vendorCellWidth = formCellWidth - flagsCellWidth - 2
 
-// travelInfo is what the form says after the Origin value about the route it shows: the icon for
-// what the travel was measured to, then the street address of the vendor's shop, or "city centre".
-// The city and state are left off; the route already names them.
+// originAccuracy is the icon after the Origin label: how exactly the travel's end was located. A vendor's shop is
+// found at a street address (📍), a ZIP typed in the origin is its centre (📮), else the city's centre (🚕); "" until
+// the travel has been looked up.
+func (m model) originAccuracy() string {
+	r, ok := m.shownRoute()
+	if !ok {
+		return ""
+	}
+	switch r.TravelMark() {
+	case VendorMark:
+		return AddressMark
+	case ZipMark:
+		return ZipMark
+	case CityMark:
+		return CityMark
+	}
+	return ""
+}
+
+// travelInfo is what the form says under the Origin value about the route it shows, indented under it: the vendor's
+// shop's street address, "ZIP 21032" or "city centre". The icon for how exactly it was located is by the label, and
+// the shop has no icon of its own: 🛍️ is one cell wide where some terminals draw it and two where lipgloss counts it,
+// which shifted the next column left. The city and state are left off; the route already names them.
 func (m model) travelInfo() string {
 	r, ok := m.shownRoute()
 	if !ok {
 		return ""
 	}
 	mark := r.TravelMark()
-	if mark == "" {
-		return ""
-	}
-	where := "city centre"
 	switch {
+	case mark == "":
+		return ""
 	case r.TravelTo == TravelToVendor:
-		where = r.TravelAddress
+		if r.TravelAddress == "" {
+			return dimStyle.Render("the shop")
+		}
+		return dimStyle.Render(r.TravelAddress)
 	case mark == ZipMark:
-		where = "ZIP " + zipIn(r.Origin)
+		return dimStyle.Render("ZIP " + zipIn(r.Origin))
 	}
-	return " " + dimStyle.Render(strings.TrimSpace(mark+" "+where))
+	return dimStyle.Render("city centre")
 }
 
 // shownRoute is the route the form is showing: the highlighted one in command mode, or the one being edited.
@@ -1031,7 +1260,7 @@ func (m model) needsHome(field int) bool {
 	if !m.settings.Home().Empty() {
 		return false
 	}
-	return field == fToHome || field == fFromHome && m.here == ""
+	return field == fToHome || field == fHome || field == fFromHome && m.here == ""
 }
 
 // fitCellWidth is the room for the Fit line before its confirmation.
@@ -1097,11 +1326,33 @@ func (m model) formViewWith(withNotes bool) string {
 		if m.needsHome(i) {
 			ins[i].Placeholder = NeedsHomeHint
 		}
+		switch i { // how exactly the place is located, just after the label, in the room the leader dots leave
+		case fOrigin:
+			ins[i].Prompt = promptWithMark(i, m.originAccuracy())
+		case fHome:
+			ins[i].Prompt = promptWithMark(i, m.homeAccuracy())
+		case fHere:
+			ins[i].Prompt = promptWithMark(i, m.hereAccuracy())
+		}
+		if isReadOnly(i) { // read-only: dim
+			ins[i].TextStyle, ins[i].Cursor.TextStyle = dimStyle, dimStyle
+		}
+		if i == fFromHere || i == fToHere { // and what is missing said in the empty field
+			r, _ := m.shownRoute()
+			switch m.hereState(r) {
+			case HereUnset:
+				ins[i].Placeholder = "set Here first"
+			case HereNotCalculated:
+				ins[i].Placeholder = "h measures it"
+			case HereFailed:
+				ins[i].Placeholder = "could not be measured"
+			}
+		}
 	}
 	// The fields drawn as lines: all but the flags, which are drawn after the Carrier value.
 	var lines []int
 	for i := range ins {
-		if !isFlag(i) && i != fNotes {
+		if !isFlag(i) && i != fNotes && !isExtraField(i) {
 			lines = append(lines, i)
 		}
 	}
@@ -1110,18 +1361,43 @@ func (m model) formViewWith(withNotes bool) string {
 	if ins[fCarrier].Value() != "" {
 		ins[fCarrier].Width = 24
 	}
+	// The columns: the fields run down the first, then the second. With room (hereColumn) the second stops after Max dim
+	// and a third holds the home fields, then the Here ones; without it, From home and To home end the second and Home
+	// and the Here fields are lines of their own under the columns (homeLine and hereLine, dropped with Notes).
+	var cols [][]int
+	if m.hereColumn() {
+		cols = [][]int{lines[:formColumns[0]], lines[formColumns[0] : len(lines)-2], {fHome, fFromHome, fToHome, fHere, fFromHere, fToHere}}
+	} else {
+		cols = [][]int{lines[:formColumns[0]], lines[formColumns[0]:]}
+	}
+	if m.travelInfo() != "" { // the Origin's address goes on a line under it, indented under its value
+		for ci, col := range cols {
+			for i, f := range col {
+				if f == fOrigin {
+					cols[ci] = append(append(append([]int(nil), col[:i+1]...), fOriginInfo), col[i+1:]...)
+					break
+				}
+			}
+		}
+	}
 	rows := 0
-	for _, n := range formColumns {
-		rows = max(rows, n)
+	for _, c := range cols {
+		rows = max(rows, len(c))
 	}
 	var b strings.Builder
 	for r := 0; r < rows; r++ {
-		line, first := "", 0
-		for ci, n := range formColumns {
+		line := ""
+		for ci, col := range cols {
 			cell := ""
-			if r < n {
-				field := lines[first+r]
-				cell = ins[field].View()
+			if r < len(col) && col[r] == fOriginInfo {
+				cell = strings.Repeat(" ", 13) + m.travelInfo()
+			} else if r < len(col) {
+				field := col[r]
+				if isExtraField(field) {
+					cell = m.hereCell(ins, field, hereColWidth)
+				} else {
+					cell = ins[field].View()
+				}
 				if field == fCarrier { // cut to a fixed width so the flags line up, then the flags
 					cell = ansi.Truncate(cell, vendorCellWidth, "…")
 					cell += strings.Repeat(" ", max(0, vendorCellWidth-lipgloss.Width(cell))) + " " + m.flagsView(ins)
@@ -1138,28 +1414,31 @@ func (m model) formViewWith(withNotes bool) string {
 					shown.Width = width
 					cell = shown.View() + "   " + hintStyle.Render(TabCue)
 				}
-				if field == fOrigin && !(m.mode == modeForm && m.focus == fOrigin) {
-					// The origin's address (the shop's street address, the ZIP or the city's centre, with its
-					// icon) follows the value on the same line. It goes while Origin has the cursor.
-					if info := m.travelInfo(); info != "" {
-						shown := ins[field]
-						if v := shown.Value(); v != "" {
-							shown.Width = runewidth.StringWidth(v)
-						}
-						cell = shown.View() + info
-					}
+				if suffix := m.countedSuffix(ins, field); suffix != "" && (field == fFromHome || field == fToHome) {
+					shown := ins[field]
+					shown.Width = runewidth.StringWidth(shown.Value())
+					cell = shown.View() + suffix
 				}
 			}
-			if ci < len(formColumns)-1 { // a long value or a suggestion's tail must not push the next column along
-				cell = ansi.Truncate(cell, formCellWidth-1, "…")
+			switch {
+			case ci == 2: // the third column: cut to its width
+				line += fitCell(cell, hereColWidth)
+			default:
+				if ci < len(cols)-1 { // a long value or a suggestion's tail must not push the next column along
+					cell = ansi.Truncate(cell, formCellWidth-1, "…")
+				}
+				line += cell + strings.Repeat(" ", max(0, formCellWidth-lipgloss.Width(cell)))
 			}
-			line += cell + strings.Repeat(" ", max(0, formCellWidth-lipgloss.Width(cell)))
-			first += n
 		}
 		b.WriteString(strings.TrimRight(line, " ") + "\n")
 	}
 	if !withNotes {
 		return b.String()
+	}
+	if !m.hereColumn() { // on lines of their own, dropped with Notes on a short screen
+		b.WriteString(m.homeLine(ins) + "\n")
+		b.WriteString(m.hereLine(ins) + "\n")
+		b.WriteString(m.legsLine(ins) + "\n")
 	}
 	// Notes: a line of its own, as wide as the two columns.
 	notes := ins[fNotes]
@@ -1380,6 +1659,9 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		homeChanged := next.Home() != m.settings.Home()
 		m.settings, m.err = next, nil
+		if homeChanged {
+			m.homeMark = "" // until the lookup for the new home lands, the icon is for what it is
+		}
 		m.costInputs[m.costFocus].Blur()
 		m.status = "Costs persisted"
 		for _, c := range secretsSaved {
@@ -1642,9 +1924,20 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.settings.Miles = m.settings.Scope().Next()
 		n, of := m.settings.Scope().Position()
 		m.status = fmt.Sprintf("Miles(%d/%d): %s: %s  (m next)", n, of, m.settings.Scope(), scopeSentence(m.settings))
+		if m.settings.Miles == MilesHere { // for this row only: the row is remembered, and what is wrong with the legs said
+			if len(order) > 0 {
+				m.hereIdx = order[m.sel]
+				m.follow(m.hereIdx)
+				if note := m.hereNote(m.routes[order[m.sel]]); note != "" {
+					m.status += "  " + info("Here: "+note)
+				}
+			}
+		}
 		if err := m.store.SaveSettings(m.settings); err != nil {
 			m.err = err
 		}
+	case "h": // Here: measure the drive from where you are to this row's origin and back from its destination
+		return m.measureHere(order)
 	case "p":
 		if m.gas == nil {
 			m.status = info("Gas price lookup is off")
@@ -2155,7 +2448,7 @@ func (m model) tableIn(room int) string {
 	}
 	titleTail += "\x00" // where the scroll note goes
 	b.WriteString(titleStyle.Render(titleHead) + titleSort + titleStyle.Render(titleTail) + "\n")
-	b.WriteString(basisLineRender(m.settings) + "\n") // the cost basis and the miles scope, then how net is worked out (basisline.go)
+	b.WriteString(basisLineRender(m) + "\n") // the cost basis and the miles scope, then how net is worked out (basisline.go)
 	// The sorted column's header carries an arrow; widths match the rows below.
 	h := func(name string, k SortKey) string {
 		if m.sort == k {
@@ -2454,11 +2747,20 @@ The rest is optional and shows up as notes when you compare.
                  Left blank, it is looked
                  up as road miles on OpenStreetMap from home (set on the costs screen, g) or from where
                  you are (l, in command mode, takes the highlighted route's destination; L goes home). A looked-up
-                 number shows as ~12mi in the notes; type one to replace it. With a vendor and an origin it is
-                 measured to the vendor's shop in that city (🛍️, else the city 🚕); V says the shop is the
-                 wrong one and looks for the next. After the Origin value, an icon says what it was measured
-                 to: 🛍️ the shop (and its address), 📮 a ZIP typed in the origin, 🚕 the city's centre.
-  To home       the drive from the destination home, miles and time together; looked up the same way, or typed.
+                 number shows as ~12mi in the notes. With a vendor and an origin it is
+                 measured to the vendor's shop in that city, else the city's centre; V says the shop is the
+                 wrong one and looks for the next. Just after the Origin label an icon says how exactly the
+                 end was located (📍 the shop's street address, 📮 a ZIP's centre, 🚕 the city's centre), and the
+                 line under the value says what: the shop's street address, "ZIP 21032" or "city centre".
+  To home       the drive from the destination home, miles and time together; looked up the same way. From home
+                and To home only show their values, so the cursor skips them.
+  Home          your home as set on the costs screen (read-only). An icon just after its label, and after Here's and Origin's, says how
+                exactly the place was located: 📍 a street address, 📮 a ZIP's centre, 🚕 a city's centre, ⚠ not
+                found; it starts as what was entered and is corrected when the map lookup lands.
+  Here          where you are now, kept on this computer until you change it (never saved in a set), with when
+                you set it. From here and To here, beside it, only show the drive from Here to the origin and
+                from the destination to Here, measured for one row by h in the table; yellow "stale" when the
+                measurement is old or from another Here. They are dropped with Notes on a short screen.
 
 Net is pay minus what the miles cost you (the basis, x), and Net/hr spreads it over the time. Which
 miles is the miles scope (m): the route's own, plus none (the default, so a route's net does not
@@ -2558,7 +2860,12 @@ Esc switches to command mode (a or Enter goes back to the form):
          the pay owes), Vehicle, IRS rate, Gas only; the line under the title says which is on
          ("Basis(1/4), ...")
   m      miles scope, apart from the basis: route only (the default), route + longer leg, route +
-         from home, route + to home (the route's own miles and time, plus the drive that is named)
+         from home, route + to home, route + from here (the route's own miles and time, plus the drive
+         that is named)
+  h      Here: measure the drive from Here (set in the form) to the highlighted row's origin and from its
+         destination back, and use route + from here for that row; leaving the row puts the miles back.
+         In the form, Ctrl+G does the same for the route being edited. A new Here clears the measurements;
+         if route + from here is on, the row it is on is measured again
   A      analysis of every saved offer: summary with taxes, what to take, what to watch for, the
          best time to look, whether short or long routes pay better (per vendor too), and a
          breakdown by carrier, vendor, origin, hour, weekday and length

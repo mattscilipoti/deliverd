@@ -111,13 +111,16 @@ const (
 	MilesTo
 	// MilesLonger adds whichever of those two drives is longer in miles.
 	MilesLonger
+	// MilesHere adds the drive from Here (where you are now, here.go) to the pickup. It is temporary: it is
+	// engaged for one row by the h key (or m) and put back to DefaultMiles on leaving the row, so it is never saved.
+	MilesHere
 )
 
 // DefaultMiles is the scope a new settings file starts on.
 const DefaultMiles = MilesRoute
 
-// milesOrder is the order m steps through the scopes, and the numbers shown ("1/4").
-var milesOrder = []MilesScope{MilesRoute, MilesLonger, MilesFrom, MilesTo}
+// milesOrder is the order m steps through the scopes, and the numbers shown ("1/5").
+var milesOrder = []MilesScope{MilesRoute, MilesLonger, MilesFrom, MilesTo, MilesHere}
 
 func (m MilesScope) String() string {
 	switch m {
@@ -127,6 +130,8 @@ func (m MilesScope) String() string {
 		return "route + to home"
 	case MilesLonger:
 		return "route + longer leg"
+	case MilesHere:
+		return "route + from here"
 	}
 	return "route only"
 }
@@ -153,7 +158,7 @@ func (m MilesScope) Next() MilesScope {
 
 // Scope is the miles scope in force: the chosen one, or for a MilesDefault the habit of the basis.
 func (s Settings) Scope() MilesScope {
-	if s.Miles >= MilesRoute && s.Miles <= MilesLonger {
+	if s.Miles >= MilesRoute && s.Miles <= MilesHere {
 		return s.Miles
 	}
 	if s.Basis == BasisRoute || s.Basis == BasisAfterTax {
@@ -173,6 +178,8 @@ func (s Settings) Leg(r Route) (miles float64, d time.Duration, name string) {
 		return from()
 	case MilesTo:
 		return home()
+	case MilesHere:
+		return r.Here.FromMiles, r.Here.FromDuration, "from here" // 0 until h has measured it
 	case MilesLonger:
 		if r.HomeMiles > r.TravelMiles {
 			return home()
@@ -361,7 +368,7 @@ func (s Settings) Validate() error {
 	if s.Basis < BasisIRS || s.Basis > BasisAfterTax {
 		return errors.New("unknown cost basis")
 	}
-	if s.Miles < MilesDefault || s.Miles > MilesLonger {
+	if s.Miles < MilesDefault || s.Miles > MilesHere {
 		return errors.New("unknown miles scope")
 	}
 	return nil
@@ -458,6 +465,8 @@ func (s Settings) scopeNote() string {
 		return "drive home included"
 	case MilesLonger:
 		return "the longer of the drive to the pickup and the drive home included"
+	case MilesHere:
+		return "the drive from Here to the pickup included"
 	}
 	return "route only: travel not counted"
 }
@@ -554,6 +563,9 @@ func (s Store) LoadSettings() (Settings, error) {
 }
 
 func (s Store) SaveSettings(set Settings) error {
+	if set.Miles == MilesHere {
+		set.Miles = DefaultMiles // "route + from here" is for one row, never saved
+	}
 	if s.Dir == "" {
 		return errors.New("saving is unavailable: no config directory (use -dir)")
 	}
