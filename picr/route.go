@@ -308,6 +308,46 @@ func (r Route) Heavy() bool { return r.HeaviestLb >= HeavyLb }
 // VeryHeavy reports a heaviest item over RedHeavyLb.
 func (r Route) VeryHeavy() bool { return r.HeaviestLb > RedHeavyLb }
 
+// What the pays you have entered say about a realistic pay, for reading a pay typed as cents and for warning
+// about one that is not. From the 115 offers in the saved sets on 2026-11-16 (Roadie, Oct 31 to Nov 16, 15
+// repeats left out): the lowest $7.48, the median $74.39, the highest $190.50. They are the starting values: paylimits.go refreshes them from the saved sets every six months
+// (picr -pay-limits shows what a refresh would give, with -write it saves it).
+var (
+	PaySeenLow, PaySeenMedian, PaySeenHigh = 7.48, 74.39, 190.50
+	// PayMaxDollars is the most a pay is taken to be in dollars: about two and a half times the highest seen.
+	// A whole number typed with no point or $ above it is read as cents (2995 is $29.95).
+	PayMaxDollars = 500.0
+	// PayMinDollars is the least a pay is taken to be: under the lowest seen, so a cents reading below it
+	// is not made (a typed 300 is $300, which is far too much, but 3.00 would be too little to be a gig).
+	PayMinDollars = 5.0
+)
+
+var centsRE = regexp.MustCompile(`^\d+$`)
+
+// ParsePay reads a pay typed in the form: dollars as ParseMoney does, except that a whole number with no
+// point, comma or $ that is above PayMaxDollars is read as cents when that gives at least PayMinDollars:
+// 2995 is $29.95 and 4550 is $45.50. cents says it was read that way. Type $2995 or 2995.00 to mean dollars.
+func ParsePay(s string) (dollars float64, cents bool, err error) {
+	s = strings.TrimSpace(s)
+	dollars, err = ParseMoney(s)
+	if err != nil || !centsRE.MatchString(s) || dollars <= PayMaxDollars || dollars/100 < PayMinDollars {
+		return dollars, false, err
+	}
+	return math.Round(dollars) / 100, true, nil
+}
+
+// PayUnusual says why a pay in dollars is outside what the saved offers make realistic, or "" when it is not.
+func PayUnusual(f float64) string {
+	seen := fmt.Sprintf("%s to %s, median %s", money(PaySeenLow), money(PaySeenHigh), money(PaySeenMedian))
+	switch {
+	case f > PayMaxDollars:
+		return fmt.Sprintf("Pay %s is far above the offers seen so far (%s): check it", money(f), seen)
+	case f < PayMinDollars:
+		return fmt.Sprintf("Pay %s is below the offers seen so far (%s): check it", money(f), seen)
+	}
+	return ""
+}
+
 // ParseMoney reads dollars such as "45", "$45.50" or "1,200".
 func ParseMoney(s string) (float64, error) {
 	s = strings.ReplaceAll(strings.TrimPrefix(strings.TrimSpace(s), "$"), ",", "")

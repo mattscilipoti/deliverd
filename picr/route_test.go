@@ -1651,3 +1651,106 @@ func TestTheSortNameInTheTitleUsesTheCheckColourOnlyWhenTheRankingIsNotTheDefaul
 		t.Errorf("the name is still in the check colour after going back to the default")
 	}
 }
+
+func TestParsePayReadsWholeNumbersAboveTheCeilingAsCents(t *testing.T) {
+	for _, c := range []struct {
+		in    string
+		want  float64
+		cents bool
+	}{
+		{"2995", 29.95, true}, {"4550", 45.50, true}, {"1250", 12.50, true}, {"700", 7, true}, {"50000", 500, true},
+		{"45", 45, false}, {"190", 190, false}, {"500", 500, false}, // the ceiling itself is dollars
+		{"45.50", 45.50, false}, {"$2995", 2995, false}, {"2995.00", 2995, false}, {"1,200", 1200, false}, // dollars said so
+		{"300", 300, false}, // above the highest seen, but not above the ceiling
+		{"510", 5.10, true}, // just above the ceiling, and $5.10 is above the floor: cents
+	} {
+		got, cents, err := ParsePay(c.in)
+		if err != nil || math.Abs(got-c.want) > 1e-9 || cents != c.cents {
+			t.Errorf("ParsePay(%q) = %v, %v, %v; want %v, %v", c.in, got, cents, err, c.want, c.cents)
+		}
+	}
+	if _, _, err := ParsePay("abc"); err == nil {
+		t.Error("abc was a pay")
+	}
+	// At or below the ceiling it is dollars: 499 is $499, not $4.99.
+	if got, cents, _ := ParsePay("499"); cents || got != 499 {
+		t.Errorf("499 gave %v %v", got, cents)
+	}
+}
+
+func TestPayUnusualUsesTheOffersSeen(t *testing.T) {
+	if PayUnusual(74.39) != "" || PayUnusual(7.48) != "" || PayUnusual(190.5) != "" {
+		t.Error("a pay in the seen range is unusual")
+	}
+	hi, lo := PayUnusual(2995), PayUnusual(2)
+	if !strings.Contains(hi, "$2995.00 is far above") || !strings.Contains(hi, "$7.48 to $190.50, median $74.39") {
+		t.Errorf("high: %q", hi)
+	}
+	if !strings.Contains(lo, "$2.00 is below") {
+		t.Errorf("low: %q", lo)
+	}
+}
+
+func TestPayFieldReadsCentsWhenYouLeaveItAndWhenYouAddTheRoute(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	if h := fieldHints[fPay]; !strings.Contains(h, "45.50") || !strings.Contains(h, "4550") {
+		t.Errorf("the Pay hint has no samples: %q", h)
+	}
+	m.inputs[fPay].SetValue("2995")
+	m.normalizeField(fPay)
+	if note := m.payNote(); m.inputs[fPay].Value() != "29.95" || !strings.Contains(note, "read 2995 as $29.95 (cents)") || !strings.Contains(m.formFeedback(), "read 2995 as $29.95") {
+		t.Errorf("leaving Pay: %q, note %q", m.inputs[fPay].Value(), note)
+	}
+	m.inputs[fPay].SetValue("45") // retyped: the cents note goes
+	if note := m.payNote(); note != "" {
+		t.Errorf("a retyped pay still has a note: %q", note)
+	}
+	m.inputs[fPay].SetValue("2995.00")
+	m.normalizeField(fPay)
+	if note := m.payNote(); m.inputs[fPay].Value() != "2995" || !strings.Contains(note, "far above the offers seen") || strings.Contains(note, "as cents") {
+		t.Errorf("dollars with a point: %q, note %q", m.inputs[fPay].Value(), note)
+	}
+	// 111119 is read as cents, $1111.19, and that is still far above anything seen: the note says both, and
+	// nothing blocks the route.
+	m.inputs[fPay].SetValue("111119")
+	m.normalizeField(fPay)
+	if note := m.payNote(); m.inputs[fPay].Value() != "1111.19" || !strings.Contains(note, "$1111.19 (read 111119 as cents) is far above") || m.err != nil {
+		t.Errorf("111119: %q, note %q, err %v", m.inputs[fPay].Value(), note, m.err)
+	}
+	// Adding without leaving the field: parseForm reads it the same way.
+	m = newModel(Store{Dir: t.TempDir()})
+	for f, v := range map[int]string{fPay: "4550", fMiles: "30", fDuration: "1h", fDeliveries: "2", fFit: "easy", fPosted: "11/16 9:00"} {
+		m.inputs[f].SetValue(v)
+	}
+	r, err := m.parseForm()
+	if err != nil || math.Abs(r.Pay-45.50) > 1e-9 {
+		t.Errorf("parseForm: pay %v err %v", r.Pay, err)
+	}
+	// Editing a route whose saved pay is a whole number above the ceiling keeps it in dollars.
+	m.routes = []Route{{Pay: 600, Miles: 10, Duration: time.Hour, Deliveries: 1}}
+	m.editing = 0
+	m.inputs[fPay].SetValue("600")
+	if r, err := m.parseForm(); err != nil || r.Pay != 600 {
+		t.Errorf("editing: pay %v err %v", r.Pay, err)
+	}
+}
+
+func TestAPayOverTheCeilingIsAnAlertInTheTable(t *testing.T) {
+	s := DefaultSettings()
+	routes := []Route{{Pay: 1111.19, Miles: 30, Duration: time.Hour, Deliveries: 1, PostedAt: time.Now()}}
+	var found string
+	for _, w := range Warnings(routes, []int{0}, s) {
+		if w.Kind == AlertOutlier {
+			found = w.Text
+		}
+	}
+	if !strings.Contains(found, "$1111.19 is over $500.00, 5.8x the highest pay seen so far ($190.50)") {
+		t.Errorf("outlier alert: %q", found)
+	}
+	routes[0].Pay = 100
+	for _, w := range Warnings(routes, []int{0}, s) {
+		if w.Kind == AlertOutlier {
+			t.Errorf("a normal pay has an outlier alert: %q", w.Text)
+		}
+	}
+}

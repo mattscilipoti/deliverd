@@ -137,7 +137,7 @@ var fieldLabels = [numFields]string{
 
 var fieldHints = [numFields]string{
 	"Roadie, DoorDash (optional)", "", "", "", "Walmart, CVS, Omaha Steaks (optional)",
-	"", "", "1h:30m, 5 39 or 90m", "", "easy, tight, no or ? (unknown)", "when the fit was checked (optional)", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "y or n (optional)",
+	"45.50, $45.50 or 4550 (cents)", "", "1h:30m, 5 39 or 90m", "", "easy, tight, no or ? (unknown)", "when the fit was checked (optional)", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "y or n (optional)",
 	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
 	"longest side, inches (optional)", "dist, time from home", "dist, time to home", "anything to remember about this gig (optional)",
@@ -253,6 +253,8 @@ type model struct {
 	checked    map[string]time.Time // periodic items you marked checked, by ID (.periodic.json)
 	taxChecks  map[string]TaxCheck  // what the last look at each tax source found (.taxcheck.json)
 	analysis   analysisView         // the analysis screen's state
+	payRead    string               // what was typed in Pay when it was read as cents ("2995"); "" when it was not
+	payReadAs  string               // what the Pay field then held ("29.95"): the note goes when it is changed
 	pages      Pages                // fetches the tax source pages; nil turns the tax checks off
 	periodicOn bool                 // warn on the main screen about due periodic items (set by main; tests leave it off)
 	gas        GasPrices            // looks up the weekly gas price; nil turns that off
@@ -433,8 +435,13 @@ func (m model) parseForm() (Route, error) {
 	v := func(i int) string { return strings.TrimSpace(m.inputs[i].Value()) }
 	var r Route
 	var err error
-	if r.Pay, err = ParseMoney(v(fPay)); err != nil {
+	if r.Pay, _, err = ParsePay(v(fPay)); err != nil {
 		return r, err
+	}
+	if m.editing >= 0 && m.editing < len(m.routes) { // a pay already saved as dollars is never read again as cents
+		if d, derr := ParseMoney(v(fPay)); derr == nil && d == m.routes[m.editing].Pay {
+			r.Pay = d
+		}
 	}
 	if r.Miles, err = ParseNumber(v(fMiles), "miles"); err != nil {
 		return r, err

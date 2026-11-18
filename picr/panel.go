@@ -314,10 +314,33 @@ func (m model) formFeedback() string {
 	switch {
 	case m.err != nil && m.mode == modeForm:
 		return badStyle.Render(m.err.Error())
+	case m.payNote() != "":
+		return warnStyle.Render("⚠ " + m.payNote()) // a pay that reads but looks wrong: never blocks, only says
 	case m.editing >= 0:
 		return warnStyle.Render("editing a route — Enter saves, Esc cancels")
 	}
 	return ""
+}
+
+// payNote is what to say about the Pay field as it stands: that it was read as cents, and when the pay in
+// dollars is outside the offers seen so far, which it says whether the pay was typed or read as cents.
+func (m model) payNote() string {
+	v := strings.TrimSpace(m.inputs[fPay].Value())
+	if v == "" {
+		return ""
+	}
+	f, err := ParseMoney(v)
+	if err != nil {
+		return ""
+	}
+	note := PayUnusual(f)
+	read := m.payRead != "" && v == m.payReadAs // still the value that was read as cents, not retyped since
+	if read && note != "" {
+		note = strings.Replace(note, "Pay "+money(f), "Pay "+money(f)+" (read "+m.payRead+" as cents)", 1)
+	} else if read {
+		note = "Pay: read " + m.payRead + " as " + money(f) + " (cents). Type $" + m.payRead + " to mean dollars"
+	}
+	return note
 }
 
 // addedAlerts is the count of alerts about the route just added or edited, shown after the Alerts count

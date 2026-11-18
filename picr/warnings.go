@@ -451,17 +451,20 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if r.VeryHeavy() && r.MultiPickup {
 			add(AlertFit, p, fmt.Sprintf("is a multi-pickup route with a %g lb item.", r.HeaviestLb))
 		}
+		var why []string
+		if r.Pay > PayMaxDollars { // not a comparison with the other routes: no offer seen so far came near it
+			why = append(why, fmt.Sprintf("%s is over %s, %.1fx the highest pay seen so far (%s)", money(r.Pay), money(PayMaxDollars), r.Pay/PaySeenHigh, money(PaySeenHigh)))
+		}
 		if len(order) >= OutlierMinRoutes {
-			var why []string
 			if medHour > 0 && r.PerHour() > OutlierFactor*medHour {
 				why = append(why, fmt.Sprintf("%s/hr is %.1fx the median %s", money(r.PerHour()), r.PerHour()/medHour, money(medHour)))
 			}
 			if medMile > 0 && r.PerMile() > OutlierFactor*medMile {
 				why = append(why, fmt.Sprintf("%s/mi is %.1fx the median %s", money(r.PerMile()), r.PerMile()/medMile, money(medMile)))
 			}
-			if len(why) > 0 {
-				add(AlertOutlier, p, "pays far above the others ("+strings.Join(why, ", ")+"): check the pay, miles or time.")
-			}
+		}
+		if len(why) > 0 {
+			add(AlertOutlier, p, "pays far above the others ("+strings.Join(why, ", ")+"): check the pay, miles or time.")
 		}
 		if parts := deviations(cols, stats, r); len(parts) > 0 {
 			add(AlertDeviation, p, "is outside the norm: "+strings.Join(parts, ", ")+".")

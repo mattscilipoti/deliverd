@@ -25,8 +25,13 @@ func (m *model) normalizeField(i int) {
 	switch i {
 	case fPay:
 		var f float64
-		if f, err = ParseMoney(v); err == nil {
+		var cents bool
+		if f, cents, err = ParsePay(v); err == nil {
 			out = trim(f)
+			m.payRead, m.payReadAs = "", ""
+			if cents {
+				m.payRead, m.payReadAs = v, out // payNote (panel.go) says so under the form, and when the dollars look wrong too
+			}
 		}
 	case fMiles:
 		var f float64
