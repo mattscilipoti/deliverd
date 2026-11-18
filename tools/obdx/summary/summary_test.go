@@ -9,6 +9,9 @@ import (
 
 type fake map[string][]float64 // one reading per second from the start
 
+// codes is the detail text per channel and second (tests that need trouble codes set it).
+var codes = map[string]map[int]string{}
+
 var t0 = time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 
 func (f fake) Series(name string, since time.Time) ([]store.Reading, error) {
@@ -17,6 +20,16 @@ func (f fake) Series(name string, since time.Time) ([]store.Reading, error) {
 		at := t0.Add(time.Duration(i) * time.Second)
 		if !at.Before(since) {
 			out = append(out, store.Reading{Name: name, Time: at, Value: v})
+		}
+	}
+	return out, nil
+}
+
+func (f fake) Details(name string, since time.Time) ([]store.Detail, error) {
+	var out []store.Detail
+	for sec := 0; sec < 100; sec++ {
+		if txt, ok := codes[name][sec]; ok {
+			out = append(out, store.Detail{Time: t0.Add(time.Duration(sec) * time.Second), Text: txt})
 		}
 	}
 	return out, nil
@@ -65,3 +78,67 @@ func TestJoinedRunningAndSingleOdometer(t *testing.T) {
 		t.Error("one odometer read gives no distance")
 	}
 }
+
+func TestHybridCoolantRunTimeLoadAndWarmSeconds(t *testing.T) {
+	src := fake{
+		"coolant":        {60, 69, 70, 85, 90},
+		"coolant_hybrid": {58, 80, 88},
+		"run_time":       {20, 50, 80},
+		"load":           {10, 30, 50},
+	}
+	s, _ := Compute(src, t0, t0.Add(10*time.Second))
+	if s.WarmS != 3 {
+		t.Errorf("warm seconds = %d, want 3 (70, 85, 90)", s.WarmS)
+	}
+	if *s.CoolantHybridMaxC != 88 || *s.CoolantHybridEndC != 88 || *s.RunTimeFirstS != 20 || *s.RunTimeEndS != 80 || *s.LoadMaxPct != 50 || *s.LoadAvgPct != 30 {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestCodesAtTheLastCheck(t *testing.T) {
+	defer func() { codes = map[string]map[int]string{} }()
+	codes["dtc_stored"] = map[int]string{1: "P0300 P0301"}
+	// checked at 0 s (none), 1 s (two codes), and the pending channel was clean both times
+	src := fake{"dtc_stored": {0, 2}, "dtc_pending": {0, 0}}
+	s, _ := Compute(src, t0, t0.Add(10*time.Second))
+	if len(s.DTCStored) != 2 || s.DTCStored[0] != "P0300" {
+		t.Errorf("stored = %v", s.DTCStored)
+	}
+	if s.DTCPending == nil || len(s.DTCPending) != 0 {
+		t.Errorf("pending = %#v, want an empty list (checked, clean)", s.DTCPending)
+	}
+	if s.DTCPermanent != nil {
+		t.Errorf("permanent = %#v, want nil (never checked)", s.DTCPermanent)
+	}
+	// the last check was clean again: the earlier codes are history, not current
+	s, _ = Compute(fake{"dtc_stored": {2, 0}}, t0, t0.Add(10*time.Second))
+	if s.DTCStored == nil || len(s.DTCStored) != 0 {
+		t.Errorf("stored = %#v, want []", s.DTCStored)
+	}
+	// a count with no text is unknown, never "clean"
+	s, _ = Compute(fake{"dtc_stored": {1}}, t0, t0.Add(10*time.Second))
+	if s.DTCStored != nil {
+		t.Errorf("stored = %#v, want nil when the text is missing", s.DTCStored)
+	}
+}
+
+func TestMarkChange(t *testing.T) {
+	clean, one, other := []string{}, []string{"P0300"}, []string{"P0301"}
+	cases := []struct {
+		cur, prev []string
+		want      *bool
+	}{
+		{clean, clean, ptr(false)}, {one, clean, ptr(true)}, {one, one, ptr(false)}, {one, other, ptr(true)},
+		{nil, clean, nil}, {clean, nil, nil},
+	}
+	for i, c := range cases {
+		cur, prev := Summary{DTCStored: c.cur}, Summary{DTCStored: c.prev}
+		MarkChange(&cur, &prev)
+		if (cur.DTCStoredChanged == nil) != (c.want == nil) || (c.want != nil && *cur.DTCStoredChanged != *c.want) {
+			t.Errorf("case %d: got %v want %v", i, cur.DTCStoredChanged, c.want)
+		}
+	}
+	MarkChange(&Summary{}, nil) // no panic with no previous session
+}
+
+func ptr(b bool) *bool { return &b }

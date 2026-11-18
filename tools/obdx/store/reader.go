@@ -92,6 +92,37 @@ func (r *Reader) Series(name string, since time.Time) ([]Reading, error) {
 	return out, rows.Err()
 }
 
+// Detail is the text stored beside a reading (for the trouble-code channels: the codes, only when there are some).
+type Detail struct {
+	Time time.Time
+	Text string
+}
+
+// Details is one channel's detail texts from since onward, oldest first, spanning the previous month when attached.
+func (r *Reader) Details(name string, since time.Time) ([]Detail, error) {
+	q := `SELECT d.ts, d.text FROM details d JOIN channels c ON c.id=d.ch WHERE c.name=?1 AND d.ts>=?2`
+	if r.prev {
+		q = `SELECT ts, text FROM (SELECT d.ts, d.text FROM prev.details d JOIN prev.channels c ON c.id=d.ch WHERE c.name=?1 AND d.ts>=?2
+			UNION ALL SELECT d.ts, d.text FROM details d JOIN channels c ON c.id=d.ch WHERE c.name=?1 AND d.ts>=?2)`
+	}
+	rows, err := r.db.Query(q+` ORDER BY ts`, name, since.UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("details %s: %w", name, err)
+	}
+	defer rows.Close()
+	var out []Detail
+	for rows.Next() {
+		var ms int64
+		var x Detail
+		if err := rows.Scan(&ms, &x.Text); err != nil {
+			return nil, err
+		}
+		x.Time = time.UnixMilli(ms)
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
 // SessionInfo is one engine-ECU-awake period.
 type SessionInfo struct {
 	Start, End time.Time // End is zero while the session is open

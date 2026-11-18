@@ -204,7 +204,7 @@ func TestSessionEndsWhenEngineSilent(t *testing.T) {
 		t.Error("no session summary stored at the session end")
 	}
 	var js string
-	if err := db.QueryRow(`SELECT json FROM summaries`).Scan(&js); err != nil || !strings.Contains(js, `"coolant_max_c"`) || !strings.Contains(js, `"duration_s":`) {
+	if err := db.QueryRow(`SELECT json FROM summaries`).Scan(&js); err != nil || !strings.Contains(js, `"coolant_max_c"`) || !strings.Contains(js, `"duration_s":`) || !strings.Contains(js, `"dtc_stored":["P0133"]`) || !strings.Contains(js, `"coolant_hybrid_max_c"`) {
 		t.Errorf("summary = %q (%v)", js, err)
 	}
 }

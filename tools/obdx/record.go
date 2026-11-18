@@ -256,15 +256,24 @@ func runSummaries(n int, dbdir string) {
 		return fmt.Sprintf(f, *v)
 	}
 	fmt.Printf("%s\n%-11s %5s %6s %9s %9s %8s %7s %6s %s\n", dbdir, "start", "min", "miles", "coolant0", "coolmax", "invmax", "starts", "codes", "")
-	for _, s := range sessions {
+	sums := make([]summary.Summary, len(sessions))
+	for i, s := range sessions {
 		end := s.End
 		if s.Open {
 			end = time.Now()
 		}
-		sum, err := summary.Compute(rd, s.Start, end)
-		if err != nil {
+		var err error
+		if sums[i], err = summary.Compute(rd, s.Start, end); err != nil {
 			fatal(err.Error())
 		}
+	}
+	for i := range sums { // sessions are newest first: the next one is the previous session
+		if i+1 < len(sums) {
+			summary.MarkChange(&sums[i], &sums[i+1])
+		}
+	}
+	for i, s := range sessions {
+		sum := sums[i]
 		inv := sum.InvMG1MaxC
 		if sum.InvMG2MaxC != nil && (inv == nil || *sum.InvMG2MaxC > *inv) {
 			inv = sum.InvMG2MaxC
@@ -275,6 +284,12 @@ func runSummaries(n int, dbdir string) {
 		}
 		if s.Open {
 			note += " (open)"
+		}
+		if len(sum.DTCStored) > 0 {
+			note += " codes " + strings.Join(sum.DTCStored, ",")
+		}
+		if sum.DTCStoredChanged != nil && *sum.DTCStoredChanged {
+			note += " (codes changed)"
 		}
 		fmt.Printf("%-11s %5d %6s %9s %9s %8s %7d %6d %s\n", s.Start.Local().Format("01-02 15:04"), sum.DurS/60,
 			num(sum.Miles, "%.1f"), temp(sum.CoolantFirstC), temp(sum.CoolantMaxC), temp(inv), sum.EngineStarts, sum.DTCStoredMax+sum.DTCPendingMax, strings.TrimSpace(note))

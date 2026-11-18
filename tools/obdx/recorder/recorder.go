@@ -445,6 +445,15 @@ func (r *Recorder) summarize(start, end time.Time) {
 	defer rd.Close()
 	sum, err := summary.Compute(rd, start, end)
 	if err == nil {
+		if old, _ := rd.Summaries(2); len(old) > 0 { // the newest earlier session, for the change flag
+			for _, js := range old {
+				var prev summary.Summary
+				if json.Unmarshal(js, &prev) == nil && prev.Start.Before(start) {
+					summary.MarkChange(&sum, &prev)
+					break
+				}
+			}
+		}
 		var js []byte
 		if js, err = json.Marshal(sum); err == nil {
 			err = r.st.PutSummary(start, js)
