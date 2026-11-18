@@ -547,6 +547,19 @@ func (m model) legsLine(ins []textinput.Model) string {
 	return strings.TrimRight(fitCell(m.hereCell(ins, fFromHere, formCellWidth), formCellWidth)+fitCell(m.hereCell(ins, fToHere, formCellWidth), formCellWidth), " ")
 }
 
+// keepRow runs a change that can reorder the table (the sort, the basis, the miles) and keeps the highlight on the
+// route that was highlighted, wherever the change moves it. order is the ranking before the change.
+func (m *model) keepRow(order []int, change func()) {
+	cur := -1
+	if m.sel >= 0 && m.sel < len(order) {
+		cur = order[m.sel]
+	}
+	change()
+	if cur < 0 || !m.follow(cur) {
+		m.sel = 0
+	}
+}
+
 // isReadOnly says field i only shows a value (the legs measured from home and from Here, and Home itself), so the
 // cursor skips it.
 func isReadOnly(i int) bool {
@@ -1777,11 +1790,9 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.sel++
 		}
 	case "s":
-		m.sort = (m.sort + 1) % numSortKeys
-		m.sel = 0
+		m.keepRow(order, func() { m.sort = (m.sort + 1) % numSortKeys })
 	case "S":
-		m.sort = (m.sort + numSortKeys - 1) % numSortKeys
-		m.sel = 0
+		m.keepRow(order, func() { m.sort = (m.sort + numSortKeys - 1) % numSortKeys })
 	case "e":
 		if len(order) > 0 {
 			m.editing = order[m.sel]
@@ -1915,13 +1926,13 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.status = fmt.Sprintf("Route column: %s  (%d of %d, r for the next)", m.routeMode, m.routeMode+1, numRouteModes)
 	case "x":
 		scope := m.settings.Scope()
-		m.settings.Basis, m.settings.Miles = m.settings.Basis.Next(), scope // x leaves the miles scope as it is
+		m.keepRow(order, func() { m.settings.Basis, m.settings.Miles = m.settings.Basis.Next(), scope }) // x leaves the miles scope as it is
 		m.status = "Basis: " + m.settings.BasisName() + "  (x next basis, m next miles)"
 		if err := m.store.SaveSettings(m.settings); err != nil {
 			m.err = err
 		}
 	case "m":
-		m.settings.Miles = m.settings.Scope().Next()
+		m.keepRow(order, func() { m.settings.Miles = m.settings.Scope().Next() })
 		n, of := m.settings.Scope().Position()
 		m.status = fmt.Sprintf("Miles(%d/%d): %s: %s  (m next)", n, of, m.settings.Scope(), scopeSentence(m.settings))
 		if m.settings.Miles == MilesHere { // for this row only: the row is remembered, and what is wrong with the legs said

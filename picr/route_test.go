@@ -1754,3 +1754,53 @@ func TestAPayOverTheCeilingIsAnAlertInTheTable(t *testing.T) {
 		}
 	}
 }
+
+func TestTheHighlightStaysOnTheSameRouteWhenTheSortOrTheBasisReordersTheTable(t *testing.T) {
+	m := newModel(Store{})
+	m.settings = routeOnlySettings()
+	// $/hr falls and pay rises down this list: A is first on net/hr and last on pay.
+	m.routes = []Route{
+		{Pay: 30, Miles: 10, Duration: 30 * time.Minute, Deliveries: 1, Vendor: "A"},
+		{Pay: 60, Miles: 10, Duration: 2 * time.Hour, Deliveries: 1, Vendor: "B"},
+		{Pay: 120, Miles: 10, Duration: 6 * time.Hour, Deliveries: 1, Vendor: "C"},
+	}
+	m = press(m, tea.KeyEsc)
+	shown := func(m model) string {
+		r, _ := m.shownRoute()
+		return r.Vendor
+	}
+	if shown(m) != "A" || m.sel != 0 {
+		t.Fatalf("starts on %s at row %d", shown(m), m.sel)
+	}
+	moved := false
+	for i := 0; i < int(numSortKeys); i++ {
+		m = typeInto(m, "s")
+		if shown(m) != "A" {
+			t.Fatalf("after s (sorted by %v) the highlight is on %s at row %d, not on A", m.sort, shown(m), m.sel)
+		}
+		moved = moved || m.sel != 0
+	}
+	if !moved {
+		t.Error("no sort moved route A off the first row, so this test proved nothing")
+	}
+	for i := 0; i < int(numSortKeys); i++ {
+		m = typeInto(m, "S")
+		if shown(m) != "A" {
+			t.Fatalf("after S the highlight is on %s, not on A", shown(m))
+		}
+	}
+	// Moving the highlight by hand still works, and the next change keeps that route.
+	m = typeInto(m, "j")
+	want := shown(m)
+	m = typeInto(m, "s")
+	if shown(m) != want {
+		t.Errorf("after j then s the highlight is on %s, want %s", shown(m), want)
+	}
+	// The basis and the miles reorder the table too.
+	for _, key := range []string{"x", "x", "m", "m", "x"} {
+		m = typeInto(m, key)
+		if shown(m) != want {
+			t.Errorf("after %s the highlight is on %s, want %s", key, shown(m), want)
+		}
+	}
+}
