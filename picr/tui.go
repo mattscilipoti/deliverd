@@ -1632,8 +1632,16 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.routeMode = (m.routeMode + 1) % numRouteModes
 		m.status = fmt.Sprintf("Route column: %s  (%d of %d, r for the next)", m.routeMode, m.routeMode+1, numRouteModes)
 	case "x":
-		m.settings.Basis = m.settings.Basis.Next()
-		m.status = "Net pay uses the " + m.settings.Basis.String()
+		scope := m.settings.Scope()
+		m.settings.Basis, m.settings.Miles = m.settings.Basis.Next(), scope // x leaves the miles scope as it is
+		m.status = "Basis: " + m.settings.BasisName() + "  (x next basis, m next miles)"
+		if err := m.store.SaveSettings(m.settings); err != nil {
+			m.err = err
+		}
+	case "m":
+		m.settings.Miles = m.settings.Scope().Next()
+		n, of := m.settings.Scope().Position()
+		m.status = fmt.Sprintf("Miles(%d/%d): %s: %s  (m next)", n, of, m.settings.Scope(), scopeSentence(m.settings))
 		if err := m.store.SaveSettings(m.settings); err != nil {
 			m.err = err
 		}
@@ -2024,7 +2032,7 @@ func (m model) footer() string {
 		}
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+G update  Ctrl+T checked  Ctrl+R defaults  Esc cancel")
 	case modeAnalysis:
-		return two("1-7 or ←→ tab  s sort  x net basis  f which offers  r which dates  l miles/hours", "↑↓ PgUp PgDn scroll  Esc, q or A back to the table  Ctrl+C quit")
+		return two("1-7 or ←→ tab  s sort  x basis  m miles  f which offers  r which dates  l route miles/hours", "↑↓ PgUp PgDn scroll  Esc, q or A back to the table  Ctrl+C quit")
 	case modeCompare:
 		return two("↑↓ B steps through the other routes  x swap A and B", "Esc, c or q back to the table  Ctrl+C quit")
 	case modeCommand:
@@ -2147,7 +2155,7 @@ func (m model) tableIn(room int) string {
 	}
 	titleTail += "\x00" // where the scroll note goes
 	b.WriteString(titleStyle.Render(titleHead) + titleSort + titleStyle.Render(titleTail) + "\n")
-	b.WriteString(dimStyle.Render(m.settings.Describe()) + "\n")
+	b.WriteString(basisLineRender(m.settings) + "\n") // the cost basis and the miles scope, then how net is worked out (basisline.go)
 	// The sorted column's header carries an arrow; widths match the rows below.
 	h := func(name string, k SortKey) string {
 		if m.sort == k {
@@ -2452,11 +2460,11 @@ The rest is optional and shows up as notes when you compare.
                  to: 🛍️ the shop (and its address), 📮 a ZIP typed in the origin, 🚕 the city's centre.
   To home       the drive from the destination home, miles and time together; looked up the same way, or typed.
 
-Net is pay minus the driving cost for the route's miles and its travel miles, and Net/hr
-spreads it over the route's time and its travel time. The default basis, "route only", charges
-gas and wear on the route's own miles and time and leaves the travel from home out, so a
-route's net does not depend on where you are; the other bases count the travel. The IRS rate
-already includes fuel, so net uses one basis, never gas on top of the IRS rate.
+Net is pay minus what the miles cost you (the basis, x), and Net/hr spreads it over the time. Which
+miles is the miles scope (m): the route's own, plus none (the default, so a route's net does not
+depend on where you are or go home to), the drive from home to the pickup, the drive home from the
+destination, or the longer of those two. The IRS rate already includes fuel, so net uses one basis,
+never gas on top of the IRS rate.
 
 In the table, ⇶ marks a multi-pickup route and H a heavy one (heaviest item
 ` + fmt.Sprintf("%d", HeavyLb) + ` lb or more). H and its note turn red over ` + fmt.Sprintf("%g", RedHeavyLb) + ` lb.
@@ -2546,9 +2554,11 @@ Esc switches to command mode (a or Enter goes back to the form):
          now and then (auto or manual, how often, last done, next due, in words; yellow when due),
          with the rows for the cost you are on marked ▸. Ctrl+G updates that cost now (the gas
          price) or says where to check; Ctrl+T marks it checked today
-  x      net pay basis: route only (gas + wear on the route, travel not counted; the default),
-         estimate (gas + wear, travel counted), IRS rate, gas only, after tax (route only, less
-         the tax the pay owes; rates are on the costs screen)
+  x      net pay basis (what a mile costs): Vehicle + tax (the default: gas and wear, less the tax
+         the pay owes), Vehicle, IRS rate, Gas only; the line under the title says which is on
+         ("Basis(1/4), ...")
+  m      miles scope, apart from the basis: route only (the default), route + longer leg, route +
+         from home, route + to home (the route's own miles and time, plus the drive that is named)
   A      analysis of every saved offer: summary with taxes, what to take, what to watch for, the
          best time to look, whether short or long routes pay better (per vendor too), and a
          breakdown by carrier, vendor, origin, hour, weekday and length

@@ -72,7 +72,7 @@ func TestTheTypicalValuesRowSitsAboveTheHeadings(t *testing.T) {
 	m.settings = Settings{}
 	m.routes = normRoutes()
 	lines := tableTop(m.table())
-	if !strings.Contains(lines[1], "Net = ") || !strings.Contains(lines[3], "Route") || !strings.Contains(lines[3], "Net/hr") {
+	if !strings.Contains(lines[1], "Basis(") || !strings.Contains(lines[3], "Route") || !strings.Contains(lines[3], "Net/hr") {
 		t.Fatalf("expected the description, then the typical-values row, then the headings:\n%s", m.table())
 	}
 	norm := lines[2]
@@ -171,7 +171,7 @@ func TestMiddleHalfViewShowsTheRangeWhereItFits(t *testing.T) {
 }
 
 // lineAboveTheHeadings is the line right above the column headings: the typical-values row when it is
-// on, otherwise whatever precedes it (the selected route's details, or the "Net = ..." line).
+// on, otherwise whatever precedes it (the selected route's details, or the "Basis(n/5), ..." line).
 func lineAboveTheHeadings(table string) string {
 	lines := strings.Split(table, "\n")
 	for i, l := range lines {
@@ -264,7 +264,7 @@ func devRoutes() []Route {
 func tableTop(table string) []string {
 	lines := strings.Split(table, "\n")
 	for i, l := range lines {
-		if strings.Contains(l, "Net = ") && i+1 < len(lines) && lines[i+1] == "" {
+		if strings.Contains(l, "Basis(") && i+1 < len(lines) && lines[i+1] == "" {
 			return append(lines[:i+1:i+1], lines[i+2:]...)
 		}
 	}

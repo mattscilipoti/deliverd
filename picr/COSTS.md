@@ -54,13 +54,16 @@ The tax is a marginal estimate on each route (see the README): it ignores the st
 - **Tires** is an assumption.
 - **Annual mileage:** 15,000 for the low estimate (AAA's convention), 20,000 for the high one (from its URL). A gig driver may do more, which makes fixed-ish costs per mile lower.
 
-## Why five bases
+## Why four bases, and the miles scope
 
-- **Estimate** (gas + wear): closest to what a route costs you in the pocket. Default.
+The cost basis (`x`) and the miles scope (`m`) are independent (README, Net pay and costs). The bases, in the order `x` steps through them:
+
+- **Vehicle + tax** (default): your car's gas and wear, less the tax the pay owes (see Tax rules). What you keep.
+- **Vehicle**: gas + wear alone: closest to what a route costs you in the pocket.
 - **IRS rate**: the figure for a standard mileage deduction. It already includes fuel, insurance and depreciation for an average car, so never add gas on top. Don't edit it to fit the Prius: it's a number you file, not an estimate.
 - **Gas only**: a floor.
-- **Route only**: the estimate on the route's own miles and time, with no travel to the pickup. The default.
-- **After tax**: route only, less the tax the pay owes (see Tax rules).
+
+The miles scope is the route's own miles and time plus nothing (**route only**, the default, since it does not depend on where you start or go home to), the drive from home (**from home**), the drive home (**to home**) or the longer of those two (**longer leg**).
 
 ## Open asks to the user
 

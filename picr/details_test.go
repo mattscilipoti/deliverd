@@ -357,7 +357,7 @@ func TestTheFormTakesTheNewFieldsAndAddsTheRoute(t *testing.T) {
 
 // netRoute is a one-hour, ten-mile route netting about netPerHour an hour on the default costs.
 func netRoute(netPerHour float64) Route {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	return Route{Pay: netPerHour + s.Cost(10), Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "A", Destination: "B", Fit: FitEasy, HeaviestLb: 5}
 }
 
@@ -371,7 +371,7 @@ func lowNetWarning(r Route, s Settings) (Warning, bool) {
 }
 
 func TestLowNetPayIsYellowUnder14AndRedUnder10(t *testing.T) {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	if NetPerHourWarn != 14 || NetPerHourBad != 10 {
 		t.Fatalf("thresholds = %v and %v, want 14 and 10", NetPerHourWarn, NetPerHourBad)
 	}
@@ -400,7 +400,7 @@ func TestLowNetPayIsYellowUnder14AndRedUnder10(t *testing.T) {
 }
 
 func TestLowNetLineSaysWhetherItLosesMoneyOrJustPaysLittle(t *testing.T) {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	poor, _ := lowNetWarning(netRoute(12), s)
 	if !strings.Contains(poor.Text, "nets only $12.00/hr") || !strings.Contains(poor.Text, "under the $14.00/hr minimum") {
 		t.Errorf("a poor route: %q", poor.Text)
@@ -415,9 +415,9 @@ func TestLowNetLineSaysWhetherItLosesMoneyOrJustPaysLittle(t *testing.T) {
 }
 
 func TestLowNetCountsTheTravelAndFollowsTheCostBasis(t *testing.T) {
-	s := DefaultSettings()
-	s.Basis = BasisEstimate // the route-only default leaves the travel out
-	r := netRoute(20)       // fine on its own
+	s := routeOnlySettings()
+	s.Basis, s.Miles = BasisEstimate, MilesFrom // the route-only default leaves the travel out
+	r := netRoute(20)                           // fine on its own
 	if _, raised := lowNetWarning(r, s); raised {
 		t.Fatal("$20 an hour is fine")
 	}
@@ -443,7 +443,7 @@ func TestLowNetCountsTheTravelAndFollowsTheCostBasis(t *testing.T) {
 func TestTheNetPerHourThresholdsAreVariables(t *testing.T) {
 	oldW, oldB := NetPerHourWarn, NetPerHourBad
 	defer func() { NetPerHourWarn, NetPerHourBad = oldW, oldB }()
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	r := netRoute(20)
 	NetPerHourWarn = 25
 	w, raised := lowNetWarning(r, s)
@@ -459,7 +459,7 @@ func TestTheNetPerHourThresholdsAreVariables(t *testing.T) {
 // routeNetting is a route over the given miles and minutes whose net per hour is netPerHour on the
 // default costs, so each of three can be told apart and none is a duplicate of another.
 func routeNetting(netPerHour, miles float64, mins int) Route {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	d := time.Duration(mins) * time.Minute
 	return Route{Pay: netPerHour*d.Hours() + s.Cost(miles), Miles: miles, Duration: d, Deliveries: 2, Origin: "A", Destination: "B", Fit: FitEasy, HeaviestLb: 5}
 }
@@ -470,7 +470,7 @@ func TestTheNetPerHourCellIsColouredWithTheSymbol(t *testing.T) {
 	defer lipgloss.SetColorProfile(old)
 
 	m := newModel(Store{})
-	m.settings = DefaultSettings()
+	m.settings = routeOnlySettings()
 	good, poor, bad := routeNetting(40, 10, 60), routeNetting(12, 21, 100), routeNetting(5, 34, 150)
 	m.routes = []Route{good, poor, bad} // ranked by net per hour: good, poor, bad
 	m.alertsAll = true
@@ -511,7 +511,7 @@ func TestHeaviestOverTotalIsFlaggedAsInconsistent(t *testing.T) {
 	has := func(heaviest, total float64) (Warning, bool) {
 		r := netRoute(40)
 		r.HeaviestLb, r.TotalLb = heaviest, total
-		for _, w := range Warnings([]Route{r}, []int{0}, DefaultSettings()) {
+		for _, w := range Warnings([]Route{r}, []int{0}, routeOnlySettings()) {
 			if w.Kind == AlertInconsistent {
 				return w, true
 			}
@@ -561,7 +561,7 @@ func TestACutRowEndsInACountOfWhatIsLeftOutAndNeverAnEllipsis(t *testing.T) {
 	all := []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertLowNet, AlertPace, AlertMany, AlertFit, AlertLoop}
 	r := Route{HeaviestLb: 60}
 	for n := 1; n <= len(all); n++ {
-		bs := RowBadges(r, all[:n], DefaultSettings())
+		bs := RowBadges(r, all[:n], routeOnlySettings())
 		if BadgesWidth(bs) > MaxAlertCells {
 			t.Errorf("%d kinds: %d cells, over the cap", n, BadgesWidth(bs))
 		}
@@ -634,7 +634,7 @@ func TestTheUnseenCountIsPlainTextInTheSelectedRow(t *testing.T) {
 }
 
 func TestTheWeightsThatCannotBeTrueAreARedBarbellNextToTheHeavyOne(t *testing.T) {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	r := netRoute(40)
 	r.HeaviestLb, r.TotalLb = 60, 40 // a 60 lb item in a 40 lb load
 	var ks []AlertKind
@@ -689,7 +689,7 @@ func TestTheColumnAndTheLinesListARowsAlertsInTheSameOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	order := Ranked(routes, SortNetPerHour, Filter{}, s)
 	ws := Warnings(routes, order, s)
 	kindsByRow := RowAlerts(ws)
@@ -727,7 +727,7 @@ func TestTheColumnAndTheLinesListARowsAlertsInTheSameOrder(t *testing.T) {
 
 func TestGoldKeepsItsPlaceWhileRedGoesFirst(t *testing.T) {
 	losing := dup(5, 30, 90*time.Minute, 2) // $ is red
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	// Kind order is Duplicate, then low net pay, ... pay far above (gold). Red moves to the front; gold does not.
 	bs := RowBadges(losing, []AlertKind{AlertDuplicate, AlertLowNet, AlertSpeed, AlertOutlier}, s)
 	var got []string
@@ -762,7 +762,7 @@ func TestGoldIsADifferentColourFromYellowRedAnd(t *testing.T) {
 }
 
 func TestMoneyCellLevelFollowsTheRowsMoneyAlerts(t *testing.T) {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	poor, losing, rich := netRoute(12), netRoute(-20), netRoute(40)
 	tight := func(r Route, confirmed bool) Route {
 		r.Fit = FitTight
@@ -853,6 +853,7 @@ func TestTheGoldNetPerHourCellStaysGoldInTheSelectedRow(t *testing.T) {
 
 	routes, _ := (Store{Dir: "testdata"}).Load("alerts-demo")
 	m := newModel(Store{})
+	m.settings = routeOnlySettings()
 	m.routes = routes
 	m = press(m, tea.KeyEsc) // the first row: Fort Meade, whose pay is far above the others
 	row := tableLines(m.table())[3]

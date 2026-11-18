@@ -15,7 +15,7 @@ func TestTheBreakdownAddsUpOnEveryBasis(t *testing.T) {
 	r := Route{Pay: 20, Miles: 10, Duration: time.Hour, Deliveries: 2, TravelMiles: 5, TravelDuration: 20 * time.Minute}
 	for _, basis := range []CostBasis{BasisEstimate, BasisIRS, BasisGas} {
 		s := DefaultSettings()
-		s.Basis = basis
+		s.Basis, s.Miles = basis, MilesFrom // these count the travel
 		lines := breakdownLines(r, s)
 		if len(lines) != breakdownRows {
 			t.Errorf("%v: %d lines, want a constant %d", basis, len(lines), breakdownRows)

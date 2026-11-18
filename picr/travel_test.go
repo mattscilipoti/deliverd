@@ -30,8 +30,8 @@ func TestNetIncludesTheTravel(t *testing.T) {
 	}
 	// Every basis counts the extra miles; the table says so.
 	for _, b := range []CostBasis{BasisIRS, BasisGas, BasisEstimate} {
-		s := DefaultSettings()
-		s.Basis = b
+		s := routeOnlySettings()
+		s.Basis, s.Miles = b, MilesFrom
 		with, without := s.Net(r), s.Net(Route{Pay: 60, Miles: 14, Duration: 75 * time.Minute, Deliveries: 4})
 		if with >= without {
 			t.Errorf("%v: travel should lower the net (%v vs %v)", b, with, without)
@@ -98,7 +98,7 @@ func TestTheOptionalDetailsSurviveSavingAndOldSetsStillLoad(t *testing.T) {
 		t.Errorf("a route without details: %+v, %v", back, err)
 	}
 	// Without travel, net pay is what it was.
-	set := DefaultSettings()
+	set := routeOnlySettings()
 	if set.Net(old) != old.Pay-set.Cost(old.Miles) || set.NetPerHour(old) != set.Net(old)/old.Duration.Hours() {
 		t.Error("with no travel Net and Net/hr are unchanged")
 	}

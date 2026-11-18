@@ -1,7 +1,7 @@
 // The analysis screen (A in the table): the arithmetic of analysis.go laid out as a summary, the advice
 // (take, watch for, best time, route length) and a breakdown table with a tab per dimension. It reads
 // every saved set when opened, so it shows the saved routes, not unsaved changes on screen. Its net $/hr
-// basis is its own (x), starting at route only, so leaving does not change the table's basis.
+// basis is its own (x), starting at the default one, so leaving does not change the table's basis.
 
 package main
 
@@ -44,7 +44,7 @@ func (m model) openAnalysis() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	a := analysisView{settings: m.settings, sort: SortGroupMedian}
-	a.settings.Basis = BasisRoute // the screen starts on route only, whatever the table is on
+	a.settings.Basis, a.settings.Miles = DefaultBasis, DefaultMiles // the screen starts on the default basis and miles, whatever the table is on
 	var all []Route
 	for _, name := range names {
 		routes, err := m.store.Load(name)
@@ -78,7 +78,11 @@ func (m model) updateAnalysis(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc", "q", "A":
 		m.enterCommandMode()
 	case "x":
-		a.settings.Basis = a.settings.Basis.Next()
+		scope := a.settings.Scope()
+		a.settings.Basis, a.settings.Miles = a.settings.Basis.Next(), scope
+		a.scroll = 0
+	case "m":
+		a.settings.Miles = a.settings.Scope().Next()
 		a.scroll = 0
 	case "f":
 		a.filter.Status = a.filter.Status.Next()
@@ -137,7 +141,7 @@ func (m model) analysisLines() []string {
 
 	out = append(out, titleStyle.Render("Analysis")+dimStyle.Render(fmt.Sprintf("  %d offers from %d saved sets", len(a.routes), a.sets)+
 		map[bool]string{true: fmt.Sprintf(", %d repeats left out", a.dropped), false: ""}[a.dropped > 0]))
-	out = append(out, dimStyle.Render("Showing: "+a.filter.String()+" · net pay: "+s.Basis.String()))
+	out = append(out, dimStyle.Render("Showing: "+a.filter.String()+" · Basis: "+s.BasisName()))
 	out = append(out, "")
 	if len(routes) == 0 {
 		return append(out, "No offers match this filter (f and r change it).")
@@ -260,7 +264,7 @@ func taxNote(s Settings) string {
 	if s.Basis == BasisAfterTax {
 		return " and tax"
 	}
-	return " (tax not taken off: x for the after-tax basis)"
+	return " (tax not taken off: x for a basis with tax)"
 }
 
 func (m model) groupLines(routes []Route, good float64) []string {

@@ -36,34 +36,154 @@ const (
 	BasisAfterTax
 )
 
+// DefaultBasis is the basis a new settings file starts on: the one that includes income tax. A saved settings
+// file keeps the basis it was saved with.
+const DefaultBasis = BasisAfterTax
+
+// The two choices that make up how net pay is worked out are independent, and the x and m keys switch each:
+//   - the cost basis (x): "Vehicle" is this car's own projected cost, gas plus wear; "IRS rate" is the IRS
+//     standard mileage rate; "Gas only" is fuel alone; "+ tax" takes off the tax the pay would owe;
+//   - the miles scope (m): "route miles" is the route's own miles and time; "all miles" adds the drive to the pickup.
+//
+// basisOrder is the order x steps through the cost bases, and the numbers shown ("1/4"): the one with tax first
+// (the default), then the vehicle's own cost, then the IRS rate alone, then gas alone. BasisRoute is not in it:
+// it is the old "vehicle, route miles only" basis, which is now BasisEstimate with MilesRoute (LoadSettings
+// converts a saved one), and in code it still means "Vehicle".
+var basisOrder = []CostBasis{BasisAfterTax, BasisEstimate, BasisIRS, BasisGas}
+
+// canonical is the basis as it stands in basisOrder (the old BasisRoute is the vehicle's cost).
+func (b CostBasis) canonical() CostBasis {
+	if b == BasisRoute {
+		return BasisEstimate
+	}
+	return b
+}
+
+// String names the cost basis alone; Settings.BasisName adds the miles scope.
 func (b CostBasis) String() string {
 	switch b {
 	case BasisAfterTax:
-		return "after tax (gas + wear + tax)"
+		return "Vehicle + tax"
+	case BasisRoute, BasisEstimate:
+		return "Vehicle"
 	case BasisGas:
-		return "gas only"
-	case BasisEstimate:
-		return "estimate (gas + wear)"
-	case BasisRoute:
-		return "route only (gas + wear)"
+		return "Gas only"
 	}
 	return "IRS rate"
 }
 
-// Next is the x key's order: route only, estimate, IRS rate, gas only, after tax, and round again.
-func (b CostBasis) Next() CostBasis {
-	switch b {
-	case BasisRoute:
-		return BasisEstimate
-	case BasisEstimate:
-		return BasisIRS
-	case BasisIRS:
-		return BasisGas
-	case BasisGas:
-		return BasisAfterTax
+// Position is where the basis is in the x key's order, from 1, and how many there are.
+func (b CostBasis) Position() (n, of int) {
+	for i, o := range basisOrder {
+		if o == b.canonical() {
+			return i + 1, len(basisOrder)
+		}
 	}
-	return BasisRoute
+	return 0, len(basisOrder)
 }
+
+// Next is the x key's order (basisOrder), round again; an unknown basis starts it over.
+func (b CostBasis) Next() CostBasis {
+	for i, o := range basisOrder {
+		if o == b.canonical() {
+			return basisOrder[(i+1)%len(basisOrder)]
+		}
+	}
+	return basisOrder[0]
+}
+
+// MilesScope is which miles, and which time, net pay is worked out on, whatever the cost basis is: always the
+// route's own, plus none, one, or the longer of the two drives that go with it. The numbers are saved in settings
+// files, so add new ones at the end (MilesFrom was "all miles" when there were two).
+type MilesScope int
+
+const (
+	// MilesDefault (0) is a settings value that has not chosen: the miles the cost basis used to carry with it
+	// (route only for BasisRoute and BasisAfterTax, with the drive from home for the others). LoadSettings
+	// replaces it with a choice, so it is only seen in code that builds a Settings by hand.
+	MilesDefault MilesScope = iota
+	// MilesRoute counts the route's own miles and time only, so a route's net does not depend on where you
+	// happen to be, or on where you go home to.
+	MilesRoute
+	// MilesFrom adds the drive from home (or from wherever you are) to the pickup, and its time: Route.TravelMiles.
+	MilesFrom
+	// MilesTo adds the drive home from the destination, and its time: Route.HomeMiles.
+	MilesTo
+	// MilesLonger adds whichever of those two drives is longer in miles.
+	MilesLonger
+)
+
+// DefaultMiles is the scope a new settings file starts on.
+const DefaultMiles = MilesRoute
+
+// milesOrder is the order m steps through the scopes, and the numbers shown ("1/4").
+var milesOrder = []MilesScope{MilesRoute, MilesLonger, MilesFrom, MilesTo}
+
+func (m MilesScope) String() string {
+	switch m {
+	case MilesFrom:
+		return "route + from home"
+	case MilesTo:
+		return "route + to home"
+	case MilesLonger:
+		return "route + longer leg"
+	}
+	return "route only"
+}
+
+// Position is where the scope is in the m key's order, from 1, and how many there are.
+func (m MilesScope) Position() (n, of int) {
+	for i, o := range milesOrder {
+		if o == m {
+			return i + 1, len(milesOrder)
+		}
+	}
+	return 1, len(milesOrder)
+}
+
+// Next is the m key's order, round again.
+func (m MilesScope) Next() MilesScope {
+	for i, o := range milesOrder {
+		if o == m {
+			return milesOrder[(i+1)%len(milesOrder)]
+		}
+	}
+	return milesOrder[0]
+}
+
+// Scope is the miles scope in force: the chosen one, or for a MilesDefault the habit of the basis.
+func (s Settings) Scope() MilesScope {
+	if s.Miles >= MilesRoute && s.Miles <= MilesLonger {
+		return s.Miles
+	}
+	if s.Basis == BasisRoute || s.Basis == BasisAfterTax {
+		return MilesRoute
+	}
+	return MilesFrom
+}
+
+// Leg is the drive that the miles scope adds to the route's own miles and time: its miles, its time, and what to
+// call it ("" for none, "travel" for the drive to the pickup, "drive home" for the drive home). A drive that has
+// not been looked up or typed is 0 miles and no time, so it adds nothing.
+func (s Settings) Leg(r Route) (miles float64, d time.Duration, name string) {
+	from := func() (float64, time.Duration, string) { return r.TravelMiles, r.TravelDuration, "travel" }
+	home := func() (float64, time.Duration, string) { return r.HomeMiles, r.HomeDuration, "drive home" }
+	switch s.Scope() {
+	case MilesFrom:
+		return from()
+	case MilesTo:
+		return home()
+	case MilesLonger:
+		if r.HomeMiles > r.TravelMiles {
+			return home()
+		}
+		return from()
+	}
+	return 0, 0, ""
+}
+
+// BasisName is the cost basis and the miles scope together: "Vehicle + tax · route miles".
+func (s Settings) BasisName() string { return s.Basis.String() + " · " + s.Scope().String() }
 
 // Defaults for Settings. The gas price and IRS rate go stale; edit them on the
 // costs screen (g) rather than here.
@@ -117,6 +237,8 @@ type Settings struct {
 	Timezone    string    `json:"timezone,omitempty"`    // "America/New_York": the zone times are shown in and days end in
 	TimeFormat  string    `json:"timeFormat,omitempty"`  // "24-hour" (15:45) or "12-hour" (3:45pm): how clock times are shown
 	Basis       CostBasis `json:"basis"`
+	// Miles is which miles net pay counts (route's own, or with the drive to the pickup), apart from the basis.
+	Miles MilesScope `json:"miles,omitempty"`
 	// The tax rates behind the after-tax basis (tax.go), as fractions: 0.12 is 12%. Marginal rates for the
 	// income the gig pay lands on top of, not the average on all your income.
 	FedRate    float64 `json:"fedRate"`    // federal income tax
@@ -197,7 +319,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile,
 		WearPerMile: DefaultWearPerMile, FedRate: DefaultFedRate, StateRate: DefaultStateRate, CountyRate: DefaultCountyRate,
-		HomeState: DefaultHomeState, Timezone: DefaultTimezone, TimeFormat: DefaultTimeFmt, Basis: BasisRoute, UpdatedAt: DefaultsUpdated,
+		HomeState: DefaultHomeState, Timezone: DefaultTimezone, TimeFormat: DefaultTimeFmt, Basis: DefaultBasis, Miles: DefaultMiles, UpdatedAt: DefaultsUpdated,
 	}
 }
 
@@ -239,6 +361,9 @@ func (s Settings) Validate() error {
 	if s.Basis < BasisIRS || s.Basis > BasisAfterTax {
 		return errors.New("unknown cost basis")
 	}
+	if s.Miles < MilesDefault || s.Miles > MilesLonger {
+		return errors.New("unknown miles scope")
+	}
 	return nil
 }
 
@@ -262,23 +387,19 @@ func (s Settings) Cost(miles float64) float64 {
 	return s.IRSCost(miles)
 }
 
-// CountsTravel is whether the basis counts the drive to the pickup: all but the two route-only bases do.
-func (s Settings) CountsTravel() bool { return s.Basis != BasisRoute && s.Basis != BasisAfterTax }
+// CountsTravel is whether net pay counts a drive beyond the route's own miles: the miles scope says.
+func (s Settings) CountsTravel() bool { return s.Scope() != MilesRoute }
 
-// DrivenMiles is the miles the cost is charged on: the route's, and the travel to it unless the basis leaves it out.
+// DrivenMiles is the miles the cost is charged on: the route's, and the drive the miles scope adds.
 func (s Settings) DrivenMiles(r Route) float64 {
-	if !s.CountsTravel() {
-		return r.Miles
-	}
-	return r.TotalMiles()
+	extra, _, _ := s.Leg(r)
+	return r.Miles + extra
 }
 
-// DrivenDuration is the time the net pay is spread over: the route's, and the travel time unless the basis leaves it out.
+// DrivenDuration is the time the net pay is spread over: the route's, and the time of the drive the scope adds.
 func (s Settings) DrivenDuration(r Route) time.Duration {
-	if !s.CountsTravel() {
-		return r.Duration
-	}
-	return r.TotalDuration()
+	_, extra, _ := s.Leg(r)
+	return r.Duration + extra
 }
 
 // Net is the pay less the cost of every mile driven: the route's and, on most bases, the travel to it.
@@ -307,23 +428,44 @@ func (s Settings) StaleWarning(now time.Time) string {
 	return ""
 }
 
-// Describe says how net pay is worked out, for the table.
-func (s Settings) Describe() string {
+// BasisLine is the table's line about how net pay is worked out, in two parts: "Basis(n/4), <name>" (how the
+// head shows the miles scope is in basisline.go) and the working.
+func (s Settings) BasisLine() (head, detail string) {
+	n, of := s.Basis.Position()
+	head = fmt.Sprintf("Basis(%d/%d), %s", n, of, s.BasisName())
 	switch s.Basis {
-	case BasisGas:
-		return fmt.Sprintf("Net = pay - gas ($%.2f/gal at %g mpg = $%.3f/mi) (against IRS $%.3f/mi), travel included",
-			s.GasPerGal, s.MPG, s.GasCost(1), s.IRSPerMile)
-	case BasisEstimate:
-		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi (against IRS $%.3f/mi), travel included",
-			s.GasCost(1), s.WearPerMile, s.Cost(1), s.IRSPerMile)
-	case BasisRoute:
-		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi (against IRS $%.3f/mi), route only: travel not counted",
-			s.GasCost(1), s.WearPerMile, s.Cost(1), s.IRSPerMile)
 	case BasisAfterTax:
-		return fmt.Sprintf("Net = pay - gas ($%.3f/mi) - wear ($%.3f/mi) - tax on the pay less the IRS mileage deduction ($%.3f/mi), route only: travel not counted",
+		detail = fmt.Sprintf("pay - gas ($%.3f/mi) - wear ($%.3f/mi) - tax on the pay less the IRS mileage deduction ($%.3f/mi)",
 			s.GasCost(1), s.WearPerMile, s.IRSPerMile)
+	case BasisRoute, BasisEstimate:
+		detail = fmt.Sprintf("pay - gas ($%.3f/mi) - wear ($%.3f/mi) = $%.3f/mi (against IRS $%.3f/mi)",
+			s.GasCost(1), s.WearPerMile, s.Cost(1), s.IRSPerMile)
+	case BasisGas:
+		detail = fmt.Sprintf("pay - gas ($%.2f/gal at %g mpg = $%.3f/mi) (against IRS $%.3f/mi)",
+			s.GasPerGal, s.MPG, s.GasCost(1), s.IRSPerMile)
+	default:
+		detail = fmt.Sprintf("pay - IRS rate ($%.3f/mi)", s.IRSPerMile)
 	}
-	return fmt.Sprintf("Net = pay - IRS rate ($%.3f/mi), travel included", s.IRSPerMile)
+	return head, detail + "; " + s.scopeNote()
+}
+
+// scopeNote says what the miles scope leaves in or out.
+func (s Settings) scopeNote() string {
+	switch s.Scope() {
+	case MilesFrom:
+		return "travel included"
+	case MilesTo:
+		return "drive home included"
+	case MilesLonger:
+		return "the longer of the drive to the pickup and the drive home included"
+	}
+	return "route only: travel not counted"
+}
+
+// Describe is the basis line as one string.
+func (s Settings) Describe() string {
+	head, detail := s.BasisLine()
+	return head + ": " + detail
 }
 
 // settingsFile starts with a dot so List never offers it as a saved set.
@@ -381,6 +523,14 @@ func (s Store) LoadSettings() (Settings, error) {
 	if json.Unmarshal(data, &probe) == nil && probe.Wear == nil {
 		// Saved before the estimate basis existed: adopt it and its default.
 		set.WearPerMile, set.Basis = DefaultWearPerMile, BasisEstimate
+	}
+	// Saved before the miles scope was its own choice: it is what the basis carried, and the old "vehicle, route
+	// miles only" basis is the vehicle's cost with route miles.
+	if set.Miles == MilesDefault {
+		set.Miles = set.Scope()
+	}
+	if set.Basis == BasisRoute {
+		set.Basis = BasisEstimate
 	}
 	// Saved before the dates of hand-set costs were kept: call them the date of the last save.
 	for _, c := range []struct {

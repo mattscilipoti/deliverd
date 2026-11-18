@@ -37,15 +37,17 @@ func analysisModel(t *testing.T) model {
 
 func TestAnalysisScreenOpensWithAAndShowsTheSummary(t *testing.T) {
 	m := analysisModel(t)
-	if m.settings.Basis != BasisRoute {
-		t.Fatalf("table basis %v", m.settings.Basis)
-	}
+	m.settings.Basis = BasisRoute // the table is on another basis than the analysis starts on
 	m = typeInto(m, "A")
 	if m.mode != modeAnalysis {
 		t.Fatalf("mode %v, err %v, status %q", m.mode, m.err, m.status)
 	}
+	if v := squash(plainText(m.View())); m.analysis.settings.Basis != DefaultBasis || !strings.Contains(v, "Basis: Vehicle + tax · route only") || !strings.Contains(v, "and tax") {
+		t.Errorf("the analysis starts on the default basis, not the table's:\n%s", v)
+	}
+	m.analysis.settings.Basis = BasisRoute // the numbers below are worked on the vehicle-only basis
 	v := squash(plainText(m.View()))
-	for _, want := range []string{"8 offers from 2 saved sets", "net pay: route only", "Tax if you took them all", "Take", "Watch for", "Best time to look", "Best offers, by net $/hr", "Worst offer", "1 Carrier", "7 Vendor × length"} {
+	for _, want := range []string{"8 offers from 2 saved sets", "Basis: Vehicle · route only", "Tax if you took them all", "Take", "Watch for", "Best time to look", "Best offers, by net $/hr", "Worst offer", "1 Carrier", "7 Vendor × length"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("screen is missing %q:\n%s", want, v)
 		}
@@ -60,14 +62,12 @@ func TestAnalysisScreenOpensWithAAndShowsTheSummary(t *testing.T) {
 
 func TestAnalysisKeysChangeBasisFilterTabsAndLeaveTheTableAlone(t *testing.T) {
 	m := typeInto(analysisModel(t), "A")
-	for i := 0; i < 4; i++ {
-		m = typeInto(m, "x")
+	if v := squash(plainText(m.View())); m.analysis.settings.Basis != BasisAfterTax || !strings.Contains(v, "Vehicle + tax") || !strings.Contains(v, "and tax") {
+		t.Fatalf("the analysis starts with tax:\n%s", v)
 	}
-	if m.analysis.settings.Basis != BasisAfterTax || m.settings.Basis != BasisRoute {
-		t.Fatalf("analysis basis %v, table basis %v", m.analysis.settings.Basis, m.settings.Basis)
-	}
-	if v := squash(plainText(m.View())); !strings.Contains(v, "after tax") || !strings.Contains(v, "and tax") {
-		t.Errorf("after-tax screen:\n%s", v)
+	m = typeInto(m, "x") // the vehicle's own cost
+	if v := squash(plainText(m.View())); m.analysis.settings.Basis != BasisEstimate || m.settings.Basis != DefaultBasis || !strings.Contains(v, "tax not taken off") {
+		t.Fatalf("analysis basis %v, table basis %v:\n%s", m.analysis.settings.Basis, m.settings.Basis, v)
 	}
 	m = typeInto(m, "f") // bid on: the one accepted offer
 	if v := squash(plainText(m.View())); !strings.Contains(v, "Showing: bid on, all time") || !strings.Contains(v, "Offers 1 ") {

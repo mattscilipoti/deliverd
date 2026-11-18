@@ -166,7 +166,7 @@ func has2(list []string, s string) bool {
 }
 
 func TestEachCheckFiresAndStaysQuietOtherwise(t *testing.T) {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	ok := clean(dup(48, 14, 90*time.Minute, 4))
 	cases := []struct {
 		name   string
@@ -267,7 +267,7 @@ func TestSeveralAlertsOnOneRowShowInKindOrder(t *testing.T) {
 	r := clean(dup(4, 90, 15*time.Minute, 14)) // 360 mph, loses money, 1 min per delivery
 	r.Fit, r.HeaviestLb, r.MultiPickup = FitEasy, 150, true
 	r.Origin, r.Destination = "Arlington, VA", "Arlington Virginia"
-	ks := kindsOf([]Route{r}, DefaultSettings())[1]
+	ks := kindsOf([]Route{r}, routeOnlySettings())[1]
 	want := []AlertKind{AlertHeavy, AlertSpeed, AlertLowNet, AlertPace, AlertMany, AlertFit, AlertLoop}
 	if len(ks) != len(want) {
 		t.Fatalf("kinds = %v, want %v", ks, want)
@@ -311,7 +311,7 @@ func TestAlertSymbolsAreOneCellAndOnlyTheTwoPairsShareOne(t *testing.T) {
 	}
 	// What tells them apart is the colour, and it is never the same: low net pay is yellow or red,
 	// pay far above the others is gold.
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	for name, r := range map[string]Route{"plain": {}, "poor": dup(70, 40, 5*time.Hour, 3), "losing": dup(5, 30, 90*time.Minute, 2)} {
 		if LevelFor(AlertOutlier, r, s) != LevelCheck || LevelFor(AlertLowNet, r, s) == LevelCheck {
 			t.Errorf("%s: pay far above should be gold, low net pay never", name)
@@ -330,7 +330,7 @@ func TestAlertsColumnIsCappedAtFiveCells(t *testing.T) {
 		}
 		return out
 	}
-	ds := DefaultSettings()
+	ds := routeOnlySettings()
 	losing := dup(5, 30, 90*time.Minute, 2) // nets far under $10 an hour: $ is red
 	for _, c := range []struct {
 		name  string
@@ -382,7 +382,7 @@ func TestAlertsColumnIsCappedAtFiveCells(t *testing.T) {
 }
 
 func TestARedAlertIsAlwaysShownWhateverElseIsCut(t *testing.T) {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	losing := dup(5, 30, 90*time.Minute, 2)
 	// Every other kind, in every position: a red $ is still the first thing shown.
 	for _, others := range [][]AlertKind{
@@ -407,7 +407,7 @@ func TestAlertsDemoSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	order := Ranked(routes, SortNetPerHour, Filter{}, s)
 	rows := RowAlerts(Warnings(routes, order, s))
 
@@ -473,7 +473,7 @@ func TestAlertLinesAreInRowOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	order := Ranked(routes, SortNetPerHour, Filter{}, s)
 	ws := Warnings(routes, order, s)
 	if len(ws) < 10 {
@@ -554,7 +554,7 @@ func TestHeavyIsABarbellOneCellWide(t *testing.T) {
 }
 
 func TestLevelForIsYellowUnlessThereIsAReasonToBeRed(t *testing.T) {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	pays := func(netPerHour float64) Route { // a one-hour, ten-mile route netting about this much an hour
 		r := Route{Miles: 10, Duration: time.Hour, Deliveries: 2}
 		r.Pay = netPerHour + s.Cost(10)

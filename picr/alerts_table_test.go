@@ -233,7 +233,7 @@ func TestDuplicatesOnlyCombinesWithTheTimeFilterAndSurvivesEditingIt(t *testing.
 }
 
 func TestTheTwoMoneyAlertsAreBothADollarToldApartByColour(t *testing.T) {
-	ds := DefaultSettings()
+	ds := routeOnlySettings()
 	loss := RowBadges(dup(5, 30, 90*time.Minute, 2), []AlertKind{AlertLowNet}, ds) // nets far under $10 an hour
 	poor := RowBadges(dup(70, 40, 5*time.Hour, 3), []AlertKind{AlertLowNet}, ds)   // about $12 an hour
 	good := RowBadges(Route{}, []AlertKind{AlertOutlier}, ds)
@@ -253,7 +253,7 @@ func TestTheTwoMoneyAlertsAreBothADollarToldApartByColour(t *testing.T) {
 	}
 	// The lines under the table start with the same symbol.
 	m := newModel(Store{})
-	m.settings = DefaultSettings()
+	m.settings = routeOnlySettings()
 	m.routes = []Route{
 		clean(dup(30, 10, time.Hour, 3)), clean(dup(32, 10, time.Hour, 3)), clean(dup(35, 12, 70*time.Minute, 4)),
 		clean(dup(90, 8, 15*time.Minute, 4)), // huge $/hr, but net is positive
@@ -269,7 +269,7 @@ func TestMoneyAlertColoursOnTheRow(t *testing.T) {
 	defer lipgloss.SetColorProfile(old)
 
 	m := newModel(Store{})
-	m.settings = DefaultSettings()
+	m.settings = routeOnlySettings()
 	m.routes = []Route{
 		clean(dup(90, 8, 15*time.Minute, 4)), // $360/hr: too good
 		clean(dup(30, 10, time.Hour, 3)), clean(dup(32, 10, time.Hour, 3)), clean(dup(35, 12, 70*time.Minute, 4)),
@@ -305,7 +305,7 @@ func TestMoneyAlertColoursOnTheRow(t *testing.T) {
 
 func TestTheTableCutsAFullRowAndTheLinesHaveTheRest(t *testing.T) {
 	m := newModel(Store{})
-	m.settings = DefaultSettings()
+	m.settings = routeOnlySettings()
 	r := clean(dup(4, 90, 15*time.Minute, 14)) // speed, loses money, pace, plus the next two
 	r.Fit, r.HeaviestLb, r.MultiPickup = FitEasy, 150, true
 	r.Origin, r.Destination = "Arlington, VA", "Arlington Virginia"
@@ -365,7 +365,7 @@ func TestFootersFitAnEightyColumnTerminalAndMentionThePalette(t *testing.T) {
 
 func TestPickupAndAlertColumnsSitSideBySideBetweenRouteAndNetHr(t *testing.T) {
 	m := newModel(Store{})
-	m.settings = DefaultSettings()
+	m.settings = routeOnlySettings()
 	r1 := clean(dup(40, 12.3, 70*time.Minute, 3))
 	r2 := clean(dup(40.2, 12.3, 70*time.Minute, 3))
 	r2.MultiPickup = true
@@ -459,7 +459,7 @@ func TestHeavyJoinsTheAlertsAndIsRedOverTheLimit(t *testing.T) {
 func TestAlertColumnGrowsAndShrinksWithTheAlerts(t *testing.T) {
 	header := func(routes []Route) string {
 		m := newModel(Store{})
-		m.settings = DefaultSettings()
+		m.settings = routeOnlySettings()
 		m.routes = routes
 		return tableLines(m.table())[2]
 	}
@@ -612,8 +612,8 @@ func TestEverySymbolInTheAlertsColumnHasALine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := DefaultSettings()
-	s.Basis = BasisEstimate
+	s := routeOnlySettings()
+	s.Basis, s.Miles = BasisEstimate, MilesFrom
 	order := Ranked(routes, SortNetPerHour, Filter{}, s)
 	ws := Warnings(routes, order, s)
 	have := map[[2]int]bool{} // (row, kind) -> a line exists
@@ -648,7 +648,7 @@ func TestEverySymbolInTheAlertsColumnHasALine(t *testing.T) {
 
 	// And in the table itself, with everything listed, row 5 (Severna Park) explains both of its symbols.
 	m := newModel(Store{})
-	m.settings.Basis = BasisEstimate // the rows are placed by the basis that counts travel
+	m.settings.Basis, m.settings.Miles = BasisEstimate, MilesFrom // the rows are placed by the basis that counts travel
 	m.routes = routes
 	m.alertsAll = true
 	table := m.table()
@@ -661,7 +661,7 @@ func TestEverySymbolInTheAlertsColumnHasALine(t *testing.T) {
 
 func TestListingSymbolsAreColouredAndTheTextIsDefault(t *testing.T) {
 	m := newModel(Store{})
-	m.settings = DefaultSettings()
+	m.settings = routeOnlySettings()
 	heavy := clean(dup(48, 14, 90*time.Minute, 4))
 	heavy.HeaviestLb = 140 // very heavy: a red barbell
 	mid := clean(dup(36, 11, 60*time.Minute, 3))
@@ -746,7 +746,7 @@ func TestTheFitContradictionIsFixedAtU2608(t *testing.T) {
 	}
 }
 
-// tableLines splits a rendered table into lines, without what sits between the "Net = ..." line and
+// tableLines splits a rendered table into lines, without what sits between the "Basis(n/5), ..." line and
 // the column headings (the typical-values row and, in command mode, the selected route's details),
 // so a test can index the headings and the routes as before.
 func tableLines(table string) []string {
@@ -755,7 +755,7 @@ func tableLines(table string) []string {
 		if strings.Contains(l, "Route") && strings.Contains(l, "Net/hr") && i >= 3 {
 			// Find the description line above the headings and drop what is between.
 			d := i - 1
-			for d > 0 && !strings.Contains(lines[d], "Net = ") {
+			for d > 0 && !strings.Contains(lines[d], "Basis(") {
 				d--
 			}
 			return append(lines[:d+1:d+1], lines[i:]...)
@@ -774,7 +774,7 @@ func demoModel(t *testing.T) model {
 		t.Fatal(err)
 	}
 	m := newModel(Store{})
-	m.settings.Basis = BasisEstimate // the demo's rows are placed by the basis that counts travel
+	m.settings.Basis, m.settings.Miles = BasisEstimate, MilesFrom // the demo's rows are placed by the basis that counts travel
 	m.routes = routes
 	return m
 }

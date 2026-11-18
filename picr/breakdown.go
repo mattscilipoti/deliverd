@@ -33,15 +33,14 @@ func breakdownLines(r Route, s Settings) []string {
 		headline += "  ·  closed " + FormatWhen(r.ClosedAt, r.PostedAt)
 	}
 	lines := []string{headline}
-	lines = append(lines,
-		row("Pay", fmt.Sprintf("%s for %s", money(r.Pay), FormatDuration(r.Duration)), money(r.Pay)),
-		row("Driven", fmt.Sprintf("%.1f mi route + %.1f mi travel = %.1f mi", r.Miles, r.TravelMiles, total), ""),
-		row("Duration", fmt.Sprintf("%s route + %s travel = %s", FormatDuration(r.Duration), FormatDuration(r.TravelDuration), FormatDuration(r.TotalDuration())), ""),
-	)
-	if !s.CountsTravel() { // this basis leaves the drive to the pickup out
-		lines[len(lines)-2] = row("Driven", fmt.Sprintf("%.1f mi route (travel of %.1f mi not counted)", r.Miles, r.TravelMiles), "")
-		lines[len(lines)-1] = row("Duration", fmt.Sprintf("%s route (travel of %s not counted)", FormatDuration(r.Duration), FormatDuration(r.TravelDuration)), "")
+	legMiles, legTime, leg := s.Leg(r)
+	driven := row("Driven", fmt.Sprintf("%.1f mi route (travel of %.1f mi not counted)", r.Miles, r.TravelMiles), "")
+	duration := row("Duration", fmt.Sprintf("%s route (travel of %s not counted)", FormatDuration(r.Duration), FormatDuration(r.TravelDuration)), "")
+	if leg != "" { // the miles scope adds a drive: the route's and that drive's
+		driven = row("Driven", fmt.Sprintf("%.1f mi route + %.1f mi %s = %.1f mi", r.Miles, legMiles, leg, total), "")
+		duration = row("Duration", fmt.Sprintf("%s route + %s %s = %s", FormatDuration(r.Duration), FormatDuration(legTime), leg, FormatDuration(r.Duration+legTime)), "")
 	}
+	lines = append(lines, row("Pay", fmt.Sprintf("%s for %s", money(r.Pay), FormatDuration(r.Duration)), money(r.Pay)), driven, duration)
 	if tm := r.TravelMark(); tm != "" { // looked up: say to what, and from where
 		where := r.Origin + " (the city)"
 		if tm == ZipMark {
@@ -58,8 +57,12 @@ func breakdownLines(r Route, s Settings) []string {
 		}
 		lines = append(lines, row("Travel to", tm+" "+where, ""))
 	}
-	if h := r.HomeLeg(); h != "" { // the drive home from the destination, not counted in the net
-		lines = append(lines, row("Home from", HomeMark+" "+r.Destination+": "+h+" (not counted)", ""))
+	if h := r.HomeLeg(); h != "" { // the drive home from the destination
+		counted := " (not counted)"
+		if leg == "drive home" {
+			counted = " (counted)"
+		}
+		lines = append(lines, row("Home from", HomeMark+" "+r.Destination+": "+h+counted, ""))
 	}
 	switch s.Basis {
 	case BasisIRS:

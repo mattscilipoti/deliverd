@@ -284,9 +284,9 @@ func samePlace(a, b string) bool {
 func lowNetText(r Route, s Settings) string {
 	nph := s.NetPerHour(r)
 	if net := s.Net(r); net < 0 {
-		return fmt.Sprintf("loses money: net %s, %s/hr, on the %s basis.", money(net), money(nph), s.Basis)
+		return fmt.Sprintf("loses money: net %s, %s/hr, on the %s basis.", money(net), money(nph), s.BasisName())
 	}
-	return fmt.Sprintf("nets only %s/hr on the %s basis, under the %s/hr minimum.", money(nph), s.Basis, money(NetPerHourWarn))
+	return fmt.Sprintf("nets only %s/hr on the %s basis, under the %s/hr minimum.", money(nph), s.BasisName(), money(NetPerHourWarn))
 }
 
 // travelText says how much of the pay the travel leaves, for whichever of time and

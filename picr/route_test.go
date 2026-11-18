@@ -470,7 +470,7 @@ func TestNetPay(t *testing.T) {
 
 func TestNetCanGoNegative(t *testing.T) {
 	r := Route{Pay: 10, Miles: 30, Duration: time.Hour, Deliveries: 1}
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	s.Basis = BasisIRS
 	if s.Net(r) >= 0 {
 		t.Fatalf("net = %v, want negative", s.Net(r))
@@ -500,7 +500,7 @@ func TestSettingsStore(t *testing.T) {
 	if err != nil || got != DefaultSettings() {
 		t.Fatalf("missing file: %+v, %v", got, err)
 	}
-	want := Settings{MPG: 38, GasPerGal: 3.5, IRSPerMile: 0.7, HomeState: "VA", Timezone: "America/Chicago", TimeFormat: "24-hour", Basis: BasisGas}
+	want := Settings{MPG: 38, GasPerGal: 3.5, IRSPerMile: 0.7, HomeState: "VA", Timezone: "America/Chicago", TimeFormat: "24-hour", Basis: BasisGas, Miles: MilesFrom}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
 	}
@@ -558,19 +558,19 @@ func TestCostsScreen(t *testing.T) {
 func TestBasisToggleOrder(t *testing.T) {
 	dir := t.TempDir()
 	m := newModel(Store{Dir: dir})
-	if m.settings.Basis != BasisRoute {
-		t.Fatalf("default basis = %v, want route only", m.settings.Basis)
+	if m.settings.Basis != BasisAfterTax {
+		t.Fatalf("default basis = %v, want the one with tax", m.settings.Basis)
 	}
 	m = press(m, tea.KeyEsc)
-	for _, want := range []CostBasis{BasisEstimate, BasisIRS, BasisGas, BasisAfterTax, BasisRoute} {
+	for _, want := range []CostBasis{BasisEstimate, BasisIRS, BasisGas, BasisAfterTax} {
 		m = typeInto(m, "x")
 		if m.settings.Basis != want {
 			t.Fatalf("x gave %v, want %v", m.settings.Basis, want)
 		}
 	}
-	m = typeInto(m, "x") // estimate
+	m = typeInto(m, "x") // vehicle
 	m = typeInto(m, "x") // IRS
-	m = typeInto(m, "x") // gas
+	m = typeInto(m, "x") // gas only
 	if again := newModel(Store{Dir: dir}); again.settings.Basis != BasisGas {
 		t.Error("basis was not saved")
 	}
@@ -583,7 +583,7 @@ func TestEstimateCost(t *testing.T) {
 	if got := s.Net(r); math.Abs(got-28) > 1e-9 {
 		t.Errorf("net = %v, want 28", got)
 	}
-	if d := DefaultSettings(); d.Basis != BasisRoute || d.WearPerMile != DefaultWearPerMile {
+	if d := DefaultSettings(); d.Basis != DefaultBasis || d.WearPerMile != DefaultWearPerMile {
 		t.Errorf("defaults = %+v", d)
 	}
 }
@@ -714,7 +714,7 @@ func TestCostsScreenShowsSources(t *testing.T) {
 }
 
 func TestDescribeAgainstIRS(t *testing.T) {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	for _, b := range []CostBasis{BasisEstimate, BasisGas} {
 		s.Basis = b
 		if d := s.Describe(); !strings.Contains(d, "(against IRS $0.760/mi)") {
@@ -1598,7 +1598,7 @@ func TestSetsWithTimeKeysLoadAsDurationsAndAreSavedAsDurations(t *testing.T) {
 func TestTheRouteOnlyBasisChargesGasAndWearOnTheRouteAndIgnoresTheTravel(t *testing.T) {
 	route := Settings{MPG: 40, GasPerGal: 4, WearPerMile: 0.12, Basis: BasisRoute}
 	estimate := route
-	estimate.Basis = BasisEstimate
+	estimate.Basis, estimate.Miles = BasisEstimate, MilesFrom
 	r := Route{Pay: 50, Miles: 100, Duration: 2 * time.Hour, Deliveries: 1, TravelMiles: 50, TravelDuration: time.Hour}
 	// 100 mi: $10 gas + $12 wear = $22, over the route's 2 hours.
 	if got := route.Net(r); math.Abs(got-28) > 1e-9 {
@@ -1614,8 +1614,8 @@ func TestTheRouteOnlyBasisChargesGasAndWearOnTheRouteAndIgnoresTheTravel(t *test
 	if route.Cost(10) != estimate.Cost(10) {
 		t.Error("the same gas and wear per mile")
 	}
-	if BasisRoute.String() != "route only (gas + wear)" || !strings.Contains(route.Describe(), "travel not counted") {
-		t.Errorf("%q / %q", BasisRoute.String(), route.Describe())
+	if route.BasisName() != "Vehicle · route only" || !strings.Contains(route.Describe(), "travel not counted") {
+		t.Errorf("%q / %q", route.BasisName(), route.Describe())
 	}
 	lines := strings.Join(breakdownLines(r, route), "\n")
 	if !strings.Contains(lines, "100.0 mi route (travel of 50.0 mi not counted)") || !strings.Contains(lines, "2h:00m route (travel of 1h:00m not counted)") || strings.Contains(lines, "150.0 mi") {
@@ -1736,7 +1736,7 @@ func TestPayFieldReadsCentsWhenYouLeaveItAndWhenYouAddTheRoute(t *testing.T) {
 }
 
 func TestAPayOverTheCeilingIsAnAlertInTheTable(t *testing.T) {
-	s := DefaultSettings()
+	s := routeOnlySettings()
 	routes := []Route{{Pay: 1111.19, Miles: 30, Duration: time.Hour, Deliveries: 1, PostedAt: time.Now()}}
 	var found string
 	for _, w := range Warnings(routes, []int{0}, s) {

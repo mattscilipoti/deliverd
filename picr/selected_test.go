@@ -96,7 +96,7 @@ func TestTheTableHasItsHeadersAndAPaddingLine(t *testing.T) {
 	if lines[0] != titleStyle.Render("Routes (unsaved:1 route): ranked by net $/hr") {
 		t.Errorf("title = %q", lines[0])
 	}
-	if !strings.Contains(lines[1], "Net = ") || lines[2] != "" || !strings.Contains(lines[3], "median") {
+	if !strings.Contains(lines[1], "Basis(") || lines[2] != "" || !strings.Contains(lines[3], "median") {
 		t.Errorf("a blank line should sit between the description and the typical values:\n%s", m.table())
 	}
 	if !strings.Contains(m.table(), "\nAlerts:\n") {
