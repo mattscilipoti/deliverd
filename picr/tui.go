@@ -2123,12 +2123,17 @@ func (m model) tableIn(room int) string {
 	}
 	cols := tableColumns(m.settings)
 	var b strings.Builder
-	title := fmt.Sprintf("Routes (%s): ranked by %s", m.shown(), m.sort)
-	if hidden := len(m.routes) - len(order); hidden > 0 {
-		title += fmt.Sprintf(" (%d hidden by filter)", hidden)
+	titleHead := fmt.Sprintf("Routes (%s): ranked by ", m.shown())
+	titleSort := titleStyle.Render(m.sort.String())
+	if m.sort != DefaultSort { // not net $/hr: the name stands out, in the check colour
+		titleSort = checkStyle.Render(m.sort.String())
 	}
-	title += "\x00" // where the scroll note goes
-	b.WriteString(titleStyle.Render(title) + "\n")
+	titleTail := ""
+	if hidden := len(m.routes) - len(order); hidden > 0 {
+		titleTail += fmt.Sprintf(" (%d hidden by filter)", hidden)
+	}
+	titleTail += "\x00" // where the scroll note goes
+	b.WriteString(titleStyle.Render(titleHead) + titleSort + titleStyle.Render(titleTail) + "\n")
 	b.WriteString(dimStyle.Render(m.settings.Describe()) + "\n")
 	// The sorted column's header carries an arrow; widths match the rows below.
 	h := func(name string, k SortKey) string {
@@ -2192,8 +2197,14 @@ func (m model) tableIn(room int) string {
 	if alertW > 0 {
 		head += strings.Repeat(" ", b2i(fpW > 0)) + padRight(alertHeader, alertW)
 	}
+	var beforeSortArrow, sortArrow string // the heading up to the ranked column's arrow, and the arrow, which is drawn in the check colour
 	for _, c := range cols {
-		head += fmt.Sprintf(" %*s", c.w+1, h(c.name, c.key))
+		cell := fmt.Sprintf(" %*s", c.w+1, h(c.name, c.key))
+		if c.key == m.sort && sortArrow == "" {
+			sortArrow = c.key.Arrow()
+			beforeSortArrow = head + strings.TrimSuffix(cell, sortArrow)
+		}
+		head += cell
 	}
 	head += "  Notes"
 	// A blank line above the table, then the typical values and the headings as one reversed band.
@@ -2202,7 +2213,13 @@ func (m model) tableIn(room int) string {
 	if m.norm != normOff {
 		b.WriteString(band.Render(padRight(normLine, lipgloss.Width(head))) + "\n")
 	}
-	b.WriteString(band.Bold(true).Render(head) + "\n")
+	if sortArrow != "" { // the arrow alone is gold. In reverse video the Background is the glyph's colour and the band stays as it is
+		bold := band.Bold(true)
+		rest := head[len(beforeSortArrow)+len(sortArrow):]
+		b.WriteString(bold.Render(beforeSortArrow) + bold.Background(checkStyle.GetForeground()).Render(sortArrow) + bold.Render(rest) + "\n")
+	} else {
+		b.WriteString(band.Bold(true).Render(head) + "\n")
+	}
 	headStr := b.String()
 	b.Reset()
 	var rows []string

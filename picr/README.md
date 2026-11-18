@@ -111,7 +111,7 @@ Each route shows **Net Pay** (pay minus the cost of driving its miles, travel to
 3. **Gas only**: miles ÷ mpg × the gas price. A floor.
 4. **After tax**: the route-only estimate, less the tax the pay would owe (see Taxes below).
 
-The list starts ranked by net $/hr (`DefaultSort` in `route.go`); `s` steps on from there, left to right through the table's columns, and `S` steps back. The ranked column's header has an arrow: ▼ means biggest first, ▲ means smallest first (miles, time and deliveries). Costs are saved in `.settings.json` in the saved-sets folder, which is not listed as a set, along with the date you last saved them on the costs screen (switching the basis with `x` does not change that date).
+The list starts ranked by net $/hr (`DefaultSort` in `route.go`); `s` steps on from there, left to right through the table's columns, and `S` steps back. The ranked column's header has an arrow: ▼ means biggest first, ▲ means smallest first (miles, time and deliveries). The arrow is a gold (`checkStyle`) glyph on the heading band's own colour, and when the table is ranked by anything but net $/hr, the name in the title ("ranked by Net Pay") is gold too, so a ranking you stepped to and forgot is easy to see. Costs are saved in `.settings.json` in the saved-sets folder, which is not listed as a set, along with the date you last saved them on the costs screen (switching the basis with `x` does not change that date).
 
 If the costs were last saved more than 3 months ago (`CostsStaleMonths` in `settings.go`), a warning shows under the set name until you open `g` and save. The built-in defaults count as saved on 2026-10-31, when they were looked up.
 

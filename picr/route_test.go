@@ -1625,3 +1625,29 @@ func TestTheRouteOnlyBasisChargesGasAndWearOnTheRouteAndIgnoresTheTravel(t *test
 		t.Error("the after-tax basis is valid and the one after it is not")
 	}
 }
+
+func TestTheSortNameInTheTitleUsesTheCheckColourOnlyWhenTheRankingIsNotTheDefault(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(profile)
+	m := newModel(Store{Dir: t.TempDir()})
+	m.routes = []Route{{Pay: 20, Miles: 10, Duration: time.Hour, Deliveries: 1}, {Pay: 30, Miles: 40, Duration: 2 * time.Hour, Deliveries: 1}}
+	m = press(m, tea.KeyEsc)
+	gold := func() string { return checkStyle.Render(m.sort.String()) }
+	if v := m.View(); strings.Contains(v, gold()) {
+		t.Errorf("the default ranking's name is in the check colour")
+	} else if !strings.Contains(v, "48;5;178") { // the header arrow: gold text in the reversed band
+		t.Errorf("the header arrow is not gold")
+	}
+	m = typeInto(m, "s") // the next column
+	if v := m.View(); !strings.Contains(v, gold()) {
+		t.Errorf("the name of %s is not in the check colour", m.sort)
+	}
+	if v := m.View(); !strings.Contains(v, "38;5;178") || !strings.Contains(plainText(v), "ranked by "+m.sort.String()) {
+		t.Errorf("title or arrow colour missing:\n%s", plainText(v))
+	}
+	m = typeInto(m, "S")
+	if v := m.View(); strings.Contains(v, gold()) {
+		t.Errorf("the name is still in the check colour after going back to the default")
+	}
+}
