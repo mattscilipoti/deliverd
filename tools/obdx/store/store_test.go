@@ -340,3 +340,24 @@ func TestReaderListsRecentSessionsAndMarkers(t *testing.T) {
 		t.Errorf("markers %+v %v", ms, err)
 	}
 }
+
+func TestReaderDetailsAcrossMonths(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir, "test")
+	defer s.Close()
+	s.Add(at("2026-11-30T23:59:58Z"), "dtc_pending", []byte{0x47, 0x01, 0x03, 0x01}) // P0301
+	s.Add(at("2026-12-01T00:00:02Z"), "dtc_pending", []byte{0x47, 0x00})             // none: no detail row
+	s.Add(at("2026-12-01T00:00:04Z"), "dtc_pending", []byte{0x47, 0x02, 0x03, 0x01, 0x03, 0x04})
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := OpenReader(dir, at("2026-12-01T00:00:10Z"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	got, err := r.Details("dtc_pending", at("2026-11-30T00:00:00Z"))
+	if err != nil || len(got) != 2 || got[0].Text != "P0301" || got[1].Text != "P0301 P0304" {
+		t.Fatalf("details = %+v, %v", got, err)
+	}
+}
