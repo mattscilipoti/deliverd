@@ -102,8 +102,8 @@ func vsLine(label, name string, r Route, setPool, allPool []Route, s Settings, s
 	return fmt.Sprintf("%s %s median: %s", label, name, strings.Join(parts, " · "))
 }
 
-// RouteInsight is the Analysis tab for route r: where it stands, how it compares with its vendor and its carrier,
-// its length, the hour it was posted, and one line of advice. set is the routes on screen and all every saved offer
+// RouteInsight is the Analysis tab for route r: one line of advice first (Take, Fair or Skip), then where it stands, how it
+// compares with its vendor and its carrier, its length and the hour it was posted. set is the routes on screen and all every saved offer
 // (either may be empty). The lines are plain text; the panel dims and wraps them.
 func RouteInsight(r Route, set, all []Route, s Settings, b Bands) []string {
 	if !usable(r) {
@@ -116,6 +116,9 @@ func RouteInsight(r Route, set, all []Route, s Settings, b Bands) []string {
 		wide = setPool
 	}
 	good, rule := GoodLine(append(append([]Route(nil), wide...), r), s)
+	if strings.Contains(rule, "top quarter") {
+		rule = "top quarter" // the screen's longer wording would wrap the line
+	}
 	var out []string
 
 	// Where it stands.
@@ -193,17 +196,18 @@ func RouteInsight(r Route, set, all []Route, s Settings, b Bands) []string {
 		}
 	}
 
-	// One line of advice.
+	// One line of advice, which goes first: the conclusion, then what it rests on.
+	var advice []string
 	vendorGroup := matching(wide, sameVendor)
 	switch {
 	case nph >= good && (len(vendorGroup) < MinGroupN || nph >= medianNPH(vendorGroup, s)):
-		out = append(out, "Take: over the good line and at least as good as its vendor usually is.")
+		advice = append(advice, "Take: over the good line and at least as good as its vendor usually is.")
 	case nph >= good:
-		out = append(out, "Take, but below what this vendor usually pays.")
+		advice = append(advice, "Take, but below what this vendor usually pays.")
 	case len(vendorGroup) >= MinGroupN && nph >= medianNPH(vendorGroup, s):
-		out = append(out, "Fair: under the good line, but better than this vendor usually pays.")
+		advice = append(advice, "Fair: under the good line, but better than this vendor usually pays.")
 	default:
-		out = append(out, "Skip unless nothing better turns up: under the good line"+map[bool]string{true: " and below its vendor's usual", false: ""}[len(vendorGroup) >= MinGroupN && nph < medianNPH(vendorGroup, s)])
+		advice = append(advice, "Skip unless nothing better turns up: under the good line"+map[bool]string{true: " and below its vendor's usual", false: ""}[len(vendorGroup) >= MinGroupN && nph < medianNPH(vendorGroup, s)])
 	}
-	return out
+	return append(advice, out...)
 }

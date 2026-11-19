@@ -200,11 +200,31 @@ func (m model) panelRoute() (Route, bool) {
 	return Route{}, false
 }
 
+// adviceRE finds the word the advice starts with, and adviceStyles the colour of its line: good, fair or poor.
+var adviceRE = regexp.MustCompile(`^(Take|Fair|Skip)`)
+
+var adviceStyles = map[string]lipgloss.Style{
+	"Take": lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
+	"Fair": lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
+	"Skip": lipgloss.NewStyle().Foreground(lipgloss.Color("1")),
+}
+
+// splitLabel cuts an insight line into its label and the rest: the label runs to the first colon ("Vendor X median:"),
+// and the first line's is "Net".
+func splitLabel(line string) (label, rest string) {
+	if strings.HasPrefix(line, "Net ") {
+		return "Net", strings.TrimPrefix(line, "Net")
+	}
+	if i := strings.Index(line, ":"); i >= 0 {
+		return line[:i+1], line[i+1:]
+	}
+	return "", line
+}
+
 var (
 	deltaBadStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 	deltaGoodStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 	deltaGreatStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Bold(true)
-	takeStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true) // the word Take
 )
 
 // deltaRE finds the difference against a median, as the insight lines write it: "this +$13.83/hr".
@@ -240,24 +260,20 @@ func (m model) analysisPanelLines() []string {
 	}
 	lines := RouteInsight(r, m.routes, m.allOffers, m.settings, Bands{})
 	var out []string
+	plain := lipgloss.NewStyle()
 	for i, l := range lines {
-		style := dimStyle
-		advice := i == len(lines)-1
-		switch {
-		case i == 0:
-			style = lipgloss.NewStyle()
-		case advice:
-			style = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
-			if strings.HasPrefix(l, "Skip") {
-				style = warnStyle
-			}
-		}
 		for j, w := range strings.Split(ansi.Wrap(l, m.textWidth(), ""), "\n") {
-			if advice && j == 0 && strings.HasPrefix(w, "Take") { // the word Take, in bold, when that is the advice
-				out = append(out, takeStyle.Render("Take")+style.Render(strings.TrimPrefix(w, "Take")))
-				continue
+			switch {
+			case i == 0 && j == 0 && adviceRE.MatchString(w): // the conclusion: its word in bold, in the colour of the advice
+				word := adviceRE.FindString(w)
+				style := adviceStyles[word]
+				out = append(out, style.Bold(true).Render(word)+style.Render(strings.TrimPrefix(w, word)))
+			case j == 0: // a label (up to its colon, or "Net") dim, then the figures
+				label, rest := splitLabel(w)
+				out = append(out, dimStyle.Render(label)+styleDeltas(rest, plain))
+			default:
+				out = append(out, styleDeltas(w, plain))
 			}
-			out = append(out, styleDeltas(w, style))
 		}
 	}
 	if len(m.allOffers) == 0 && m.store.Dir != "" {

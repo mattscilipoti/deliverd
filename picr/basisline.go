@@ -26,7 +26,7 @@ func basisLineRender(m model) string {
 		}
 	}
 	scope += infoStyle.Render("]")
-	return titleStyle.Render(fmt.Sprintf("Basis(%d/%d), %s ", n, of, s.Basis)) + scope + titleStyle.Render(":") + " " + dimStyle.Render(detail)
+	return dimStyle.Render(fmt.Sprintf("Basis(%d/%d),", n, of)) + " " + titleStyle.Render(s.Basis.String()) + " " + scope + titleStyle.Render(":") + " " + dimStyle.Render(detail) // the label dim, the basis bold
 }
 
 // scopeSentence says what the miles scope counts.

@@ -41,8 +41,8 @@ func TestRouteInsightComparesWithTheVendorAndTheCarrierHereAndInAll(t *testing.T
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
 	}
-	if !strings.HasPrefix(lines[len(lines)-1], "Take") {
-		t.Errorf("a route far over its vendor and the good line: %q", lines[len(lines)-1])
+	if !strings.HasPrefix(lines[0], "Take") {
+		t.Errorf("a route far over its vendor and the good line: %q", lines[0])
 	}
 	for _, l := range lines {
 		if strings.Contains(l, "..") {
@@ -60,7 +60,7 @@ func TestRouteInsightAdviceFollowsTheGoodLineAndTheVendorsUsual(t *testing.T) {
 		r := offer("V", 10, 1, pay)
 		r.Carrier = "C"
 		lines := RouteInsight(r, vendor, vendor, s, Bands{})
-		return lines[len(lines)-1]
+		return lines[0]
 	}
 	for pay, want := range map[float64]string{60: "Take: over the good line", 40: "Take, but below what this vendor usually pays", 20: "Skip unless nothing better turns up: under the good line and below its vendor's usual"} {
 		if got := last(pay); !strings.HasPrefix(got, want) {
@@ -143,7 +143,7 @@ func TestDeltasAreColouredBadGoodAndReallyGoodAndTheTakeWordIsBold(t *testing.T)
 	m = press(m, tea.KeyEsc)
 	m = typeInto(m, "4")
 	lines := m.panelLines()
-	last := lines[len(lines)-1]
+	last := lines[0] // the conclusion is the first line
 	if !strings.HasPrefix(plainText(last), "Take") || !strings.HasPrefix(last, "\x1b[1;32mTake") || strings.Contains(strings.TrimPrefix(last, "\x1b[1;32mTake"), "\x1b[1;") {
 		t.Errorf("the advice: %q", last)
 	}
