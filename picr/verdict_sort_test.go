@@ -136,3 +136,45 @@ func TestTheAdviceAndSortColoursAdaptToTheTerminalBackground(t *testing.T) {
 		}
 	}
 }
+
+func TestTheCarrierLineHasTheVerdictIconBeforeTheBidFlagsAndNoEllipsisForAShortCarrier(t *testing.T) {
+	m := newModel(Store{})
+	m.settings = simpleSettings()
+	m.settings.NetHrTarget = 10 // a Take
+	r := offer("V", 10, 1, 40)
+	r.Carrier = "Roadie"
+	m.routes = []Route{r}
+	m = press(m, tea.KeyEsc)
+	line := func(m model) string {
+		for _, l := range strings.Split(plainText(m.formView()), "\n") {
+			if strings.HasPrefix(l, "Carrier") {
+				return l
+			}
+		}
+		return ""
+	}
+	l := line(m)
+	icon, flag := strings.Index(l, "▲"), strings.Index(l, BidFlag)
+	if icon < 0 || flag < 0 || icon > flag || strings.Contains(l[:flag], "…") {
+		t.Errorf("a Take, a short carrier: %q", l)
+	}
+	if !strings.Contains(l, "Roadie ▲ ") && !strings.Contains(l, "Roadie") {
+		t.Errorf("the carrier is missing: %q", l)
+	}
+	// Fair and Skip show their own icons; a long carrier is still cut.
+	m.settings.NetHrTarget = 1000
+	if l = line(m); !strings.Contains(l, "►") {
+		t.Errorf("a Fair: %q", l)
+	}
+	m.routes[0].Carrier = "A Rather Long Carrier Name Indeed"
+	if l = line(m); !strings.Contains(l, "…") {
+		t.Errorf("a long carrier is cut: %q", l)
+	}
+	// While a route is typed, its icon is for the route as typed, and there is none until it reads.
+	m = press(m, tea.KeyEsc)
+	m.clearForm()
+	m.mode = modeForm
+	if l = line(m); strings.ContainsAny(l, "▲►▼") {
+		t.Errorf("an empty form has no verdict: %q", l)
+	}
+}

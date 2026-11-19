@@ -618,3 +618,21 @@ func (m model) ranked() []int {
 	}
 	return append([]int(nil), m.verdictState().order...) // a copy: callers sort and cut what they get
 }
+
+// formVerdict is the verdict of the route the form shows: the highlighted row's, from the cache the advice column uses, or, in
+// the form, the route as typed (when it reads) against the other offers; ok is false when there is none.
+func (m model) formVerdict() (verdict, bool) {
+	if m.mode == modeCommand {
+		order := m.ranked()
+		if m.sel < 0 || m.sel >= len(order) {
+			return verdictSkip, false
+		}
+		rv := m.verdictState().verdicts[order[m.sel]]
+		return rv.v, rv.ok
+	}
+	r, ok := m.panelRoute()
+	if !ok {
+		return verdictSkip, false
+	}
+	return RouteVerdict(r, m.routes, m.allOffers, m.settings, m.panelKinds())
+}

@@ -1212,8 +1212,8 @@ var formColumns = []int{9, 9}
 const formCellWidth = 52
 
 // vendorCellWidth is the room for the Carrier line before its flags (at most flagsCellWidth cells and a space follow it).
-const flagsCellWidth = 21 // ⚑⚑ accept Nov 3 15:45
-const vendorCellWidth = formCellWidth - flagsCellWidth - 2
+const flagsCellWidth = 21                                                   // ⚑⚑ accept Nov 3 15:45
+const vendorCellWidth = formCellWidth - flagsCellWidth - 2 - adviceColWidth // the verdict icon and its space come between the carrier and the flags
 
 // originAccuracy is the icon after the Origin label: how exactly the travel's end was located. A vendor's shop is
 // found at a street address (📍), a ZIP typed in the origin is its centre (📮), else the city's centre (🚕); "" until
@@ -1381,8 +1381,8 @@ func (m model) formViewWith(withNotes bool) string {
 	}
 	// Room after the Carrier value for the flags: its width counts the prompt for a placeholder but not for a value.
 	ins[fCarrier].Width = 13 + 1 + 24
-	if ins[fCarrier].Value() != "" {
-		ins[fCarrier].Width = 24
+	if v := ins[fCarrier].Value(); v != "" { // as wide as the value, so what is cut is a long name and not blank padding (which showed an ellipsis)
+		ins[fCarrier].Width = min(runewidth.StringWidth(v), vendorCellWidth-13-1)
 	}
 	// The columns: the fields run down the first, then the second. With room (hereColumn) the second stops after Max dim
 	// and a third holds the home fields, then the Here ones; without it, From home and To home end the second and Home
@@ -1423,7 +1423,8 @@ func (m model) formViewWith(withNotes bool) string {
 				}
 				if field == fCarrier { // cut to a fixed width so the flags line up, then the flags
 					cell = ansi.Truncate(cell, vendorCellWidth, "…")
-					cell += strings.Repeat(" ", max(0, vendorCellWidth-lipgloss.Width(cell))) + " " + m.flagsView(ins)
+					v, ok := m.formVerdict() // the verdict icon of the route the form shows, just before the bid flags
+					cell += strings.Repeat(" ", max(0, vendorCellWidth-lipgloss.Width(cell))) + " " + adviceIconCell(v, ok, func(st lipgloss.Style, s string) string { return st.Render(s) }) + m.flagsView(ins)
 				}
 				if field == fFit { // cut to a fixed width so the confirmation lines up, then it
 					cell = ansi.Truncate(cell, fitCellWidth, "…")

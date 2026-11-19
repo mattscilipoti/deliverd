@@ -368,7 +368,7 @@ func TestTheFlagsShowOneTimeAtATimeTheLatestAtRestAndTheFocusedOneToEdit(t *test
 	if !strings.Contains(form, "38;5;33m"+BidFlag+"\x1b[0m") || !strings.Contains(form, "38;5;33moffer 3:45pm") {
 		t.Errorf("blue flag and text: %q", form)
 	}
-	if i := strings.Index(line, BidFlag); lipgloss.Width(line[:i]) > vendorCellWidth+1 || !strings.Contains(line, "Multi-pickup") {
+	if i := strings.Index(line, BidFlag); lipgloss.Width(line[:i]) > vendorCellWidth+1+adviceColWidth || !strings.Contains(line, "Multi-pickup") {
 		t.Errorf("a long vendor is cut so the flags fit before the next column: %q", line)
 	}
 	// Both set, resting: two flags and only the acceptance time; the offer time is hidden.
