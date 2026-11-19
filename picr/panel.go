@@ -6,6 +6,8 @@ package main
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -198,6 +200,37 @@ func (m model) panelRoute() (Route, bool) {
 	return Route{}, false
 }
 
+var (
+	deltaBadStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	deltaGoodStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
+	deltaGreatStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Bold(true)
+	takeStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true) // the word Take
+)
+
+// deltaRE finds the difference against a median, as the insight lines write it: "this +$13.83/hr".
+var deltaRE = regexp.MustCompile(`this ([+-])\$([0-9,]+\.[0-9]{2})/hr`)
+
+// styleDeltas draws a line in base, with each "this +$13.83/hr" difference in a colour for how good it is: red when
+// it is a loss, green for a gain, bright green and bold for a gain of InsightGreat or more.
+func styleDeltas(line string, base lipgloss.Style) string {
+	var b strings.Builder
+	last := 0
+	for _, loc := range deltaRE.FindAllStringSubmatchIndex(line, -1) {
+		sign, num := line[loc[2]:loc[3]], strings.ReplaceAll(line[loc[4]:loc[5]], ",", "")
+		v, _ := strconv.ParseFloat(num, 64)
+		style := deltaGoodStyle
+		switch {
+		case sign == "-":
+			style = deltaBadStyle
+		case v >= InsightGreat:
+			style = deltaGreatStyle
+		}
+		b.WriteString(base.Render(line[last:loc[0]]+"this ") + style.Render(line[loc[2]:loc[1]]))
+		last = loc[1]
+	}
+	return b.String() + base.Render(line[last:])
+}
+
 // analysisPanelLines is the Analysis tab: RouteInsight for the route, wrapped to the width, the first line and the
 // advice standing out.
 func (m model) analysisPanelLines() []string {
@@ -209,17 +242,22 @@ func (m model) analysisPanelLines() []string {
 	var out []string
 	for i, l := range lines {
 		style := dimStyle
+		advice := i == len(lines)-1
 		switch {
 		case i == 0:
 			style = lipgloss.NewStyle()
-		case i == len(lines)-1:
-			style = okStyle
+		case advice:
+			style = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 			if strings.HasPrefix(l, "Skip") {
 				style = warnStyle
 			}
 		}
-		for _, w := range strings.Split(ansi.Wrap(l, m.textWidth(), ""), "\n") {
-			out = append(out, style.Render(w))
+		for j, w := range strings.Split(ansi.Wrap(l, m.textWidth(), ""), "\n") {
+			if advice && j == 0 && strings.HasPrefix(w, "Take") { // the word Take, in bold, when that is the advice
+				out = append(out, takeStyle.Render("Take")+style.Render(strings.TrimPrefix(w, "Take")))
+				continue
+			}
+			out = append(out, styleDeltas(w, style))
 		}
 	}
 	if len(m.allOffers) == 0 && m.store.Dir != "" {
@@ -328,8 +366,16 @@ func (m model) panelView(body int) string {
 // lastMessage is the line under the panel: the lookups under way, else the error being shown, else what
 // was just said, else the newest entry of the log; always one line.
 func (m model) lastMessage() string {
-	return ansi.Truncate(m.lastMessageFull(), m.textWidth(), "…")
+	full := m.lastMessageFull()
+	if full == "" {
+		return ""
+	}
+	return ansi.Truncate(dimStyle.Render(LastMessageLabel)+full, m.textWidth(), "…")
 }
+
+// LastMessageLabel starts the line under the panel, so it is clear that it is the newest message still on show (what
+// the app just said, or the newest entry of the Activity log, with the time it was said) and not a part of the panel.
+const LastMessageLabel = "Last message: "
 
 func (m model) lastMessageFull() string {
 	switch {

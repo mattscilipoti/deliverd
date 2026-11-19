@@ -11,6 +11,10 @@ import (
 	"strings"
 )
 
+// InsightGreat is how many net dollars an hour over its median a route must be for the Analysis tab to colour the
+// difference as really good (bright green); any gain under it is good (green) and any loss bad (red).
+var InsightGreat = 5.0
+
 // withoutRoute is the offers other than r (an offer entered twice counts as r).
 func withoutRoute(pool []Route, r Route) []Route {
 	var out []Route

@@ -2,6 +2,8 @@ package main
 
 import (
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 	"strings"
 	"testing"
 	"time"
@@ -104,5 +106,45 @@ func TestTheAnalysisTabIsKey4ReadsTheSavedOffersAndGoesBackOnTheSameKey(t *testi
 	m = typeInto(m, "4")
 	if m.panelTab != tabAlerts {
 		t.Errorf("the same key did not go back to Alerts: %v", m.panelTab)
+	}
+}
+
+func TestDeltasAreColouredBadGoodAndReallyGoodAndTheTakeWordIsBold(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(profile)
+	base := lipgloss.NewStyle()
+	for _, c := range []struct {
+		line, want string
+		not        string
+	}{
+		{"Vendor X median: here $14.00/hr (3) · this -$2.50/hr", "\x1b[31m-$2.50/hr", ""},          // a loss: red
+		{"Vendor X median: here $14.00/hr (3) · this +$2.50/hr", "\x1b[32m+$2.50/hr", "46"},        // a gain: green
+		{"Vendor X median: here $14.00/hr (3) · this +$13.83/hr", "\x1b[1;38;5;46m+$13.83/hr", ""}, // a big gain: bright green, bold
+		{"Vendor X median: here $14.00/hr (3) · this +$4.99/hr", "\x1b[32m+$4.99/hr", "46"},        // just under InsightGreat
+		{"Vendor X median: here $14.00/hr (3) · this +$5.00/hr", "\x1b[1;38;5;46m+$5.00/hr", ""},   // at it
+		{"Net -$3.20/hr · #4 of 9 here", "", "\x1b[31m"},                                           // a negative net is not a delta
+	} {
+		got := styleDeltas(c.line, base)
+		if c.want != "" && !strings.Contains(got, c.want) {
+			t.Errorf("%q: %q does not contain %q", c.line, got, c.want)
+		}
+		if c.not != "" && strings.Contains(got, c.not) {
+			t.Errorf("%q: %q contains %q", c.line, got, c.not)
+		}
+	}
+	if plainText(styleDeltas("a · this +$1.00/hr · b", base)) != "a · this +$1.00/hr · b" {
+		t.Error("colouring changed the text")
+	}
+	// In the tab: the advice's Take is bold and the rest of it is not.
+	m := analysisModel(t)
+	m.routes, _ = m.store.Load("one")
+	m.settings.NetHrTarget = 10 // a low good line: this route is a Take
+	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "4")
+	lines := m.panelLines()
+	last := lines[len(lines)-1]
+	if !strings.HasPrefix(plainText(last), "Take") || !strings.HasPrefix(last, "\x1b[1;32mTake") || strings.Contains(strings.TrimPrefix(last, "\x1b[1;32mTake"), "\x1b[1;") {
+		t.Errorf("the advice: %q", last)
 	}
 }

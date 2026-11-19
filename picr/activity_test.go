@@ -173,3 +173,25 @@ func TestTheActivityTabListsMessagesNewestFirstWithCountsAndScrolls(t *testing.T
 		t.Errorf("PgUp goes back a page: %d", m.panelTop)
 	}
 }
+
+func TestTheLineUnderThePanelIsLabelledLastMessage(t *testing.T) {
+	m := newModel(Store{})
+	if m.lastMessage() != "" {
+		t.Errorf("with nothing said there is no line and no label: %q", plainText(m.lastMessage()))
+	}
+	m.status = info("Saved \"20261118\"")
+	if got := plainText(m.lastMessage()); !strings.HasPrefix(got, LastMessageLabel) || !strings.Contains(got, "Saved \"20261118\"") {
+		t.Errorf("a fresh message: %q", got)
+	}
+	// Once the status is gone, the newest entry of the log stays, with the time it was said, under the same label.
+	m.logActivity("Cancelled", false)
+	m.status = ""
+	if got := plainText(m.lastMessage()); !strings.HasPrefix(got, LastMessageLabel) || !strings.Contains(got, "Cancelled") {
+		t.Errorf("the newest log entry: %q", got)
+	}
+	m.err = errors.New("pay must be a dollar amount")
+	m.mode = modeCommand
+	if got := plainText(m.lastMessage()); !strings.HasPrefix(got, LastMessageLabel) || !strings.Contains(got, "pay must be") {
+		t.Errorf("an error: %q", got)
+	}
+}
