@@ -229,10 +229,10 @@ var (
 	deltaGreatStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Bold(true)
 )
 
-// deltaRE finds the difference against a median, as the insight lines write it: "this +$13.83/hr".
-var deltaRE = regexp.MustCompile(`this ([+-])\$([0-9,]+\.[0-9]{2})/hr`)
+// deltaRE finds the difference against a median, as the insight lines write it: "Δ +$13.83/hr".
+var deltaRE = regexp.MustCompile(`Δ ([+-])\$([0-9,]+\.[0-9]{2})/hr`)
 
-// styleDeltas draws a line in base, with each "this +$13.83/hr" difference in a colour for how good it is: red when
+// styleDeltas draws a line in base, with each "Δ +$13.83/hr" difference in a colour for how good it is: red when
 // it is a loss, green for a gain, bright green and bold for a gain of InsightGreat or more.
 func styleDeltas(line string, base lipgloss.Style) string {
 	var b strings.Builder
@@ -247,7 +247,7 @@ func styleDeltas(line string, base lipgloss.Style) string {
 		case v >= InsightGreat:
 			style = deltaGreatStyle
 		}
-		b.WriteString(base.Render(line[last:loc[0]]+"this ") + style.Render(line[loc[2]:loc[1]]))
+		b.WriteString(base.Render(line[last:loc[0]]+"Δ ") + style.Render(line[loc[2]:loc[1]]))
 		last = loc[1]
 	}
 	return b.String() + base.Render(line[last:])

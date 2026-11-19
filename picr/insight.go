@@ -65,6 +65,9 @@ func shareBelow(pool []Route, s Settings, nph float64) float64 {
 	return float64(n) / float64(len(pool))
 }
 
+// DeltaMark stands for "this route against the median" in the Analysis tab: "Δ +$13.83/hr".
+const DeltaMark = "Δ"
+
 func signedHr(f float64) string {
 	if f < 0 {
 		return "-" + perHour(-f)
@@ -97,18 +100,18 @@ func vsLine(label, name string, r Route, setPool, allPool []Route, s Settings, s
 		return fmt.Sprintf("%s %s: no other offers to compare with", label, name)
 	}
 	var parts []string
+	ref := inAll
+	if len(ref) < MinGroupN {
+		ref = inSet
+	}
+	if len(ref) >= MinGroupN { // the difference first: how far this route is from the wider median
+		parts = append(parts, DeltaMark+" "+signedHr(s.NetPerHour(r)-medianNPH(ref, s)))
+	}
 	if t := groupText(inSet, s); t != "" {
 		parts = append(parts, "here "+t)
 	}
 	if t := groupText(inAll, s); t != "" {
 		parts = append(parts, "all "+t)
-	}
-	ref := inAll
-	if len(ref) < MinGroupN {
-		ref = inSet
-	}
-	if len(ref) >= MinGroupN {
-		parts = append(parts, "this "+signedHr(s.NetPerHour(r)-medianNPH(ref, s)))
 	}
 	return fmt.Sprintf("%s %s median: %s", label, name, strings.Join(parts, " · "))
 }

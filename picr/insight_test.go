@@ -36,7 +36,7 @@ func TestRouteInsightComparesWithTheVendorAndTheCarrierHereAndInAll(t *testing.T
 	lines := RouteInsight(mine, set, all, s, Bands{}, nil)
 	text := strings.Join(lines, "\n")
 	// The route is never compared with itself: it is in both lists, and the vendor's other offers are 3 here, 7 in all.
-	for _, want := range []string{"Net $38.00/hr", "net #1 of 4 here", "Walmart median: here $23.00/hr (3) · all $14.00/hr (7) · this +$24.00/hr", "Roadie median: here $23.00/hr (3) · all $14.00/hr (7)"} {
+	for _, want := range []string{"Net $38.00/hr", "net #1 of 4 here", "Walmart median: Δ +$24.00/hr · here $23.00/hr (3) · all $14.00/hr (7)", "Roadie median: Δ +$24.00/hr · here $23.00/hr (3) · all $14.00/hr (7)"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
@@ -227,7 +227,7 @@ func TestTheAnalysisTabIsKey4ReadsTheSavedOffersAndGoesBackOnTheSameKey(t *testi
 		t.Fatalf("tab %v, %d saved offers read", m.panelTab, len(m.allOffers))
 	}
 	v := squash(plainText(m.View()))
-	for _, want := range []string{"1 Analysis", "net #1 of", "Vendor Delta median: here", "all"} {
+	for _, want := range []string{"1 Analysis", "net #1 of", "Vendor Delta median: Δ", "all"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("the tab lacks %q:\n%s", want, v)
 		}
@@ -247,12 +247,12 @@ func TestDeltasAreColouredBadGoodAndReallyGoodAndTheTakeWordIsBold(t *testing.T)
 		line, want string
 		not        string
 	}{
-		{"Vendor X median: here $14.00/hr (3) · this -$2.50/hr", "\x1b[31m-$2.50/hr", ""},          // a loss: red
-		{"Vendor X median: here $14.00/hr (3) · this +$2.50/hr", "\x1b[32m+$2.50/hr", "46"},        // a gain: green
-		{"Vendor X median: here $14.00/hr (3) · this +$13.83/hr", "\x1b[1;38;5;46m+$13.83/hr", ""}, // a big gain: bright green, bold
-		{"Vendor X median: here $14.00/hr (3) · this +$4.99/hr", "\x1b[32m+$4.99/hr", "46"},        // just under InsightGreat
-		{"Vendor X median: here $14.00/hr (3) · this +$5.00/hr", "\x1b[1;38;5;46m+$5.00/hr", ""},   // at it
-		{"Net -$3.20/hr · #4 of 9 here", "", "\x1b[31m"},                                           // a negative net is not a delta
+		{"Vendor X median: here $14.00/hr (3) · Δ -$2.50/hr", "\x1b[31m-$2.50/hr", ""},          // a loss: red
+		{"Vendor X median: here $14.00/hr (3) · Δ +$2.50/hr", "\x1b[32m+$2.50/hr", "46"},        // a gain: green
+		{"Vendor X median: here $14.00/hr (3) · Δ +$13.83/hr", "\x1b[1;38;5;46m+$13.83/hr", ""}, // a big gain: bright green, bold
+		{"Vendor X median: here $14.00/hr (3) · Δ +$4.99/hr", "\x1b[32m+$4.99/hr", "46"},        // just under InsightGreat
+		{"Vendor X median: here $14.00/hr (3) · Δ +$5.00/hr", "\x1b[1;38;5;46m+$5.00/hr", ""},   // at it
+		{"Net -$3.20/hr · #4 of 9 here", "", "\x1b[31m"},                                        // a negative net is not a delta
 	} {
 		got := styleDeltas(c.line, base)
 		if c.want != "" && !strings.Contains(got, c.want) {
@@ -262,7 +262,7 @@ func TestDeltasAreColouredBadGoodAndReallyGoodAndTheTakeWordIsBold(t *testing.T)
 			t.Errorf("%q: %q contains %q", c.line, got, c.not)
 		}
 	}
-	if plainText(styleDeltas("a · this +$1.00/hr · b", base)) != "a · this +$1.00/hr · b" {
+	if plainText(styleDeltas("a · Δ +$1.00/hr · b", base)) != "a · Δ +$1.00/hr · b" {
 		t.Error("colouring changed the text")
 	}
 	// In the tab: the advice's Take is bold and the rest of it is not.
