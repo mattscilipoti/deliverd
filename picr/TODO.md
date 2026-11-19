@@ -2,6 +2,17 @@
 
 Things asked for and not built yet. Remove an item when it lands.
 
+## Highlight the rows of the same vendor (asked 2026-11-19)
+
+When the cursor tabs away from the Vendor field, subtly highlight every route in the list with the same vendor, so
+a vendor's offers can be seen together. Subtle: it must not compete with the cursor row, the verdict colours or the
+closed-row styling, and it has to read on light and dark terminals (adaptive colours).
+
+## Toggle the sort direction (to discuss, 2026-11-19)
+
+Today `s` and `S` step through the sort keys, each with one fixed direction (best first). How to flip the current
+column between ascending and descending is open.
+
 ## Analysis by weight (asked 2026-11-18)
 
 Are routes with heavier items better pay? And is that so for some carriers and not others? The offers carry
@@ -16,6 +27,20 @@ Ideas to start from (the arithmetic is `GroupBy` and `VendorLength` in `analysis
 - the same for total weight, and for pay per pound beside net $/hr;
 - one line in the Analysis tab of the panel for the highlighted route: its weight band, and what that band pays for its carrier;
 - watch for: weight is also a fit problem (the Prius v carries about 740 lb with a driver), so say when a band is mostly "tight" or "no" fits.
+
+## Verdict: let the money outweigh the work, with a weight/importance factor (asked 2026-11-19)
+
+*Many deliveries* stays a downgrade of the verdict, but unless the money outweighs the work. Today the verdict lowers a
+route one step for each of a short list of alerts (many deliveries, an item over 100 lb, travel that eats the pay, a fit that
+is not known or contradicts the load) whatever it pays. The idea: add an **effort** side to the verdict (stops, weight, items,
+heavy lifting) that is weighed against how far over the good line the money is, so a route that pays a lot more than the line
+can carry more work before it drops a step, and a route barely over it can carry none.
+
+To settle before building:
+- a measure of **work** from what is known: deliveries, items, total and heaviest weight, travel share; and how it turns into a
+  required margin over the good line ($/hr, or a share of it);
+- whether weight is a factor by itself (see the weight analysis above: do heavier routes pay more?) or only through the alerts;
+- how the Analysis tab says it ("Take: over the good line by $4.20/hr, enough for 27 stops").
 
 ## Compare this vehicle's costs against the IRS rate (asked 2026-11-18, to discuss first)
 
@@ -38,6 +63,9 @@ Why it might matter:
   the closed time you type by hand (the analysis's "open" column is only when you closed it).
 - **Duplicates.** `DuplicatePayTolerance` is $0.50, so this change ($0.62) would already stop it being flagged as a
   possible duplicate of itself. Knowing it is the same offer, revised, would be more honest than "two similar offers".
+
+**Your view (2026-11-19): pricing changes are unlikely to be enough to change the verdict**, since the market is efficient
+and the changes are small. So this is low priority and should not be built before there is evidence it matters.
 
 Why it might be noise: most changes will be cents; the weight of a rise is small against $/hr; and it means entering
 the offer again (or editing it) each time you look, which you may not do.
