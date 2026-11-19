@@ -2111,7 +2111,7 @@ func rankDigits(rows int) int { return len(strconv.Itoa(max(rows, 1))) }
 func rankWidth(rows int) int { return rankDigits(rows) + 1 + 2 + adviceColWidth }
 
 func rankHeader(rows int) string {
-	return fmt.Sprintf("%-*s  ", rankDigits(rows)+1, "#") + "A " // the advice column: Take, Fair or Skip
+	return fmt.Sprintf("%-*s  ", rankDigits(rows)+1, "#") // the advice column's heading follows it (A, or the sort arrow)
 }
 
 // alertHeader is the alerts column's heading.
@@ -2533,14 +2533,18 @@ func (m model) tableIn(room int) string {
 		}
 		normLine = line
 	}
-	head := fmt.Sprintf("%s%-*s", rankHeader(len(order)), routeW, "Route") + strings.Repeat(" ", routeGap) + padLeft(EntryHeader, entryW) + " "
+	adviceHead, adviceBefore, adviceArrow := "A ", "", "" // the advice column's heading: A, or, while it is the sort, A with the small arrow squeezed into the space after it
+	if m.sort == SortVerdict {
+		adviceHead, adviceBefore, adviceArrow = "A"+VerdictArrow, rankHeader(len(order))+"A", VerdictArrow
+	}
+	head := fmt.Sprintf("%s%s%-*s", rankHeader(len(order)), adviceHead, routeW, "Route") + strings.Repeat(" ", routeGap) + padLeft(EntryHeader, entryW) + " "
 	if fpW > 0 {
 		head += padRight(strings.Repeat(MultiPickupMark, b2i(anyPickup)), fpW)
 	}
 	if alertW > 0 {
 		head += strings.Repeat(" ", b2i(fpW > 0)) + padRight(alertHeader, alertW)
 	}
-	var beforeSortArrow, sortArrow string // the heading up to the ranked column's arrow, and the arrow, which is drawn in the check colour
+	beforeSortArrow, sortArrow := adviceBefore, adviceArrow // the heading up to the ranked column's arrow, and the arrow, which is drawn in amber
 	for _, c := range cols {
 		cell := fmt.Sprintf(" %*s", c.w+1, h(c.name, c.key))
 		if c.key == m.sort && sortArrow == "" {

@@ -32,6 +32,10 @@ var adviceIcons = [3]string{"▼", "►", "▲"}
 // adviceIcon is the icon for a verdict.
 func adviceIcon(v verdict) string { return adviceIcons[v] }
 
+// VerdictArrow marks the verdict as the sort. The A column has room for one cell of heading and one of space, so it
+// gets the small triangle; the other columns are wide enough for the regular arrows of SortKey.Arrow.
+const VerdictArrow = "▾"
+
 // adviceColWidth is the advice column and the space after it.
 const adviceColWidth = 2
 
