@@ -158,7 +158,7 @@ func TestTravelFilledFromHomeThenFromHere(t *testing.T) {
 	// Being at York makes the first route's number out of date: redo it from there.
 	m.mode = modeCommand
 	m.sel = 0
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	for i, idx := range order {
 		if idx == 0 {
 			m.sel = i

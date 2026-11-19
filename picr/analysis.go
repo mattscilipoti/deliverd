@@ -119,7 +119,7 @@ func statusRank(r Route) int {
 // pay, miles, time and deliveries) from the same vendor, posted within SameOfferWithin of each other (or
 // both with no posted time). The same pay on another day is another offer.
 func sameOffer(a, b Route) bool {
-	if matched, _ := duplicateFields(a, b); len(matched) < DuplicateMatches || !strings.EqualFold(strings.TrimSpace(a.Vendor), strings.TrimSpace(b.Vendor)) {
+	if duplicateMatches(a, b) < DuplicateMatches || !strings.EqualFold(strings.TrimSpace(a.Vendor), strings.TrimSpace(b.Vendor)) {
 		return false
 	}
 	if a.PostedAt.IsZero() || b.PostedAt.IsZero() {

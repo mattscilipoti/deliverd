@@ -242,7 +242,7 @@ func (m *model) leaveHereRow() {
 	if m.settings.Miles != MilesHere || m.mode != modeCommand {
 		return
 	}
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	if m.sel >= 0 && m.sel < len(order) && order[m.sel] == m.hereIdx {
 		return
 	}

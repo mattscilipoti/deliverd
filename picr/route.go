@@ -464,7 +464,8 @@ func ParseBool(s, what string) (bool, error) {
 type SortKey int
 
 const (
-	SortNetPerHour SortKey = iota
+	SortVerdict SortKey = iota // Take before Fair before Skip (see model.ranked), then net $/hr: the first column and the default
+	SortNetPerHour
 	SortPerHour
 	SortNet
 	SortPay
@@ -477,11 +478,15 @@ const (
 	numSortKeys
 )
 
+// ProductionSort is what the list is ranked by on startup: the verdict, then net $/hr. DefaultSort is a variable only so
+// the older tests, which were written for a net $/hr ranking, can keep it (main_test.go).
+const ProductionSort = SortVerdict
+
 // DefaultSort is what the list is ranked by on startup.
-const DefaultSort = SortNetPerHour
+var DefaultSort = ProductionSort
 
 func (k SortKey) String() string {
-	return [...]string{"net $/hr", "$/hr", "net pay", "total pay", "posted (newest first)",
+	return [...]string{"verdict", "net $/hr", "$/hr", "net pay", "total pay", "posted (newest first)",
 		"miles (fewest first)", "duration (shortest first)", "deliveries (fewest first)",
 		"$/mile", "$/delivery"}[k]
 }
@@ -497,8 +502,8 @@ func (k SortKey) Arrow() string {
 // money reports whether k ranks by dollars, so TieTolerance applies.
 func (k SortKey) money() bool {
 	switch k {
-	case SortMiles, SortDuration, SortDeliveries, SortPosted:
-		return false
+	case SortVerdict, SortMiles, SortDuration, SortDeliveries, SortPosted:
+		return false // the verdict has its own ties rule: net $/hr within a verdict
 	}
 	return true
 }
@@ -517,7 +522,7 @@ func (k SortKey) value(r Route, s Settings) float64 {
 		return float64(r.PostedAt.Unix()) // routes with no time sort last
 	case SortNet:
 		return s.Net(r)
-	case SortNetPerHour:
+	case SortNetPerHour, SortVerdict: // the verdict itself needs the other offers and the alerts: model.ranked adds it
 		return s.NetPerHour(r)
 	case SortMiles:
 		return -r.Miles

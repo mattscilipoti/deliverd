@@ -156,7 +156,7 @@ func TestPressingHMeasuresTheHighlightedRowAndSwitchesToRoutePlusFromHere(t *tes
 }
 
 // routeAtRow is the index in routes of the route shown at row n of the table.
-func (m model) routeAtRow(n int) int { return Ranked(m.routes, m.sort, m.filter, m.settings)[n] }
+func (m model) routeAtRow(n int) int { return m.ranked()[n] }
 
 func TestTheScopeGoesBackToTheDefaultWhenYouLeaveTheRow(t *testing.T) {
 	m, _ := hereModel(t)

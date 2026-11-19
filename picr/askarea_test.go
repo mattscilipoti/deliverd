@@ -25,7 +25,7 @@ func TestTheInputAreaIsAboveTheTableWithTheKeysInTheFooter(t *testing.T) {
 		}
 		return -1
 	}
-	area, input, table, keys := find("bid time"), find("Offered at:"), find("#   Route"), find("Enter set it")
+	area, input, table, keys := find("bid time"), find("Offered at:"), find("#   A Route"), find("Enter set it")
 	if area < 0 || input != area+1 || table < 0 || !(input < table) || keys < table {
 		t.Fatalf("title %d, input %d, table %d, keys %d:\n%s", area, input, table, keys, view)
 	}

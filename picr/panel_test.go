@@ -19,26 +19,26 @@ func TestThePanelStartsOnAlertsAndDigitsSwitchTabs(t *testing.T) {
 		t.Fatalf("the default tab is %v", m.panelTab)
 	}
 	view := plainText(m.View())
-	if !strings.Contains(view, "1 Alerts ") || !strings.Contains(view, "2 Activity ") {
+	if !strings.Contains(view, "2 Alerts ") || !strings.Contains(view, "3 Activity ") {
 		t.Errorf("the strip names the tabs with their keys:\n%s", view)
 	}
 	if !strings.Contains(view, "has 12 deliveries in 30m") {
 		t.Errorf("the Alerts tab lists the alerts:\n%s", view)
 	}
-	if strings.Contains(strings.SplitN(view, "1 Alerts", 2)[0], "may be duplicates") || strings.Contains(strings.SplitN(view, "1 Alerts", 2)[0], "Alerts:") {
+	if strings.Contains(strings.SplitN(view, "2 Alerts", 2)[0], "may be duplicates") || strings.Contains(strings.SplitN(view, "2 Alerts", 2)[0], "Alerts:") {
 		t.Errorf("the alerts are no longer under the table, above the strip:\n%s", view)
 	}
-	m = typeInto(m, "2")
+	m = typeInto(m, "3")
 	if m.panelTab != tabActivity || !strings.Contains(plainText(m.View()), "No messages yet.") && len(m.activity) == 0 {
-		t.Errorf("2 shows Activity: %v", m.panelTab)
+		t.Errorf("3 shows Activity: %v", m.panelTab)
 	}
-	m = typeInto(m, "2")
+	m = typeInto(m, "3")
 	if m.panelTab != tabAlerts {
 		t.Errorf("the key of the tab shown goes back to Alerts: %v", m.panelTab)
 	}
-	m = typeInto(m, "1")
+	m = typeInto(m, "2")
 	if m.panelTab != tabAlerts {
-		t.Errorf("1 stays on Alerts: %v", m.panelTab)
+		t.Errorf("2 stays on Alerts: %v", m.panelTab)
 	}
 }
 
@@ -51,13 +51,13 @@ func TestTheStripCountsAlertsAndMessagesAndFlagsUnreadOnes(t *testing.T) {
 	m.now = func() time.Time { return posted }
 	m.enterCommandMode()
 	total := len(m.warnings())
-	if want := "1 Alerts ·" + itoa(total); !strings.Contains(plainText(m.panelStrip(8)), want) {
+	if want := "2 Alerts ·" + itoa(total); !strings.Contains(plainText(m.panelStrip(8)), want) {
 		t.Errorf("want %q in %q", want, plainText(m.panelStrip(8)))
 	}
 	m.logActivity("saved something", false)
 	m.logActivity("saved another", false)
 	strip := plainText(m.panelStrip(8))
-	if !strings.Contains(strip, "2 Activity ·2 ◆2") || m.tabFlash != flashFrames || !m.flashAsk {
+	if !strings.Contains(strip, "3 Activity ·2 ◆2") || m.tabFlash != flashFrames || !m.flashAsk {
 		t.Errorf("two unread, and the tab blinks: %q (flash %d)", strip, m.tabFlash)
 	}
 	if raw := m.panelStrip(8); !strings.Contains(raw, "33m◆2") || strings.Contains(raw, ";43m") {
@@ -73,7 +73,7 @@ func TestTheStripCountsAlertsAndMessagesAndFlagsUnreadOnes(t *testing.T) {
 		t.Errorf("the Activity tab should look different on some frames: %d looks", len(frames))
 	}
 	// Looking at Activity reads them.
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
 	m = next.(model)
 	if m.unreadActivity() != 0 || strings.Contains(plainText(m.panelStrip(8)), NewMark) {
 		t.Errorf("viewing the messages reads them: %q", plainText(m.panelStrip(8)))
@@ -142,7 +142,7 @@ func TestAfterAddingARouteTheTablePointsAtItWhileTheFormWaitsForTheNext(t *testi
 	if m.mode != modeForm || m.focus != fVendor || m.inputs[fPay].Value() != "" {
 		t.Fatalf("the form is ready for another: mode %v, focus %d, pay %q", m.mode, m.focus, m.inputs[fPay].Value())
 	}
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	if order[m.sel] != 3 || !m.pointing() {
 		t.Fatalf("the table points at the new route (row %d is route %d), pointing %v", m.sel+1, order[m.sel], m.pointing())
 	}
@@ -197,7 +197,7 @@ func TestTheAddedAlertsMarkerIsRedYellowOrDim(t *testing.T) {
 	m.loadForm(Route{Pay: 90, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitEasy, HeaviestLb: 5})
 	m.submit()
 	strip := plainText(m.panelStrip(8))
-	if !strings.Contains(strip, "1 Alerts ·") || !strings.Contains(strip, NewMark+"0") && !strings.Contains(strip, NewMark) {
+	if !strings.Contains(strip, "2 Alerts ·") || !strings.Contains(strip, NewMark+"0") && !strings.Contains(strip, NewMark) {
 		t.Errorf("strip: %q (added %+v)", strip, m.added)
 	}
 	// A second add replaces the marker; a delete clears it.
@@ -266,7 +266,7 @@ func TestAnAddedRouteTheFilterHidesIsSaidSoAndTheTableNeverShowsABlankRow(t *tes
 	m = next.(model)
 	m.now = func() time.Time { return posted }
 	m.filter.DuplicatesOnly = true // the new route is not a duplicate of anything, so this hides it
-	shown := len(Ranked(m.routes, m.sort, m.filter, m.settings))
+	shown := len(m.ranked())
 	m.loadForm(Route{Fit: FitEasy, Pay: 5, Miles: 40, Duration: time.Hour, Deliveries: 2, Vendor: "ZZZ"})
 	m.mode, m.focus = modeForm, fFit
 	m = press(m, tea.KeyEnter)
@@ -278,7 +278,7 @@ func TestAnAddedRouteTheFilterHidesIsSaidSoAndTheTableNeverShowsABlankRow(t *tes
 	}
 	m.sel = 99 // a stale highlight
 	m = press(m, tea.KeyEsc)
-	if len(Ranked(m.routes, m.sort, m.filter, m.settings)) != shown || m.sel != shown-1 {
+	if len(m.ranked()) != shown || m.sel != shown-1 {
 		t.Errorf("sel %d of %d shown: the last visible row is highlighted, not a blank", m.sel, shown)
 	}
 	if v := plainText(m.View()); !strings.Contains(v, " TABLE ") || !strings.Contains(v, "row "+itoa(shown)+" of "+itoa(shown)) {

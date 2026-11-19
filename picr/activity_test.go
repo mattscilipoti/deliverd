@@ -18,7 +18,7 @@ func TestWhatTheAppSaysIsKeptInTheActivityLogAndSurvivesARestart(t *testing.T) {
 	m.now = func() time.Time { return posted }
 	m.routes = []Route{{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2}}
 	m.enterCommandMode()
-	m = typeInto(m, "3") // the Working tab: nothing said
+	m = typeInto(m, "4") // the Working tab: nothing said
 	if len(m.activity) != 0 {
 		t.Fatalf("a key that says nothing logs nothing: %+v", m.activity)
 	}

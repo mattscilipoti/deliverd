@@ -47,6 +47,7 @@ func (m *model) saveTo(name string) error {
 	}
 	m.setName = name
 	m.savedKey = routesKey(m.routes)
+	m.allOffers, _ = savedOffers(m.store) // what the Analysis tab compares with, and its indicator, reads every saved offer
 	m.loadSuggestions()
 	m.startFlash()
 	m.status = fmt.Sprintf("Saved %q in %s", name, m.savedDir(name))

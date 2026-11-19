@@ -7,6 +7,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -28,7 +29,7 @@ const (
 	tabAlerts   panelTab = iota // what to review about the routes
 	tabActivity                 // the messages, newest first
 	tabWorking                  // how the highlighted route's net pay is worked out
-	tabAnalysis                 // how the highlighted route compares with its vendor's and carrier's other offers
+	tabAnalysis                 // the Analysis tab: the verdict for the highlighted route, its alerts, and how it compares with its vendor's and carrier's other offers
 )
 
 // panelTabs are the tabs in the order of the strip, each with the key that chooses it.
@@ -37,11 +38,18 @@ var panelTabs = []struct {
 	key  string
 	name string
 }{
-	{tabAlerts, "1", "Alerts"},
-	{tabActivity, "2", "Activity"},
-	{tabWorking, "3", "Working"},
-	{tabAnalysis, "4", "Analysis"},
+	{tabAnalysis, "1", "Analysis"}, // the most important tab: first, and the one shown at start; it gives the verdict
+	{tabAlerts, "2", "Alerts"},
+	{tabActivity, "3", "Activity"},
+	{tabWorking, "4", "Working"},
 }
+
+// ProductionTab is the tab shown at start: Analysis, which gives the verdict. DefaultTab is a variable only so the older
+// tests, which were written for the Alerts tab, can keep it (main_test.go).
+const ProductionTab = tabAnalysis
+
+// DefaultTab is the tab shown at start, and the one the key of the tab shown goes back to.
+var DefaultTab = ProductionTab
 
 // The lines of the panel's body: with no terminal height known, wanted on a terminal of known height,
 // and the least it is squeezed to before the form's legend and the net pay working give way.
@@ -85,7 +93,7 @@ func (m model) panelCount(t panelTab) int {
 
 // warnings are the alerts for the routes shown, in row order.
 func (m model) warnings() []Warning {
-	return Warnings(m.routes, Ranked(m.routes, m.sort, m.filter, m.settings), m.settings)
+	return Warnings(m.routes, m.ranked(), m.settings)
 }
 
 // selectedRow is the highlighted row's position from 1, or 0 when no row is selected (typing a route).
@@ -101,7 +109,7 @@ func (m *model) chooseTab(key string) {
 	for _, t := range panelTabs {
 		if t.key == key {
 			if m.panelTab == t.tab {
-				m.panelTab = tabAlerts
+				m.panelTab = DefaultTab // the key of the tab shown goes back to the one shown at start
 			} else {
 				m.panelTab = t.tab
 			}
@@ -189,7 +197,7 @@ func (m model) panelLines() []string {
 // as far as it is typed.
 func (m model) panelRoute() (Route, bool) {
 	if m.mode == modeCommand {
-		if order := Ranked(m.routes, m.sort, m.filter, m.settings); m.sel >= 0 && m.sel < len(order) {
+		if order := m.ranked(); m.sel >= 0 && m.sel < len(order) {
 			return m.routes[order[m.sel]], true
 		}
 		return Route{}, false
@@ -251,6 +259,44 @@ func styleDeltas(line string, base lipgloss.Style) string {
 	return b.String() + base.Render(line[last:])
 }
 
+// panelKinds are the alerts on screen for the route the panel is about: the highlighted row's, or, while a route is typed,
+// the ones it has by itself (those that compare it with the others need it to be in the table).
+func (m model) panelKinds() []AlertKind {
+	if m.mode == modeCommand {
+		return RowAlerts(Warnings(m.routes, m.ranked(), m.settings))[m.sel+1]
+	}
+	if r, err := m.parseForm(); err == nil {
+		return RowAlerts(Warnings([]Route{r}, []int{0}, m.settings))[1]
+	}
+	return nil
+}
+
+// alertsLine is the line under the verdict: how many alerts the row has, their icons in the colours of the ⚠ column, and in
+// words the ones that stopped the verdict (red) or lowered it one step (yellow); the others are only the icons.
+func (m model) alertsLine(r Route, kinds []AlertKind, adv RowAdvice) string {
+	seen := map[AlertKind]bool{}
+	var badges []Badge
+	for _, k := range kinds {
+		if !seen[k] {
+			seen[k] = true
+			badges = append(badges, Badge{Text: k.Symbol(), Level: LevelFor(k, r, m.settings)})
+		}
+	}
+	sort.SliceStable(badges, func(a, b int) bool { return badges[a].Level == LevelBad && badges[b].Level != LevelBad }) // red first
+	var icons []string
+	for _, b := range badges {
+		icons = append(icons, b.Level.style().Render(b.Text))
+	}
+	line := dimStyle.Render(fmt.Sprintf("Alerts %d:", len(badges))) + " " + strings.Join(icons, " ")
+	if len(adv.Stops) > 0 {
+		line += dimStyle.Render(" · ") + badStyle.Render("stopped by: "+strings.Join(adv.Stops, ", "))
+	}
+	if len(adv.Lowers) > 0 {
+		line += dimStyle.Render(" · ") + warnStyle.Render("lowered by: "+strings.Join(adv.Lowers, ", "))
+	}
+	return line
+}
+
 // analysisPanelLines is the Analysis tab: RouteInsight for the route, wrapped to the width, the first line and the
 // advice standing out.
 func (m model) analysisPanelLines() []string {
@@ -258,10 +304,16 @@ func (m model) analysisPanelLines() []string {
 	if !ok {
 		return []string{dimStyle.Render("Highlight a route, or finish typing one, to compare it with its vendor's and carrier's other offers.")}
 	}
-	lines := RouteInsight(r, m.routes, m.allOffers, m.settings, Bands{})
+	kinds := m.panelKinds()
+	lines := RouteInsight(r, m.routes, m.allOffers, m.settings, Bands{}, kinds)
 	var out []string
 	plain := lipgloss.NewStyle()
 	for i, l := range lines {
+		if i == 1 && len(kinds) > 0 { // the alerts of the row, under the verdict they shaped
+			if adv, ok := RouteAdvice(r, m.routes, m.allOffers, m.settings, kinds); ok {
+				out = append(out, strings.Split(ansi.Wrap(m.alertsLine(r, kinds, adv), m.textWidth(), ""), "\n")...)
+			}
+		}
 		for j, w := range strings.Split(ansi.Wrap(l, m.textWidth(), ""), "\n") {
 			switch {
 			case i == 0 && j == 0 && adviceRE.MatchString(w): // the conclusion: its word in bold, in the colour of the advice
@@ -328,6 +380,36 @@ func (m *model) scrollPanel(n, body int) {
 	m.panelTop = min(max(m.panelTop+n, 0), max(len(m.panelLines())-body, 0))
 }
 
+// rowVerdict is the advice for one row of the table.
+type rowVerdict struct {
+	v  verdict
+	ok bool
+}
+
+// rowVerdicts is the advice for every row, by its displayed position from 1, for the table's advice column.
+func (m model) rowVerdicts(order []int) map[int]rowVerdict {
+	cached := m.verdictState().verdicts
+	out := make(map[int]rowVerdict, len(order))
+	for pos, i := range order {
+		out[pos+1] = cached[i]
+	}
+	return out
+}
+
+// adviceWord is the first word of the Analysis tab's advice for the route the panel is about (Take, Fair or Skip), or
+// "" when there is no such route.
+func (m model) adviceWord() string {
+	r, ok := m.panelRoute()
+	if !ok {
+		return ""
+	}
+	lines := RouteInsight(r, m.routes, m.allOffers, m.settings, Bands{}, m.panelKinds())
+	if len(lines) == 0 {
+		return ""
+	}
+	return adviceRE.FindString(lines[0])
+}
+
 // panelStrip is the tab strip: each tab's key, name and count, unread messages after the Activity
 // count (blinking when new), the active tab reversed, and where the body is cut, which lines show.
 func (m model) panelStrip(body int) string {
@@ -344,7 +426,13 @@ func (m model) panelStrip(body int) string {
 		}
 		cell := style.Render(" " + label)
 		if t.tab == tabWorking || t.tab == tabAnalysis { // these have no count: they are about one route
-			parts = append(parts, cell+style.Render(" "))
+			cell += style.Render(" ")
+			if t.tab == tabAnalysis { // its conclusion for the highlighted route, in the colour the tab gives it, whichever tab is shown
+				if word := m.adviceWord(); word != "" {
+					cell += adviceStyles[word].Bold(true).Render(adviceIconFor(word)+" "+word) + " "
+				}
+			}
+			parts = append(parts, cell)
 			continue
 		}
 		cell += style.Render(fmt.Sprintf(" %s%d ", CountMark, m.panelCount(t.tab)))
@@ -471,7 +559,7 @@ func (a addedAlerts) drawn() string {
 // noteAdded counts the alerts about route idx (which was just added or edited).
 func (m *model) noteAdded(idx int) {
 	m.added = addedAlerts{}
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	pos := -1
 	for p, i := range order {
 		if i == idx {
@@ -504,7 +592,7 @@ func (m *model) clearStaleAdded() {
 		return
 	}
 	if m.mode == modeCommand {
-		order := Ranked(m.routes, m.sort, m.filter, m.settings)
+		order := m.ranked()
 		if m.sel < 0 || m.sel >= len(order) || order[m.sel] != m.added.route {
 			m.added = addedAlerts{}
 		}
@@ -515,4 +603,24 @@ func (m *model) clearStaleAdded() {
 // added or updated, or the one being edited.
 func (m model) pointing() bool {
 	return m.mode == modeForm && len(m.routes) > 0 && (m.pointer || m.editing >= 0)
+}
+
+// adviceIconFor is the icon of the set being tried for the word Take, Fair or Skip.
+func adviceIconFor(word string) string {
+	for v, w := range [...]string{"Skip", "Fair", "Take"} {
+		if w == word {
+			return adviceIcon(verdict(v))
+		}
+	}
+	return ""
+}
+
+// ranked is the order the table shows: the routes (indexes into routes) that pass the filter, best first on the sort. Every
+// sort is a plain Ranked except the verdict, which needs the other offers and the alerts: the routes are put Take, Fair,
+// Skip with net $/hr deciding within a verdict (verdictcache.go), closed routes and ones that do not fit still sinking.
+func (m model) ranked() []int {
+	if m.sort != SortVerdict {
+		return Ranked(m.routes, m.sort, m.filter, m.settings)
+	}
+	return append([]int(nil), m.verdictState().order...) // a copy: callers sort and cut what they get
 }

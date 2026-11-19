@@ -283,6 +283,7 @@ type model struct {
 
 	checked    map[string]time.Time // periodic items you marked checked, by ID (.periodic.json)
 	taxChecks  map[string]TaxCheck  // what the last look at each tax source found (.taxcheck.json)
+	vcache     *verdictCache        // the verdicts and the verdict order, kept until what they depend on changes (verdictcache.go)
 	analysis   analysisView         // the analysis screen's state
 	allOffers  []Route              // every saved offer, read when the Analysis tab was chosen (paylimits.go: savedOffers)
 	payRead    string               // what was typed in Pay when it was read as cents ("2995"); "" when it was not
@@ -306,7 +307,7 @@ func routesKey(routes []Route) string { return fmt.Sprint(routes) }
 func (m model) dirty() bool { return routesKey(m.routes) != m.savedKey }
 
 func newModel(store Store) model {
-	m := model{store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}, travelTries: map[string]int{}}
+	m := model{vcache: &verdictCache{}, panelTab: DefaultTab, store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}, travelTries: map[string]int{}}
 	m.nameInput = textinput.New()
 	m.nameInput.Prompt = "Name: "
 	m.nameInput.CharLimit = 60
@@ -319,6 +320,7 @@ func newModel(store Store) model {
 	if m.checked, err = store.LoadPeriodic(); err != nil {
 		m.status = "ignoring the periodic dates: " + err.Error()
 	}
+	m.allOffers, _ = savedOffers(store) // every saved offer, for the Analysis tab and its indicator
 	if m.taxChecks, err = store.LoadTaxChecks(); err != nil {
 		m.status = "ignoring the tax checks: " + err.Error()
 	}
@@ -1183,7 +1185,7 @@ func (m model) formInputs() []textinput.Model {
 	if m.mode != modeCommand {
 		return m.inputs
 	}
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	if m.sel < 0 || m.sel >= len(order) {
 		return m.inputs
 	}
@@ -1251,7 +1253,7 @@ func (m model) travelInfo() string {
 func (m model) shownRoute() (Route, bool) {
 	switch {
 	case m.mode == modeCommand:
-		order := Ranked(m.routes, m.sort, m.filter, m.settings)
+		order := m.ranked()
 		if m.sel < 0 || m.sel >= len(order) {
 			return Route{}, false
 		}
@@ -1465,7 +1467,7 @@ func (m model) formViewWith(withNotes bool) string {
 func (m *model) enterCommandMode() {
 	m.pointer, m.hiddenAdded = false, false
 	m.mode = modeCommand
-	if shown := len(Ranked(m.routes, m.sort, m.filter, m.settings)); m.sel >= shown { // a row to show, never a blank
+	if shown := len(m.ranked()); m.sel >= shown { // a row to show, never a blank
 		m.sel = max(shown-1, 0)
 	}
 	m.inputs[m.focus].Blur()
@@ -1770,7 +1772,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	switch key.String() {
 	case "1", "2", "3", "4": // choose a panel tab; the key of the tab shown goes back to Alerts
 		m.chooseTab(key.String())
@@ -2094,11 +2096,13 @@ const MultiPickupMark = "⇶"
 // rankDigits is how many digits the largest rank has.
 func rankDigits(rows int) int { return len(strconv.Itoa(max(rows, 1))) }
 
-// rankWidth is the rank column: the digits, a cell for the * tie marker, then
-// two spaces before the Route column.
-func rankWidth(rows int) int { return rankDigits(rows) + 1 + 2 }
+// rankWidth is the rank column: the digits, a cell for the * tie marker, the two cells of the compare mark and a space, then
+// the advice column (its icon and a space) before the Route column.
+func rankWidth(rows int) int { return rankDigits(rows) + 1 + 2 + adviceColWidth }
 
-func rankHeader(rows int) string { return fmt.Sprintf("%-*s  ", rankDigits(rows)+1, "#") }
+func rankHeader(rows int) string {
+	return fmt.Sprintf("%-*s  ", rankDigits(rows)+1, "#") + "A " // the advice column: Take, Fair or Skip
+}
 
 // alertHeader is the alerts column's heading.
 const alertHeader = "⚠"
@@ -2257,7 +2261,7 @@ func (m model) modeHeading() string {
 		return formBadge.Render(" FORM ") + " " + dimStyle.Render(what)
 	}
 	what := "no routes yet  ·  a adds one"
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	if len(order) == 0 && len(m.routes) > 0 {
 		what = fmt.Sprintf("all %d routes are hidden by the filter  ·  f changes it, D shows all", len(m.routes))
 	}
@@ -2269,7 +2273,7 @@ func (m model) modeHeading() string {
 
 // routeAtSel is the highlighted row's route, an index into the routes (0 when there is none).
 func (m model) routeAtSel() int {
-	if order := Ranked(m.routes, m.sort, m.filter, m.settings); m.sel >= 0 && m.sel < len(order) {
+	if order := m.ranked(); m.sel >= 0 && m.sel < len(order) {
 		return order[m.sel]
 	}
 	return 0
@@ -2419,7 +2423,7 @@ func (m model) tableIn(room int) string {
 	if len(m.routes) == 0 {
 		return styled(lipgloss.NewStyle(), info("No routes yet. Enter one above to compare.")) + "\n" // the blue mark and normal text, like the Last message line
 	}
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	if len(order) == 0 && m.filter.DuplicatesOnly {
 		return warnStyle.Render("No possible duplicates among the routes shown. Press D to show all routes.") + "\n"
 	}
@@ -2429,6 +2433,7 @@ func (m model) tableIn(room int) string {
 	}
 	ws := Warnings(m.routes, order, m.settings)
 	rowKinds := RowAlerts(ws) // displayed position (from 1) to that row's alert kinds
+	verdicts := m.rowVerdicts(order)
 	// Two columns sit between Route and Net/hr, each as wide as its busiest row (and gone if empty):
 	//   multi-pickup: the pickup mark
 	//   alerts: the barbell for a heavy item, then the alert symbols
@@ -2443,6 +2448,9 @@ func (m model) tableIn(room int) string {
 	// Every column ranks its own top routes, best in that column first.
 	tops := make([]map[int]int, numSortKeys+1) // the last, for columns with no sort, stays nil
 	for k := SortKey(0); k < numSortKeys; k++ {
+		if k == SortVerdict {
+			continue // no column of its own
+		}
 		tops[k] = TopBy(m.routes, k, m.filter, m.settings)
 	}
 	cols := tableColumnsAt(m.settings, m.now())
@@ -2561,8 +2569,6 @@ func (m model) tableIn(room int) string {
 			base = lipgloss.NewStyle().Faint(true)
 		case r.Fit == FitNo:
 			base = badStyle
-		case rank == 0:
-			base = okStyle
 		}
 		selected := m.mode == modeCommand && rank == m.sel
 		pointed := m.pointing() && rank == m.sel // while typing: the route just added or being edited, marked more quietly
@@ -2626,6 +2632,8 @@ func (m model) tableIn(room int) string {
 		if selected || pointed {
 			rankCell = lipgloss.NewStyle().Reverse(true).Render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)) + render(cmpMark+" ", false)
 		}
+		adviceCell := verdicts[rank+1] // the advice column: the icon in the colour of Take, Fair or Skip
+		rankCell += adviceIconCell(adviceCell.v, adviceCell.ok, renderAs)
 		line := rankCell + route + render(strings.Repeat(" ", routeGap), false)
 		line += renderAs(dimStyle, padLeft(entryText(r), entryW)) + render(" ", false) // the order entered
 		if fpW > 0 {
@@ -2846,10 +2854,11 @@ Esc switches to command mode (a or Enter goes back to the form):
          save are refused; o opens one set to edit
   FORM / TABLE  the badge above the form says where the keys go: FORM (green) you are typing a route, TABLE (cyan)
          you are selecting one. After an add the table points at the new route while the form waits for the next
-  1 2 3 4  the panel under the table has four tabs: 1 Alerts (the default, with their count), 2 Activity (every
+  1 2 3 4  the panel under the table has four tabs: 1 Analysis (the default: the verdict), 2 Alerts (with their count), 3 Activity (every
          message, newest first, with their count; a yellow ◆N block counts those that came while another tab was showing,
-         and the tab blinks when one arrives), 3 Working (how the highlighted route's net pay is worked
-         out), 4 Analysis (the route against its vendor's and carrier's other offers). The key of the tab shown goes back to Alerts. PgUp and PgDn scroll the tab
+         and the tab blinks when one arrives), 4 Working (how the highlighted route's net pay is worked
+         out). 1 Analysis is the verdict for the highlighted route, its alerts and how it compares with its vendor's and
+         carrier's other offers. The key of the tab shown goes back to Analysis. PgUp and PgDn scroll the tab
   v      make the panel taller for more lines (again for the usual size); the last message is always
          shown on the line under the panel. Alerts about the selected row are set in bold
   n      the row above the headings: the median of each column, then the middle half

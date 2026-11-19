@@ -38,7 +38,7 @@ func rowOf(t *testing.T, v, label string) string {
 
 func TestCMarksThenOpensTheComparisonOnAnotherRoute(t *testing.T) {
 	m := cmpModel(t)
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	m = typeInto(m, "c")
 	if m.mode != modeCommand || !m.markedA(order[0]) || !strings.Contains(m.status, "A is") {
 		t.Fatalf("mode=%v status=%q; want A marked and waiting", m.mode, m.status)
@@ -137,7 +137,7 @@ func TestTheBetterValueOfAPairIsGreenAndFewerMilesBeatMore(t *testing.T) {
 
 func TestStepBAndSwapInTheComparison(t *testing.T) {
 	m := cmpModel(t)
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	m.cmpA, m.cmpB = pickOf(m.routes, order[0]), pickOf(m.routes, order[1])
 	m.mode = modeCompare
 	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})

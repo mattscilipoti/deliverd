@@ -819,7 +819,7 @@ func TestTheNetPerHourCellHasTheColourOfTheMoneySymbolForBothAlerts(t *testing.T
 	}
 	m := newModel(Store{})
 	m.routes = routes
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	rowKinds := RowAlerts(Warnings(m.routes, order, m.settings))
 	rows := tableLines(m.table())[3:]
 	checked := map[AlertLevel]int{}

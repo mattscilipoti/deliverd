@@ -318,7 +318,7 @@ func TestFilterFlow(t *testing.T) {
 	if m.err != nil || m.mode != modeCommand || m.filter.PostedWithin != 90*time.Minute {
 		t.Fatalf("err=%v mode=%v filter=%+v", m.err, m.mode, m.filter)
 	}
-	if len(Ranked(m.routes, m.sort, m.filter, m.settings)) != 1 {
+	if len(m.ranked()) != 1 {
 		t.Error("filter should hide the route posted 4h ago")
 	}
 	// Bad input keeps the prompt open and the old filter.
@@ -435,8 +435,8 @@ func TestNewSortKeys(t *testing.T) {
 			t.Errorf("%v: the $ tiebreak should not apply", k)
 		}
 	}
-	if numSortKeys != 10 || SortDeliveries.String() == "" {
-		t.Error("expected ten sort keys")
+	if numSortKeys != 11 || SortDeliveries.String() == "" || SortVerdict.String() != "verdict" {
+		t.Error("expected eleven sort keys, the verdict first")
 	}
 }
 
@@ -757,7 +757,7 @@ func TestSortCycleFollowsColumns(t *testing.T) {
 	m := newModel(Store{})
 	m = press(m, tea.KeyEsc)
 	want := []SortKey{SortNetPerHour, SortPerHour, SortNet, SortPay, SortPosted, SortMiles, SortDuration,
-		SortDeliveries, SortPerMile, SortPerDelivery, SortNetPerHour}
+		SortDeliveries, SortPerMile, SortPerDelivery, SortVerdict, SortNetPerHour} // the verdict is the first sort, so the cycle ends on it
 	if m.sort != want[0] {
 		t.Fatalf("starts on %v", m.sort)
 	}
@@ -789,11 +789,16 @@ func TestNetPerHourFollowedByPerHour(t *testing.T) {
 func TestShiftSGoesBack(t *testing.T) {
 	m := newModel(Store{})
 	m = press(m, tea.KeyEsc)
+	m = typeInto(m, "S") // from net $/hr (the tests' default): back to the verdict, the first key
+	if m.sort != SortVerdict {
+		t.Fatalf("S from net $/hr gave %v, want the verdict", m.sort)
+	}
 	m = typeInto(m, "S") // before the first key: wraps to the last
 	if m.sort != SortPerDelivery {
-		t.Fatalf("S from the start gave %v, want the last key", m.sort)
+		t.Fatalf("S from the verdict gave %v, want the last key", m.sort)
 	}
-	m = typeInto(m, "s") // and forward again
+	m = typeInto(m, "s") // forward to the verdict
+	m = typeInto(m, "s") // and past it
 	if m.sort != SortNetPerHour {
 		t.Errorf("s after S gave %v, want net $/hr", m.sort)
 	}
@@ -910,6 +915,9 @@ func TestEveryColumnRanksItsOwnTopThree(t *testing.T) {
 	table := m.table()
 	want := 0
 	for k := SortKey(0); k < numSortKeys; k++ {
+		if k == SortVerdict {
+			continue // no column of its own: the advice column shows it
+		}
 		top := TopBy(m.routes, k, m.filter, m.settings)
 		want += len(top)
 		if top[5] != 0 {

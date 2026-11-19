@@ -108,7 +108,7 @@ func TestUMarksTheHighlightedRouteClosedAtANamedTimeAndItSinksToTheBottom(t *tes
 	if m.mode != modeCommand || !m.routes[0].Closed() || !m.routes[0].ClosedAt.Equal(posted.Add(20*time.Minute)) {
 		t.Fatalf("mode %v, route %+v, err %v", m.mode, m.routes[0], m.err)
 	}
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	if order[len(order)-1] != 0 {
 		t.Errorf("the closed route should be last: %v", order)
 	}
@@ -120,7 +120,7 @@ func TestUMarksTheHighlightedRouteClosedAtANamedTimeAndItSinksToTheBottom(t *tes
 	}
 	// u again brings it back to the top.
 	m = typeInto(m, "u")
-	if m.routes[0].Closed() || Ranked(m.routes, m.sort, m.filter, m.settings)[0] != 0 {
+	if m.routes[0].Closed() || m.ranked()[0] != 0 {
 		t.Errorf("u on a closed route reopens it: %+v", m.routes[0])
 	}
 }
@@ -380,7 +380,7 @@ func TestPostedIsAColumnAfterPayAndASortNewestFirst(t *testing.T) {
 		{Pay: 60, Miles: 10, Duration: time.Hour, Deliveries: 2, Origin: "D, MD", PostedAt: at(12)},
 	}
 	m.sort = SortPosted
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	if got := fmt.Sprint(order); got != "[1 3 0 2]" {
 		t.Errorf("newest first, unknown last: %v", order)
 	}

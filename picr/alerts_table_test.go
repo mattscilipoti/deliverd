@@ -108,7 +108,7 @@ func TestWarningsAreCapped(t *testing.T) {
 	for i := 0; i < 6; i++ { // six identical routes: 15 pairs
 		m.routes = append(m.routes, clean(dup(40, 12.3, 70*time.Minute, 3)))
 	}
-	total := len(Warnings(m.routes, Ranked(m.routes, m.sort, m.filter, m.settings), m.settings))
+	total := len(Warnings(m.routes, m.ranked(), m.settings))
 	table := m.table()
 	if n := warningLines(table); n != maxWarningLines+1 {
 		t.Errorf("%d warning lines, want %d plus the summary:\n%s", n, maxWarningLines, table)
@@ -170,7 +170,7 @@ func TestDuplicatesOnlyFilter(t *testing.T) {
 	if !m.filter.DuplicatesOnly || !strings.Contains(m.status, "duplicates") {
 		t.Fatalf("D should switch the filter on: %+v, status %q", m.filter, m.status)
 	}
-	order := Ranked(m.routes, m.sort, m.filter, m.settings)
+	order := m.ranked()
 	if len(order) != 2 || order[0] > 1 || order[1] > 1 {
 		t.Errorf("shown = %v, want just routes 0 and 1", order)
 	}
@@ -183,7 +183,7 @@ func TestDuplicatesOnlyFilter(t *testing.T) {
 	}
 	// Turning it off again shows everything.
 	m = typeInto(m, "D")
-	if m.filter.DuplicatesOnly || len(Ranked(m.routes, m.sort, m.filter, m.settings)) != 4 {
+	if m.filter.DuplicatesOnly || len(m.ranked()) != 4 {
 		t.Error("a second D should show all routes")
 	}
 }
@@ -209,7 +209,7 @@ func TestDuplicatesOnlyCombinesWithTheTimeFilterAndSurvivesEditingIt(t *testing.
 	}
 	m.routes[0].PostedAt, m.routes[1].PostedAt, m.routes[2].PostedAt = recent, recent, stale
 	m.filter = Filter{PostedWithin: 2 * time.Hour, DuplicatesOnly: true}
-	if got := Ranked(m.routes, m.sort, m.filter, m.settings); len(got) != 2 {
+	if got := m.ranked(); len(got) != 2 {
 		t.Fatalf("shown = %v", got)
 	}
 	// Changing the time with f must not turn the duplicates switch off.
@@ -505,7 +505,7 @@ func TestVKeyListsEveryAlertDescription(t *testing.T) {
 	for i := 0; i < 6; i++ { // six identical routes: 15 duplicate pairs
 		m.routes = append(m.routes, clean(dup(40, 12.3, 70*time.Minute, 3)))
 	}
-	total := len(Warnings(m.routes, Ranked(m.routes, m.sort, m.filter, m.settings), m.settings))
+	total := len(Warnings(m.routes, m.ranked(), m.settings))
 	if total <= maxWarningLines {
 		t.Fatalf("test needs more than %d warnings, has %d", maxWarningLines, total)
 	}
@@ -871,7 +871,7 @@ func TestTheSelectedRowsAlertLinesAreSetInBold(t *testing.T) {
 
 func TestSelectingARowBringsItsHiddenAlertLinesIntoTheCappedList(t *testing.T) {
 	m := demoModel(t)
-	total := len(Warnings(m.routes, Ranked(m.routes, m.sort, m.filter, m.settings), m.settings))
+	total := len(Warnings(m.routes, m.ranked(), m.settings))
 	if total <= maxWarningLines+2 {
 		t.Fatalf("the demo set should have more than %d warnings, has %d", maxWarningLines+2, total)
 	}

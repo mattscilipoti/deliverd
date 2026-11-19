@@ -45,7 +45,7 @@ func (m *model) closeNowAndSave() {
 			return
 		}
 	} else {
-		order := Ranked(m.routes, m.sort, m.filter, m.settings)
+		order := m.ranked()
 		if m.sel < 0 || m.sel >= len(order) {
 			return
 		}
@@ -67,7 +67,7 @@ func (m *model) closeNowAndSave() {
 // follow keeps the highlight on route i after the order changed. It says whether the route is shown: a
 // filter can hide it, and then the highlight stays where it was.
 func (m *model) follow(i int) bool {
-	for pos, j := range Ranked(m.routes, m.sort, m.filter, m.settings) {
+	for pos, j := range m.ranked() {
 		if j == i {
 			m.sel = pos
 			return true

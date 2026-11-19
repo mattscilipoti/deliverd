@@ -89,7 +89,7 @@ func (m model) updateCompare(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if key.String() == "up" || key.String() == "k" {
 			step = -1
 		}
-		order := Ranked(m.routes, m.sort, m.filter, m.settings)
+		order := m.ranked()
 		p := -1
 		for i, idx := range order {
 			if idx == m.cmpB.idx {

@@ -42,10 +42,10 @@ func TestTheWorkingTabFollowsTheHighlightAndTheTypedRoute(t *testing.T) {
 		{Pay: 30, Miles: 10, Duration: time.Hour, Deliveries: 2},
 	}
 	m.enterCommandMode()
-	if v := m.View(); strings.Contains(v, "From $") || !strings.Contains(v, "3 Working") {
+	if v := m.View(); strings.Contains(v, "From $") || !strings.Contains(v, "4 Working") {
 		t.Errorf("the working is a tab, not shown until chosen:\n%s", v)
 	}
-	m = typeInto(m, "3")
+	m = typeInto(m, "4")
 	if v := m.View(); !strings.Contains(v, "From $90.00/hr") {
 		t.Errorf("the best route's working should be shown:\n%s", v)
 	}
@@ -104,11 +104,11 @@ func TestBShowsTheWorkingTabAndAgainGoesBackToAlerts(t *testing.T) {
 	if m.panelTab != tabAlerts || strings.Contains(m.View(), "From $90.00/hr") {
 		t.Fatalf("it starts on Alerts, the working not shown:\n%s", m.View())
 	}
-	m = typeInto(m, "3")
+	m = typeInto(m, "4")
 	if v := m.View(); m.panelTab != tabWorking || !strings.Contains(v, "From $90.00/hr") {
 		t.Errorf("b shows the working:\n%s", v)
 	}
-	m = typeInto(m, "3")
+	m = typeInto(m, "4")
 	if m.panelTab != tabAlerts || strings.Contains(m.View(), "From $90.00/hr") {
 		t.Error("b again goes back")
 	}

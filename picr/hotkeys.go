@@ -54,7 +54,7 @@ var tableHotkeys = []hotkey{
 	{"m", "miles scope, apart from the basis: route only, route + longer leg, route + from home, route + to home"},
 	{"y", "copy the highlighted route to the clipboard"},
 	{"z", "the bid was denied (also marks it offered)"},
-	{"1 / 2 / 3 / 4", "panel tab: Alerts, Activity, Working, Analysis (the same key again goes back to Alerts)"},
+	{"1 / 2 / 3 / 4", "panel tab: Analysis (the verdict), Alerts, Activity, Working (the key of the tab shown goes back to Analysis)"},
 	{":", "the command palette (every command by name)"},
 	{"?", "this help"},
 	{"Ctrl+A / Alt+A", "turn autosave off and on"},

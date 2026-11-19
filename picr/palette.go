@@ -40,9 +40,9 @@ var paletteCommands = []paletteCommand{
 	{"Mark the bid denied (again to clear)", "z", true},
 	{"Compare two routes (mark one, then press again on another)", "c", true},
 	{"Confirm the highlighted route's fit (again to clear)", "F", true},
-	{"Show the Activity tab: every message, newest first", "2", false},
-	{"Show how the net pay is worked out: the Working tab (again to go back)", "3", false},
-	{"Show the Analysis tab: this route against its vendor's and carrier's other offers (again to go back)", "4", false},
+	{"Show the Activity tab: every message, newest first", "3", false},
+	{"Show how the net pay is worked out: the Working tab (again to go back)", "4", false},
+	{"Show the Analysis tab: the verdict for this route, its alerts, and how it compares with its vendor's and carrier's other offers", "1", false},
 	{"Typical values row: next view", "n", false},
 	{"Route column: next layout", "r", false},
 	{"Net pay basis: next (vehicle + tax, vehicle, IRS rate, gas only)", "x", false},
@@ -98,7 +98,7 @@ func newPaletteInput() textinput.Model {
 
 // paletteMatches are the commands that match what is typed, best first.
 func (m model) paletteMatches() []paletteCommand {
-	haveRoute := len(Ranked(m.routes, m.sort, m.filter, m.settings)) > 0
+	haveRoute := len(m.ranked()) > 0
 	type scored struct {
 		c    paletteCommand
 		rank int

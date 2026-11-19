@@ -195,6 +195,25 @@ type Warning struct {
 
 func (w Warning) String() string { return w.Text }
 
+// duplicateMatches is how many of pay, miles, time and deliveries two routes have alike: duplicateFields' count, without
+// building its text, since the table and the verdict ask it of every pair.
+func duplicateMatches(a, b Route) int {
+	n := 0
+	if math.Abs(a.Pay-b.Pay) <= DuplicatePayTolerance {
+		n++
+	}
+	if math.Abs(a.Miles-b.Miles) <= 0.05 {
+		n++
+	}
+	if d := a.Duration - b.Duration; d <= DuplicateTimeTolerance && -d <= DuplicateTimeTolerance {
+		n++
+	}
+	if a.Deliveries == b.Deliveries {
+		n++
+	}
+	return n
+}
+
 // duplicateFields compares two routes and returns which of pay, miles, time
 // and deliveries match and which differ (with both values).
 func duplicateFields(a, b Route) (matched, differ []string) {
@@ -232,7 +251,7 @@ func DuplicateRoutes(routes []Route, idx []int) map[int]bool {
 	out := map[int]bool{}
 	for p := 0; p < len(idx); p++ {
 		for q := p + 1; q < len(idx); q++ {
-			if matched, _ := duplicateFields(routes[idx[p]], routes[idx[q]]); len(matched) >= DuplicateMatches {
+			if duplicateMatches(routes[idx[p]], routes[idx[q]]) >= DuplicateMatches {
 				out[idx[p]], out[idx[q]] = true, true
 			}
 		}
