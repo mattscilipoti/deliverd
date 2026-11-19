@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // travelBatch is what the travel lookups since the last summary found.
@@ -49,13 +47,6 @@ func (m model) travelProgress() string {
 	return s
 }
 
-// travelOffer is the question about saving what the lookups found, held until the
-// command mode, so that it never interrupts typing in the form.
-type travelOffer struct {
-	prompt string
-	action func(*model) tea.Cmd
-}
-
 // finishTravel, once no lookup is under way or waiting to be tried again, says what they
 // found and, when that can be kept in a file, offers to save it.
 func (m *model) finishTravel() {
@@ -97,33 +88,31 @@ func (m *model) finishTravel() {
 	}
 	m.status = info("Travel lookups done: " + strings.Join(parts, "; ") + ".")
 
+	// What the lookups found is saved at once when it can be (it only fills travel you left blank, never over a number you
+	// typed): into the sets of the all-sets view, or into the open set unless you turned autosave off, which leaves
+	// saving to you. Either way the Last message line and the log say what was saved.
+	summary := m.status
 	switch {
 	case b.filled == 0:
 	case m.viewAll && len(names) > 0:
-		m.offer = &travelOffer{
-			prompt: fmt.Sprintf("Save the travel into %d %s? (y/n)", len(names), plural(len(names), "set", "sets")),
-			action: func(m *model) tea.Cmd { m.saveTravelToSets(names); return nil },
+		before := m.err
+		m.saveTravelToSets(names)
+		saved := m.status
+		m.status = summary
+		if m.err == before { // it said "Saved the travel into 2 sets in ~/...": that first, so a narrow line cuts the counts, not the save
+			m.status = saved + " " + summary
 		}
-	case !m.viewAll && m.setName != "":
+	case !m.viewAll && m.setName != "" && !m.autosaveOff && m.store.Dir != "":
 		set := m.setName
-		m.offer = &travelOffer{
-			prompt: fmt.Sprintf("Save the travel into %q? (y/n)", set),
-			action: func(m *model) tea.Cmd { m.err = m.saveTo(set); return nil },
+		if err := m.saveTo(set); err != nil {
+			m.err = fmt.Errorf("the travel was looked up, but %q was not saved: %w", set, err)
+			m.status = summary
+		} else {
+			m.status = fmt.Sprintf("Saved the travel into %q in %s. %s", set, m.savedDir(set), summary)
 		}
 	default:
 		m.status += " w saves it."
 	}
-	m.askTravelSave()
-}
-
-// askTravelSave puts the question if there is one and nothing else is being typed.
-func (m *model) askTravelSave() {
-	if m.offer == nil || m.mode != modeCommand {
-		return
-	}
-	o := m.offer
-	m.offer = nil
-	m.askConfirm(o.prompt, o.action)
 }
 
 // saveTravelToSets writes each named set from the all-sets view back to its file, with the

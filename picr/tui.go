@@ -266,10 +266,9 @@ type model struct {
 	travelBusy    int  // travel lookups in flight
 	travelWaiting int  // retries of lookups that timed out or were refused, not yet sent again
 	travelTries   map[string]int
-	batch         travelBatch  // what the lookups since the last summary found
-	offer         *travelOffer // a question about saving what they found, waiting for the command mode
-	noCtrlP       bool         // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
-	paletteReturn mode         // mode to go back to when the palette closes
+	batch         travelBatch // what the lookups since the last summary found
+	noCtrlP       bool        // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
+	paletteReturn mode        // mode to go back to when the palette closes
 	filterInput   textinput.Model
 	openDir       string // the folder the Open dialog is showing, "" for the sets directory
 	openEntries   []openEntry
@@ -990,7 +989,6 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(model); ok {
 		more := tea.Batch(nm.estimateTravel(), nm.warmTravel(), nm.estimateHomeLegs())
-		nm.askTravelSave()
 		return nm, tea.Batch(cmd, more, nm.lookupHome(), nm.flashCmd())
 	}
 	return next, cmd

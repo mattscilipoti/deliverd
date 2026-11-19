@@ -94,7 +94,7 @@ func TestATimedOutLookupIsTriedAgainAFewTimesThenGivenUp(t *testing.T) {
 	}
 }
 
-func TestTheSummaryAfterAllSetsAreLookedUpOffersToSaveThemToTheirFiles(t *testing.T) {
+func TestTheTravelFoundForAllSetsIsSavedToTheirFilesAtOnceAndSaidSo(t *testing.T) {
 	m := viewAllModel(t) // monday: Bowie, Largo; tuesday: Laurel; and something unsaved
 	d := &deadlineTravel{miles: 8}
 	m.settings.HomeCity = "Glen Burnie, MD"
@@ -106,25 +106,18 @@ func TestTheSummaryAfterAllSetsAreLookedUpOffersToSaveThemToTheirFiles(t *testin
 	if d.calls != 3 || m.travelBusy != 0 {
 		t.Fatalf("calls %d, busy %d", d.calls, m.travelBusy)
 	}
-	for _, want := range []string{"looked up the travel to 3 places", "filled in 3 routes", "2 sets (monday, tuesday)"} {
+	for _, want := range []string{"looked up the travel to 3 places", "filled in 3 routes", "2 sets (monday, tuesday)", "Saved the travel into 2 sets in"} {
 		if !strings.Contains(m.status, want) {
-			t.Errorf("the summary should say %q: %q", want, m.status)
+			t.Errorf("the status should say %q: %q", want, m.status)
 		}
 	}
-	if m.mode != modeConfirm || !strings.Contains(m.confirmPrompt, "Save the travel into 2 sets") {
-		t.Fatalf("mode %v, prompt %q", m.mode, m.confirmPrompt)
+	if m.mode == modeConfirm {
+		t.Errorf("nothing is asked: mode %v, prompt %q", m.mode, m.confirmPrompt)
 	}
 	if m.dirty() {
 		t.Error("lookups are not unsaved edits")
 	}
-	// No: nothing is written.
-	n := m
-	n = typeInto(n, "n")
-	if got, _ := n.store.Load("monday"); got[0].TravelMiles != 0 {
-		t.Errorf("a no must not write: %+v", got[0])
-	}
-	// Yes: each set's file gets its own routes' travel, and not the name of the set.
-	m = typeInto(m, "y")
+	// Each set's file got its own routes' travel, and not the name of the set.
 	monday, err := m.store.Load("monday")
 	if err != nil || len(monday) != 2 || monday[0].TravelMiles != 8 || monday[1].TravelMiles != 8 || monday[0].Set != "" {
 		t.Errorf("monday = %+v, %v", monday, err)
@@ -132,12 +125,22 @@ func TestTheSummaryAfterAllSetsAreLookedUpOffersToSaveThemToTheirFiles(t *testin
 	if tuesday, _ := m.store.Load("tuesday"); len(tuesday) != 1 || tuesday[0].TravelMiles != 8 {
 		t.Errorf("tuesday = %+v", tuesday)
 	}
-	if !strings.Contains(m.status, "Saved the travel into 2 sets") || !m.viewAll {
-		t.Errorf("status %q, still viewing all: %v", m.status, m.viewAll)
+	if !m.viewAll {
+		t.Error("still viewing all the sets")
+	}
+	// It is in the log, so it is not lost when the line is replaced.
+	found := false
+	for _, e := range m.activity {
+		found = found || strings.Contains(e.Text, "Saved the travel into 2 sets")
+	}
+	if !found {
+		t.Errorf("the save is not in the activity log: %+v", m.activity)
 	}
 }
 
-func TestTheSummaryDoesNotInterruptTheForm(t *testing.T) {
+// travelFormModel is a saved set called monday with one route whose origin has no travel yet, being typed over.
+func travelFormModel(t *testing.T) model {
+	t.Helper()
 	m := newModel(Store{Dir: t.TempDir()})
 	m.travel = &deadlineTravel{miles: 8}
 	m.settings.HomeCity = "Glen Burnie, MD"
@@ -145,21 +148,45 @@ func TestTheSummaryDoesNotInterruptTheForm(t *testing.T) {
 	if err := m.saveTo("monday"); err != nil {
 		t.Fatal(err)
 	}
+	return m
+}
+
+func TestTheTravelFoundForTheOpenSetIsSavedAtOnceEvenWhileTheFormIsOpen(t *testing.T) {
+	m := travelFormModel(t)
 	m.mode = modeForm // typing a route
-	cmd := m.estimateTravel()
-	m = run(m, cmd)
-	if m.mode != modeForm || m.offer == nil {
-		t.Fatalf("mode %v, offer %v: the question waits for the command mode", m.mode, m.offer)
+	m = run(m, m.estimateTravel())
+	if m.mode != modeForm {
+		t.Fatalf("mode %v: nothing is asked, so the form is not interrupted", m.mode)
 	}
-	m.enterCommandMode()
-	next, _ := m.Update(nothing{})
-	m = next.(model)
-	if m.mode != modeConfirm || !strings.Contains(m.confirmPrompt, `Save the travel into "monday"`) {
-		t.Errorf("mode %v, prompt %q", m.mode, m.confirmPrompt)
-	}
-	m = typeInto(m, "y")
 	if got, _ := m.store.Load("monday"); got[0].TravelMiles != 8 || m.dirty() {
 		t.Errorf("saved %+v, dirty %v", got[0], m.dirty())
+	}
+	if !strings.Contains(m.status, `Saved the travel into "monday" in`) || !strings.Contains(plainText(m.lastMessage()), "Saved the travel") {
+		t.Errorf("status %q", m.status)
+	}
+}
+
+func TestTheTravelIsLeftForYouToSaveWhenAutosaveIsOffOrTheSetHasNoNameOrTheSaveFails(t *testing.T) {
+	// Autosave turned off: saving is yours.
+	m := travelFormModel(t)
+	m.autosaveOff = true
+	m = run(m, m.estimateTravel())
+	if got, _ := m.store.Load("monday"); got[0].TravelMiles != 0 || !strings.Contains(m.status, "w saves it") {
+		t.Errorf("autosave off: saved %+v, status %q", got[0], m.status)
+	}
+	// A set with no name yet has nowhere to save.
+	m = travelFormModel(t)
+	m.setName = ""
+	m = run(m, m.estimateTravel())
+	if !strings.Contains(m.status, "w saves it") || strings.Contains(m.status, "Saved the travel") {
+		t.Errorf("no name: status %q", m.status)
+	}
+	// A save that fails says so, and the lookup summary is still there.
+	m = travelFormModel(t)
+	m.store.Dir = "/proc/picr-cannot-write-here"
+	m = run(m, m.estimateTravel())
+	if m.err == nil || !strings.Contains(m.err.Error(), "was not saved") || !strings.Contains(m.status, "Travel lookups done") {
+		t.Errorf("a failed save: err %v, status %q", m.err, m.status)
 	}
 }
 
