@@ -107,3 +107,32 @@ func TestTheTopRowIsNoLongerDrawnGreen(t *testing.T) {
 		t.Errorf("something in the table is bold green")
 	}
 }
+
+func TestTheAdviceAndSortColoursAdaptToTheTerminalBackground(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(profile)
+	dark := lipgloss.HasDarkBackground()
+	defer lipgloss.SetHasDarkBackground(dark)
+	for _, c := range []struct {
+		darkBG                    bool
+		take, fair, skip, arrowBG string
+	}{
+		{true, "38;5;46", "38;5;220", "38;5;203", "48;5;130"},  // black: bright colours, and the reversed band is light, so a dark amber arrow
+		{false, "38;5;28", "38;5;172", "38;5;160", "48;5;220"}, // white: darker colours, and the reversed band is dark, so a bright gold arrow
+	} {
+		lipgloss.SetHasDarkBackground(c.darkBG)
+		for word, want := range map[string]string{"Take": c.take, "Fair": c.fair, "Skip": c.skip} {
+			if got := adviceStyle(word).Bold(true).Render(word); !strings.Contains(got, want) {
+				t.Errorf("dark %v, %s: %q does not contain %q", c.darkBG, word, got, want)
+			}
+		}
+		m := newModel(Store{})
+		m.routes = []Route{offer("V", 10, 1, 40)}
+		m = press(m, tea.KeyEsc)
+		m.sort = SortPay
+		if table := m.table(); !strings.Contains(table, c.arrowBG) {
+			t.Errorf("dark %v: the sort arrow is not %s", c.darkBG, c.arrowBG)
+		}
+	}
+}

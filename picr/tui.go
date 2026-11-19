@@ -562,6 +562,15 @@ func (m *model) keepRow(order []int, change func()) {
 	}
 }
 
+// sortArrowColour is the colour of the arrow that marks the sorted column's heading. The heading band is drawn in reverse video,
+// so the arrow's Background is the colour it shows in and the band behind it is the opposite of the terminal's: light on a
+// dark terminal, dark on a light one. So it is a dark amber when the terminal is dark and a bright gold when it is light.
+var sortArrowColour = lipgloss.AdaptiveColor{Light: "220", Dark: "130"}
+
+// sortNameStyle draws the name of the sort in the title ("ranked by Net pay") when it is not the default: bold, in an amber that
+// reads on either background (the plain gold of checkStyle is too pale on white).
+var sortNameStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "130", Dark: "220"})
+
 // isReadOnly says field i only shows a value (the legs measured from home and from Here, and Home itself), so the
 // cursor skips it.
 func isReadOnly(i int) bool {
@@ -2459,7 +2468,7 @@ func (m model) tableIn(room int) string {
 	titleHead := fmt.Sprintf("Routes (%s): ranked by ", m.shown())
 	titleSort := titleStyle.Render(m.sort.String())
 	if m.sort != DefaultSort { // not net $/hr: the name stands out, in the check colour
-		titleSort = checkStyle.Render(m.sort.String())
+		titleSort = sortNameStyle.Render(m.sort.String())
 	}
 	titleTail := ""
 	if hidden := len(m.routes) - len(order); hidden > 0 {
@@ -2549,7 +2558,7 @@ func (m model) tableIn(room int) string {
 	if sortArrow != "" { // the arrow alone is gold. In reverse video the Background is the glyph's colour and the band stays as it is
 		bold := band.Bold(true)
 		rest := head[len(beforeSortArrow)+len(sortArrow):]
-		b.WriteString(bold.Render(beforeSortArrow) + bold.Background(checkStyle.GetForeground()).Render(sortArrow) + bold.Render(rest) + "\n")
+		b.WriteString(bold.Render(beforeSortArrow) + bold.Background(sortArrowColour).Render(sortArrow) + bold.Render(rest) + "\n")
 	} else {
 		b.WriteString(band.Bold(true).Render(head) + "\n")
 	}

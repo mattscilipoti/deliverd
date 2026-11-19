@@ -7,6 +7,25 @@ package main
 
 import "github.com/charmbracelet/lipgloss"
 
+// The colours of the advice are adaptive: darker on a white terminal background, where yellow has little contrast, and
+// brighter on a black one (lipgloss asks the terminal which it is, and takes the dark pair if it cannot tell).
+var (
+	skipColour = lipgloss.AdaptiveColor{Light: "160", Dark: "203"} // red
+	fairColour = lipgloss.AdaptiveColor{Light: "172", Dark: "220"} // amber on white, yellow on black
+	takeColour = lipgloss.AdaptiveColor{Light: "28", Dark: "46"}   // green
+)
+
+// adviceStyle is the colour of the word Take, Fair or Skip.
+func adviceStyle(word string) lipgloss.Style {
+	switch word {
+	case "Take":
+		return lipgloss.NewStyle().Foreground(takeColour)
+	case "Fair":
+		return lipgloss.NewStyle().Foreground(fairColour)
+	}
+	return lipgloss.NewStyle().Foreground(skipColour)
+}
+
 // adviceIcons are the icons in verdict order (Skip, Fair, Take); each is one cell wide.
 var adviceIcons = [3]string{"▼", "►", "▲"}
 
@@ -21,5 +40,5 @@ func adviceIconCell(v verdict, ok bool, style func(lipgloss.Style, string) strin
 	if !ok {
 		return spaces(adviceColWidth)
 	}
-	return style(adviceStyles[v.String()].Bold(true), adviceIcon(v)) + spaces(1)
+	return style(adviceStyle(v.String()).Bold(true), adviceIcon(v)) + spaces(1)
 }

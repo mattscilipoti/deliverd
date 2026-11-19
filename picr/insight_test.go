@@ -273,7 +273,7 @@ func TestDeltasAreColouredBadGoodAndReallyGoodAndTheTakeWordIsBold(t *testing.T)
 	m = typeInto(m, "1")
 	lines := m.panelLines()
 	last := lines[0] // the conclusion is the first line
-	if !strings.HasPrefix(plainText(last), "Take") || !strings.HasPrefix(last, "\x1b[1;32mTake") || strings.Contains(strings.TrimPrefix(last, "\x1b[1;32mTake"), "\x1b[1;") {
+	if !strings.HasPrefix(plainText(last), "Take") || !strings.HasPrefix(last, "\x1b[1;38;5;46mTake") || strings.Contains(strings.TrimPrefix(last, "\x1b[1;38;5;46mTake"), "\x1b[1;") {
 		t.Errorf("the advice: %q", last)
 	}
 }
@@ -295,9 +295,9 @@ func TestTheAnalysisTabShowsTheVerdictInItsColourWhicheverTabIsShown(t *testing.
 		word   string
 		colour string
 	}{
-		{0, 10, "Take", "\x1b[1;32m▲ Take"}, // over the good line and over its vendor's usual
-		{0, 60, "Fair", "\x1b[1;33m► Fair"}, // under the good line, over its vendor's median
-		{4, 30, "Skip", "\x1b[1;31m▼ Skip"}, // under the good line and under its vendor's usual
+		{0, 10, "Take", "\x1b[1;38;5;46m▲ Take"},  // over the good line and over its vendor's usual
+		{0, 60, "Fair", "\x1b[1;38;5;220m► Fair"}, // under the good line, over its vendor's median
+		{4, 30, "Skip", "\x1b[1;38;5;203m▼ Skip"}, // under the good line and under its vendor's usual
 	} {
 		m.settings.NetHrTarget, m.sel = c.target, c.row
 		strip := m.panelStrip(6)

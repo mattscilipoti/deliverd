@@ -208,14 +208,8 @@ func (m model) panelRoute() (Route, bool) {
 	return Route{}, false
 }
 
-// adviceRE finds the word the advice starts with, and adviceStyles the colour of its line: good, fair or poor.
+// adviceRE finds the word the advice starts with; adviceStyle (advicecolours.go) is the colour of its line: good, fair or poor.
 var adviceRE = regexp.MustCompile(`^(Take|Fair|Skip)`)
-
-var adviceStyles = map[string]lipgloss.Style{
-	"Take": lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
-	"Fair": lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
-	"Skip": lipgloss.NewStyle().Foreground(lipgloss.Color("1")),
-}
 
 // splitLabel cuts an insight line into its label and the rest: the label runs to the first colon ("Vendor X median:"),
 // and the first line's is "Net".
@@ -318,7 +312,7 @@ func (m model) analysisPanelLines() []string {
 			switch {
 			case i == 0 && j == 0 && adviceRE.MatchString(w): // the conclusion: its word in bold, in the colour of the advice
 				word := adviceRE.FindString(w)
-				style := adviceStyles[word]
+				style := adviceStyle(word)
 				out = append(out, style.Bold(true).Render(word)+style.Render(strings.TrimPrefix(w, word)))
 			case j == 0: // a label (up to its colon, or "Net") dim, then the figures
 				label, rest := splitLabel(w)
@@ -429,7 +423,7 @@ func (m model) panelStrip(body int) string {
 			cell += style.Render(" ")
 			if t.tab == tabAnalysis { // its conclusion for the highlighted route, in the colour the tab gives it, whichever tab is shown
 				if word := m.adviceWord(); word != "" {
-					cell += adviceStyles[word].Bold(true).Render(adviceIconFor(word)+" "+word) + " "
+					cell += adviceStyle(word).Bold(true).Render(adviceIconFor(word)+" "+word) + " "
 				}
 			}
 			parts = append(parts, cell)
