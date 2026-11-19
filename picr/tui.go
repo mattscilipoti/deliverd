@@ -90,10 +90,10 @@ const (
 // (which fills itself in).
 func isRequired(i int) bool { return i >= fPay && i <= fFit || i == fPosted }
 
-// InfoMark (🛈, circled information source) starts a message that is for your information rather
-// than a report on what you just did: the empty-table hint, the home lookup, travel lookups, where
-// you are. Terminals count it one cell wide but draw it two, so a space follows to give it room.
-const InfoMark = "🛈"
+// InfoMark (ⓘ, circled i, U+24D8) starts a message that is for your information rather than a report on what you
+// just did: the empty-table hint, the home lookup, travel lookups, where you are. It is one cell wide in the terminal and
+// in the width count (the circled information source 🛈 it replaced was drawn two cells wide and counted as one).
+const InfoMark = "ⓘ"
 
 // info marks s as such a message.
 func info(s string) string { return InfoMark + " " + s }
@@ -110,7 +110,7 @@ func styled(base lipgloss.Style, s string) string {
 			parts[i] = base.Render(parts[i])
 		}
 	}
-	return strings.Join(parts, infoStyle.Render(InfoMark+" ")+" ")
+	return strings.Join(parts, infoStyle.Render(InfoMark+" "))
 }
 
 // RequiredMark follows the label of a field that must be filled in, dimmed.
