@@ -2,16 +2,11 @@
 
 Things asked for and not built yet. Remove an item when it lands.
 
-## Highlight the rows of the same vendor (asked 2026-11-19)
-
-When the cursor tabs away from the Vendor field, subtly highlight every route in the list with the same vendor, so
-a vendor's offers can be seen together. Subtle: it must not compete with the cursor row, the verdict colours or the
-closed-row styling, and it has to read on light and dark terminals (adaptive colours).
-
 ## Toggle the sort direction (to discuss, 2026-11-19)
 
 Today `s` and `S` step through the sort keys, each with one fixed direction (best first). How to flip the current
-column between ascending and descending is open.
+column between ascending and descending is open. Skipped for now (2026-11-19); options were a separate key (`r`) or
+`s` on the current column, which would change what `s` means.
 
 ## Analysis by weight (asked 2026-11-18)
 
