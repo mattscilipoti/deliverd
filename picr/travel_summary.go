@@ -90,7 +90,7 @@ func (m *model) finishTravel() {
 
 	// What the lookups found is saved at once when it can be (it only fills travel you left blank, never over a number you
 	// typed): into the sets of the all-sets view, or into the open set unless you turned autosave off, which leaves
-	// saving to you. Either way the Last message line and the log say what was saved.
+	// saving to you. Either way the message line and the log say what was saved.
 	summary := m.status
 	switch {
 	case b.filled == 0:

@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 	"os"
 	"strings"
 	"testing"
@@ -174,24 +176,60 @@ func TestTheActivityTabListsMessagesNewestFirstWithCountsAndScrolls(t *testing.T
 	}
 }
 
-func TestTheLineUnderThePanelIsLabelledLastMessage(t *testing.T) {
+func TestTheLineUnderThePanelStartsWithTheInformationMarkAndNeedsNoTextLabel(t *testing.T) {
 	m := newModel(Store{})
 	if m.lastMessage() != "" {
-		t.Errorf("with nothing said there is no line and no label: %q", plainText(m.lastMessage()))
+		t.Errorf("with nothing said there is no line: %q", plainText(m.lastMessage()))
 	}
 	m.status = info("Saved \"20261118\"")
-	if got := plainText(m.lastMessage()); !strings.HasPrefix(got, LastMessageLabel) || !strings.Contains(got, "Saved \"20261118\"") {
+	if got := plainText(m.lastMessage()); !strings.HasPrefix(got, InfoMark) || !strings.Contains(got, "Saved \"20261118\"") || strings.Contains(got, "Last message") {
 		t.Errorf("a fresh message: %q", got)
 	}
-	// Once the status is gone, the newest entry of the log stays, with the time it was said, under the same label.
+	// A message with no mark of its own gets one: the mark is the label.
+	m.status = "Cancelled"
+	if got := plainText(m.lastMessage()); !strings.HasPrefix(got, InfoMark) || !strings.Contains(got, "Cancelled") {
+		t.Errorf("a message without a mark: %q", got)
+	}
+	// Once the status is gone, the newest entry of the log stays, with the time it was said, after the mark.
 	m.logActivity("Cancelled", false)
 	m.status = ""
-	if got := plainText(m.lastMessage()); !strings.HasPrefix(got, LastMessageLabel) || !strings.Contains(got, "Cancelled") {
+	if got := plainText(m.lastMessage()); !strings.HasPrefix(got, InfoMark) || !strings.Contains(got, "Cancelled") {
 		t.Errorf("the newest log entry: %q", got)
 	}
+	// An error is not information: red, with no mark.
 	m.err = errors.New("pay must be a dollar amount")
 	m.mode = modeCommand
-	if got := plainText(m.lastMessage()); !strings.HasPrefix(got, LastMessageLabel) || !strings.Contains(got, "pay must be") {
+	if got := plainText(m.lastMessage()); strings.HasPrefix(got, InfoMark) || !strings.Contains(got, "pay must be") {
 		t.Errorf("an error: %q", got)
+	}
+}
+
+func TestInformationalLinesAreABlueMarkFollowedByTextThatIsNotDim(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(profile)
+	blue := infoStyle.Render(InfoMark + " ")
+	m := newModel(Store{})
+	placeholder := m.tableIn(0)
+	if !strings.Contains(placeholder, blue) || strings.Contains(placeholder, "\x1b[2m") || !strings.Contains(plainText(placeholder), "No routes yet. Enter one above to compare.") {
+		t.Errorf("the empty-table hint: %q", placeholder)
+	}
+	// What the app just said: the mark (added when the message has none), then the message in its own colour (green
+	// for what was done), never dim.
+	for _, say := range []string{info("Gas price: $4.09"), "Saved \"20261118\""} {
+		m.status = say
+		line := m.lastMessage()
+		after := strings.SplitN(line, blue, 2)
+		if len(after) != 2 || strings.Contains(after[1], "\x1b[2m") || !strings.Contains(after[1], "\x1b[1;32m") {
+			t.Errorf("%q: %q", say, line)
+		}
+	}
+	// The newest log entry once the status is gone: the mark, the time dim, the text itself normal (it comes straight
+	// after the end of the dim time, with no dim of its own).
+	m.status = ""
+	m.logActivity("Cancelled", false)
+	line := m.lastMessage()
+	if !strings.Contains(line, blue) || !strings.HasSuffix(line, "\x1b[0mCancelled") {
+		t.Errorf("the log entry: %q", line)
 	}
 }

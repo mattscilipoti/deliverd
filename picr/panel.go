@@ -382,18 +382,16 @@ func (m model) panelView(body int) string {
 // lastMessage is the line under the panel: the lookups under way, else the error being shown, else what
 // was just said, else the newest entry of the log; always one line.
 func (m model) lastMessage() string {
-	full := m.lastMessageFull()
-	if full == "" {
-		return ""
-	}
-	return ansi.Truncate(dimStyle.Render(LastMessageLabel)+full, m.textWidth(), "…")
+	return ansi.Truncate(m.lastMessageFull(), m.textWidth(), "…")
 }
 
-// LastMessageLabel starts the line under the panel, so it is clear that it is the newest message still on show (what
-// the app just said, or the newest entry of the Activity log, with the time it was said) and not a part of the panel.
-const LastMessageLabel = "Last message: "
-
 func (m model) lastMessageFull() string {
+	withMark := func(s string) string { // the blue information mark, then the text: the format of every informational line
+		if strings.HasPrefix(s, InfoMark) {
+			return s
+		}
+		return info(s)
+	}
 	switch {
 	case m.mode == modeConfirm:
 		return "" // the question's footer says it
@@ -402,14 +400,13 @@ func (m model) lastMessageFull() string {
 	case m.err != nil && m.mode != modeForm:
 		return badStyle.Render(m.err.Error())
 	case m.status != "":
-		return styled(okStyle, m.status)
+		return styled(okStyle, withMark(m.status)) // the colour is the message's: green for what was done
 	case len(m.activity) > 0:
 		e := m.activity[len(m.activity)-1]
-		style := dimStyle
 		if e.Bad {
-			style = badStyle
+			return dimStyle.Render(FormatWhen(e.At, m.now())+"  ") + badStyle.Render(e.Text)
 		}
-		return dimStyle.Render(FormatWhen(e.At, m.now())+"  ") + style.Render(e.Text)
+		return styled(lipgloss.NewStyle(), info("")) + dimStyle.Render(FormatWhen(e.At, m.now())+"  ") + e.Text // the text in normal, not dim, type
 	}
 	return ""
 }

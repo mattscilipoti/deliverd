@@ -2417,7 +2417,7 @@ func (m model) table() string { return m.tableIn(0) }
 // way before the rows do.
 func (m model) tableIn(room int) string {
 	if len(m.routes) == 0 {
-		return styled(dimStyle, info("No routes yet. Enter one above to compare.")) + "\n"
+		return styled(lipgloss.NewStyle(), info("No routes yet. Enter one above to compare.")) + "\n" // the blue mark and normal text, like the Last message line
 	}
 	order := Ranked(m.routes, m.sort, m.filter, m.settings)
 	if len(order) == 0 && m.filter.DuplicatesOnly {
