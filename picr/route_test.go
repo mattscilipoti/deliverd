@@ -1550,8 +1550,9 @@ func TestTheVendorAfterTheDestinationNeverCrowdsItOut(t *testing.T) {
 		if w := segmentsWidth(got); w > rm.Width() {
 			t.Errorf("%v: %d cells", rm, w)
 		}
-		if last := got[len(got)-1]; !strings.HasPrefix(last.text, "·") || !last.dim || !strings.HasSuffix(last.text, " #3") {
-			t.Errorf("%v: vendor segment = %+v", rm, last)
+		vendor, number := got[len(got)-2], got[len(got)-1] // the number is its own piece, so a mark on the vendor stops before it
+		if !strings.HasPrefix(vendor.text, "·") || !vendor.dim || !vendor.vendor || number.text != " #3" || number.vendor {
+			t.Errorf("%v: vendor segment = %+v, number %+v", rm, vendor, number)
 		}
 	}
 }

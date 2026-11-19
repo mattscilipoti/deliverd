@@ -2475,8 +2475,13 @@ func (m model) tableIn(room int) string {
 	if hidden := len(m.routes) - len(order); hidden > 0 {
 		titleTail += fmt.Sprintf(" (%d hidden by filter)", hidden)
 	}
-	titleTail += "\x00" // where the scroll note goes
-	b.WriteString(titleStyle.Render(titleHead) + titleSort + titleStyle.Render(titleTail) + "\n")
+	vendorName := m.vendorRef(order) // the vendor whose routes are marked, and how many there are
+	// The title ends with \x00, where assembleTable puts the note on which rows are shown.
+	vendorNote := ""
+	if vendorName != "" {
+		vendorNote = m.vendorTitle(vendorName) // normal text, not the title's bold
+	}
+	b.WriteString(titleStyle.Render(titleHead) + titleSort + titleStyle.Render(titleTail) + vendorNote + "\x00\n")
 	b.WriteString(basisLineRender(m) + "\n") // the cost basis and the miles scope, then how net is worked out (basisline.go)
 	// The sorted column's header carries an arrow; widths match the rows below.
 	h := func(name string, k SortKey) string {
@@ -2587,11 +2592,21 @@ func (m model) tableIn(room int) string {
 		selected := m.mode == modeCommand && rank == m.sel
 		pointed := m.pointing() && rank == m.sel // while typing: the route just added or being edited, marked more quietly
 		// The selected row is underlined and keeps its colours; only its rank number is a reversed block.
+		same := sameBrand(r.Vendor, vendorName)
 		renderAs := func(st lipgloss.Style, text string) string {
 			if selected {
 				st = st.Underline(true)
 			}
+			if same {
+				st = st.Background(vendorTint) // a route of the vendor being marked: the row is tinted
+			}
 			return st.Render(text)
+		}
+		routeAs := func(st lipgloss.Style, text string, isVendor bool) string { // the vendor's name alone is blue, not faint
+			if same && isVendor {
+				st = st.Faint(false).Foreground(vendorInk)
+			}
+			return renderAs(st, text)
 		}
 		render := func(text string, red bool) string {
 			if red {
@@ -2610,12 +2625,12 @@ func (m model) tableIn(room int) string {
 		route := ""
 		for _, sg := range segs {
 			if sg.dim {
-				route += renderAs(base.Faint(true), sg.text)
+				route += routeAs(base.Faint(true), sg.text, sg.vendor)
 			} else {
-				route += render(sg.text, false)
+				route += routeAs(base, sg.text, sg.vendor)
 			}
 		}
-		route += render(strings.Repeat(" ", routeW-segmentsWidth(segs)), false)
+		route += routeAs(base, strings.Repeat(" ", routeW-segmentsWidth(segs)), false)
 		// Pickup: the multi-pickup mark.
 		fp := ""
 		if anyPickup {
@@ -2720,7 +2735,7 @@ func assembleTable(head string, rows []string, tail string, sel, room int) strin
 		}
 		n := min(max(room-headLines-tailLines, 1), len(rows))
 		start := min(max(sel-n/2, 0), len(rows)-n)
-		note = dimStyle.Render(fmt.Sprintf("  (rows %d-%d of %d)", start+1, start+n, len(rows)))
+		note = dimStyle.Render(fmt.Sprintf(" · (rows %d-%d of %d)", start+1, start+n, len(rows)))
 		rows = rows[start : start+n]
 	}
 	return strings.Replace(head, "\x00", note, 1) + strings.Join(rows, "\n") + "\n" + tail

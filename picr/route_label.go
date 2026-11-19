@@ -40,8 +40,9 @@ const maxOriginCells = 8
 
 // segment is a piece of the route text; dim pieces are drawn faint.
 type segment struct {
-	text string
-	dim  bool
+	text   string
+	dim    bool
+	vendor bool // the piece is the vendor's name (after its dot, or standing where the destination would)
 }
 
 func clip(s string, w int) string {
@@ -126,7 +127,7 @@ func routeSegmentsN(r Route, n int, rm routeMode, home string, dup int) []segmen
 	w := rm.Width()
 	start, end, vendor := strings.TrimSpace(r.Origin), strings.TrimSpace(r.Destination), strings.TrimSpace(r.Vendor)
 	if start == "" && end == "" && vendor == "" {
-		return []segment{{fmt.Sprintf("Route %d", n), false}}
+		return []segment{{text: fmt.Sprintf("Route %d", n)}}
 	}
 	suffix := ""
 	if dup > 0 {
@@ -136,9 +137,9 @@ func routeSegmentsN(r Route, n int, rm routeMode, home string, dup int) []segmen
 	var segs []segment
 	switch {
 	case start == "" && end == "":
-		segs = []segment{{"→" + clip(vendor, w-1), false}}
+		segs = []segment{{text: "→" + clip(vendor, w-1), vendor: true}}
 	case start == "":
-		segs = withVendor([]segment{{"→" + compactClipped(end, home, w-1), false}}, vendor, w)
+		segs = withVendor([]segment{{text: "→" + compactClipped(end, home, w-1)}}, vendor, w)
 	default:
 		label := OriginLabel(start, home)
 		if rm == routeSpaceless {
@@ -146,14 +147,16 @@ func routeSegmentsN(r Route, n int, rm routeMode, home string, dup int) []segmen
 		}
 		switch {
 		case end != "":
-			segs = withVendor([]segment{{label, true}, {compactClipped(end, home, w-runewidth.StringWidth(label)), false}}, vendor, w)
+			segs = withVendor([]segment{{text: label, dim: true}, {text: compactClipped(end, home, w-runewidth.StringWidth(label))}}, vendor, w)
 		case vendor != "":
-			segs = []segment{{label, true}, {clip(vendor, w-runewidth.StringWidth(label)), false}}
+			segs = []segment{{text: label, dim: true}, {text: clip(vendor, w-runewidth.StringWidth(label)), vendor: true}}
 		default:
-			segs = []segment{{clip(label, w), true}}
+			segs = []segment{{text: clip(label, w), dim: true}}
 		}
 	}
-	segs[len(segs)-1].text += suffix
+	if suffix != "" { // its own piece, so a mark on the vendor stops before the number
+		segs = append(segs, segment{text: suffix, dim: segs[len(segs)-1].dim})
+	}
 	return segs
 }
 
@@ -171,7 +174,7 @@ func withVendor(segs []segment, vendor string, w int) []segment {
 	if vendor == "" || room < minVendorCells {
 		return segs
 	}
-	return append(segs, segment{"·" + clip(vendor, room), true})
+	return append(segs, segment{text: "·" + clip(vendor, room), dim: true, vendor: true})
 }
 
 // duplicateNumbers numbers the routes whose route text is the same as another's: 1, 2, ... in the
