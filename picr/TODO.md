@@ -2,6 +2,22 @@
 
 Things asked for and not built yet. Remove an item when it lands.
 
+## Suggest a vendor's usual details (asked 2026-11-19)
+
+When a vendor consistently has the same details (its heaviest item, total weight, item count, longest side, and perhaps
+its fit), suggest those values in the form once the Vendor is set, the way the suggestion history already offers
+earlier entries. A vendor's loads are often the same (a pharmacy's totes, a steakhouse's coolers), and the weights and
+sizes are the details that are tedious to enter and missing from many offers.
+
+Open questions for when it is built:
+- **"Consistently":** how many saved offers of the vendor, and how close must the values be (all equal, or within a
+  tolerance, or the most common one)? The `MinGroupN` of 3 is a starting point.
+- **Which vendors are the same:** the exact name, or the first-word match used to mark rows (`vendormatch.go`)? "CVS AB"
+  and "CVS GB" may well carry the same things, but a loose match could suggest wrong weights.
+- **Suggested, not filled in:** it must look like a suggestion, and a value you type must always win. Since the verdict's
+  alerts read these fields (heavy item, fit contradiction), a wrong guess that was accepted without a look would change
+  a verdict, so say where the value came from (the source rule for numbers).
+
 ## Toggle the sort direction (to discuss, 2026-11-19)
 
 Today `s` and `S` step through the sort keys, each with one fixed direction (best first). How to flip the current
