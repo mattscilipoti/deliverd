@@ -25,6 +25,7 @@ func main() {
 	gigsPath := flag.String("gigs", "", `gig exchange file for triplog (default: <config dir>/deliverd/exchange/gigs.jsonl); "off" turns it off`)
 	exportGigs := flag.Bool("export-gigs", false, "give routes already marked Accepted an id and write their gig records, then exit (reports only without -write)")
 	payLimits := flag.Bool("pay-limits", false, "work out the realistic pay limits from the saved sets and report them, then exit (add -write to save them)")
+	seedDev := flag.Bool("seed-dev", false, "put demo sets and a second vehicle into the development data, then exit (reports only without -write; never overwrites)")
 	flag.Parse()
 
 	dev := DevMode(*devFlag, *prodFlag)
@@ -44,6 +45,20 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 	} else if ok {
 		l.Apply()
+	}
+	if *seedDev {
+		report, err := SeedDev(Store{Dir: storeDir}, dev, time.Now(), *write)
+		for _, l := range report {
+			fmt.Println(l)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if !*write {
+			fmt.Println("nothing written: add -write")
+		}
+		return
 	}
 	if *payLimits {
 		old, next, err := RefreshPayLimits(Store{Dir: storeDir}, time.Now(), *write)
