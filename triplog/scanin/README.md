@@ -2,6 +2,12 @@
 
 Turns scanned handwritten trip logs into reviewed triplog data. Local only for now.
 
+**Scope.** scanin does two things: (1) gets **tax-related information** from the scans, and (2) reads and
+translates **handwritten or scanned pages into data** of the right types for review and analysis in the
+triplog UIs. It asks an admin when a reading is in doubt, and it keeps the **first link of the chain of
+evidence** back to the source scan. It does not analyse. Gaps, rule checks, rates and totals live in
+`triplog/core` (`analysis.go`) and are shown by the triplog UIs (the TUI's Analysis tab now; others soon).
+
     scanin [-dir DIR] serve            # ingests new scans, then the page on http://127.0.0.1:8099
     scanin [-dir DIR] ingest <pdf>...  # register and read particular scans
     scanin [-dir DIR] export [file]    # reviewed pages as a file for `triplog -import`
@@ -37,8 +43,11 @@ Importing a scan **registers it by its SHA-256** in the database and appends it 
 hash-chained evidence log (`triplog/core`, `evidence.go`). `scanin verify` re-hashes every registered scan
 and checks the chain: it reports a scan that **changed** or went **missing**, one in `scans/` that was
 **never registered**, and any entry of the log that was altered, removed or reordered, and exits non-zero if
-anything is wrong. What happens to the data after import (rows read, values changed, verified, published) is
-appended to the same chain as those steps are built. Back up `scans/` and `triplog.db` together.
+anything is wrong. Every save of a page is compared with the one before, and what a person
+did is appended to the same chain: each **correction** (field, from, to; a row added or deleted), each
+**verification** (a row, a doubt ticked, the tax record) and each tax choice, marked `by: user`; so is each
+**import**. What the app filled in on its own is not recorded as a person's. Reading a row and publishing are
+still to be built. Back up `scans/` and `triplog.db` together.
 
 ## First run
 
@@ -53,32 +62,22 @@ does the same for its database (`triplog -yes`).
 2. **Draft**: a transcription (by Claude's vision, for now) in `<data dir>/scanin/drafts/<page>.json`: one row per
    entry with the raw text, parsed values, `flags`, and a `doubt` list per row. The first time a draft
    is opened, those become a **checklist** stored in the draft.
-3. **Review** (the app): the scan on the left with the selected row highlighted. On the right, a triage
-   section (session, "To check" list, totals) above one editable card per entry.
-   - The "To check" list is **informational**: numbered items (and G1, G2… for gaps), each crossed out
-     once its own checkbox is ticked (a gap, once answered). Click anywhere on one to jump to its entry (the cursor changes to the
-     "alias" arrow). Ticking happens on the entry itself, where the checkbox and its text are one
-     click target (hand cursor). Page-wide items (date, abbreviation legend) have their checkbox in the
-     session box.
-   - Entries are numbered `#1`, `#2`… (the numbers the "To check" list uses). The same numbers appear as
-     badges down the right edge of the scan, next to each row (click one to jump to its entry; blue,
-     green once verified, highlighter yellow for the selected row; red is kept for problems; they are translucent so handwriting shows through). A "row numbers" box above the scan hides them.
-   - The active entry has a blue ring with a halo and a 10px blue strip outside its left edge, clear of the
-     tint and severity bar.
-   - Each card shows its read **confidence** (0-100, colour-coded) and is tinted pale yellow, orange or
-     red while something on it is open or invalid; its open items sit inside the card, with the same
-     checkboxes as the "To check" list. "Next open" jumps to the next row that needs you.
-   - Verifying a row selects the very next row, so rows are eyeballed in order.
-   - A time typed into an entry that had none adds the note "time approximated by user" (edit or delete it
-     like any note).
-   - A row with an item or gap to decide must be **verified** (button at the card's bottom right); other
-     rows may be. Verify is only possible once its items are ticked and it has no validation errors.
-     Verified rows are dimmed, and editing one or unticking an item reopens it.
-   - A page can be marked reviewed when every item is ticked, every decision row is verified, and
-     validation passes (times and odometers in order, inside the session, money not negative). Any later
-     edit reopens the page.
-4. **Export and import**: `scanin export` writes the reviewed pages as `export/import.json`; `triplog -import`
-   shows what it would do and, with `-apply`, writes it. See below.
+3. **Import tab** (the app; Tax is the other tab): the scan on the left with the selected row highlighted. On
+   the right, from the top: a **summary** (the page's session fields, entries, verified, errors, questions,
+   confidence, and the Import button), a numbered **To check** list, then one editable **card per entry**.
+   - To check lists, in row order: **errors** (`!`, stop the import), **questions** (`?`, a misread is
+     suspected: imported flagged) and the reader's **doubts** (numbered, ticked on the entry). Click an item to
+     jump to its entry. "Next open" jumps to the next row that needs you.
+   - Entries are numbered `#1`, `#2`… and the same numbers appear as badges down the right edge of the scan
+     (click one to jump; green once verified; a "row numbers" box hides them).
+   - Each card shows the read **confidence**, what was **written** (`scan →`), whether it was **corrected**
+     (`✎ field`) or is `as read`, and is tinted while something on it is open.
+   - **Verify** (bottom right of a card) says "I checked this reading against the scan". Only an error
+     blocks it. Verifying selects the next row. Editing a verified row reopens it.
+   - A time typed into an entry that had none adds the note "time approximated by user".
+   - **Corrections and verifications are recorded** in the chain of evidence (see below).
+4. **Export and import**: the Import button writes the page into the database; `scanin export` writes the
+   same as `export/import.json` for `triplog -import`. See below.
 
 ## Draft format
 
@@ -87,22 +86,41 @@ Per row: `time` (HH:MM), `ended_at` (optional, any entry), `odometer` (full numb
 fields (`raw`, `y` scan pixel, `confidence`, `verified`, `expense_kind`, `follow_up`, `flags`, `doubt`, `doubt_note`). `toll` flags mark rows to match with a
 receipt later in triplog. `x` flags mark every X entry for a decision.
 
-## Tax and Analysis tabs
+## Import tab
 
-The review has two tabs. **Tax** opens first and is short: a few readings per day to verify, against the scan.
-**Analysis** is everything else (entries, gap kinds, delays, confidence, averages).
+Tabs are **Tax** and **Import** (the old Analysis tab is gone). Import's only job is an accurate
+recreation of the handwriting as data, quickly. It does not interpret the work: carriers, tolls, gaps, order
+of events and categories are left for the trip log's analysis.
 
-The Tax tab lists, in order: **Day start**; **Home → work area**; any **relocation** (to another dash area)
-or **not worked** stretch inside the session; **Work area → home**; **Day end**; and the page's
-**Expenses**. Each has a Verify button; the two points need a place (home or work area) and each drive needs
-a **category**: commute, business or personal. Click a line to see its rows on the scan.
+- **Required:** tax verified (the Tax tab owns the tax record), and every value the right type: a time is
+  HH:MM, an action is present, and an odometer or an amount is a number. A value read as text where a number
+  belongs (say `2593o3`) is **blocking**, not silently dropped: correct it, or clear it if it was not written.
+  Click a blocking item to jump to its row.
+- **Reading questions:** the reader's doubts (a smudged digit, a struck-out value), a missing time, odometer
+  or amount, and a reading confidence under 65 are listed. They do not stop the import: the row goes in as
+  read with the question appended to `follow_up` ("scan question: ..."), so it is not lost.
+- **Import this page** previews (new / changed / unchanged), then writes through `triplog/core` and appends an
+  `import` entry to the evidence log. Importing again is harmless (stable ids).
+- The tax record (places, readings, categories a person chose, when verified) is stored on the session
+  (`sessions.tax`, one JSON column) and carried by the export file.
+
+Endpoints: `GET /api/pages/{name}/import` (check and preview), `POST` (import).
+
+## Tax tab
+
+**Tax** opens first and is short: the basic facts per day, to check against the scan. They are imported as
+they stand (unverified is fine); analysis in the triplog UIs asks for whatever is still unverified.
+
+The Tax tab lists, in order: **Day start**; **Home → work area**; **Work area → home**; **Day end**; and the
+page's **Expenses**. Each has a Verify button; the two points need a place (home or work area). A drive can
+be given a **category** (commute, business, personal or **unknown**), but that is only a guess made here:
+analysis confirms it. Click a line to see its rows on the scan.
 
 - If the dash was started at the work area (closer to the restaurants, to be near jobs), the drive from home
   happened before the log began: enter the leaving-home time and odometer, or tick "not logged (estimate
   later)". The same goes for the end of the day if you stopped at the work area and drove home after.
-- Business miles are the first job to the last job, less relocations and time not worked, plus any drive you
-  called business. A relocation to another dash area is a gray area: it is listed so you can categorise it
-  (commonly personal) and verify it.
+- The business figure here is the first job to the last job: a guess for analysis to refine. scanin does
+  not decide gaps (relocating, not worked, unknown): that is analysis.
 - If the day's log has no arrival-home reading (it is easy to forget), the **Day end** line says so and shows
   a small form: the time you got home and the odometer. It offers the **next logged day's starting
   odometer** as a one-click suggestion (the car sat overnight), with that day's date shown, and does not
@@ -114,48 +132,18 @@ a **category**: commute, business or personal. Click a line to see its rows on t
   category, an expense) reopens it. The header shows `tax ✓` or `tax: N to do`.
 - The tab is a record, not tax advice: confirm with your tax preparer how each category is treated.
 
-Tax verification is separate from the Analysis review, so a page can be tax-verified before its entries are
-reviewed. Exporting only the tax information is not built yet.
+Tax verification is separate from checking the entries, so a page can be tax-verified first. The Import tab stores the tax record with the entries.
 
-## Gaps
+## What moved out
 
-A stretch between two entries is a **gap**, and the reviewer says what it was (`gap_kind` on the later entry):
-
-- `worked`: driving or working a job. Counts.
-- `waiting`: waiting for a job. Counts.
-- `relocating`: driving to the next job with none in hand. Counts.
-- `delay`: a job in hand but stuck (traffic, a road closure, a locked gate). Counts, and is totalled so it
-  can be reported.
-- `off`: not worked, like a refuel stop. Left out of the hours, and the odometer miles in it out of the miles.
-
-Unset means undecided, and counts as worked until decided (and blocks marking the page reviewed). The app
-proposes every interval of 90 minutes or more (`GAP_MIN` in `web/index.html`, measured from the earlier
-entry's `ended_at` when it has one; a break with no `ended_at` runs to the next entry and is never a
-candidate). For each it **guesses** a kind with a confidence and the reasoning, shown on the entry (the
-guess's button has a dashed outline) and in the To check list. A guess changes nothing until you click a
-kind. The rules: with a job in hand (a pickup not yet delivered) it guesses `delay` (90%) when the notes
-mention a closure or traffic, else `worked` (60%) after a long drive or `delay` (50%) if the car barely
-moved; with no job in hand it guesses `relocating` (65%) after a real drive, `waiting` (70%) with almost
-none, and `off` (45%) for a very long, motionless stretch. An old `gap_before` true/false in a draft is
-converted to `off`/`worked` when it is opened or exported.
-
-## Vendor and carrier memory
-
-If every earlier entry for a vendor had the same carrier, an entry for that vendor with no carrier gets
-it, outlined as inferred with an item asking you to confirm. "Earlier" means the other pages' saved
-drafts plus this page (`GET /api/vendors` counts the others), so choosing Roadie for one CVS fills the
-other blank CVS entries now, and later pages pick it up. Guesses never count as evidence, and a vendor
-seen with two carriers is never guessed. Matching is on the vendor text, ignoring case and spaces.
-
-The totals sit in the fixed header so they stay visible while the entries scroll.
-
-For the handwritten logs made before 2026-11-08, a toll is unlikely to appear on both a pickup and its
-delivery. A toll written in the gray area between a delivery and the next pickup belongs to the pickup
-below, and is then recorded on that pickup's delivery.
+Gap kinds and guesses, rate totals, toll placement, carrier inference from vendors and the rest of the
+interpretation moved to the trip log: `triplog/core/analysis.go` and the TUI's Analysis tab. scanin keeps
+only the one tax-related decision that needs the scan: whether a long stretch was a relocation or time not
+worked (on the Tax tab).
 
 ## Export and import
 
-`scanin export [file]` (default `export/import.json`) writes every page whose status is `reviewed` as a
+`scanin export [file]` (default `export/import.json`) writes every page whose **tax is verified** and whose rows can be stored as a
 session with its entries, in the format `triplog -import` reads, and lists the pages it left out. Times are
 converted from New York time (`logZone`) to UTC, so daylight saving is right: 12:18 on 10/29 is 16:18Z,
 09:26 on 11/2 is 14:26Z. Ids are version 5 UUIDs of `<page>#<row id>` (the session's is `<page>#session`), so
@@ -175,3 +163,13 @@ existed has its originals taken from what it held at that first opening, not fro
 
 Actions are `pickup deliver break gas home cancel`, as in triplog. A cancel can carry a reason
 (`customer no-show unavailable closed address other`), which is only valid on a cancel.
+
+## To do
+
+- **Read app screenshots (Roadie, Dasher).** Take a screenshot of a gig-history or gig-details screen as a new
+  kind of document, register it as evidence by hash like a scan, and translate it into typed data: per gig the
+  vendor, date, completed-at time, number of deliveries and pay; per stop the kind (pickup or delivery), time,
+  city and ZIP, Support ID and item count; per payout the gig pay, expenses and tips. It is reading only:
+  matching the records to entries (times, missing entries, reimbursed expenses) is analysis in triplog.
+  A payout date is not a work date. The Roadie format is in [../TAX-MILES.md](../TAX-MILES.md); the Dasher
+  format has not been seen yet. Added 2026-11-19; not started.

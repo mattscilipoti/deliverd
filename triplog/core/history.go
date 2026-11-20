@@ -14,21 +14,23 @@ const NoCarrier = "none"
 
 // SessionRow is one finished session with its rollup.
 type SessionRow struct {
-	Session Session
-	Summary Summary
-	Carrier string  // the session's carrier, or NoCarrier
-	Trips   int     // completed deliveries (a cancel is not a trip)
-	Cancels []Entry // the canceled deliveries, in time order
+	Session    Session
+	Summary    Summary
+	Carrier    string  // the session's carrier, or NoCarrier
+	Deliveries int     // completed deliveries (a cancel is not one)
+	Cancels    []Entry // the canceled deliveries, in time order
 	// Origin is where the first pickup was ("Store, City, ST": its store and its address, whichever are
 	// recorded) and Destination where the last delivery went (its address, else its store); "" when not recorded.
 	Origin, Destination string
+	// Notes are the notes written on the session's entries, in time order, joined with "; ".
+	Notes string
 }
 
 // Totals adds up sessions. Rates are nil when their denominator is zero.
 type Totals struct {
 	Label        string
 	Sessions     int
-	Trips        int
+	Deliveries   int
 	Cancels      int
 	DurationSec  int64
 	GapSec       int64 // not worked: out of the rates
@@ -73,10 +75,14 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 		if s.Carrier != nil && *s.Carrier != "" {
 			row.Carrier = *s.Carrier
 		}
+		var notes []string
 		for _, e := range entries {
+			if n := strings.TrimSpace(deref(e.Note)); n != "" {
+				notes = append(notes, n)
+			}
 			switch e.Action {
 			case ActionDeliver:
-				row.Trips++
+				row.Deliveries++
 			case ActionCancel:
 				row.Cancels = append(row.Cancels, e)
 			}
@@ -91,19 +97,20 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 				}
 			}
 		}
+		row.Notes = strings.Join(notes, "; ")
 		h.Rows = append(h.Rows, row)
 		t := by[row.Carrier]
 		if t == nil {
 			t = &Totals{Label: row.Carrier}
 			by[row.Carrier] = t
 		}
-		t.add(row.Summary, row.Trips, len(row.Cancels))
+		t.add(row.Summary, row.Deliveries, len(row.Cancels))
 		k := DayKey(s.StartedAt)
 		if days[k] == nil {
 			days[k] = &Totals{Label: k}
 		}
-		days[k].add(row.Summary, row.Trips, len(row.Cancels))
-		h.All.add(row.Summary, row.Trips, len(row.Cancels))
+		days[k].add(row.Summary, row.Deliveries, len(row.Cancels))
+		h.All.add(row.Summary, row.Deliveries, len(row.Cancels))
 	}
 	for _, t := range by {
 		t.finish()
@@ -125,9 +132,9 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 	return h, nil
 }
 
-func (t *Totals) add(s Summary, trips, cancels int) {
+func (t *Totals) add(s Summary, deliveries, cancels int) {
 	t.Sessions++
-	t.Trips += trips
+	t.Deliveries += deliveries
 	t.Cancels += cancels
 	t.DurationSec += s.DurationSec
 	t.GapSec += s.GapSec

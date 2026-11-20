@@ -56,11 +56,11 @@ func (m model) historyTop() string {
 	h := m.hist
 	var b strings.Builder
 	b.WriteString("History\n\n")
-	b.WriteString(dimStyle.Render(fmt.Sprintf("  %-12s %5s  %8s  %9s  %5s  %5s  %10s  %10s  %9s  %9s",
-		"By carrier", "Sess", "Hours", "Miles", "Trips", "Canc", "Gross", "Net", "Gross/h", "Net/h")) + "\n")
+	b.WriteString(dimStyle.Render(fmt.Sprintf("  %-12s %5s  %8s  %9s  %5s  %5s  %10s  %9s  %10s  %9s  %9s",
+		"By carrier", "Sess", "Hours", "Miles", "Deliv", "Canc", "Gross", "Expenses", "Net", "Gross/h", "Net/h")) + "\n")
 	for _, t := range append(append([]core.Totals{}, h.ByCarrier...), h.All) {
-		fmt.Fprintf(&b, "  %-12s %5d  %8s  %9s  %5d  %5d  %10s  %10s  %9s  %9s\n", t.Label, t.Sessions,
-			fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Trips, t.Cancels, fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
+		fmt.Fprintf(&b, "  %-12s %5d  %8s  %9s  %5d  %5d  %10s  %9s  %10s  %9s  %9s\n", t.Label, t.Sessions,
+			fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Deliveries, t.Cancels, fmtMoney(t.GrossCents), fmtMoney(t.ExpenseCents), fmtMoney(t.NetCents),
 			fmtRate(t.GrossPerHour, "h"), fmtRate(t.NetPerHour, "h"))
 	}
 	b.WriteString(m.dayView())
@@ -98,13 +98,13 @@ func (m model) historyView() string {
 	top := m.historyWindow(room)
 	end := min(top+room, len(h.Rows))
 	w := len(fmt.Sprint(len(h.Rows)))
-	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  %*s  %-17s %-14s %-8s %-9s %5s %-5s %-10s %-9s %s",
-		w, "#", "Start", "End", "Hours", "Miles", "Trips", "Canc", "Gross", "Gross/h", "Carrier")) + "\n")
+	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  %*s  %-17s %-14s %-8s %-9s %5s %-5s %-10s %-9s %-9s %-9s %s",
+		w, "#", "Start", "End", "Hours", "Miles", "Deliv", "Canc", "Gross", "Expenses", "Gross/h", "Carrier", "Notes")) + "\n")
 	for i := top; i < end; i++ {
 		r := h.Rows[i]
-		line := fmt.Sprintf("%*d  %-17s %-14s %-8s %-9s %5d %-5s %-10s %-9s %s", w, i+1, r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"),
-			endText(r), fmtDuration(r.Summary.DurationSec), fmtMiles(r.Summary.Miles), r.Trips, cancelMark(len(r.Cancels)), fmtMoney(r.Summary.GrossCents),
-			fmtRate(r.Summary.GrossPerHour, "h"), r.Carrier)
+		line := fmt.Sprintf("%*d  %-17s %-14s %-8s %-9s %5d %-5s %-10s %-9s %-9s %-9s %s", w, i+1, r.Session.StartedAt.In(time.Local).Format("Mon 01-02 15:04"),
+			endText(r), fmtDuration(r.Summary.DurationSec), fmtMiles(r.Summary.Miles), r.Deliveries, cancelMark(len(r.Cancels)), fmtMoney(r.Summary.GrossCents), fmtMoney(r.Summary.ExpenseCents),
+			fmtRate(r.Summary.GrossPerHour, "h"), r.Carrier, clip(r.Notes, 40))
 		if i == m.histCursor {
 			b.WriteString("> " + titleStyle.Render(line) + "\n")
 		} else {
@@ -148,11 +148,11 @@ func endText(r core.SessionRow) string {
 func (m model) historyDetail(r core.SessionRow) string {
 	s := r.Summary
 	var b strings.Builder
-	trips := "trips"
-	if r.Trips == 1 {
-		trips = "trip"
+	deliveries := "deliveries"
+	if r.Deliveries == 1 {
+		deliveries = "delivery"
 	}
-	b.WriteString("\n  " + titleStyle.Render(fmt.Sprintf("%s · %d %s%s", r.Carrier, r.Trips, trips, cancelHead(len(r.Cancels)))) + "\n")
+	b.WriteString("\n  " + titleStyle.Render(fmt.Sprintf("%s · %d %s%s", r.Carrier, r.Deliveries, deliveries, cancelHead(len(r.Cancels)))) + "\n")
 	start := r.Session.StartedAt.In(time.Local)
 	to := "(open)"
 	if r.Session.EndedAt != nil {
@@ -205,9 +205,9 @@ func (m model) dayView() string {
 	if t.Sessions == 1 {
 		plural = ""
 	}
-	return fmt.Sprintf("\n  %s\n  %d session%s · %s · %s · %d trips · %d canceled · gross %s · net %s · %s · %s\n",
+	return fmt.Sprintf("\n  %s\n  %d session%s · %s · %s · %d deliveries · %d canceled · gross %s · expenses %s · net %s · %s · %s\n",
 		titleStyle.Render("Day "+r.Session.StartedAt.In(time.Local).Format("Mon 01-02")), t.Sessions, plural,
-		fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Trips, t.Cancels, fmtMoney(t.GrossCents), fmtMoney(t.NetCents),
+		fmtDuration(t.DurationSec), fmtMiles(t.Miles), t.Deliveries, t.Cancels, fmtMoney(t.GrossCents), fmtMoney(t.ExpenseCents), fmtMoney(t.NetCents),
 		fmtRate(t.GrossPerHour, "h gross"), fmtRate(t.GrossPerMile, "mi gross"))
 }
 
@@ -235,3 +235,11 @@ func dropState(place, home string) string {
 
 // label dims the name of a figure, so the figure itself stands out.
 func label(s string) string { return dimStyle.Render(s) }
+
+// clip cuts text to n runes, ending in an ellipsis when it was longer.
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}

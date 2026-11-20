@@ -29,6 +29,7 @@ const (
 	modeHistory               // the review of finished sessions
 	modeExpenses              // expenses to reimburse
 	modeReimburse             // the time (and amount) prompt for a reimbursement
+	modeAnalysis              // gaps, checks and the time and money split of one session
 )
 
 // Entry form fields, in tab order.
@@ -53,6 +54,7 @@ var (
 	activeStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
 	errStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 	noticeStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("3"))
+	devStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("1"))
 )
 
 type tickMsg time.Time
@@ -75,6 +77,7 @@ func tick() tea.Cmd {
 }
 
 type model struct {
+	dev   bool // running on development data: the title carries a red bar saying so
 	store Store
 	now   func() time.Time
 
@@ -107,10 +110,10 @@ type model struct {
 	action     string
 	carrier    string
 	reason     string
-	expKind    string // the kind of the expense the form is about: toll, parking or other ("" none, on a trip's form)
-	tripID     string // on a stand-alone expense form: the pickup, delivery or cancel it belongs to
-	tripExp    *Entry // on a trip's edit form: its first expense, which the Expense rows show
-	tripMore   int    // how many more expenses the trip has than that one
+	expKind    string // the kind of the expense the form is about: toll, parking or other ("" none, on an entry's form)
+	forEntryID string // on a stand-alone expense form: the pickup, delivery or cancel it belongs to
+	entryExp   *Entry // on an entry's edit form: its first expense, which the Expense rows show
+	entryMore  int    // how many more expenses the entry has than that one
 	focus      field
 	when       textinput.Model
 	vendor     textinput.Model // suggests the store names used before
@@ -135,6 +138,12 @@ type model struct {
 	hist       core.History
 	histCursor int
 	histTop    int // first list row shown
+
+	// Analysis tab.
+	ana         core.Analysis
+	anaSessions []Session // open sessions, then finished, newest first
+	anaIdx      int       // the session shown
+	anaCursor   int       // the selected gap
 
 	// Expenses screen.
 	exp        core.ExpenseReport
@@ -244,6 +253,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateExpenses(msg)
 		case modeReimburse:
 			return m.updateReimburse(msg)
+		case modeAnalysis:
+			return m.updateAnalysis(msg)
 		}
 	}
 	return m, nil
@@ -293,6 +304,10 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.openEntry(ActionHome)
 	case "c":
 		return m, m.openEntry(ActionCancel)
+	case "r":
+		return m, m.openEntry(ActionReturn)
+	case "o":
+		return m, m.openEntry(ActionOffer)
 	case "E":
 		m.openExpenseFor()
 	case "S":
@@ -475,7 +490,7 @@ func (m *model) beginForm() {
 	m.when.CursorEnd()
 	m.vendor.SetValue("")
 	m.reason = ""
-	m.expKind, m.tripID, m.tripExp, m.tripMore = "", "", nil, 0
+	m.expKind, m.forEntryID, m.entryExp, m.entryMore = "", "", nil, 0
 	if names, err := m.store.Vendors(); err == nil {
 		m.vendor.SetSuggestions(rankByUse(names))
 	}
@@ -520,10 +535,10 @@ func (m *model) openEdit(e Entry) {
 	}
 	switch {
 	case e.Action == ActionExpense: // a stand-alone expense: its kind and amount
-		m.expKind, m.tripID = expenseKind(e), deref(e.TripID)
-	case isTrip(e.Action):
+		m.expKind, m.forEntryID = expenseKind(e), deref(e.EntryID)
+	case takesExpenses(e.Action):
 		if linked := linkedExpenses(m.entries, e.ID); len(linked) > 0 { // the first one shows in the Expense rows
-			m.tripExp, m.tripMore = &linked[0], len(linked)-1
+			m.entryExp, m.entryMore = &linked[0], len(linked)-1
 			m.expKind = expenseKind(linked[0])
 			m.expense.SetValue(fmt.Sprintf("%d.%02d", linked[0].ExpenseCents/100, linked[0].ExpenseCents%100))
 		}
@@ -553,8 +568,8 @@ func (m model) visible() []field {
 		fs = append(fs, fReason)
 	}
 	fs = append(fs, fCarrier, fVendor, fOdometer)
-	if isTrip(m.action) {
-		fs = append(fs, fPay, fExpenseKind, fExpense) // a trip's pay, and its first expense (if any)
+	if takesExpenses(m.action) {
+		fs = append(fs, fPay, fExpenseKind, fExpense) // an entry's pay, and its first expense (if any)
 	}
 	if m.action == ActionGas {
 		fs = append(fs, fExpense)
@@ -562,16 +577,16 @@ func (m model) visible() []field {
 	return append(fs, fNote)
 }
 
-// isTrip says whether the action is one a trip's pay and expenses attach to.
-func isTrip(action string) bool {
+// takesExpenses says whether the action is one an entry's pay and expenses attach to.
+func takesExpenses(action string) bool {
 	return action == ActionPickup || action == ActionDeliver || action == ActionCancel
 }
 
-// linkedExpenses are the expense entries that belong to the trip with this id, in order.
-func linkedExpenses(entries []Entry, tripID string) []Entry {
+// linkedExpenses are the expense entries that belong to the entry with this id, in order.
+func linkedExpenses(entries []Entry, entryID string) []Entry {
 	var out []Entry
 	for _, e := range entries {
-		if e.Action == ActionExpense && e.TripID != nil && *e.TripID == tripID {
+		if e.Action == ActionExpense && e.EntryID != nil && *e.EntryID == entryID {
 			out = append(out, e)
 		}
 	}
@@ -591,12 +606,12 @@ func linkedExpenses(entries []Entry, tripID string) []Entry {
 }
 
 func kindRank(e Entry) int {
-	for i, k := range tripKinds {
+	for i, k := range entryExpenseKinds {
 		if k == expenseKind(e) {
 			return i
 		}
 	}
-	return len(tripKinds)
+	return len(entryExpenseKinds)
 }
 
 func (m *model) setFocus(f field) {
@@ -700,14 +715,14 @@ func (m model) updateEntry(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case fExpenseKind:
-		blank := m.action != ActionExpense // on a trip, "none" is a choice; a stand-alone expense always has a kind
+		blank := m.action != ActionExpense // on an entry, "none" is a choice; a stand-alone expense always has a kind
 		switch key {
 		case "left":
-			m.expKind = cycle(tripKinds, m.expKind, -1, blank)
+			m.expKind = cycle(entryExpenseKinds, m.expKind, -1, blank)
 		case "right", " ":
-			m.expKind = cycle(tripKinds, m.expKind, 1, blank)
+			m.expKind = cycle(entryExpenseKinds, m.expKind, 1, blank)
 		default:
-			for _, k := range tripKinds {
+			for _, k := range entryExpenseKinds {
 				if key == k[:1] {
 					m.expKind = k
 				}
@@ -770,20 +785,20 @@ func (m model) saveEntry() (tea.Model, tea.Cmd) {
 	var drop []Entry // expenses to delete with it
 	switch {
 	case err != nil:
-	case m.action == ActionExpense: // a stand-alone expense on a trip
-		e, err = buildExpense(m.editing, m.session.ID, m.tripID, at, m.expKind, m.expense.Value(), m.note.Value())
+	case m.action == ActionExpense: // a stand-alone expense on an entry
+		e, err = buildExpense(m.editing, m.session.ID, m.forEntryID, at, m.expKind, m.expense.Value(), m.note.Value())
 	default:
 		e, err = buildEntry(m.entryID, m.session.ID, at, formValues{
 			Action: m.action, Reason: m.reason, Carrier: m.carrier, Vendor: m.vendor.Value(), Odometer: m.odo.Value(),
 			Pay: m.pay.Value(), Expense: m.expense.Value(), Note: m.note.Value(),
 		})
-		if err == nil && isTrip(m.action) {
-			// The Expense rows: one expense with the trip (the first, when editing). Blank removes it.
-			if exp, err = buildTripExpense(e, m.tripExp, m.expKind, m.expense.Value()); err == nil && exp == nil && m.tripExp != nil {
-				drop = append(drop, *m.tripExp)
+		if err == nil && takesExpenses(m.action) {
+			// The Expense rows: one expense with the entry (the first, when editing). Blank removes it.
+			if exp, err = buildEntryExpense(e, m.entryExp, m.expKind, m.expense.Value()); err == nil && exp == nil && m.entryExp != nil {
+				drop = append(drop, *m.entryExp)
 			}
 		} else if err == nil && m.editing != nil {
-			drop = linkedExpenses(m.entries, m.entryID) // it is no longer a trip, so nothing belongs to it
+			drop = linkedExpenses(m.entries, m.entryID) // it is no longer an entry, so nothing belongs to it
 		}
 	}
 	if err == nil && m.editing != nil && m.action != ActionExpense {
@@ -851,14 +866,24 @@ func (m model) updateDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // --- view ---
 
+// devBar is the red bar after the title that says the program is on development data ("" on real data).
+func devBar(dev bool) string {
+	if !dev {
+		return ""
+	}
+	return "  " + devStyle.Render(" DEV DATA")
+}
+
 func (m model) View() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("triplog") + "\n\n")
+	b.WriteString(titleStyle.Render("triplog") + devBar(m.dev) + "\n\n")
 	switch {
 	case m.mode == modeHistory:
 		b.WriteString(m.historyView())
 	case m.mode == modeExpenses || m.mode == modeReimburse:
 		b.WriteString(m.expensesView())
+	case m.mode == modeAnalysis:
+		b.WriteString(m.analysisView())
 	case m.mode == modeStart:
 		b.WriteString("Start a session.\n" + m.startView())
 	case m.session == nil:
@@ -891,7 +916,9 @@ func (m model) help() string {
 	case modeHistory:
 		return "↑↓ select · pgup/pgdn/home/end jump · tab expenses · esc back to the session · q quit"
 	case modeExpenses:
-		return "↑↓ select · r requested · R received · n not reimbursable (again to undo) · u clear · a all/reimbursable · tab/esc back · q quit"
+		return "↑↓ select · r requested · R received · n not reimbursable (again to undo) · u clear · a all/reimbursable · tab analysis · esc back · q quit"
+	case modeAnalysis:
+		return "←/→ session · ↑↓ gap · enter take the guess · 1-6 worked/waiting/relocating/delay/off/unknown · u undecided · tab/esc back · q quit"
 	case modeReimburse:
 		return "enter save · tab time/amount · esc cancel"
 	case modeDelete:
@@ -902,9 +929,9 @@ func (m model) help() string {
 		undo = "u undo the gig's session · esc dismiss · "
 	}
 	if m.session == nil {
-		return undo + "s start session · tab history, expenses · q quit"
+		return undo + "s start session · tab history, expenses, analysis · q quit"
 	}
-	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · E expense · e edit · S end session · x delete · ↑↓ select · tab history, expenses · q quit"
+	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · r return · o offer · E expense · e edit · S end session · x delete · ↑↓ select · tab history, expenses, analysis · q quit"
 }
 
 func (m model) sessionView() string {
@@ -996,7 +1023,7 @@ func entryLine(e Entry) string {
 	if e.Reason != nil {
 		note = strings.TrimSpace("(" + *e.Reason + ") " + note)
 	}
-	if e.Action == ActionExpense { // a trip's expense hangs under it: its kind stands where the store would
+	if e.Action == ActionExpense { // an entry's expense hangs under it: its kind stands where the store would
 		vendor, carrier = "↳ "+expenseKind(e), ""
 	}
 	if e.ExpenseCents > 0 && e.Action != ActionGas { // where the expense stands, ahead of any note (gas is never reimbursed)
@@ -1085,9 +1112,9 @@ func (m model) entryForm() string {
 	var b strings.Builder
 	switch {
 	case m.action == ActionExpense && m.editing != nil:
-		b.WriteString("Edit expense for " + m.tripName(m.tripID) + "\n")
+		b.WriteString("Edit expense for " + m.entryName(m.forEntryID) + "\n")
 	case m.action == ActionExpense:
-		b.WriteString("New expense for " + m.tripName(m.tripID) + "\n")
+		b.WriteString("New expense for " + m.entryName(m.forEntryID) + "\n")
 	case m.editing != nil:
 		b.WriteString("Edit entry\n")
 	default:
@@ -1103,7 +1130,7 @@ func (m model) entryForm() string {
 	choice := choiceRow
 	row(fTime, "Time", m.when.View())
 	if m.action == ActionExpense { // a stand-alone expense: just what it was and how much
-		row(fExpenseKind, "Kind", choice(tripKinds, m.expKind, false))
+		row(fExpenseKind, "Kind", choice(entryExpenseKinds, m.expKind, false))
 		row(fExpense, "Expense $", m.expense.View())
 		row(fNote, "Note", m.note.View())
 		return b.String()
@@ -1121,13 +1148,13 @@ func (m model) entryForm() string {
 	row(fCarrier, "Carrier", choice(carriers, m.carrier, true))
 	row(fVendor, "Vendor", m.vendor.View())
 	row(fOdometer, "Odometer", m.odoView())
-	if isTrip(m.action) {
+	if takesExpenses(m.action) {
 		row(fPay, "Pay $", m.pay.View())
 		more := ""
-		if m.tripMore > 0 {
-			more = dimStyle.Render(fmt.Sprintf("  (+%d more on this trip: select one and press e)", m.tripMore))
+		if m.entryMore > 0 {
+			more = dimStyle.Render(fmt.Sprintf("  (+%d more on this entry: select one and press e)", m.entryMore))
 		}
-		row(fExpenseKind, "Expense", choice(tripKinds, m.expKind, true)+more)
+		row(fExpenseKind, "Expense", choice(entryExpenseKinds, m.expKind, true)+more)
 		row(fExpense, "Expense $", m.expense.View())
 	}
 	if m.action == ActionGas {
@@ -1149,8 +1176,8 @@ func reimbursedNote(s Summary) string {
 	return "  " + dimStyle.Render("(reimbursed "+fmtMoney(s.ReimbursedCents)+")")
 }
 
-// tripName is how a trip is called in the expense form's title: "deliver CVS at 10:35".
-func (m model) tripName(id string) string {
+// entryName is how an entry is called in the expense form's title: "deliver CVS at 10:35".
+func (m model) entryName(id string) string {
 	for _, e := range m.entries {
 		if e.ID == id {
 			name := e.Action
@@ -1160,31 +1187,31 @@ func (m model) tripName(id string) string {
 			return name + " at " + e.OccurredAt.In(time.Local).Format("15:04")
 		}
 	}
-	return "this trip"
+	return "this entry"
 }
 
-// openExpenseFor adds another expense to the selected trip (or to the trip the selected expense belongs to).
+// openExpenseFor adds another expense to the selected entry (or to the entry the selected expense belongs to).
 // The form opens on the amount with the kind set to toll, so the usual one is a number and enter.
 func (m *model) openExpenseFor() {
 	if len(m.entries) == 0 {
 		return
 	}
-	trip := m.entries[m.cursor]
-	if trip.Action == ActionExpense && trip.TripID != nil {
-		parent := *trip.TripID
+	entry := m.entries[m.cursor]
+	if entry.Action == ActionExpense && entry.EntryID != nil {
+		parent := *entry.EntryID
 		for _, e := range m.entries {
 			if e.ID == parent {
-				trip = e
+				entry = e
 			}
 		}
 	}
-	if !isTrip(trip.Action) {
+	if !takesExpenses(entry.Action) {
 		m.fail(errors.New("an expense belongs to a pickup, delivery or cancel: select one, then E"))
 		return
 	}
 	m.beginForm()
-	m.action, m.tripID, m.expKind = ActionExpense, trip.ID, "toll"
-	m.whenAt, m.whenText = trip.OccurredAt, fmtWhen(trip.OccurredAt.In(time.Local), m.opened)
+	m.action, m.forEntryID, m.expKind = ActionExpense, entry.ID, "toll"
+	m.whenAt, m.whenText = entry.OccurredAt, fmtWhen(entry.OccurredAt.In(time.Local), m.opened)
 	m.when.SetValue(m.whenText)
 	m.when.CursorEnd()
 	m.setFocus(fExpense)

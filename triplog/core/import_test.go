@@ -127,3 +127,26 @@ func TestReadImportRefusesAnotherFormatAndUnknownFields(t *testing.T) {
 		}
 	}
 }
+
+func TestImportCarriesTheTaxRecordAndRejectsABadOne(t *testing.T) {
+	st, _ := testStore(t)
+	body := strings.Replace(importJSON(1000, "deliver"), `"source_ref":"20261029_log","entries"`,
+		`"source_ref":"20261029_log","tax":{"start_place":"home","end_place":"work area","categories":{"to_work":"commute"},"verified_at":"2026-11-19T15:00:00Z"},"entries"`, 1)
+	f := readImportString(t, body)
+	p, err := PlanImport(st, f)
+	if err != nil || p.TaxSessions != 1 || len(p.Errors) != 0 {
+		t.Fatalf("plan = %+v, %v", p, err)
+	}
+	if err := ApplyImport(st, f, p); err != nil {
+		t.Fatal(err)
+	}
+	ended, err := st.EndedSessions()
+	if err != nil || len(ended) != 1 || ended[0].Tax == nil || ended[0].Tax.Categories["to_work"] != "commute" ||
+		ended[0].Tax.EndPlace != "work area" || ended[0].Tax.VerifiedAt == nil {
+		t.Fatalf("stored session = %+v, %v", ended, err)
+	}
+	bad := readImportString(t, strings.Replace(body, `"to_work":"commute"`, `"to_work":"fun"`, 1))
+	if p, _ := PlanImport(st, bad); len(p.Errors) != 1 {
+		t.Errorf("a class outside commute/business/personal should be an error: %+v", p.Errors)
+	}
+}

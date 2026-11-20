@@ -29,6 +29,7 @@ type ImportSession struct {
 	StartOdometer *float64      `json:"start_odometer"`
 	EndOdometer   *float64      `json:"end_odometer"`
 	SourceRef     string        `json:"source_ref"` // the scanned page, for the report
+	Tax           *SessionTax   `json:"tax"`        // what was verified for tax, if anything
 	Entries       []ImportEntry `json:"entries"`
 }
 
@@ -83,10 +84,11 @@ type Change struct {
 
 // ImportPlan is what importing a file would do.
 type ImportPlan struct {
-	Sessions int
-	Changes  []Change
-	Missing  []Entry // stored entries of an imported session that the file no longer has; they are kept
-	Errors   []string
+	Sessions    int
+	TaxSessions int // sessions that carry a tax record
+	Changes     []Change
+	Missing     []Entry // stored entries of an imported session that the file no longer has; they are kept
+	Errors      []string
 }
 
 // Count returns how many changes are of one kind.
@@ -109,6 +111,13 @@ func PlanImport(st Store, f ImportFile) (ImportPlan, error) {
 		if !uuidRe.MatchString(s.ID) || s.StartedAt.IsZero() {
 			p.Errors = append(p.Errors, fmt.Sprintf("session %s: needs a uuid id and started_at", s.SourceRef))
 			continue
+		}
+		if s.Tax != nil {
+			p.TaxSessions++
+			if err := s.Tax.Validate(); err != nil {
+				p.Errors = append(p.Errors, fmt.Sprintf("session %s: %v", s.SourceRef, err))
+				continue
+			}
 		}
 		have, err := st.Entries(s.ID)
 		if err != nil {
@@ -160,7 +169,7 @@ func ApplyImport(st Store, f ImportFile, p ImportPlan) error {
 	}
 	for _, s := range f.Sessions {
 		if err := st.PutSession(Session{ID: s.ID, StartedAt: s.StartedAt, EndedAt: s.EndedAt,
-			StartOdometer: s.StartOdometer, EndOdometer: s.EndOdometer}); err != nil {
+			StartOdometer: s.StartOdometer, EndOdometer: s.EndOdometer, Tax: s.Tax}); err != nil {
 			return err
 		}
 	}
@@ -245,6 +254,9 @@ func (p ImportPlan) Report() string {
 	}
 	for _, msg := range p.Errors {
 		fmt.Fprintf(&b, "  ERROR   %s\n", msg)
+	}
+	if p.TaxSessions > 0 {
+		fmt.Fprintf(&b, "%d sessions carry a tax record\n", p.TaxSessions)
 	}
 	fmt.Fprintf(&b, "%d sessions: %d new, %d changed, %d unchanged entries, %d errors\n",
 		p.Sessions, p.Count("new"), p.Count("changed"), p.Count("same"), len(p.Errors))

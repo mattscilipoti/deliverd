@@ -5,6 +5,7 @@ package core
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 	start_odometer REAL,
 	end_odometer   REAL,
 	carrier        TEXT,
+	tax            TEXT,
 	hlc            TEXT NOT NULL,
 	deleted        INTEGER NOT NULL DEFAULT 0
 );
@@ -153,12 +155,21 @@ func migrate(db *sql.DB) error {
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
+	// An expense's link was called trip_id: it names the entry the expense belongs to.
+	var hasOldLink, hasNewLink int
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name = 'trip_id'`).Scan(&hasOldLink)
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name = 'entry_id'`).Scan(&hasNewLink)
+	if hasOldLink == 1 && hasNewLink == 0 {
+		if _, err := db.Exec(`ALTER TABLE entries RENAME COLUMN trip_id TO entry_id`); err != nil {
+			return fmt.Errorf("rename entries.trip_id: %w", err)
+		}
+	}
 	// Columns added after the first release: each is added to a database that lacks it.
 	for _, c := range []struct{ name, typ string }{
 		{"reason", "TEXT"}, {"ended_at", "TEXT"}, {"gap_kind", "TEXT"}, {"expense_kind", "TEXT"},
 		{"follow_up", "TEXT"}, {"source", "TEXT"}, {"source_ref", "TEXT"}, {"read_confidence", "INTEGER"},
 		{"not_reimbursable", "INTEGER NOT NULL DEFAULT 0"}, {"requested_at", "TEXT"}, {"reimbursed_at", "TEXT"},
-		{"reimbursed_cents", "INTEGER NOT NULL DEFAULT 0"}, {"trip_id", "TEXT"},
+		{"reimbursed_cents", "INTEGER NOT NULL DEFAULT 0"}, {"entry_id", "TEXT"},
 	} {
 		var has int
 		db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name = ?`, c.name).Scan(&has)
@@ -168,6 +179,13 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
+	var hasTax int
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = 'tax'`).Scan(&hasTax)
+	if hasTax == 0 {
+		if _, err := db.Exec(`ALTER TABLE sessions ADD COLUMN tax TEXT`); err != nil {
+			return fmt.Errorf("add sessions.tax: %w", err)
+		}
+	}
 	var hasCarrier2 int
 	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = 'carrier'`).Scan(&hasCarrier2)
 	if hasCarrier2 == 0 {
@@ -175,6 +193,9 @@ func migrate(db *sql.DB) error {
 			return fmt.Errorf("add sessions.carrier: %w", err)
 		}
 	}
+	// Terms were settled on 2026-11-19: "review" became "unknown", and a tax record's "classes" became "categories".
+	db.Exec(`UPDATE entries SET gap_kind = 'unknown' WHERE gap_kind = 'review'`)
+	db.Exec(`UPDATE sessions SET tax = REPLACE(REPLACE(tax, '"classes"', '"categories"'), 'needs_review', 'unknown') WHERE tax LIKE '%"classes"%'`)
 	return nil
 }
 
@@ -234,14 +255,35 @@ func parseTime(s string) (time.Time, error) { return time.Parse(timeLayout, s) }
 
 func (s *SQLiteStore) PutSession(x Session) error {
 	return s.write(func(tx *sql.Tx, hlc string) error {
-		_, err := tx.Exec(`INSERT INTO sessions (id, started_at, ended_at, start_odometer, end_odometer, carrier, hlc, deleted)
-			VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+		var tax *string
+		if x.Tax != nil {
+			raw, err := json.Marshal(x.Tax)
+			if err != nil {
+				return err
+			}
+			t := string(raw)
+			tax = &t
+		}
+		_, err := tx.Exec(`INSERT INTO sessions (id, started_at, ended_at, start_odometer, end_odometer, carrier, tax, hlc, deleted)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
 			ON CONFLICT(id) DO UPDATE SET started_at = excluded.started_at, ended_at = excluded.ended_at,
 				start_odometer = excluded.start_odometer, end_odometer = excluded.end_odometer,
-				carrier = excluded.carrier, hlc = excluded.hlc, deleted = 0`,
-			x.ID, fmtTime(x.StartedAt), fmtTimePtr(x.EndedAt), x.StartOdometer, x.EndOdometer, x.Carrier, hlc)
+				carrier = excluded.carrier, tax = excluded.tax, hlc = excluded.hlc, deleted = 0`,
+			x.ID, fmtTime(x.StartedAt), fmtTimePtr(x.EndedAt), x.StartOdometer, x.EndOdometer, x.Carrier, tax, hlc)
 		return err
 	})
+}
+
+// parseTax decodes a stored tax record; an empty column is no record.
+func parseTax(col sql.NullString) (*SessionTax, error) {
+	if !col.Valid || col.String == "" {
+		return nil, nil
+	}
+	var t SessionTax
+	if err := json.Unmarshal([]byte(col.String), &t); err != nil {
+		return nil, fmt.Errorf("session tax record: %w", err)
+	}
+	return &t, nil
 }
 
 func (s *SQLiteStore) DeleteSession(id string) error {
@@ -252,7 +294,7 @@ func (s *SQLiteStore) DeleteSession(id string) error {
 }
 
 func (s *SQLiteStore) EndedSessions() ([]Session, error) {
-	rows, err := s.db.Query(`SELECT id, started_at, ended_at, start_odometer, end_odometer, carrier FROM sessions
+	rows, err := s.db.Query(`SELECT id, started_at, ended_at, start_odometer, end_odometer, carrier, tax FROM sessions
 		WHERE ended_at IS NOT NULL AND deleted = 0 ORDER BY started_at DESC`)
 	if err != nil {
 		return nil, err
@@ -264,8 +306,8 @@ func (s *SQLiteStore) EndedSessions() ([]Session, error) {
 		var started string
 		var ended sql.NullString
 		var start, end sql.NullFloat64
-		var carrier sql.NullString
-		if err := rows.Scan(&x.ID, &started, &ended, &start, &end, &carrier); err != nil {
+		var carrier, tax sql.NullString
+		if err := rows.Scan(&x.ID, &started, &ended, &start, &end, &carrier, &tax); err != nil {
 			return nil, err
 		}
 		if x.StartedAt, err = parseTime(started); err != nil {
@@ -280,13 +322,16 @@ func (s *SQLiteStore) EndedSessions() ([]Session, error) {
 		}
 		x.StartOdometer, x.EndOdometer = floatPtr(start), floatPtr(end)
 		x.Carrier = stringPtr(carrier)
+		if x.Tax, err = parseTax(tax); err != nil {
+			return nil, err
+		}
 		out = append(out, x)
 	}
 	return out, rows.Err()
 }
 
 func (s *SQLiteStore) OpenSessions() ([]Session, error) {
-	rows, err := s.db.Query(`SELECT id, started_at, start_odometer, carrier FROM sessions
+	rows, err := s.db.Query(`SELECT id, started_at, start_odometer, carrier, tax FROM sessions
 		WHERE ended_at IS NULL AND deleted = 0 ORDER BY started_at DESC`)
 	if err != nil {
 		return nil, err
@@ -297,8 +342,8 @@ func (s *SQLiteStore) OpenSessions() ([]Session, error) {
 		var x Session
 		var started string
 		var start sql.NullFloat64
-		var carrier sql.NullString
-		if err := rows.Scan(&x.ID, &started, &start, &carrier); err != nil {
+		var carrier, tax sql.NullString
+		if err := rows.Scan(&x.ID, &started, &start, &carrier, &tax); err != nil {
 			return nil, err
 		}
 		if x.StartedAt, err = parseTime(started); err != nil {
@@ -306,6 +351,9 @@ func (s *SQLiteStore) OpenSessions() ([]Session, error) {
 		}
 		x.StartOdometer = floatPtr(start)
 		x.Carrier = stringPtr(carrier)
+		if x.Tax, err = parseTax(tax); err != nil {
+			return nil, err
+		}
 		out = append(out, x)
 	}
 	return out, rows.Err()
@@ -319,7 +367,7 @@ func (s *SQLiteStore) PutEntry(e Entry) error {
 		_, err := tx.Exec(`INSERT INTO entries (id, session_id, occurred_at, odometer, action, carrier, vendor, reason,
 				latitude, longitude, address, pay_cents, expense_cents, note,
 				ended_at, gap_kind, expense_kind, follow_up, source, source_ref, read_confidence,
-				not_reimbursable, requested_at, reimbursed_at, reimbursed_cents, trip_id, hlc, deleted)
+				not_reimbursable, requested_at, reimbursed_at, reimbursed_cents, entry_id, hlc, deleted)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 			ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, occurred_at = excluded.occurred_at,
 				odometer = excluded.odometer, action = excluded.action, carrier = excluded.carrier, vendor = excluded.vendor,
@@ -331,12 +379,12 @@ func (s *SQLiteStore) PutEntry(e Entry) error {
 				read_confidence = excluded.read_confidence,
 				not_reimbursable = excluded.not_reimbursable, requested_at = excluded.requested_at,
 				reimbursed_at = excluded.reimbursed_at, reimbursed_cents = excluded.reimbursed_cents,
-				trip_id = excluded.trip_id,
+				entry_id = excluded.entry_id,
 				hlc = excluded.hlc, deleted = 0`,
 			e.ID, e.SessionID, fmtTime(e.OccurredAt), e.Odometer, e.Action, e.Carrier, e.Vendor, e.Reason,
 			e.Latitude, e.Longitude, e.Address, e.PayCents, e.ExpenseCents, e.Note,
 			fmtTimePtr(e.EndedAt), e.GapKind, e.ExpenseKind, e.FollowUp, e.Source, e.SourceRef, e.ReadConfidence,
-			e.NotReimbursable, fmtTimePtr(e.RequestedAt), fmtTimePtr(e.ReimbursedAt), e.ReimbursedCents, e.TripID, hlc)
+			e.NotReimbursable, fmtTimePtr(e.RequestedAt), fmtTimePtr(e.ReimbursedAt), e.ReimbursedCents, e.EntryID, hlc)
 		return err
 	})
 }
@@ -344,7 +392,7 @@ func (s *SQLiteStore) PutEntry(e Entry) error {
 // entryColumns are the columns scanEntries reads, in order.
 const entryColumns = `id, session_id, occurred_at, odometer, action, carrier, vendor, reason, latitude, longitude,
 	address, pay_cents, expense_cents, note, ended_at, gap_kind, expense_kind, follow_up, source, source_ref, read_confidence,
-	not_reimbursable, requested_at, reimbursed_at, reimbursed_cents, trip_id`
+	not_reimbursable, requested_at, reimbursed_at, reimbursed_cents, entry_id`
 
 func (s *SQLiteStore) Entries(sessionID string) ([]Entry, error) {
 	rows, err := s.db.Query(`SELECT `+entryColumns+` FROM entries WHERE session_id = ? AND deleted = 0
@@ -384,12 +432,12 @@ func scanEntries(rows *sql.Rows) ([]Entry, error) {
 		var e Entry
 		var at string
 		var odo, lat, lon sql.NullFloat64
-		var carrier, vendor, reason, addr, note, endedAt, gapKind, expKind, followUp, source, sourceRef, requestedAt, reimbursedAt, tripID sql.NullString
+		var carrier, vendor, reason, addr, note, endedAt, gapKind, expKind, followUp, source, sourceRef, requestedAt, reimbursedAt, entryID sql.NullString
 		var conf sql.NullInt64
 		var err error
 		if err := rows.Scan(&e.ID, &e.SessionID, &at, &odo, &e.Action, &carrier, &vendor, &reason, &lat, &lon,
 			&addr, &e.PayCents, &e.ExpenseCents, &note, &endedAt, &gapKind, &expKind, &followUp, &source, &sourceRef, &conf,
-			&e.NotReimbursable, &requestedAt, &reimbursedAt, &e.ReimbursedCents, &tripID); err != nil {
+			&e.NotReimbursable, &requestedAt, &reimbursedAt, &e.ReimbursedCents, &entryID); err != nil {
 			return nil, err
 		}
 		for _, x := range []struct {
@@ -414,7 +462,7 @@ func scanEntries(rows *sql.Rows) ([]Entry, error) {
 		}
 		e.Odometer, e.Latitude, e.Longitude = floatPtr(odo), floatPtr(lat), floatPtr(lon)
 		e.Carrier, e.Vendor, e.Reason = stringPtr(carrier), stringPtr(vendor), stringPtr(reason)
-		e.Address, e.Note, e.TripID = stringPtr(addr), stringPtr(note), stringPtr(tripID)
+		e.Address, e.Note, e.EntryID = stringPtr(addr), stringPtr(note), stringPtr(entryID)
 		out = append(out, e)
 	}
 	return out, rows.Err()

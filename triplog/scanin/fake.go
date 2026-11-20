@@ -63,7 +63,7 @@ func row(time string, odo int, typ, carrier, vendor, pay string) fakeRow {
 	if odo > 0 {
 		r.odo = fmt.Sprintf("%03d", odo%1000)
 	}
-	r.action = map[string]string{"P": "pickup", "D": "deliver", "B": "break", "G": "gas", "H": "home"}[typ]
+	r.action = map[string]string{"P": "pickup", "D": "deliver", "B": "break", "G": "gas", "H": "home", "R": "return"}[typ]
 	r.carrierName = map[string]string{"R": "roadie", "DD": "doordash"}[carrier]
 	r.vendorName = vendor
 	if pay != "" {
@@ -314,7 +314,7 @@ func (d fakeDay) render(seed int64) ([]byte, []int) {
 // draft is the transcription of the page, in the shape the review page and the export read.
 func (d fakeDay) draft(page string, ys []int) map[string]any {
 	rows := []any{map[string]any{"id": "r1", "y": ys[0], "raw": map[string]any{"time": d.startAt, "odo": strconv.Itoa(d.startOdo), "type": "S", "vendor": "Home"},
-		"time": d.startAt, "odometer": d.startOdo, "action": nil, "note": "session start", "flags": []string{"session_start"}, "confidence": 92}}
+		"time": d.startAt, "odometer": d.startOdo, "action": nil, "flags": []string{"session_start"}, "confidence": 92}}
 	for i, r := range d.rows {
 		raw := map[string]any{}
 		for k, v := range map[string]string{"time": r.time, "odo": r.odo, "type": r.typ, "carrier": r.carrier, "vendor": r.vendor, "pay": r.pay, "extra": r.note} {

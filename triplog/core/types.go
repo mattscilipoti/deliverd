@@ -19,27 +19,33 @@ const (
 	ActionGas     = "gas"
 	ActionHome    = "home"
 	ActionCancel  = "cancel" // a delivery that was canceled; Reason says why
-	// ActionExpense is a toll, parking or other expense caused by a trip (a pickup, delivery or cancel): TripID names
+	ActionOffer   = "offer"  // an accepted offer: business starts here. Usually only a time, no odometer reading: analysis estimates it
+	ActionReturn  = "return" // driving an item back to the store, usually the pickup location; the note says what
+	// ActionExpense is a toll, parking or other expense caused by an entry (a pickup, delivery or cancel): EntryID names
 	// that entry, so the expense can be reimbursed with it. It is not an action the driver picks, so it is not in
 	// Actions. Gas is separate: its own action, and not reimbursed.
 	ActionExpense = "expense"
 )
 
 var (
-	Actions  = []string{ActionPickup, ActionDeliver, ActionBreak, ActionGas, ActionHome, ActionCancel}
+	Actions  = []string{ActionPickup, ActionDeliver, ActionBreak, ActionGas, ActionHome, ActionCancel, ActionReturn, ActionOffer}
 	Carriers = []string{"roadie", "doordash", "other"} // the delivery company
 	// reasons a delivery is canceled. "other" means say why in the note.
 	Reasons = []string{"customer", "no-show", "unavailable", "closed", "address", "other"}
 	// gapKinds say what the stretch before an entry was. Only gapOff is left out of the rates.
-	GapKinds = []string{"worked", "waiting", "relocating", "delay", GapOff}
+	GapKinds = []string{"worked", "waiting", "relocating", "delay", GapOff, GapUnknown}
 	// expenseKinds say what an entry's expense was for.
 	ExpenseKinds = []string{"gas", "toll", "parking", "other"} // most likely first
 	// sources say where an entry came from; an entry logged live has none.
 	Sources = []string{"scan"}
 )
 
-// GapOff is the gap kind for time that was not worked.
-const GapOff = "off"
+// GapOff is the gap kind for time that was not worked. GapUnknown says the use of the stretch is unknown and
+// needs attention in analysis; it counts as worked time until decided, like no kind at all.
+const (
+	GapOff     = "off"
+	GapUnknown = "unknown"
+)
 
 // Session is one stretch of work, from StartedAt to EndedAt (nil while open).
 type Session struct {
@@ -51,6 +57,55 @@ type Session struct {
 	// Carrier is the session's default delivery company (nearly every session has one). An entry's own
 	// carrier overrides it, for the rare stretch of work for two at once. nil: not chosen.
 	Carrier *string
+	// Tax is what was verified for tax from a scanned log (nil: nothing). It is one record, stored whole.
+	Tax *SessionTax
+}
+
+// Categories are what an entry or session can be for tax. This is a record of what was decided, not tax advice.
+var Categories = []string{"commute", "business", "personal", CategoryUnknown}
+
+// CategoryUnknown is the category of an entry whose use is unknown: analysis must look at it.
+const CategoryUnknown = "unknown"
+
+// CategoryBusiness is the category of travel for the work itself.
+const CategoryBusiness = "business"
+
+// Places a work day can start or end at.
+var TaxPlaces = []string{"home", "work area"}
+
+// Reading is a time and an odometer reading taken off the log; either may be missing.
+type Reading struct {
+	Time     *time.Time `json:"time,omitempty"`
+	Odometer *float64   `json:"odometer,omitempty"`
+}
+
+// SessionTax is the tax record of one day's log: where the dash started and ended, the drives outside the
+// log, how each drive was categorised and when a person verified it. Categories is keyed by the drive:
+// "to_work" (home to the first job), "to_home" (the last job to home) and "gap:<entry id>" (a relocation
+// or stretch not worked, ending at that entry). Drives that were not categorised are left out: they wait
+// for later analysis.
+type SessionTax struct {
+	StartPlace       string            `json:"start_place,omitempty"` // home or work area
+	EndPlace         string            `json:"end_place,omitempty"`
+	LeftHome         *Reading          `json:"left_home,omitempty"`  // when the dash started at the work area: leaving home
+	HomeAgain        *Reading          `json:"home_again,omitempty"` // when it ended at the work area: getting home
+	LeftHomeUnknown  bool              `json:"left_home_unknown,omitempty"`
+	HomeAgainUnknown bool              `json:"home_again_unknown,omitempty"`
+	Categories       map[string]string `json:"categories,omitempty"`
+	VerifiedAt       *time.Time        `json:"verified_at,omitempty"`
+}
+
+// Validate checks the places and categories.
+func (t SessionTax) Validate() error {
+	if t.StartPlace != "" && !contains(TaxPlaces, t.StartPlace) || t.EndPlace != "" && !contains(TaxPlaces, t.EndPlace) {
+		return errors.New("tax place must be home or work area")
+	}
+	for k, c := range t.Categories {
+		if !contains(Categories, c) {
+			return fmt.Errorf("tax category of %s must be commute, business, personal or unknown", k)
+		}
+	}
+	return nil
 }
 
 // Entry is one logged event within a session. Money is integer cents, never negative.
@@ -79,7 +134,7 @@ type Entry struct {
 	Source         *string    // where the entry came from: "scan" for one imported from a handwritten log
 	SourceRef      *string    // which scan row, such as 20261102_log#r7
 	ReadConfidence *int       // 0-100: how sure the reading of a scanned row was
-	TripID         *string    // on an expense entry: the pickup, delivery or cancel that caused it
+	EntryID        *string    // on an expense entry: the pickup, delivery or cancel that caused it
 
 	// Paying back ExpenseCents (almost every expense is reimbursed). Once ReimbursedAt is set, the
 	// ReimbursedCents no longer count against net pay.
@@ -129,7 +184,7 @@ func ValidateEntry(e Entry) error {
 	case e.Reason != nil && !contains(Reasons, *e.Reason):
 		return errors.New("reason must be one of customer, no-show, unavailable, closed, address, other")
 	case e.GapKind != nil && !contains(GapKinds, *e.GapKind):
-		return errors.New("gap_kind must be one of worked, waiting, relocating, delay, off")
+		return errors.New("gap_kind must be one of worked, waiting, relocating, delay, off, unknown")
 	case e.ExpenseKind != nil && !contains(ExpenseKinds, *e.ExpenseKind):
 		return errors.New("expense_kind must be one of gas, toll, parking, other")
 	case e.Source != nil && !contains(Sources, *e.Source):
@@ -150,10 +205,10 @@ func ValidateEntry(e Entry) error {
 		return errors.New("only an expense can be reimbursed")
 	case e.Action == ActionExpense && e.ExpenseCents <= 0:
 		return errors.New("an expense entry needs an amount")
-	case e.TripID != nil && e.Action != ActionExpense:
-		return errors.New("only an expense entry belongs to a trip")
-	case e.TripID != nil && !uuidRe.MatchString(*e.TripID):
-		return errors.New("trip_id must be a uuid")
+	case e.EntryID != nil && e.Action != ActionExpense:
+		return errors.New("only an expense entry belongs to an entry")
+	case e.EntryID != nil && !uuidRe.MatchString(*e.EntryID):
+		return errors.New("entry_id must be a uuid")
 	case e.PayCents < 0 || e.ExpenseCents < 0:
 		return errors.New("pay_cents and expense_cents must not be negative")
 	case e.Odometer != nil && *e.Odometer < 0:

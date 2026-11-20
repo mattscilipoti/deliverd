@@ -123,6 +123,7 @@ func main() {
 	}
 	m := newModel(store, time.Now)
 	m.gigsPath = gigsPath
+	m.dev = dev
 	m.homeState = strings.ToUpper(strings.TrimSpace(*homeState))
 	m.importGigs() // gigs accepted while triplog was closed
 	exe, _ := os.Executable()

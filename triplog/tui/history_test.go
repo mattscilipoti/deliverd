@@ -33,7 +33,7 @@ func TestHistoryTab(t *testing.T) {
 	}
 	ss.press("tab")
 	v := ss.m.View()
-	for _, want := range []string{"Canc", "✗1", "1 canceled", "✗ Canceled", "CVS, no-show, fee $5.00", "History", "By carrier", "roadie", "All", "$96.00", "30.0 mi", "Day ", " session", "roadie · 1 trip", "From ", ": Dur: 3h 00m - 0m (break) = 3h 00m (Net)", "First origin: ", "Final Destination: ", "Trips", "esc back"} {
+	for _, want := range []string{"Canc", "Expenses", "Notes", "expenses $", "✗1", "1 canceled", "✗ Canceled", "CVS, no-show, fee $5.00", "History", "By carrier", "roadie", "All", "$96.00", "30.0 mi", "Day ", " session", "roadie · 1 delivery", "From ", ": Dur: 3h 00m - 0m (break) = 3h 00m (Net)", "First origin: ", "Final Destination: ", "Deliv", "esc back"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("history lacks %q:\n%s", want, v)
 		}
@@ -47,8 +47,12 @@ func TestHistoryTab(t *testing.T) {
 		t.Errorf("tab from history should open the expenses screen")
 	}
 	ss.press("tab")
+	if ss.m.mode != modeAnalysis {
+		t.Errorf("tab from expenses should open the analysis")
+	}
+	ss.press("tab")
 	if ss.m.mode != modeView {
-		t.Errorf("tab from expenses should return to the session")
+		t.Errorf("tab from analysis should return to the session")
 	}
 }
 
@@ -100,5 +104,17 @@ func TestDropState(t *testing.T) {
 		if got := dropState(c.place, c.home); got != c.want {
 			t.Errorf("dropState(%q, %q) = %q, want %q", c.place, c.home, got, c.want)
 		}
+	}
+}
+
+func TestTheTitleCarriesARedBarOnDevelopmentData(t *testing.T) {
+	ss := newSession(t)
+	if strings.Contains(ss.m.View(), "DEV DATA") {
+		t.Error("real data must not say DEV DATA")
+	}
+	ss.m.dev = true
+	first := strings.SplitN(ss.m.View(), "\n", 2)[0]
+	if !strings.Contains(first, "triplog") || !strings.Contains(first, "DEV DATA") || strings.Index(first, "triplog") > strings.Index(first, "DEV DATA") {
+		t.Errorf("the bar belongs on the title line, after triplog: %q", first)
 	}
 }

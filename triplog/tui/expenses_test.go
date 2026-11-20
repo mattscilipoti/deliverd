@@ -22,7 +22,7 @@ func expenseSession(t *testing.T) (*session, []Entry) {
 		vendor string
 		kind   string
 	}{{2500, "CVS", "gas"}, {1800, "Shell", "gas"}, {400, "E-ZPass", "toll"}} {
-		e := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(30 + i*60), Action: ActionGas, ExpenseCents: x.cents, Vendor: sp(x.vendor), ExpenseKind: sp(x.kind)}
+		e := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(30 + i*60), Action: ActionGas, ExpenseCents: x.cents, Vendor: sp(x.vendor), ExpenseKind: sp(x.kind), Note: sp("memo " + strings.ToLower(x.kind))}
 		if err := ss.s.PutEntry(e); err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ func TestExpensesScreenListsWhatIsToProcess(t *testing.T) {
 	ss, es := expenseSession(t)
 	ss.press("tab", "tab")
 	v := ss.m.View()
-	for _, want := range []string{"Expenses", "Reimbursed", "Unreimbursed", "$47.00", "Reimbursable expenses (3)", "CVS", "E-ZPass", "toll", "Expense", "Owed", "to request"} {
+	for _, want := range []string{"Expenses", "Reimbursed", "Unreimbursed", "$47.00", "Reimbursable expenses (3)", "CVS", "E-ZPass", "toll", "Expense", "Owed", "to request", "Note", "memo toll"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("screen lacks %q:\n%s", want, v)
 		}
@@ -232,8 +232,8 @@ func TestEditingAnEntryKeepsItsReimbursement(t *testing.T) {
 	}
 }
 
-// tripSession has an open session with a delivery to CVS ($45 pay) selected, ready for expenses.
-func tripSession(t *testing.T) (*session, Entry) {
+// entrySession has an open session with a delivery to CVS ($45 pay) selected, ready for expenses.
+func entrySession(t *testing.T) (*session, Entry) {
 	ss := newSession(t)
 	ss.press("s", "enter")
 	ss.at(30)
@@ -254,7 +254,7 @@ func (ss *session) expensesOf(id string) []Entry {
 	}
 	var out []Entry
 	for _, e := range all {
-		if e.TripID != nil && *e.TripID == id {
+		if e.EntryID != nil && *e.EntryID == id {
 			out = append(out, e)
 		}
 	}
@@ -283,7 +283,7 @@ func TestGasIsItsOwnActionAndNeverReimbursed(t *testing.T) {
 	}
 }
 
-func TestTripFormHasExpenseRowsAndSavesAnExpenseWithTheTrip(t *testing.T) {
+func TestEntryFormHasExpenseRowsAndSavesAnExpenseWithTheTrip(t *testing.T) {
 	ss := newSession(t)
 	ss.press("s", "enter")
 	ss.at(30)
@@ -299,23 +299,23 @@ func TestTripFormHasExpenseRowsAndSavesAnExpenseWithTheTrip(t *testing.T) {
 	if ss.m.statusIn {
 		t.Fatal(ss.m.status)
 	}
-	trip := ss.m.entries[0]
-	exp := ss.expensesOf(trip.ID)
-	if len(ss.m.entries) != 2 || len(exp) != 1 || exp[0].ExpenseCents != 450 || *exp[0].ExpenseKind != "toll" || exp[0].NotReimbursable || !exp[0].OccurredAt.Equal(trip.OccurredAt) {
+	entry := ss.m.entries[0]
+	exp := ss.expensesOf(entry.ID)
+	if len(ss.m.entries) != 2 || len(exp) != 1 || exp[0].ExpenseCents != 450 || *exp[0].ExpenseKind != "toll" || exp[0].NotReimbursable || !exp[0].OccurredAt.Equal(entry.OccurredAt) {
 		t.Fatalf("entries %d, expenses %+v", len(ss.m.entries), exp)
 	}
 	v = ss.m.View()
 	if !strings.Contains(v, "↳ toll") || !strings.Contains(v, "Net $40.50") {
 		t.Errorf("session screen:\n%s", v)
 	}
-	// It is to be reimbursed, and the Expenses screen says which trip it was for.
+	// It is to be reimbursed, and the Expenses screen says which entry it was for.
 	ss.press("tab", "tab")
 	if v = ss.m.View(); !strings.Contains(v, "Reimbursable expenses (1)") || !strings.Contains(v, "CVS") || !strings.Contains(v, "toll") {
 		t.Errorf("expenses screen:\n%s", v)
 	}
 }
 
-func TestTripExpenseKindAndBlankHandling(t *testing.T) {
+func TestEntryExpenseKindAndBlankHandling(t *testing.T) {
 	for _, c := range []struct {
 		keys   []string
 		amount string
@@ -359,26 +359,26 @@ func TestTripExpenseKindAndBlankHandling(t *testing.T) {
 }
 
 func TestEAddsAnotherExpenseToTheSelectedTrip(t *testing.T) {
-	ss, trip := tripSession(t)
+	ss, entry := entrySession(t)
 	ss.press("E")
 	if ss.m.mode != modeEntry || ss.m.action != ActionExpense || ss.m.focus != fExpense || ss.m.expKind != "toll" || !strings.Contains(ss.m.View(), "New expense for deliver CVS") {
 		t.Fatalf("E form: mode %v action %q focus %v\n%s", ss.m.mode, ss.m.action, ss.m.focus, ss.m.View())
 	}
 	ss.m.expense.SetValue("4")
 	ss.press("enter")
-	ss.press("E") // the cursor is on the new expense now: it adds to the same trip
+	ss.press("E") // the cursor is on the new expense now: it adds to the same entry
 	ss.m.setFocus(fExpenseKind)
 	ss.press("p")
 	ss.m.expense.SetValue("18.00")
 	ss.press("enter")
-	exp := ss.expensesOf(trip.ID)
+	exp := ss.expensesOf(entry.ID)
 	if len(exp) != 2 || exp[0].ExpenseCents+exp[1].ExpenseCents != 2200 {
 		t.Fatalf("expenses: %+v", exp)
 	}
 	if v := ss.m.View(); !strings.Contains(v, "Net $23.00") || strings.Count(v, "↳") != 2 {
 		t.Errorf("session screen:\n%s", v)
 	}
-	// Select something that is not a trip: refused.
+	// Select something that is not an entry: refused.
 	ss.press("S")
 	ss.press("esc")
 }
@@ -394,8 +394,8 @@ func TestEOnABreakIsRefused(t *testing.T) {
 	}
 }
 
-func TestEditingATripShowsAndChangesItsFirstExpense(t *testing.T) {
-	ss, trip := tripSession(t)
+func TestEditingAnEntryShowsAndChangesItsFirstExpense(t *testing.T) {
+	ss, entry := entrySession(t)
 	ss.press("E")
 	ss.m.expense.SetValue("4")
 	ss.press("enter")
@@ -403,16 +403,16 @@ func TestEditingATripShowsAndChangesItsFirstExpense(t *testing.T) {
 	ss.m.setFocus(fExpenseKind)
 	ss.press("p")
 	ss.m.expense.SetValue("10")
-	ss.press("enter") // the trip now has a toll and a parking expense
+	ss.press("enter") // the entry now has a toll and a parking expense
 
 	ss.m.cursor = 0
 	ss.press("e")
-	if ss.m.expKind != "toll" || ss.m.expense.Value() != "4.00" || ss.m.tripMore != 1 || !strings.Contains(ss.m.View(), "+1 more on this trip") {
-		t.Fatalf("edit form: kind %q amount %q more %d\n%s", ss.m.expKind, ss.m.expense.Value(), ss.m.tripMore, ss.m.View())
+	if ss.m.expKind != "toll" || ss.m.expense.Value() != "4.00" || ss.m.entryMore != 1 || !strings.Contains(ss.m.View(), "+1 more on this entry") {
+		t.Fatalf("edit form: kind %q amount %q more %d\n%s", ss.m.expKind, ss.m.expense.Value(), ss.m.entryMore, ss.m.View())
 	}
 	ss.m.expense.SetValue("5.25")
 	ss.press("enter")
-	exp := ss.expensesOf(trip.ID)
+	exp := ss.expensesOf(entry.ID)
 	var cents []int
 	for _, e := range exp {
 		cents = append(cents, e.ExpenseCents)
@@ -427,17 +427,17 @@ func TestEditingATripShowsAndChangesItsFirstExpense(t *testing.T) {
 	ss.press("left") // toll -> none
 	ss.m.expense.SetValue("")
 	ss.press("enter")
-	if exp = ss.expensesOf(trip.ID); len(exp) != 1 || *exp[0].ExpenseKind != "parking" {
+	if exp = ss.expensesOf(entry.ID); len(exp) != 1 || *exp[0].ExpenseKind != "parking" {
 		t.Errorf("clearing should remove the first expense only: %+v", exp)
 	}
 }
 
 func TestEditingAnExpenseDirectlyKeepsItsReimbursement(t *testing.T) {
-	ss, trip := tripSession(t)
+	ss, entry := entrySession(t)
 	ss.press("E")
 	ss.m.expense.SetValue("4")
 	ss.press("enter")
-	e := ss.expensesOf(trip.ID)[0]
+	e := ss.expensesOf(entry.ID)[0]
 	got, _ := core.MarkReceived(e, ss.cur, 400)
 	if err := ss.s.PutEntry(got); err != nil {
 		t.Fatal(err)
@@ -450,14 +450,14 @@ func TestEditingAnExpenseDirectlyKeepsItsReimbursement(t *testing.T) {
 	}
 	ss.m.note.SetValue("E-ZPass, Bay Bridge")
 	ss.press("enter")
-	after := ss.expensesOf(trip.ID)[0]
+	after := ss.expensesOf(entry.ID)[0]
 	if ss.m.statusIn || after.ReimbursedAt == nil || after.ReimbursedCents != 400 || after.Note == nil || *after.Note != "E-ZPass, Bay Bridge" {
 		t.Errorf("status %q, stored %+v", ss.m.status, after)
 	}
 }
 
-func TestDeletingATripDeletesItsExpenses(t *testing.T) {
-	ss, trip := tripSession(t)
+func TestDeletingAnEntryDeletesItsExpenses(t *testing.T) {
+	ss, entry := entrySession(t)
 	ss.press("E")
 	ss.m.expense.SetValue("4")
 	ss.press("enter")
@@ -467,8 +467,8 @@ func TestDeletingATripDeletesItsExpenses(t *testing.T) {
 		t.Errorf("the prompt should name the expenses:\n%s", ss.m.View())
 	}
 	ss.press("y")
-	if len(ss.m.entries) != 0 || len(ss.expensesOf(trip.ID)) != 0 {
-		t.Errorf("entries %d, expenses %d", len(ss.m.entries), len(ss.expensesOf(trip.ID)))
+	if len(ss.m.entries) != 0 || len(ss.expensesOf(entry.ID)) != 0 {
+		t.Errorf("entries %d, expenses %d", len(ss.m.entries), len(ss.expensesOf(entry.ID)))
 	}
 }
 

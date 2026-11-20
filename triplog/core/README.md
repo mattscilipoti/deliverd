@@ -1,7 +1,7 @@
 # triplog/core
 
 The shared Go module for the triplog programs: the records (`Session`, `Entry`) and their validation, the
-rate math (`Summarize`), the HLC clock, the `Store` interface and its SQLite implementation (schema and
+rate math (`Summarize`), the session **analysis** (`analysis.go`: gaps with a guessed kind, rule checks, toll targets; moved here from scanin so every UI shows the same; how miles become tax deductible is in [../TAX-MILES.md](../TAX-MILES.md)), the HLC clock, the `Store` interface and its SQLite implementation (schema and
 migrations), and the import plan/apply logic, including the gig log picr writes (`gigs.go`). `tui`, `scanin` and the daybook app use it through the
 workspace in `../go.work`. The rules live here once, so the programs cannot drift apart.
 

@@ -73,8 +73,8 @@ func TestSeedDev(t *testing.T) {
 		}
 	}
 	for _, e := range exp.All {
-		if e.Action == ActionExpense && (e.TripID == nil || exp.Trips[*e.TripID].ID == "") {
-			t.Errorf("a trip expense with no trip: %+v", e)
+		if e.Action == ActionExpense && (e.EntryID == nil || exp.Entries[*e.EntryID].ID == "") {
+			t.Errorf("an entry expense with no entry: %+v", e)
 		}
 		if e.Action == ActionGas && !e.NotReimbursable {
 			t.Errorf("seeded gas should not be reimbursable: %+v", e)

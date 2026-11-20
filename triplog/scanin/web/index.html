@@ -19,6 +19,8 @@
 body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,sans-serif; height:100vh; display:flex; flex-direction:column }
 header { display:flex; gap:12px; align-items:center; padding:8px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap }
 header h1 { font-size:15px; margin:0 8px 0 0 }
+.devbar { background:#c00; color:#fff; font-weight:700; letter-spacing:.04em; padding:3px 12px; border-radius:4px }
+.devbar[hidden] { display:none }
 main { display:grid; grid-template-columns:minmax(300px,42%) 1fr; flex:1; min-height:0 }
 @media (max-width:800px) { body { height:auto } main { grid-template-columns:1fr } #scan { height:50vh } }
 #scan { overflow:auto; border-right:1px solid var(--line); background:#888; position:relative }
@@ -61,7 +63,7 @@ button:disabled { cursor:not-allowed }
 .cardmain .fields { flex:1; min-width:0 }
 .cardmain .side { display:flex; flex-direction:column; justify-content:space-between; align-items:stretch; gap:8px }
 .row.verified { opacity:.5 }
-.row.verified.sel, .row.verified:hover, .row.verified:focus-within { opacity:1 }
+.row.verified.sel, .row.verified:hover { opacity:1 }
 .row .warn { color:var(--warn); font-size:12px }
 .tag { font-size:11px; border:1px solid var(--line); border-radius:8px; padding:0 6px; color:var(--dim); flex:none; align-self:center }
 .autoline { cursor:default }
@@ -114,11 +116,10 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
 <body>
 <header>
   <h1>Scan Review</h1>
+  <span id="devbar" class="devbar" hidden></span>
   <select id="pages" aria-label="Page"></select>
   <span id="status" class="dim"></span>
   <span id="saved" class="dim"></span>
-  <div id="totals" aria-label="Page totals"></div>
-  <button id="approve" class="primary">Mark page reviewed</button>
 </header>
 <main>
   <div id="scan">
@@ -127,22 +128,22 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
     <div id="wrap"><img id="img" alt="Scanned trip log page"><div id="band"></div><div id="marks"></div></div>
   </div>
   <div id="work">
-    <div class="tabs"><button id="tabTax" data-tab="tax">Tax</button><button id="tabAnalysis" data-tab="analysis">Analysis</button></div>
+    <div class="tabs"><button id="tabTax" data-tab="tax">Tax</button><button id="tabImport" data-tab="import">Import</button></div>
     <div id="taxTab"></div>
-    <div id="analysisTab">
-    <section class="box" id="sessionBox"></section>
-    <section class="box"><h2>To check <span id="openCount"></span> <span style="text-transform:none">(click an item to jump to its entry)</span> <button id="nextOpen" style="text-transform:none">Next open ▶</button></h2>
-      <div class="legend">Entry colour = how much it needs you: <span class="sw" style="background:var(--s1)">minor</span><span class="sw" style="background:var(--s2)">check</span><span class="sw" style="background:var(--s3)">likely wrong</span> ·
-        confidence: <span class="conf c-hi">85+</span><span class="conf c-md">65+</span><span class="conf c-lo">40+</span><span class="conf c-bad">&lt;40</span></div><div id="checks"></div></section>
-    <h2>Entries</h2>
-    <div id="rows"></div>
-    <button id="addRow">+ Add entry at end</button>
+    <div id="importTab" hidden>
+      <section class="box" id="sessionBox"></section>
+      <section class="box"><h2>To check <span id="openCount"></span> <span style="text-transform:none">(click an item to jump to its entry)</span> <button id="nextOpen" style="text-transform:none">Next open ▶</button></h2>
+        <div class="legend">Entry colour = how much it needs you: <span class="sw" style="background:var(--s1)">minor</span><span class="sw" style="background:var(--s2)">check</span><span class="sw" style="background:var(--s3)">likely wrong</span> ·
+          confidence: <span class="conf c-hi">85+</span><span class="conf c-md">65+</span><span class="conf c-lo">40+</span><span class="conf c-bad">&lt;40</span></div><div id="checks"></div></section>
+      <h2>Entries</h2>
+      <div id="rows"></div>
+      <button id="addRow">+ Add entry at end</button>
     </div>
   </div>
 </main>
 <script>
 "use strict";
-const ACTIONS = ["", "pickup", "deliver", "break", "gas", "home", "cancel"];
+const ACTIONS = ["", "pickup", "deliver", "break", "gas", "home", "cancel", "return", "offer"];
 const REASONS = ["", "customer", "no-show", "unavailable", "closed", "address", "other"]; // why a cancel was canceled
 const CARRIERS = ["", "roadie", "doordash", "other"];
 let doc = null, name = null, selected = null, saveTimer = null, natH = 3510;
@@ -164,33 +165,32 @@ const money = (c) => (c / 100).toFixed(2);
 async function loadPages() {
   const list = await (await fetch("/api/pages")).json();
   const sel = $("pages"); sel.replaceChildren();
-  for (const p of list) sel.append(h("option", { value: p.name, textContent: `${p.name} (${p.status || "new"}, ${p.open} open, tax ${p.tax || "open"})` }));
+  for (const p of list) sel.append(h("option", { value: p.name, textContent: `${p.name} (tax ${p.tax || "open"}, ${p.open} ${p.open === 1 ? "doubt" : "doubts"} open)` }));
   return list;
 }
 async function openPage(n) {
-  name = n; selected = null;
+  name = n; selected = null; imp = null; impMsg = "";
   doc = await (await fetch("/api/pages/" + n)).json();
-  await loadVendors();
   await loadNextDay(n);
-  const filledByVendor = applyVendors();
   $("img").src = "/api/pages/" + n + "/image";
   $("img").onload = () => { natH = $("img").naturalHeight; placeBand(); placeMarks(); };
   $("pages").value = n;
   renderAll();
-  if (filledByVendor) changed();
+  if (!$("importTab").hidden) loadImport();
 }
 function changed() {
   syncAuto();
-  if (doc.status === "reviewed") doc.status = "draft";
   refresh();
   $("saved").textContent = "unsaved…";
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 500);
 }
 async function save() {
+  saveTimer = null;
   const r = await fetch("/api/pages/" + name, { method: "PUT", body: JSON.stringify(doc, (k, v) => (k[0] === "_" ? undefined : v)) });
   $("saved").textContent = r.ok ? "saved" : "SAVE FAILED: " + await r.text();
   loadPages().then(() => ($("pages").value = name));
+  if (r.ok && !$("importTab").hidden) loadImport();
 }
 
 // ---- validation and totals ----
@@ -227,191 +227,57 @@ let nextDay = null; // where the next logged day started, to read last night's a
 async function loadNextDay(n) {
   try { nextDay = await (await fetch("/api/next-start?page=" + encodeURIComponent(n))).json(); } catch (_) { nextDay = null; }
 }
-let otherVendors = {};
-const vkey = (v) => (v || "").trim().toLowerCase();
-async function loadVendors() {
-  try { otherVendors = await (await fetch("/api/vendors?exclude=" + encodeURIComponent(name))).json(); } catch (_) { otherVendors = {}; }
-}
-function vendorCounts() {
-  const m = {};
-  for (const [v, cs] of Object.entries(otherVendors)) for (const [c, n] of Object.entries(cs)) ((m[v] ||= {})[c] = (m[v][c] || 0) + n);
-  for (const r of doc.rows) if (vkey(r.vendor) && r.carrier && !(r.inferred || []).includes("carrier")) ((m[vkey(r.vendor)] ||= {})[r.carrier] = (m[vkey(r.vendor)][r.carrier] || 0) + 1);
-  return m;
-}
-function applyVendors() {
-  const m = vendorCounts(); let n = 0;
-  for (const r of doc.rows) {
-    if (r.carrier || !vkey(r.vendor)) continue;
-    const cs = m[vkey(r.vendor)] || {}, names = Object.keys(cs);
-    if (names.length !== 1) continue;
-    const c = names[0];
-    r.carrier = c; r.inferred = [...new Set([...(r.inferred || []), "carrier"])]; n++;
-    if (!doc.checks.some((x) => x.row === r.id && x.kind === "inferred" && !x.resolved)) {
-      const id = "c" + (Math.max(0, ...doc.checks.map((x) => +x.id.replace(/\D/g, "") || 0)) + 1);
-      doc.checks.push({ id, row: r.id, kind: "inferred", fields: ["carrier"], resolved: false, answer: "",
-        text: cs[c] === 1 ? `Carrier filled in as ${c}: the earlier "${r.vendor}" entry was ${c}. Confirm.` : `Carrier filled in as ${c}: all ${cs[c]} earlier "${r.vendor}" entries were ${c}. Confirm.` });
-    }
-  }
-  return n;
-}
-// Toll rule: a toll belongs to the delivery that needed it, not to the pickup. A pickup followed by
-// exactly one delivery (before any other pickup), or whose delivery is identified by the same vendor, can
-// have its toll moved there. Any other pickup cannot be decided from the log: the toll stays on the
-// pickup with follow_up set, and triplog's reports and review will assign it later.
-// A toll written in the gray area between a delivery and the next pickup belongs to the pickup below.
-function tollTarget(r) {
-  const after = doc.rows.slice(doc.rows.indexOf(r) + 1).filter((x) => x.action === "pickup" || x.action === "deliver");
-  if (after[0]?.action === "deliver" && after[1]?.action !== "deliver") return after[0];
-  // Stacked pickups: the first later delivery for the same vendor, unless another pickup of that vendor comes first.
-  const v = vkey(r.vendor);
-  if (!v) return null;
-  for (const x of after) {
-    if (x.action === "pickup" && vkey(x.vendor) === v) return null;
-    if (x.action === "deliver" && vkey(x.vendor) === v) return x;
-  }
-  return null;
-}
-const tollOnPickup = (r) => r.action === "pickup" && r.expense_kind === "toll" && (r.expense_cents || 0) > 0;
-function moveToll(r) {
-  const to = tollTarget(r); if (!to) return;
-  to.expense_cents = (to.expense_cents || 0) + r.expense_cents; to.expense_kind = "toll";
-  r.note = [r.note, "toll $" + money(r.expense_cents) + " moved to the delivery at row " + (doc.rows.indexOf(to) + 1)].filter(Boolean).join("; ");
-  r.expense_cents = 0; r.expense_kind = null; r.verified = false; to.verified = false;
-  renderRows(); changed();
-}
+// Does the data say what the handwriting says? Only the translation is checked. Errors stop the import (a
+// value of the wrong type would be lost). Questions do not: sanity checks (a time or odometer out of order, an
+// entry outside the session) and low confidence suggest a misread digit, and the row goes in flagged.
+const LOW_CONF = 65;
 function validate() {
   const errs = {}, warns = {}, page = [];
   const add = (id, m) => (errs[id] ||= []).push(m);
-  const warn = (id, m) => (warns[id] ||= []).push(m);
+  const ask = (id, m) => (warns[id] ||= []).push(m);
   const s = doc.session || {};
   const sMin = tmin(s.started_at), eMin = tmin(s.ended_at);
   if (sMin == null) page.push("session start time missing or not HH:MM");
   if (s.ended_at && eMin == null) page.push("session end time is not HH:MM");
-  let lastT = sMin, lastO = s.start_odometer ?? null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(doc.date || "")) page.push("the page date is missing");
+  let lastT = null, lastO = null;
   for (const r of doc.rows) {
-    const id = r.id;
-    if (!r.action && !(r.flags || []).includes("session_start")) add(id, "no action");
+    const id = r.id, isStart = (r.flags || []).includes("session_start");
+    if (!r.action && !isStart) add(id, "no action");
     if (r.action && !ACTIONS.includes(r.action)) add(id, "unknown action");
-    if (r.reason && r.action !== "cancel") add(id, "a reason is only for a cancel");
-    if (r.gap_kind && !GAP_KINDS.includes(r.gap_kind)) add(id, "unknown gap kind");
-    if (tollOnPickup(r) && !r.follow_up) {
-      const to = tollTarget(r);
-      add(id, to ? "toll on a pickup: move it to its delivery (row " + (doc.rows.indexOf(to) + 1) + ") or set follow up" : "toll on a pickup with no single delivery: set follow up so it can be assigned later");
-    }
-    if (r.carrier && !CARRIERS.includes(r.carrier)) add(id, "unknown carrier");
-    // Carrier rule: a pickup must have one. A delivery should (it links the delivery to its pickup), but
-    // that is only flagged until imports and reports show whether to require it.
-    if (r.action === "pickup" && !r.carrier) add(id, "a pickup needs a carrier");
-    if (r.action === "deliver" && !r.carrier) warn(id, "no carrier: it helps link this delivery to its pickup");
-    if (r.time == null) add(id, "no time");
+    if (r.time == null || r.time === "") { if (!isStart) add(id, "no time"); }
     else {
       const t = tmin(r.time);
       if (t == null) add(id, "time is not HH:MM");
       else {
-        if (lastT != null && t < lastT) add(id, `time ${r.time} is before the row above`);
-        if (sMin != null && t < sMin) add(id, "before session start");
-        if (eMin != null && t > eMin) add(id, "after session end");
+        if (lastT != null && t < lastT) ask(id, `time ${r.time} is before the row above: misread?`);
+        if (sMin != null && t < sMin) ask(id, "before the session start: misread?");
+        if (eMin != null && t > eMin) ask(id, "after the session end: misread?");
         lastT = t;
-        if (r.ended_at) { const e = tmin(r.ended_at); if (e == null) add(id, "ended_at is not HH:MM"); else if (e < t) add(id, "ended_at is before time"); }
+        if (r.ended_at) { const e = tmin(r.ended_at); if (e == null) add(id, "ended at is not HH:MM"); else if (e < t) ask(id, "ended at is before the time: misread?"); }
       }
     }
-    if (r.odometer == null) add(id, "no odometer");
-    else {
-      if (lastO != null && r.odometer < lastO) add(id, `odometer ${r.odometer} is below the row above (${lastO})`);
+    for (const f of ["odometer", "pay_cents", "expense_cents"]) if (r[f] != null && typeof r[f] !== "number") add(id, `${f.replace("_cents", "")} was read as text ("${r[f]}") but must be a number`);
+    if (r.odometer != null && typeof r.odometer === "number") {
+      if (lastO != null && r.odometer < lastO) ask(id, `odometer ${r.odometer} is below the row above (${lastO}): misread?`);
       lastO = r.odometer;
     }
     if (r._bad && Object.values(r._bad).some(Boolean)) add(id, "pay/expense must be a number >= 0");
+    if (r.confidence != null && r.confidence < LOW_CONF) ask(id, `low confidence reading (${r.confidence})`);
   }
   return { errs, warns, page };
 }
-// A gap is a stretch between consecutive entries. The reviewer says what it was (row.gap_kind):
-//   worked      driving or working a job (counts)
-//   waiting     waiting for a job (counts)
-//   relocating  driving to the next job with none in hand (counts)
-//   delay       a job in hand but stuck: traffic, a closure, a locked gate (counts)
-//   off         not worked, like a refuel stop: left out of the time and miles
-// unset means undecided, and counts as worked until decided. Candidates are intervals of GAP_MIN or more
-// (measured from the earlier entry's ended_at when it has one); a break with no ended_at runs to the next
-// entry, so it is never a candidate by itself. For each candidate the app GUESSES a kind with a
-// confidence and says why; a guess is only a suggestion and changes nothing until it is clicked.
-const GAP_MIN = 90;
-const GAP_KINDS = ["worked", "waiting", "relocating", "delay", "off"];
-const GAP_BUTTON = { worked: "worked", waiting: "waiting", relocating: "relocating", delay: "delay", off: "off (not worked)" };
 const hm = (m) => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
 const confClass = (n) => (n == null ? "c-na" : n >= 85 ? "c-hi" : n >= 65 ? "c-md" : n >= 40 ? "c-lo" : "c-bad");
-function guessGap(g) {
-  const text = [g.prev.note, g.row.note].filter(Boolean).join(" ").toLowerCase();
-  const closure = /shut ?down|closed|closure|accident|traffic|stuck|detour|backed up|construction|road ?work/.test(text);
-  const mi = `${g.miles} mi`, long = g.mins >= 90 ? "a long " : "";
-  if (g.jobs > 0) { // a job is in hand: picked up and not yet delivered
-    if (closure) return { kind: "delay", conf: g.mins >= 90 ? 90 : 80, why: "a job in hand, and the notes mention a closure or traffic" };
-    if (g.miles >= 10) return { kind: "worked", conf: 60, why: `a job in hand and ${mi} driven: probably a long drive to the delivery` };
-    return { kind: "delay", conf: 50, why: `a job in hand but only ${mi} in ${hm(g.mins)}: stuck or waiting` };
-  }
-  if (g.mins >= 240 && g.miles < 2) return { kind: "off", conf: 45, why: `${long}stretch with no job and almost no driving: maybe not working` };
-  if (g.miles >= 8) return { kind: "relocating", conf: 65, why: `${mi} driven with no job in hand` };
-  if (g.miles < 3) return { kind: "waiting", conf: 70, why: "no job in hand and almost no driving" };
-  return { kind: "waiting", conf: 50, why: `no job in hand and some driving (${mi}): waiting or relocating` };
-}
-function gaps() {
-  const out = [], s = doc.session || {};
-  let prev = null, lastOdo = s.start_odometer ?? null, jobs = 0;
-  for (const r of doc.rows) {
-    const t = tmin(r.time);
-    if (prev && t != null) {
-      const from = tmin(prev.ended_at) ?? tmin(prev.time);
-      const openBreak = prev.action === "break" && !prev.ended_at;
-      if (from != null && t > from && ((!openBreak && t - from >= GAP_MIN) || r.gap_kind)) {
-        const g = { row: r, prev, mins: t - from, miles: r.odometer != null && lastOdo != null ? Math.max(0, r.odometer - lastOdo) : 0, jobs };
-        g.guess = guessGap(g);
-        out.push(g);
-      }
-    }
-    if (t != null) prev = r;
-    if (r.odometer != null) lastOdo = r.odometer;
-    if (r.action === "pickup") jobs++;
-    else if (r.action === "deliver" || r.action === "cancel") jobs = Math.max(0, jobs - 1);
-  }
-  return out;
-}
-function gapButtons(g) {
-  const set = (k) => () => { g.row.gap_kind = k; changed(); };
-  const span = h("span", { class: "gapbtns" });
-  for (const k of GAP_KINDS) {
-    const guessed = !g.row.gap_kind && g.guess.kind === k;
-    span.append(h("button", { class: (g.row.gap_kind === k ? "on" : "") + (guessed ? " guess" : ""), textContent: GAP_BUTTON[k], onclick: set(k),
-      title: guessed ? `my guess (${g.guess.conf}%): ${g.guess.why}` : "" }), " ");
-  }
-  return span;
-}
-// "delay 90%": the guess as a short label with its confidence badge.
-function guessLabel(g) {
-  return h("span", {}, "guess: " + g.guess.kind + " ", h("span", { class: "conf " + confClass(g.guess.conf), textContent: g.guess.conf }));
-}
-function totals() {
-  let gross = 0, exp = 0, deliveries = 0, lo = null, hi = null;
-  const s = doc.session || {};
-  const odos = doc.rows.map((r) => r.odometer).concat([s.start_odometer, s.end_odometer]).filter((x) => x != null);
-  if (odos.length) { lo = Math.min(...odos); hi = Math.max(...odos); }
-  for (const r of doc.rows) { gross += r.pay_cents || 0; exp += r.expense_cents || 0; if (r.action === "deliver") deliveries++; }
-  const a = tmin(s.started_at), b = tmin(s.ended_at);
-  const all = gaps(), ex = all.filter((g) => g.row.gap_kind === "off");
-  const exMin = ex.reduce((n, g) => n + g.mins, 0), exMiles = ex.reduce((n, g) => n + g.miles, 0);
-  const kindMin = {};
-  for (const g of all) if (g.row.gap_kind && g.row.gap_kind !== "off") kindMin[g.row.gap_kind] = (kindMin[g.row.gap_kind] || 0) + g.mins;
-  const hours = a != null && b != null && b > a ? (b - a - exMin) / 60 : null;
-  const miles = lo != null ? hi - lo - exMiles : null;
-  return { gross, exp, deliveries, miles, hours, net: gross - exp, exMin, exMiles, kindMin };
-}
 
 // ---- Tax model: what the Tax tab shows, worked out from the draft (pure) ----
 // The day, for tax: where the dash started, the drive to the work area, any relocation or time not worked
 // inside the session, the drive home, and where it ended; plus the expenses. Each line is verified by the
 // reviewer, and each drive takes a category (commute, business or personal). Where the dash was started at
 // the work area, the drive from home came before the log began, so its reading is entered here.
-const TAX_CLASSES = ["commute", "business", "personal"];
+const CATEGORIES = ["commute", "business", "personal", "unknown"]; // unknown: the use is not known; analysis looks at it
 const PLACES = ["home", "work area"];
-function ensureTax() { const T = (doc.tax ||= {}); T.class ||= {}; T.ok ||= {}; return T; }
+function ensureTax() { const T = (doc.tax ||= {}); if (T.class) { T.category = { ...T.class, ...(T.category || {}) }; delete T.class; } T.category ||= {}; T.ok ||= {}; return T; } // "class" is the old name for "category"
 const pt = (time, odo) => ({ time: time || null, odo: odo ?? null });
 function taxModel() {
   const T = ensureTax(), s = doc.session || {};
@@ -434,12 +300,15 @@ function taxModel() {
     const f = first ? pt(first.time, first.odometer) : pt(null, null);
     lines.push({ id: "to_work", kind: "segment", title: "Home → work area (to the first job)", from: startP, to: f, miles: miles(startP, f), row: first });
   }
-  let gapMiles = 0;
-  for (const g of gaps()) { // relocating to another dash area, or time not worked, during the session
-    if (!["relocating", "off"].includes(g.row.gap_kind) || g.row === first || g.row === homeRow) continue;
-    gapMiles += g.miles;
-    lines.push({ id: "gap:" + g.row.id, kind: "segment", title: (g.row.gap_kind === "off" ? "Not worked" : "Relocating") + ` (${hm(g.mins)})`,
-      from: pt(g.prev.ended_at || g.prev.time, null), to: pt(g.row.time, g.row.odometer), miles: g.miles, row: g.row });
+  // A drive from a delivery (or another job) to a break is personal: obvious enough to settle here, as the default.
+  let breakMiles = 0;
+  for (let i = 1; i < body.length; i++) {
+    const r = body[i], prev = body[i - 1];
+    if (r.action !== "break" || r.odometer == null || prev.odometer == null || !["pickup", "deliver", "cancel", "return"].includes(prev.action)) continue;
+    const mi = Math.round((r.odometer - prev.odometer) * 10) / 10;
+    if (mi <= 0) continue; // the break was taken where the last job ended: no drive
+    breakMiles += mi;
+    lines.push({ id: "break:" + r.id, kind: "segment", title: "Delivery → break (a drive to a break is personal)", from: pt(prev.ended_at || prev.time, prev.odometer), to: pt(r.time, r.odometer), miles: mi, row: r, def: "personal" });
   }
   if (T.end_place === "work area") {
     const ha = reading(T.home_again);
@@ -455,13 +324,13 @@ function taxModel() {
   const startO = T.start_place === "work area" && T.left_home?.odometer != null ? T.left_home.odometer : startP.odo;
   const finalO = T.end_place === "work area" && T.home_again?.odometer != null ? T.home_again.odometer : endP.odo;
   const total = startO != null && finalO != null ? Math.round((finalO - startO) * 10) / 10 : null;
-  const by = { commute: 0, business: 0, personal: 0 }; let unclassified = 0;
+  const by = { commute: 0, business: 0, personal: 0, unknown: 0 }; let unclassified = 0;
   for (const l of lines) {
     if (l.kind !== "segment" || l.miles == null) continue;
-    const c = T.class[l.id];
+    const c = T.category[l.id] || l.def || null;
     if (c) by[c] += l.miles; else unclassified += l.miles;
   }
-  if (first && last) by.business += Math.max(0, last.odometer - first.odometer - gapMiles); // first job to last job, less the relocations
+  if (first && last) by.business += Math.max(0, last.odometer - first.odometer - breakMiles); // first job to last job, less the drives to breaks: analysis refines it
   for (const k of Object.keys(by)) by[k] = Math.round(by[k] * 10) / 10;
 
   // What stops a line from being verified, and what is left to do for the day.
@@ -469,7 +338,7 @@ function taxModel() {
     if (l.kind === "point") return !T[l.placeKey] ? "say where (home or work area)" : l.needsArrival ? "the arrival-home reading is missing: add it below" : "";
     if (l.needsArrival) return "waits on the arrival-home reading (see Day end)";
     if (l.miles == null && !(l.unknownKey && T[l.unknownKey])) return l.readingKey ? "enter the reading, or say it was not logged" : "no odometer reading to measure it";
-    return T.class[l.id] ? "" : "choose commute, business or personal";
+    return "";
   };
   const todo = [];
   for (const l of lines) {
@@ -484,27 +353,25 @@ function taxModel() {
 // Anything that changes what was verified reopens the tax check.
 function taxFingerprint(M) {
   const T = ensureTax();
-  return JSON.stringify([T.start_place, T.end_place, T.left_home, T.home_again, T.class, M.lines.map((l) => [l.id, l.miles, l.from, l.to, l.p]), M.exp.map((e) => [e.time, e.kind, e.cents]), M.total]);
+  return JSON.stringify([T.start_place, T.end_place, T.left_home, T.home_again, M.lines.map((l) => [l.id, T.category[l.id] || l.def || null, l.miles, l.from, l.to, l.p]), M.exp.map((e) => [e.time, e.kind, e.cents]), M.total]);
 }
 
 // ---- rendering ----
 function renderAll() {
   if (syncAuto()) { $("saved").textContent = "unsaved…"; clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); }
-  $("status").textContent = doc.status || "draft";
   renderSession(); renderRows(); refresh();
   if (doc.transcriber) $("saved").textContent = "draft by " + doc.transcriber;
 }
 function field(label, input) { return h("label", {}, label, input); }
 function renderSession() {
-  const s = (doc.session ||= {}), b = $("sessionBox"); b.replaceChildren(h("h2", { textContent: "Session — " + (doc.date || "?") }));
+  const s = (doc.session ||= {}), b = $("sessionBox"); b.replaceChildren(h("h2", { textContent: "Page — " + (doc.date || "?") }));
   const mk = (key, label, num) => field(label, h("input", { value: s[key] ?? "", size: 8, oninput(e) {
     const v = e.target.value.trim(); s[key] = v === "" ? null : (num ? Number(v) : v); changed(); } }));
   b.append(h("div", { class: "line", style: "display:flex;gap:8px;flex-wrap:wrap" },
     field("date", h("input", { value: doc.date || "", size: 10, oninput(e) { doc.date = e.target.value.trim(); changed(); } })),
     mk("started_at", "start time"), mk("start_odometer", "start odometer", true), mk("ended_at", "end time"), mk("end_odometer", "end odometer", true)));
   if (doc.header_note) b.append(h("div", { class: "where", textContent: "Page layout: " + doc.header_note }));
-  b.append(h("div", { class: "where", id: "gapsum", title: "worked time between jobs, as you classified the gaps" }));
-  b.append(h("div", { id: "pagechecks" }));
+  b.append(h("div", { id: "summary", style: "margin-top:8px" }), h("div", { id: "importLine", style: "margin-top:8px" }), h("div", { id: "pagechecks" }));
 }
 // A time typed into an entry that had none is an estimate, so say so in the note. Like any note it can be
 // edited or deleted afterwards.
@@ -521,7 +388,6 @@ function timeNote(r) {
 function edited(r, key) {
   r.verified = false;
   if (r.inferred) r.inferred = r.inferred.filter((f) => f !== key);
-  if (key === "carrier" && applyVendors()) { renderRows(); }
   changed();
 }
 function renderRows() {
@@ -531,7 +397,6 @@ function renderRows() {
       const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); edited(r, key); },
       onfocus() { if (key === "time") r._timeBefore = r.time ? r.time : ""; },
       onchange() {
-        if (key === "vendor" && applyVendors()) { renderRows(); changed(); }
         if (key === "time") timeNote(r);
       } }));
     const sel = (key, label, list) => field(label, h("select", { "data-f": key, onchange(e) { r[key] = e.target.value || null; edited(r, key); } },
@@ -542,13 +407,12 @@ function renderRows() {
     const card = h("div", { class: "row", id: "row-" + r.id,
       onclick(e) { if (!e.target.closest("input,select,button,label")) select(r.id, false); },
       onfocusin(e) { if (e.target.dataset.f) select(r.id, false); } },
-      h("div", { id: "gap-" + r.id }),
       h("div", { class: "cardmain" },
         h("div", { class: "fields" },
           h("div", { class: "head" }, h("span", {}, h("span", { class: "rownum", textContent: "#" + (i + 1) }), h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "tag", id: "edit-" + r.id, style: "margin-right:8px" }), h("span", { class: "raw", textContent: "scan → " + raw }))),
           h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS), inp("vendor", "vendor", 14)),
           h("div", { class: "line" }, money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), sel("reason", "cancel reason", REASONS), inp("note", "note", 28)),
-          h("div", { class: "line" }, inp("follow_up", "follow up (decide later in triplog)", 40), h("span", { id: "toll-" + r.id })),
+          h("div", { class: "line" }, inp("follow_up", "follow up (decide later in triplog)", 40)),
           h("div", { class: "err", id: "err-" + r.id }),
           h("div", { class: "warn", id: "warn-" + r.id })),
         h("div", { class: "side" },
@@ -569,127 +433,99 @@ function placeMarks() {
   });
   if (typeof refresh === "function" && doc.checks) refresh();
 }
+// What is still to do on this page, in row order: errors (the import is blocked), questions (a misread is
+// suspected; the row goes in flagged) and the reader's own doubts. READING are the checklist items that are
+// about reading the handwriting; the others (a toll, an X, a cancel) are for the trip log.
+const READING = new Set(["doubt", "review", "date", "legend", "time_missing", "odometer_missing", "expense_missing"]);
+const readingChecks = () => doc.checks.filter((c) => READING.has(c.kind));
 function refresh() {
   const { errs, warns, page } = validate();
-  const open = doc.checks.filter((c) => !c.resolved);
-  const allGaps = gaps(), newGaps = allGaps.filter((g) => !g.row.gap_kind);
-  // Decide list: numbered, informational. Clicking anywhere jumps to the entry; an item is crossed out
-  // once its own checkbox is ticked (a gap, once answered). An entry can have several items. Ticking happens on the entry itself (or, for page-wide items, below).
+  const checks = readingChecks(), open = checks.filter((c) => !c.resolved);
   const rowIdx = (id) => doc.rows.findIndex((r) => r.id === id);
-  const num = new Map(doc.checks.filter((c) => c.row && rowIdx(c.row) >= 0).map((c, i) => [c.id, i + 1]));
-  const gnum = new Map(allGaps.map((g, i) => [g.row.id, "G" + (i + 1)]));
-  const info = (rowId, badge, text, where, done, auto) => h("div", { class: "check info" + (done ? " done" : ""), onclick() { select(rowId, true); } },
-    h("span", { class: "num", textContent: badge }), auto ? h("span", { class: "tag", title: "filled in by the app once the field has a value", textContent: "auto" }) : "",
-    h("div", { class: "t" }, h("div", { textContent: text }), h("div", { class: "where", textContent: where })));
-  const entries = [];
-  for (const g of allGaps) {
-    const decision = g.row.gap_kind ? "it was: " + g.row.gap_kind : `undecided; guess ${g.guess.kind} ${g.guess.conf}% (${g.guess.why})`;
-    entries.push([rowIdx(g.row.id) * 2, info(g.row.id, gnum.get(g.row.id), `Gap of ${hm(g.mins)}, ${g.miles} mi (${g.prev.ended_at || g.prev.time} → ${g.row.time}): ${decision}`, `row ${rowIdx(g.row.id) + 1} · ${rowSummary(g.row.id)}`, !!g.row.gap_kind)]);
+  const items = []; // [row id, badge, text, done, auto]
+  let n = 0;
+  for (const r of doc.rows) {
+    for (const m of errs[r.id] || []) items.push([r.id, "!", m, false, false, "error"]);
+    for (const m of warns[r.id] || []) items.push([r.id, "?", m, !!r.verified, false, "question"]); // Verify answers a question
+    for (const c of checks) if (c.row === r.id) items.push([r.id, "" + ++n, c.text, c.resolved, c.auto, "reading"]);
   }
-  for (const c of doc.checks) if (num.has(c.id)) entries.push([rowIdx(c.row) * 2 + 1, info(c.row, num.get(c.id), c.text, `row ${rowIdx(c.row) + 1} · ${rowSummary(c.row)}`, c.resolved, c.auto)]);
-  entries.sort((x, y) => x[0] - y[0]);
-  const box = $("checks"); box.replaceChildren(...entries.map((e) => e[1]));
+  const info = (it) => h("div", { class: "check info" + (it[3] ? " done" : ""), onclick() { select(it[0], true); } },
+    h("span", { class: "num", textContent: it[1] }), it[4] ? h("span", { class: "tag", title: "filled in by the app once the field has a value", textContent: "auto" }) : "",
+    h("div", { class: "t" }, h("div", { textContent: it[2] }), h("div", { class: "where", textContent: `row ${rowIdx(it[0]) + 1} · ${rowSummary(it[0])}${it[5] === "error" ? " · stops the import" : it[5] === "question" ? " · imported flagged" : ""}` })));
+  $("checks").replaceChildren(...items.map(info));
   // A tickable item: the checkbox and its text are one click target.
+  const num = new Map(); let k = 0;
+  for (const r of doc.rows) for (const c of checks) if (c.row === r.id) num.set(c.id, ++k);
   const item = (c) => {
-    const id = "cb-" + c.id, n = num.get(c.id);
+    const id = "cb-" + c.id, nn = num.get(c.id);
     if (c.auto) {
       return h("div", { class: "check autoline " + (c.resolved ? "done" : "need") },
-        n ? h("span", { class: "num", textContent: n }) : "", h("span", { class: "tag", textContent: "auto" }),
+        nn ? h("span", { class: "num", textContent: nn }) : "", h("span", { class: "tag", textContent: "auto" }),
         h("div", { class: "t", textContent: (c.resolved ? "filled in: " : "fill in: ") + c.text }));
     }
     return h("div", { class: "check" + (c.resolved ? " done" : "") },
-      n ? h("span", { class: "num", textContent: n }) : "",
+      nn ? h("span", { class: "num", textContent: nn }) : "",
       h("input", { type: "checkbox", id, checked: c.resolved, onchange(e) { c.resolved = e.target.checked; changed(); } }),
       h("label", { class: "t", htmlFor: id, textContent: c.text }),
       h("input", { type: "text", placeholder: "note (optional)", value: c.answer || "", onchange(e) { c.answer = e.target.value; changed(); } }));
   };
   const pc = $("pagechecks"); pc.replaceChildren();
-  for (const c of doc.checks) if (!c.row) pc.append(item(c));
-  const nOpen = open.length + newGaps.length;
-  $("openCount").textContent = `(${nOpen} open of ${doc.checks.length + newGaps.length})`;
-  // doubt highlighting
+  for (const c of checks) if (!c.row) pc.append(item(c));
+  const nQ = doc.rows.reduce((n, r) => n + (r.verified ? 0 : (warns[r.id] || []).length), 0), nErr = Object.values(errs).flat().length + page.length;
+  $("openCount").textContent = `(${nErr} errors, ${nQ} questions, ${open.length} doubts open)`;
   const doubtFields = {};
   for (const c of open) if (c.row) for (const f of fieldsOf(c)) (doubtFields[c.row] ||= new Set()).add(f);
-  let nUnver = 0; // rows with a decision that are not yet verified
+  let nVer = 0;
   for (const r of doc.rows) {
     const card = $("row-" + r.id); if (!card) continue;
-    for (const el of card.querySelectorAll("[data-f]")) {
-      el.classList.toggle("doubt", !!doubtFields[r.id]?.has(el.dataset.f));
-      const inf = (r.inferred || []).includes(el.dataset.f);
-      el.classList.toggle("inferred", inf); el.title = inf ? "filled in by inference: confirm it" : "";
-    }
-    const g = allGaps.find((x) => x.row === r), strip = $("gap-" + r.id);
-    strip.replaceChildren(); strip.className = g ? "gap" + (r.gap_kind === "off" ? " excl" : "") : "";
-    if (g) {
-      strip.append(`⏱ ${gnum.get(r.id)} · ${hm(g.mins)}, ${g.miles} mi since ${g.prev.ended_at || g.prev.time} · `);
-      if (!r.gap_kind) strip.append(guessLabel(g), " ");
-      strip.append(gapButtons(g));
-      if (!r.gap_kind) strip.append(h("div", { class: "where", textContent: "my reasoning: " + g.guess.why }));
-    }
+    for (const el of card.querySelectorAll("[data-f]")) el.classList.toggle("doubt", !!doubtFields[r.id]?.has(el.dataset.f));
     $("err-" + r.id).textContent = (errs[r.id] || []).join("; ");
-    $("warn-" + r.id).textContent = (warns[r.id] || []).map((w) => "⚠ " + w).join("; ");
+    $("warn-" + r.id).textContent = r.verified ? "" : (warns[r.id] || []).map((w) => "? " + w).join("; ");
     card.classList.toggle("sel", r.id === selected);
     const mk = $("mark-" + r.id); if (mk) { mk.classList.toggle("sel", r.id === selected); mk.classList.toggle("verified", !!r.verified); }
     // severity tint: only while something on the row is open or wrong; the confidence badge always shows
-    const nOpenRow = open.filter((c) => c.row === r.id).length + newGaps.filter((g) => g.row === r).length;
-    const nErrRow = (errs[r.id] || []).length, cf = r.confidence;
+    const nOpenRow = open.filter((c) => c.row === r.id).length, nErrRow = (errs[r.id] || []).length, nQRow = r.verified ? 0 : (warns[r.id] || []).length, cf = r.confidence;
     let sev = 0;
-    if (nOpenRow || nErrRow) sev = nErrRow || (cf != null && cf < 50) ? 3 : cf == null || cf < 75 ? 2 : 1;
+    if (nOpenRow || nErrRow || nQRow) sev = nErrRow || (cf != null && cf < 50) ? 3 : nQRow || cf == null || cf < 75 ? 2 : 1;
     card.classList.remove("sev1", "sev2", "sev3"); if (sev) card.classList.add("sev" + sev);
     // what review changed from the reading the row started with (the original is kept in the draft)
     const was = r.orig, edit = $("edit-" + r.id);
-    const changedFields = was ? Object.keys(was).filter((k) => (was[k] ?? null) !== (r[k] ?? null)) : [];
-    edit.textContent = was ? (changedFields.length ? "✎ " + changedFields.map((k) => k.replace("_cents", "")).join(", ") : "as read") : "added";
+    const changedFields = was ? Object.keys(was).filter((f) => (was[f] ?? null) !== (r[f] ?? null)) : [];
+    edit.textContent = was ? (changedFields.length ? "✎ " + changedFields.map((f) => f.replace("_cents", "")).join(", ") : "as read") : "added";
     edit.title = was ? (changedFields.length ? "corrected in review: " + changedFields.join(", ") : "accepted as first read") : "added by hand";
     const badge = $("conf-" + r.id);
     badge.textContent = cf == null ? "—" : cf;
     badge.title = "confidence in this row's reading (0-100)";
-    badge.className = "conf " + (cf == null ? "c-na" : cf >= 85 ? "c-hi" : cf >= 65 ? "c-md" : cf >= 40 ? "c-lo" : "c-bad");
-    // verify: optional for rows with nothing to decide, required for rows with a check or gap. Only
-    // possible when nothing on the row is open or wrong; losing that (an unticked check) unverifies.
-    const hasDecision = doc.checks.some((c) => c.row === r.id) || allGaps.some((g) => g.row === r);
-    const canVerify = !nOpenRow && !nErrRow;
-    if (r.verified && !canVerify) r.verified = false;
-    if (hasDecision && !r.verified) nUnver++;
+    badge.className = "conf " + confClass(cf);
+    // Verify says "I checked this reading against the scan". Only an error stops it; a question does not,
+    // since the reading may be right after all. Editing the row reopens it.
+    if (r.verified && nErrRow) r.verified = false;
+    if (r.verified) nVer++;
     card.classList.toggle("verified", !!r.verified);
     const vb = $("ver-" + r.id);
-    vb.textContent = r.verified ? "✓ Verified" : hasDecision ? "Verify (required)" : "Verify";
+    vb.textContent = r.verified ? "✓ Verified" : "Verify";
     vb.className = "btn-ver" + (r.verified ? " on" : "");
-    vb.disabled = !r.verified && !canVerify;
-    vb.title = r.verified ? "Click to reopen this row" : canVerify ? "Mark this row as checked" : "Resolve its open items and errors first";
+    vb.disabled = !r.verified && !!nErrRow;
+    vb.title = r.verified ? "Click to reopen this row" : nErrRow ? "Fix its errors first" : "Mark this reading as checked against the scan";
     vb.onclick = (e) => {
       e.stopPropagation(); r.verified = !r.verified; changed();
-      // Verifying moves on to the very next row, so rows get eyeballed in order rather than only the doubtful ones.
-      const next = doc.rows[doc.rows.indexOf(r) + 1];
+      const next = doc.rows[doc.rows.indexOf(r) + 1]; // verifying moves on, so rows get eyeballed in order
       if (r.verified && next) select(next.id, true);
     };
-    const tb = $("toll-" + r.id); tb.replaceChildren();
-    if (tollOnPickup(r) && !r.follow_up) {
-      const to = tollTarget(r);
-      tb.append(to ? h("button", { textContent: "Move toll to its delivery (row " + (doc.rows.indexOf(to) + 1) + ")", onclick(e) { e.stopPropagation(); moveToll(r); } })
-        : h("button", { textContent: "Flag toll for follow-up", onclick(e) { e.stopPropagation(); r.follow_up = "toll on a pickup with several or unclear deliveries: assign to the right delivery"; r.verified = false; renderRows(); changed(); } }));
-    }
     const rc = $("chk-" + r.id); rc.replaceChildren();
-    for (const c of doc.checks) if (c.row === r.id) rc.append(item(c));
+    for (const c of checks) if (c.row === r.id) rc.append(item(c));
   }
-  // totals
-  const t = totals(), T = $("totals"); T.replaceChildren();
-  const stat = (k, v) => T.append(h("span", {}, k + " ", h("b", { textContent: v })));
-  stat("deliveries", t.deliveries); stat("gross $", money(t.gross)); stat("expenses $", money(t.exp)); stat("net $", money(t.net));
-  const noCarrier = Object.keys(warns).length; if (noCarrier) stat("no carrier", noCarrier);
-  const fu = doc.rows.filter((r) => r.follow_up).length; if (fu) stat("follow-ups", fu);
-  if (t.exMin) stat("off", `${hm(t.exMin)}, ${t.exMiles} mi`);
-  const gs = $("gapsum");
-  if (gs) gs.textContent = ["waiting", "relocating", "delay"].filter((k) => t.kindMin[k]).map((k) => `${k} ${hm(t.kindMin[k])}`).join(" · ") || "";
-  stat("miles", t.miles ?? "?"); stat("hours", t.hours != null ? t.hours.toFixed(2) : "?");
-  stat("$/hr", t.hours ? (t.net / 100 / t.hours).toFixed(2) : "none"); stat("$/mi", t.miles ? (t.net / 100 / t.miles).toFixed(2) : "none");
-  if (page.length) T.append(h("span", { class: "bad", textContent: page.join("; ") }));
-  const nErr = Object.values(errs).flat().length + page.length;
-  const ready = nOpen === 0 && nErr === 0 && nUnver === 0;
-  $("approve").textContent = doc.status === "reviewed" ? "Reviewed ✓ (edit to reopen)" : ready ? "Mark page reviewed" : `${nOpen} open, ${nUnver} to verify, ${nErr} errors`;
-  $("approve").disabled = doc.status === "reviewed" || !ready;
+  // the summary
+  const sm = $("summary"); sm.replaceChildren();
+  const confs = doc.rows.map((r) => r.confidence).filter((x) => x != null);
+  const stat = (kk, v, cls) => sm.append(h("span", { style: "margin-right:14px" }, kk + " ", h("b", { class: cls || "", textContent: v })));
+  stat("entries", doc.rows.length); stat("verified", `${nVer} of ${doc.rows.length}`);
+  stat("errors", nErr, nErr ? "bad" : "ok"); stat("questions", nQ + open.length);
+  if (confs.length) stat("confidence", Math.round(confs.reduce((a, b) => a + b, 0) / confs.length) + " avg, " + Math.min(...confs) + " lowest");
+  if (page.length) sm.append(h("div", { class: "bad", textContent: page.join("; ") }));
+  $("status").textContent = taxStatusText();
   renderTax();
-  $("status").textContent = (doc.status || "draft") + " · " + taxStatusText();
+  renderImportLine();
 }
 // ---- Tax tab ----
 function renderTax() {
@@ -698,7 +534,7 @@ function renderTax() {
   const fp = taxFingerprint(M);
   if (T.status === "verified" && T.fingerprint !== fp) T.status = null; // something it covers changed
   box.replaceChildren();
-  box.append(h("p", { class: "where", textContent: "Check these against the scan (click a line to see its rows). Only these few readings need verifying for tax; the rest is on the Analysis tab." }));
+  box.append(h("p", { class: "where", textContent: "Check these against the scan (click a line to see its rows). Only these few readings need verifying for tax; the rest is checked on the Import tab." }));
   const set = (fn) => (e) => { fn(e.target); changed(); };
   const select = (cur, opts, onch, blank) => h("select", { onchange: set((el) => onch(el.value || null)) },
     ...[blank, ...opts].map((o) => h("option", { value: o === blank ? "" : o, textContent: o, selected: (cur || "") === (o === blank ? "" : o) })));
@@ -723,7 +559,7 @@ function renderTax() {
           h("label", {}, "odometer", h("input", { size: 8, value: cur.odometer ?? "", onchange: set((el) => { const v = el.value.trim(); (T[l.readingKey] ||= {}).odometer = v === "" ? null : Number(v); }) })),
           h("label", { style: "flex-direction:row;gap:4px;align-items:center" }, h("input", { type: "checkbox", checked: !!T[l.unknownKey], onchange: set((el) => { T[l.unknownKey] = el.checked; }) }), "not logged (estimate later)")));
       }
-      card.append(h("div", { class: "line" }, h("label", {}, "category", select(T.class[l.id], TAX_CLASSES, (v) => { T.class[l.id] = v; }, "—"))));
+      card.append(h("div", { class: "line" }, h("label", {}, "category", select(T.category[l.id] || l.def, CATEGORIES, (v) => { T.category[l.id] = v; }, "—"))));
     }
     if (w && !ok) card.append(h("div", { class: "warn", textContent: "⚠ " + w }));
     box.append(card);
@@ -746,14 +582,14 @@ function renderTax() {
   const grid = h("div", { class: "taxsum" });
   const row = (k, v) => grid.append(h("span", { textContent: k }), h("b", { textContent: v }));
   row("total (start to home)", M.total != null ? M.total + " mi" : "unknown");
-  row("business", M.by.business + " mi"); row("commute", M.by.commute + " mi"); row("personal", M.by.personal + " mi");
+  row("business", M.by.business + " mi"); row("commute", M.by.commute + " mi"); row("personal", M.by.personal + " mi"); if (M.by.unknown) row("unknown", M.by.unknown + " mi");
   if (M.unclassified) row("not yet categorised", M.unclassified + " mi");
   sum.append(grid, h("div", { class: "where", textContent: "Business counts the first job to the last job, less relocations, plus any drive you called business. This is a record, not tax advice: confirm how each category is treated with your preparer." }));
   box.append(sum);
   const ready = M.todo.length === 0;
   const done = T.status === "verified";
   const btn = h("button", { class: "primary", disabled: !ready && !done, textContent: done ? "Tax verified ✓ (change anything to reopen)" : ready ? "Mark tax verified" : `${M.todo.length} to do`,
-    onclick() { if (done) return; T.status = "verified"; T.verified_at = new Date().toISOString(); T.fingerprint = fp; changed(); } });
+    onclick() { if (done) return; for (const l of M.lines) if (l.def && !T.category[l.id]) T.category[l.id] = l.def; T.status = "verified"; T.verified_at = new Date().toISOString(); T.fingerprint = fp; changed(); } });
   box.append(h("div", { style: "margin:8px 0" }, btn));
   if (!ready) box.append(h("ul", { class: "where" }, ...M.todo.map((t) => h("li", { textContent: t }))));
   return { M, done };
@@ -796,15 +632,48 @@ function taxStatusText() {
   const M = taxModel();
   return doc.tax.status === "verified" ? "tax ✓" : `tax: ${M.todo.length} to do`;
 }
-function select_row(id) { selected = id; placeBand(true); refresh(); }
-function setTab(t) {
-  $("taxTab").hidden = t !== "tax"; $("analysisTab").hidden = t !== "analysis";
-  $("tabTax").classList.toggle("on", t === "tax"); $("tabAnalysis").classList.toggle("on", t === "analysis");
-  try { localStorage.setItem("scanin.tab", t); } catch (_) { /* storage may be unavailable */ }
+
+// ---- Import ----
+// Gets the page into the database as it was written. The summary, the to-check list and the entries above are
+// the work; this is the last step. The server checks the saved draft and says what the import would do.
+let imp = null, impMsg = "", impBusy = false;
+async function loadImport() {
+  if (!doc) return;
+  if (saveTimer) { clearTimeout(saveTimer); await save(); return; } // save() calls back here
+  try { const r = await fetch("/api/pages/" + name + "/import"); imp = r.ok ? await r.json() : null; if (!r.ok) impMsg = await r.text(); } catch (e) { imp = null; impMsg = String(e); }
+  renderImportLine();
 }
-$("tabTax").onclick = () => setTab("tax"); $("tabAnalysis").onclick = () => setTab("analysis");
+async function doImport() {
+  impBusy = true; renderImportLine();
+  if (saveTimer) { clearTimeout(saveTimer); await save(); }
+  const r = await fetch("/api/pages/" + name + "/import", { method: "POST" });
+  impBusy = false;
+  if (r.ok) { const x = await r.json(); impMsg = `Imported at ${new Date().toTimeString().slice(0, 5)}: ${x.new} new, ${x.changed} changed, ${x.same} unchanged.`; imp = x; }
+  else impMsg = "Not imported: " + await r.text();
+  renderImportLine();
+}
+function renderImportLine() {
+  const box = $("importLine"); if (!box || !doc) return;
+  box.replaceChildren();
+  const T = ensureTax(), taxOK = T.status === "verified";
+  if (!taxOK) box.append(h("div", { class: "where" }, `Tax is not fully verified yet (${taxModel().todo.length} to do). It is imported as it stands, and analysis will ask for the rest. `, h("button", { textContent: "Go to the Tax tab", onclick() { setTab("tax"); } })));
+  box.append(h("button", { class: "primary", disabled: !imp?.ready || impBusy, textContent: impBusy ? "Importing…" : "Import this page",
+    title: "Writes the page into the database exactly as read; questions go in flagged", onclick: doImport }), " ",
+    h("span", { class: "where", textContent: imp ? (imp.ready ? `will add ${imp.new}, change ${imp.changed}, leave ${imp.same} unchanged` : "not ready: see the errors") : "" }));
+  if (imp?.errors?.length) box.append(h("ul", { class: "where bad" }, ...imp.errors.map((e) => h("li", { textContent: e }))));
+  if (impMsg) box.append(h("div", { class: "where", textContent: impMsg }));
+}
+function goRow(id) { setTab("import"); select(id, true); }
+function select_row(id) { selected = id; placeBand(true); refresh(); }
+const TABS = { tax: ["taxTab", "tabTax"], import: ["importTab", "tabImport"] };
+function setTab(t) {
+  for (const [k, [pane, btn]] of Object.entries(TABS)) { $(pane).hidden = k !== t; $(btn).classList.toggle("on", k === t); }
+  try { localStorage.setItem("scanin.tab", t); } catch (_) { /* storage may be unavailable */ }
+  if (t === "import") loadImport();
+}
+for (const [k, [, btn]] of Object.entries(TABS)) $(btn).onclick = () => setTab(k);
 let startTab = "tax";
-try { startTab = localStorage.getItem("scanin.tab") || "tax"; } catch (_) { /* ignore */ }
+try { startTab = localStorage.getItem("scanin.tab") in TABS ? localStorage.getItem("scanin.tab") : "tax"; } catch (_) { /* ignore */ }
 function rowSummary(id) {
   const r = doc.rows.find((x) => x.id === id); if (!r) return "(deleted)";
   return [r.time, r.odometer, r.action, r.vendor].filter((x) => x != null && x !== "").join(" ");
@@ -836,11 +705,8 @@ $("addRow").onclick = () => {
   renderRows(); changed();
 };
 $("nextOpen").onclick = () => {
-  const { errs } = validate();
-  const open = doc.checks.filter((c) => !c.resolved), newGaps = gaps().filter((g) => !g.row.gap_kind);
-  const ag = gaps();
-  const decides = (x) => doc.checks.some((c) => c.row === x.id) || ag.some((g) => g.row === x);
-  const r = doc.rows.find((x) => open.some((c) => c.row === x.id) || newGaps.some((g) => g.row === x) || (errs[x.id] || []).length || (decides(x) && !x.verified));
+  const { errs, warns } = validate(), open = readingChecks().filter((c) => !c.resolved);
+  const r = doc.rows.find((x) => (errs[x.id] || []).length || open.some((c) => c.row === x.id) || (warns[x.id] || []).length || !x.verified);
   if (r) select(r.id, true); else $("checks").scrollIntoView({ behavior: "smooth" });
 };
 $("marksOn").onchange = (e) => {
@@ -848,11 +714,13 @@ $("marksOn").onchange = (e) => {
   try { localStorage.setItem("scanin.marks", e.target.checked ? "1" : "0"); } catch (_) { /* storage may be unavailable */ }
 };
 try { if (localStorage.getItem("scanin.marks") === "0") { $("marksOn").checked = false; $("marks").style.display = "none"; } } catch (_) { /* ignore */ }
-$("approve").onclick = () => { doc.status = "reviewed"; refresh(); save(); };
 $("pages").onchange = (e) => openPage(e.target.value);
 for (const b of document.querySelectorAll("#zoom button")) b.onclick = () => { $("wrap").style.width = b.dataset.z + "%"; };
 
 (async () => {
+  fetch("/api/mode").then((r) => r.json()).then((m) => { // a red bar says when this is development data
+    if (m.dev) { const b = $("devbar"); b.textContent = "DEV DATA"; b.title = m.dir || ""; b.hidden = false; document.title = "[DEV] " + document.title; }
+  }).catch(() => {});
   setTab(startTab);
   await fetch("/api/rescan", { method: "POST" }); // pick up any scan added since the server started
   const list = await loadPages();

@@ -64,6 +64,8 @@ Keep the evidence trail as scans are imported and as updates are made.
 
 ## Review core
 
+- [x] 2026-11-19: analysis (gaps with guesses, rule checks, toll targets) is in `triplog/core/analysis.go`; the TUI has an Analysis tab. Other UIs next; scanin's Analysis tab is to be retired.
+
 - [ ] Day list: which days need review, with tax and analysis status.
 - [ ] Row view and edit: time, ended at, odometer, action (incl. cancel and reason), carrier, vendor, pay,
   expense and its type, note, follow up. Add and delete rows.

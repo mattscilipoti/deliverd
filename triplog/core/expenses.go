@@ -92,7 +92,7 @@ func ClearReimbursement(e Entry) (Entry, error) {
 // ExpenseReport is every expense with the totals by state.
 type ExpenseReport struct {
 	All                             []Entry          // every expense, newest first
-	Trips                           map[string]Entry // the pickup, delivery or cancel each expense entry belongs to, by id
+	Entries                         map[string]Entry // the pickup, delivery or cancel each expense entry belongs to, by id
 	ToProcess                       []Entry          // not reimbursable excluded, received excluded: oldest first, the order to work through
 	Count                           map[ReimbursementStatus]int
 	Cents                           map[ReimbursementStatus]int64 // the expense totals by state
@@ -106,13 +106,13 @@ func BuildExpenses(st Store) (ExpenseReport, error) {
 	if err != nil {
 		return ExpenseReport{}, err
 	}
-	r := ExpenseReport{All: all, Trips: map[string]Entry{}, Count: map[ReimbursementStatus]int{}, Cents: map[ReimbursementStatus]int64{}}
+	r := ExpenseReport{All: all, Entries: map[string]Entry{}, Count: map[ReimbursementStatus]int{}, Cents: map[ReimbursementStatus]int64{}}
 	for _, e := range all {
-		if e.TripID != nil {
-			if t, err := st.Entry(*e.TripID); err != nil {
+		if e.EntryID != nil {
+			if t, err := st.Entry(*e.EntryID); err != nil {
 				return ExpenseReport{}, err
 			} else if t != nil {
-				r.Trips[t.ID] = *t
+				r.Entries[t.ID] = *t
 			}
 		}
 		state := e.ReimbursementStatus()

@@ -53,7 +53,12 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   (the last delivery's address). The home state (`-home-state`, or `TRIPLOG_HOME_STATE`, default `MD`)
   is left off, so only places away from home show a state. Addresses show only when entries have one
   (the TUI does not ask for one yet).
-- Expenses: `tab` from History opens the expenses screen (`tab` again returns to the session). Almost every
+- Analysis: `tab` from Expenses (`tab` again returns to the session). One session at a time (`←/→`, open
+  first, then newest first): the time split (duration, break, off, waiting, relocating, delay), money and
+  rates, the **gaps** of 90 minutes or more between entries with a guessed kind and its reason, and the
+  **checks** (order, odometer, carrier, tolls). `↑↓` select a gap, `enter` takes the guess, `1-6` set it
+  (worked, waiting, relocating, delay, off, unknown), `u` clears it. The logic is `triplog/core/analysis.go`.
+- Expenses: `tab` from History opens the expenses screen (`tab` goes on to Analysis). Almost every
   expense can be paid back (tolls, parking and other trip expenses are; gas is not, so it only shows with `a`), so each one is tracked: **to request**, **requested** (waiting),
   **received**, or **not reimbursable**. The summary shows expenses, reimbursed and unreimbursed, and the
   amounts to request, requested and not reimbursable (plus any short-paid). The list shows the

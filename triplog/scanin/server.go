@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"triplog/core"
 )
 
 //go:embed web
@@ -22,19 +24,41 @@ var webFS embed.FS
 
 var nameRe = regexp.MustCompile(`^[0-9A-Za-z_-]+$`)
 
-type Server struct{ Scans, Pages, Drafts string } // Scans holds the PDFs, Pages the images and meta, Drafts the reviewed JSON
+// Server serves the review app. Scans holds the PDFs, Pages the images and meta, Drafts the reviewed JSON.
+type Server struct {
+	Scans, Pages, Drafts string
+	Store                *core.SQLiteStore // the database imports go to; nil in tests that do not import
+	Dev                  bool              // running on development data: the page says so in red
+	Dir                  string            // the data directory, shown with the warning
+	// WebDir, with Dev, serves the page from this folder instead of the copy built into the program, so an
+	// edit to the page shows on reload with no restart. (Go code is compiled in: that still needs one.)
+	WebDir string
+}
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	sub, _ := fs.Sub(webFS, "web")
-	mux.Handle("/", http.FileServerFS(sub))
+	files := http.FileServerFS(sub)
+	if s.Dev && s.WebDir != "" {
+		if _, err := os.Stat(filepath.Join(s.WebDir, "index.html")); err == nil {
+			disk := http.FileServer(http.Dir(s.WebDir))
+			files = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "no-store")
+				disk.ServeHTTP(w, r)
+			})
+		}
+	}
+	mux.Handle("/", files)
 	mux.HandleFunc("POST /api/rescan", s.rescan)
+	mux.HandleFunc("GET /api/mode", s.mode)
 	mux.HandleFunc("GET /api/vendors", s.vendors)
 	mux.HandleFunc("GET /api/next-start", s.nextStart)
 	mux.HandleFunc("GET /api/pages", s.list)
 	mux.HandleFunc("GET /api/pages/{name}", s.getDraft)
 	mux.HandleFunc("PUT /api/pages/{name}", s.putDraft)
 	mux.HandleFunc("GET /api/pages/{name}/image", s.image)
+	mux.HandleFunc("GET /api/pages/{name}/import", s.importStatus)
+	mux.HandleFunc("POST /api/pages/{name}/import", s.importApply)
 	return mux
 }
 
@@ -90,7 +114,9 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		cs, _ := doc["checks"].([]any)
 		for _, c := range cs {
 			total++
-			if m, ok := c.(obj); ok && m["resolved"] != true {
+			// Only doubts about reading the handwriting count: a toll or a cancel is for analysis, and the page
+			// does not list it, so nothing here could tick it off.
+			if m, ok := c.(obj); ok && m["resolved"] != true && readingKinds[str(m, "kind")] {
 				open++
 			}
 		}
@@ -141,7 +167,18 @@ func (s *Server) putDraft(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("draft needs a rows array"))
 		return
 	}
+	// What the person changed since the last save goes into the chain of evidence.
+	var changes []Change
+	if _, err := os.Stat(s.draftPath(name)); err == nil {
+		if old, err := s.readDraft(name); err == nil {
+			changes = DiffDrafts(name, old, doc)
+		}
+	}
 	if err := s.writeDraft(name, doc); err != nil {
+		fail(w, 500, err)
+		return
+	}
+	if err := s.recordChanges(name, changes); err != nil {
 		fail(w, 500, err)
 		return
 	}
@@ -221,6 +258,12 @@ func contains(list []string, s string) bool {
 // read from it (the car sat overnight). The next day is the next draft by name (names sort by date). The
 // answer is empty when there is none. place is where that day's dash was started, if it has been said:
 // "work area" means the car had moved, so its odometer is not last night's arrival.
+// mode tells the page whether it is on development data, so it can say so.
+func (s *Server) mode(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"dev": s.Dev, "dir": s.Dir})
+}
+
 func (s *Server) nextStart(w http.ResponseWriter, r *http.Request) {
 	page := r.URL.Query().Get("page")
 	if !nameRe.MatchString(page) {

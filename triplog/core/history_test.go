@@ -80,8 +80,8 @@ func TestBuildHistory(t *testing.T) {
 	if c := h.Rows[3].Cancels; len(c) != 1 || *c[0].Reason != "customer" || h.All.Cancels != 1 || h.ByCarrier[0].Cancels != 1 {
 		t.Errorf("cancels: %+v, all %d", c, h.All.Cancels)
 	}
-	if h.Rows[3].Trips != 1 || r.Trips != 2 || h.All.Trips != 4 {
-		t.Errorf("trips: row %d, roadie %d, all %d", h.Rows[3].Trips, r.Trips, h.All.Trips)
+	if h.Rows[3].Deliveries != 1 || r.Deliveries != 2 || h.All.Deliveries != 4 {
+		t.Errorf("trips: row %d, roadie %d, all %d", h.Rows[3].Deliveries, r.Deliveries, h.All.Deliveries)
 	}
 	if h.All.Sessions != 4 || h.All.GrossCents != 14000 || h.All.NetCents != 14000 {
 		t.Errorf("all = %+v", h.All)

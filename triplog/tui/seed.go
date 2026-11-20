@@ -79,7 +79,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 			jobs = 2
 		}
 		spanMin := hours * 60
-		var trips []Entry // the deliveries and cancels: tolls and parking belong to these
+		var parents []Entry // the deliveries and cancels: tolls and parking belong to these
 		// Most sessions have no break (about 4 in 5); the rest have one of 5 to 30 minutes.
 		breakMin := 0
 		if !isOpen && rng.Intn(5) == 0 {
@@ -102,7 +102,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 			done := Entry{ID: core.NewID(), OccurredAt: start.Add(time.Duration(at) * time.Minute), Action: ActionDeliver, Carrier: &carrier,
 				Vendor: &vendor, Odometer: fptr(odo + miles*float64(2*j+2)/float64(2*jobs+1))}
 			switch {
-			case rng.Intn(6) == 0 && (j > 0 || rng.Intn(2) == 0): // a cancel; less often on a session's first job, so a few sessions have no trip
+			case rng.Intn(6) == 0 && (j > 0 || rng.Intn(2) == 0): // a cancel; less often on a session's first job, so a few sessions have no parent
 				done.Action, done.Reason = ActionCancel, sptr(core.Reasons[rng.Intn(len(core.Reasons))])
 				if rng.Intn(2) == 0 {
 					done.PayCents = 500 + rng.Intn(800)
@@ -115,7 +115,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 			if err := put(done); err != nil {
 				return err
 			}
-			trips = append(trips, done)
+			parents = append(parents, done)
 			at += 20 + rng.Float64()*40
 			if breakMin > 0 && at+float64(breakMin) < spanMin-10 {
 				from := start.Add(time.Duration(at) * time.Minute)
@@ -131,10 +131,10 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 				break
 			}
 		}
-		// Tolls ($2 to $10), parking ($3 to $30) and other expenses ($2 to $20) belong to the trip that caused
-		// them, and are usually reimbursed. Most trips have none; a few have two.
+		// Tolls ($2 to $10), parking ($3 to $30) and other expenses ($2 to $20) belong to the parent that caused
+		// them, and are usually reimbursed. Most have none; a few have two.
 		tolls := []string{"Bay Bridge", "895 Tunnel", "95Tunnel", "95 Express", "Delaware Mem. Bridge"}
-		for _, trip := range trips {
+		for _, parent := range parents {
 			for _, k := range []struct {
 				kind     string
 				percent  int
@@ -143,7 +143,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 				if rng.Intn(100) >= k.percent {
 					continue
 				}
-				e := Entry{OccurredAt: trip.OccurredAt, Action: ActionExpense, TripID: &trip.ID, ExpenseKind: sptr(k.kind),
+				e := Entry{OccurredAt: parent.OccurredAt, Action: ActionExpense, EntryID: &parent.ID, ExpenseKind: sptr(k.kind),
 					ExpenseCents: k.min + rng.Intn(k.max-k.min+1)}
 				if k.kind == "toll" {
 					e.Vendor = sptr(tolls[rng.Intn(len(tolls))])

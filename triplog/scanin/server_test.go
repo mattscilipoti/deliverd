@@ -16,7 +16,7 @@ func TestServerRoundTrip(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "drafts"), 0o755)
 	os.WriteFile(filepath.Join(dir, "pages", "p1.json"), []byte(`{"name":"p1"}`), 0o644)
 	os.WriteFile(filepath.Join(dir, "drafts", "p1.json"),
-		[]byte(`{"status":"draft","mystery":7,"rows":[{"flags":["x"]}]}`), 0o644)
+		[]byte(`{"status":"draft","mystery":7,"rows":[{"doubt":["time"],"doubt_note":"smudged"}]}`), 0o644)
 	srv := httptest.NewServer((&Server{Scans: filepath.Join(dir, "scans"), Pages: filepath.Join(dir, "pages"), Drafts: filepath.Join(dir, "drafts")}).Handler())
 	defer srv.Close()
 

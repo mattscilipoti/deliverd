@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"triplog/core"
@@ -130,7 +131,7 @@ func main() {
 		}
 		ingestAll(globScans())
 		fmt.Println("review app on http://" + addr + "  (data directory " + P.dir + ")")
-		if err := http.ListenAndServe(addr, (&Server{Scans: P.scans, Pages: P.pages, Drafts: P.drafts}).Handler()); err != nil {
+		if err := http.ListenAndServe(addr, (&Server{Scans: P.scans, Pages: P.pages, Drafts: P.drafts, Store: evidence, Dev: P.dev, Dir: P.dir, WebDir: sourceWebDir()}).Handler()); err != nil {
 			die(err)
 		}
 	}
@@ -231,4 +232,14 @@ func ingestAll(pdfs []string) bool {
 		}
 	}
 	return ok
+}
+
+// sourceWebDir is the page's folder in the source tree, where this program was built from ("" when it is not
+// there, as with a binary copied to another machine). In dev mode the page is served from it.
+func sourceWebDir() string {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(file), "web")
 }

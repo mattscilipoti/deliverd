@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // zone names work where the system has none (a container)
+	"triplog/core"
 )
 
 const (
@@ -21,8 +22,9 @@ const (
 	logZone      = "America/New_York" // where the logs were kept; daylight saving matters for the UTC conversion
 )
 
-// gapKinds are what the stretch before an entry can be; only "off" is left out of triplog's rates.
-var gapKinds = []string{"worked", "waiting", "relocating", "delay", "off"}
+// gapKinds are what the stretch before an entry can be; only "off" is left out of triplog's rates, and
+// "unknown" says the use is unknown and analysis must look at it. scanin never sets one: gaps are analysis.
+var gapKinds = []string{"worked", "waiting", "relocating", "delay", "off", "unknown"}
 
 // scaninNamespace is the fixed namespace for the version 5 ids; never change it, or every id changes.
 var scaninNamespace = [16]byte{0xb4, 0xa1, 0xb9, 0xc2, 0x6e, 0x6f, 0x5a, 0x3e, 0x9c, 0x3b, 0x5b, 0x9d, 0x0f, 0x6a, 0x7c, 0x11}
@@ -45,13 +47,14 @@ type exportFile struct {
 }
 
 type exportSession struct {
-	ID            string        `json:"id"`
-	StartedAt     time.Time     `json:"started_at"`
-	EndedAt       *time.Time    `json:"ended_at"`
-	StartOdometer *float64      `json:"start_odometer"`
-	EndOdometer   *float64      `json:"end_odometer"`
-	SourceRef     string        `json:"source_ref"`
-	Entries       []exportEntry `json:"entries"`
+	ID            string           `json:"id"`
+	StartedAt     time.Time        `json:"started_at"`
+	EndedAt       *time.Time       `json:"ended_at"`
+	StartOdometer *float64         `json:"start_odometer"`
+	EndOdometer   *float64         `json:"end_odometer"`
+	SourceRef     string           `json:"source_ref"`
+	Tax           *core.SessionTax `json:"tax"`
+	Entries       []exportEntry    `json:"entries"`
 }
 
 type exportEntry struct {
@@ -97,13 +100,20 @@ func atLocal(date, hhmm string, loc *time.Location) (time.Time, error) {
 	return t.UTC(), nil
 }
 
-// BuildExport reads every draft in dir. Reviewed pages go into the file; the names of the others come back
-// as skipped. A reviewed page that cannot be exported is an error, naming the page and row.
-func BuildExport(dir string, loc *time.Location) (exportFile, []string, error) {
+// Skipped is a page left out of an export, and why.
+type Skipped struct {
+	Page string
+	Why  string
+}
+
+// BuildExport reads every draft in dir. A page goes into the file when every row has
+// what a stored entry needs; its reading questions do not stop it (they travel as follow_up). Any other page
+// comes back as skipped with the reason.
+func BuildExport(dir string, loc *time.Location) (exportFile, []Skipped, error) {
 	out := exportFile{Format: exportFormat, Sessions: []exportSession{}}
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	sort.Strings(files)
-	var skipped []string
+	var skipped []Skipped
 	for _, f := range files {
 		page := strings.TrimSuffix(filepath.Base(f), ".json")
 		raw, err := os.ReadFile(f)
@@ -114,25 +124,37 @@ func BuildExport(dir string, loc *time.Location) (exportFile, []string, error) {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			return out, nil, fmt.Errorf("%s: %w", page, err)
 		}
-		if str(doc, "status") != "reviewed" {
-			skipped = append(skipped, page)
-			continue
+		s, _, err := exportPage(page, doc, loc)
+		switch {
+		case err != nil:
+			skipped = append(skipped, Skipped{page, err.Error()})
+		default:
+			out.Sessions = append(out.Sessions, s)
 		}
-		s, err := exportPage(page, doc, loc)
-		if err != nil {
-			return out, nil, fmt.Errorf("%s: %w", page, err)
-		}
-		out.Sessions = append(out.Sessions, s)
 	}
 	return out, skipped, nil
 }
 
-func exportPage(page string, doc obj, loc *time.Location) (exportSession, error) {
+// exportPage turns a draft into a session and says how it checked. The error names the first thing that
+// stops the page being stored (the check lists them all).
+func exportPage(page string, doc obj, loc *time.Location) (exportSession, PageCheck, error) {
+	check := CheckPage(doc)
+	if len(check.Blocking) > 0 {
+		return exportSession{}, check, fmt.Errorf("%s: %s", page, check.Blocking[0].Text)
+	}
+	s, err := exportSessionOf(page, doc, loc, check)
+	return s, check, err
+}
+
+func exportSessionOf(page string, doc obj, loc *time.Location, check PageCheck) (exportSession, error) {
 	date := str(doc, "date")
 	sess, _ := doc["session"].(obj)
 	s := exportSession{ID: stableID(page + "#session"), SourceRef: page,
 		StartOdometer: numPtr(sess, "start_odometer"), EndOdometer: numPtr(sess, "end_odometer"), Entries: []exportEntry{}}
 	var err error
+	if s.Tax, err = taxRecord(page, doc, loc); err != nil {
+		return s, err
+	}
 	if s.StartedAt, err = atLocal(date, str(sess, "started_at"), loc); err != nil {
 		return s, fmt.Errorf("session start: %w", err)
 	}
@@ -187,6 +209,12 @@ func exportPage(page string, doc obj, loc *time.Location) (exportSession, error)
 			return s, fmt.Errorf("row %d (%s): gap kind %q is not one of %s", i+1, ref, kind, strings.Join(gapKinds, ", "))
 		}
 		e.GapKind = strp(kind)
+		if q := check.questionsFor(str(m, "id")); q != "" { // a questionable reading goes in, flagged for later
+			if e.FollowUp != nil {
+				q = *e.FollowUp + "; " + q
+			}
+			e.FollowUp = &q
+		}
 		if v, ok := m["confidence"].(float64); ok {
 			n := int(v)
 			e.ReadConfidence = &n
@@ -207,7 +235,7 @@ func runExport(draftsDir, path string) error {
 		return err
 	}
 	if len(f.Sessions) == 0 {
-		return fmt.Errorf("no reviewed pages to export (not reviewed: %s)", strings.Join(skipped, ", "))
+		return fmt.Errorf("no page can be exported yet: %s", skippedText(skipped))
 	}
 	raw, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
@@ -225,7 +253,15 @@ func runExport(draftsDir, path string) error {
 	}
 	fmt.Printf("wrote %s: %d sessions, %d entries\n", path, len(f.Sessions), n)
 	if len(skipped) > 0 {
-		fmt.Printf("not reviewed, left out: %s\n", strings.Join(skipped, ", "))
+		fmt.Printf("left out: %s\n", skippedText(skipped))
 	}
 	return nil
+}
+
+func skippedText(sk []Skipped) string {
+	parts := make([]string, len(sk))
+	for i, x := range sk {
+		parts[i] = x.Page + " (" + x.Why + ")"
+	}
+	return strings.Join(parts, ", ")
 }

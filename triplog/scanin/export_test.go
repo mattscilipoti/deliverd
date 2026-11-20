@@ -17,18 +17,18 @@ func writeDraft(t *testing.T, dir, name, body string) {
 	}
 }
 
-const reviewedDraft = `{"status":"reviewed","date":"2026-10-29","session":{"started_at":"11:15","start_odometer":259291,"ended_at":"22:24","end_odometer":259530},
+const reviewedDraft = `{"status":"reviewed","tax":{"status":"verified"},"date":"2026-10-29","session":{"started_at":"11:15","start_odometer":259291,"ended_at":"22:24","end_odometer":259530},
 "rows":[
  {"id":"r1","time":"11:15","odometer":259291,"flags":["session_start"]},
  {"id":"r2","time":"12:18","odometer":259303,"action":"pickup","carrier":"roadie","vendor":"Omaha","pay_cents":1762,"confidence":70,"gap_kind":"delay"},
  {"id":"r3","time":"12:44","odometer":259327,"action":"deliver","carrier":"roadie","expense_cents":300,"expense_kind":"toll","follow_up":"receipt","ended_at":"12:50","note":"toll"}]}`
 
-func TestExportOnlyIncludesReviewedPages(t *testing.T) {
+func TestExportIncludesEveryPageWhetherOrNotItsTaxIsVerified(t *testing.T) {
 	dir := t.TempDir()
 	writeDraft(t, dir, "20261029_log", reviewedDraft)
-	writeDraft(t, dir, "20261102_log", `{"status":"draft","date":"2026-11-02","session":{},"rows":[]}`)
+	writeDraft(t, dir, "20261102_log", `{"status":"reviewed","date":"2026-11-02","session":{"started_at":"09:00"},"rows":[]}`) // no tax information at all: it is still translated
 	f, skipped, err := BuildExport(dir, time.UTC)
-	if err != nil || len(f.Sessions) != 1 || len(skipped) != 1 || skipped[0] != "20261102_log" {
+	if err != nil || len(f.Sessions) != 2 || len(skipped) != 0 || f.Sessions[1].Tax != nil {
 		t.Fatalf("export = %+v skipped %v, %v", f, skipped, err)
 	}
 	s := f.Sessions[0]
@@ -78,7 +78,7 @@ func TestExportConvertsTheLogZoneToUTCAcrossTheClockChange(t *testing.T) {
 	}
 	dir := t.TempDir()
 	writeDraft(t, dir, "20261029_log", reviewedDraft)
-	writeDraft(t, dir, "20261102_log", `{"status":"reviewed","date":"2026-11-02","session":{"started_at":"09:26","ended_at":"23:40"},
+	writeDraft(t, dir, "20261102_log", `{"status":"reviewed","tax":{"status":"verified"},"date":"2026-11-02","session":{"started_at":"09:26","ended_at":"23:40"},
 	  "rows":[{"id":"r2","time":"09:26","action":"pickup"}]}`)
 	f, _, err := BuildExport(dir, loc)
 	if err != nil {
@@ -94,33 +94,70 @@ func TestExportConvertsTheLogZoneToUTCAcrossTheClockChange(t *testing.T) {
 
 func TestExportSessionPastMidnightEndsTheNextDay(t *testing.T) {
 	dir := t.TempDir()
-	writeDraft(t, dir, "p", `{"status":"reviewed","date":"2026-10-29","session":{"started_at":"20:00","ended_at":"01:30"},"rows":[]}`)
+	writeDraft(t, dir, "p", `{"status":"reviewed","tax":{"status":"verified"},"date":"2026-10-29","session":{"started_at":"20:00","ended_at":"01:30"},"rows":[]}`)
 	f, _, err := BuildExport(dir, time.UTC)
 	if err != nil || f.Sessions[0].EndedAt == nil || f.Sessions[0].EndedAt.Day() != 30 {
 		t.Errorf("end = %+v, %v; want the 30th", f.Sessions[0].EndedAt, err)
 	}
 }
 
-func TestExportNamesThePageAndRowThatCannotBeExported(t *testing.T) {
+func TestAPageThatCannotBeStoredIsSkippedWithTheRowNamed(t *testing.T) {
 	for name, row := range map[string]string{
 		"no action": `{"id":"r2","time":"12:18"}`,
 		"bad time":  `{"id":"r2","time":"noon","action":"pickup"}`,
 	} {
 		dir := t.TempDir()
-		writeDraft(t, dir, "20261029_log", `{"status":"reviewed","date":"2026-10-29","session":{"started_at":"11:15"},"rows":[`+row+`]}`)
-		_, _, err := BuildExport(dir, time.UTC)
-		if err == nil {
-			t.Fatalf("%s: exported", name)
+		writeDraft(t, dir, "20261029_log", `{"status":"reviewed","tax":{"status":"verified"},"date":"2026-10-29","session":{"started_at":"11:15"},"rows":[`+row+`]}`)
+		writeDraft(t, dir, "20261030_log", reviewedDraft) // the other page still goes in
+		f, skipped, err := BuildExport(dir, time.UTC)
+		if err != nil || len(f.Sessions) != 1 || len(skipped) != 1 {
+			t.Fatalf("%s: export = %d sessions, skipped %v, %v", name, len(f.Sessions), skipped, err)
 		}
-		if !strings.Contains(err.Error(), "20261029_log") || !strings.Contains(err.Error(), "r2") {
-			t.Errorf("%s: error %q should name the page and row", name, err)
+		if skipped[0].Page != "20261029_log" || !strings.Contains(skipped[0].Why, "row 1") {
+			t.Errorf("%s: skipped %+v should name the page and row", name, skipped[0])
 		}
+	}
+}
+
+func TestQuestionableRowsGoInFlaggedForLater(t *testing.T) {
+	dir := t.TempDir()
+	writeDraft(t, dir, "p", `{"status":"draft","tax":{"status":"verified"},"date":"2026-10-29","session":{"started_at":"09:00"},"rows":[
+	  {"id":"r1","time":"09:30","action":"pickup","carrier":"roadie","confidence":40,"doubt":["odometer"],"doubt_note":"7 or 2?"},
+	  {"id":"r2","time":"09:10","action":"deliver","confidence":95,"follow_up":"receipt"}]}`) // out of order: a misread suspect, so it is asked about
+	f, skipped, err := BuildExport(dir, time.UTC)
+	if err != nil || len(skipped) != 0 || len(f.Sessions) != 1 {
+		t.Fatalf("export = %+v, skipped %v, %v", f, skipped, err)
+	}
+	e := f.Sessions[0].Entries
+	if e[0].FollowUp == nil || !strings.Contains(*e[0].FollowUp, "7 or 2?") || !strings.Contains(*e[0].FollowUp, "low confidence reading (40)") {
+		t.Errorf("row 1 follow up = %v", e[0].FollowUp)
+	}
+	if e[1].FollowUp == nil || !strings.HasPrefix(*e[1].FollowUp, "receipt; scan question:") || !strings.Contains(*e[1].FollowUp, "before the row above") {
+		t.Errorf("row 2 follow up = %v", e[1].FollowUp)
+	}
+}
+
+func TestTheTaxRecordTravelsWithTheSession(t *testing.T) {
+	dir := t.TempDir()
+	writeDraft(t, dir, "p", `{"date":"2026-10-29","session":{"started_at":"09:00"},"tax":{"status":"verified","verified_at":"2026-11-19T15:00:00Z",
+	 "start_place":"work area","end_place":"home","left_home":{"time":"08:40","odometer":100},"category":{"to_work":"commute","gap:r2":"personal","to_home":""}},
+	 "rows":[{"id":"r1","time":"09:30","action":"pickup","carrier":"roadie"},{"id":"r2","time":"10:00","action":"deliver","carrier":"roadie"}]}`)
+	f, _, err := BuildExport(dir, time.UTC)
+	if err != nil || len(f.Sessions) != 1 {
+		t.Fatalf("%v %+v", err, f)
+	}
+	tx := f.Sessions[0].Tax
+	gap := "gap:" + stableID("p#r2")
+	if tx == nil || tx.StartPlace != "work area" || tx.Categories["to_work"] != "commute" || tx.Categories[gap] != "personal" ||
+		len(tx.Categories) != 2 || tx.LeftHome == nil || *tx.LeftHome.Odometer != 100 || tx.LeftHome.Time.Hour() != 8 ||
+		tx.VerifiedAt == nil {
+		t.Errorf("tax = %+v", tx)
 	}
 }
 
 func TestExportMapsAnOldGapBeforeAndRefusesAnUnknownKind(t *testing.T) {
 	dir := t.TempDir()
-	writeDraft(t, dir, "a", `{"status":"reviewed","date":"2026-10-29","session":{"started_at":"09:00"},"rows":[
+	writeDraft(t, dir, "a", `{"status":"reviewed","tax":{"status":"verified"},"date":"2026-10-29","session":{"started_at":"09:00"},"rows":[
 	  {"id":"r1","time":"09:30","action":"pickup","gap_before":true},{"id":"r2","time":"10:00","action":"deliver","gap_before":false}]}`)
 	f, _, err := BuildExport(dir, time.UTC)
 	if err != nil {
@@ -129,9 +166,74 @@ func TestExportMapsAnOldGapBeforeAndRefusesAnUnknownKind(t *testing.T) {
 	if *f.Sessions[0].Entries[0].GapKind != "off" || *f.Sessions[0].Entries[1].GapKind != "worked" {
 		t.Errorf("kinds = %v / %v", *f.Sessions[0].Entries[0].GapKind, *f.Sessions[0].Entries[1].GapKind)
 	}
-	writeDraft(t, dir, "a", `{"status":"reviewed","date":"2026-10-29","session":{"started_at":"09:00"},"rows":[
+	writeDraft(t, dir, "a", `{"status":"reviewed","tax":{"status":"verified"},"date":"2026-10-29","session":{"started_at":"09:00"},"rows":[
 	  {"id":"r1","time":"09:30","action":"pickup","gap_kind":"nap"}]}`)
-	if _, _, err := BuildExport(dir, time.UTC); err == nil || !strings.Contains(err.Error(), "nap") {
-		t.Errorf("err = %v, want one naming the unknown kind", err)
+	if _, skipped, _ := BuildExport(dir, time.UTC); len(skipped) != 1 || !strings.Contains(skipped[0].Why, "nap") {
+		t.Errorf("skipped = %v, want one naming the unknown kind", skipped)
+	}
+}
+
+func TestANumberThatWasReadAsTextBlocksTheRowInsteadOfBeingDropped(t *testing.T) {
+	dir := t.TempDir()
+	writeDraft(t, dir, "p", `{"tax":{"status":"verified"},"date":"2026-10-29","session":{"started_at":"09:00"},"rows":[
+	  {"id":"r1","time":"09:30","action":"pickup","odometer":"2593o3","pay_cents":"12.50"}]}`)
+	_, skipped, _ := BuildExport(dir, time.UTC)
+	if len(skipped) != 1 || !strings.Contains(skipped[0].Why, "odometer was read as") {
+		t.Fatalf("skipped = %+v", skipped)
+	}
+	c := CheckPage(obj{"tax": obj{"status": "verified"}, "date": "2026-10-29", "session": obj{"started_at": "09:00"}, "rows": []any{
+		obj{"id": "r1", "time": "09:30", "action": "pickup", "odometer": "2593o3", "pay_cents": "12.50"}}})
+	if len(c.Blocking) != 2 {
+		t.Errorf("blocking = %+v, want the odometer and the amount", c.Blocking)
+	}
+}
+
+func TestMeaningIsNotQuestionedButMisreadSuspectsAre(t *testing.T) {
+	// An X, a toll and a missing carrier are for the trip log's analysis: no question here.
+	c := CheckPage(obj{"tax": obj{"status": "verified"}, "date": "2026-10-29", "session": obj{"started_at": "09:00"}, "rows": []any{
+		obj{"id": "r1", "time": "10:00", "action": "pickup", "flags": []any{"x", "toll"}, "expense_cents": 300.0}}})
+	if len(c.Questions) != 0 || len(c.Blocking) != 0 {
+		t.Errorf("questions %+v blocking %+v, want none", c.Questions, c.Blocking)
+	}
+	// A time or odometer out of order looks like a misread digit: asked, not blocking.
+	c = CheckPage(obj{"tax": obj{"status": "verified"}, "date": "2026-10-29", "session": obj{"started_at": "09:00", "ended_at": "12:00"}, "rows": []any{
+		obj{"id": "r1", "time": "10:00", "action": "pickup", "odometer": 500.0},
+		obj{"id": "r2", "time": "09:30", "action": "deliver", "odometer": 100.0},
+		obj{"id": "r3", "time": "13:00", "action": "deliver"}}})
+	want := []string{"before the row above: misread?", "odometer 100 is below the row above: misread?", "after the session end: misread?"}
+	if len(c.Blocking) != 0 || len(c.Questions) != 3 {
+		t.Fatalf("questions %+v blocking %+v", c.Questions, c.Blocking)
+	}
+	for i, w := range want {
+		if !strings.Contains(strings.ReplaceAll(c.Questions[i].Text, "the odometer 100", "odometer 100"), w) {
+			t.Errorf("question %d = %q, want it to contain %q", i, c.Questions[i].Text, w)
+		}
+	}
+}
+
+func TestUnverifiedTaxTravelsAsDataWithoutAVerificationTime(t *testing.T) {
+	dir := t.TempDir()
+	writeDraft(t, dir, "p", `{"date":"2026-10-29","session":{"started_at":"09:00"},"tax":{"status":"open","start_place":"home","category":{"to_work":"unknown"}},
+	 "rows":[{"id":"r1","time":"09:30","action":"pickup"}]}`)
+	f, skipped, err := BuildExport(dir, time.UTC)
+	if err != nil || len(skipped) != 0 || len(f.Sessions) != 1 {
+		t.Fatalf("%v %v", err, skipped)
+	}
+	tx := f.Sessions[0].Tax
+	if tx == nil || tx.VerifiedAt != nil || tx.StartPlace != "home" || tx.Categories["to_work"] != "unknown" {
+		t.Errorf("tax = %+v", tx)
+	}
+}
+
+func TestTheDriveToABreakIsKeyedByItsEntryAndTravelsAsPersonal(t *testing.T) {
+	dir := t.TempDir()
+	writeDraft(t, dir, "p", `{"date":"2026-10-29","session":{"started_at":"09:00"},"tax":{"status":"verified","category":{"break:r2":"personal"}},
+	 "rows":[{"id":"r1","time":"09:30","action":"deliver","carrier":"roadie"},{"id":"r2","time":"10:00","action":"break"}]}`)
+	f, _, err := BuildExport(dir, time.UTC)
+	if err != nil || len(f.Sessions) != 1 {
+		t.Fatalf("%v %+v", err, f)
+	}
+	if got := f.Sessions[0].Tax.Categories["break:"+stableID("p#r2")]; got != "personal" {
+		t.Errorf("categories = %+v", f.Sessions[0].Tax.Categories)
 	}
 }

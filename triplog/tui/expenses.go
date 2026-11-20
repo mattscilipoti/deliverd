@@ -15,6 +15,9 @@ import (
 	"triplog/core"
 )
 
+// statusWidth is the room for a status such as "✗ not reimbursable" before the note.
+const statusWidth = 18
+
 const wideExpenses = 100 // columns: with this much room the list shows expense, reimbursed and owed; less shows only owed
 
 func (m *model) openExpenses() {
@@ -67,7 +70,10 @@ func (m model) updateExpenses(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "q":
 		return m, tea.Quit
-	case "tab", "esc":
+	case "tab":
+		m.openAnalysis()
+		return m, nil
+	case "esc":
 		m.mode = modeView
 		return m, nil
 	case "up", "k":
@@ -129,10 +135,10 @@ func (m *model) saveReimbursement(e Entry, err error, said string) {
 	m.say(said)
 }
 
-// expenseWhere is the vendor of the expense: the toll plaza or lot it names, else the vendor of its trip (or of the gas stop itself).
+// expenseWhere is the vendor of the expense: the toll plaza or lot it names, else the vendor of its entry (or of the gas stop itself).
 func (m model) expenseWhere(e Entry) string {
-	if e.TripID != nil && e.Vendor == nil {
-		if t, ok := m.exp.Trips[*e.TripID]; ok && t.Vendor != nil {
+	if e.EntryID != nil && e.Vendor == nil {
+		if t, ok := m.exp.Entries[*e.EntryID]; ok && t.Vendor != nil {
 			return *t.Vendor
 		}
 		return ""
@@ -325,9 +331,9 @@ func (m model) expensesView() string {
 	w := len(fmt.Sprint(len(list)))
 	head := fmt.Sprintf("%*s  %-10s %-5s %-20s ", w, "#", "Date", "Kind", "Vendor")
 	if m.wide() {
-		head += fmt.Sprintf("%9s %10s %9s  %s", "Expense", "Reimbursed", "Owed", "Status")
+		head += fmt.Sprintf("%9s %10s %9s  %-*s %s", "Expense", "Reimbursed", "Owed", statusWidth, "Status", "Note")
 	} else {
-		head += fmt.Sprintf("%9s  %s", "Owed", "Status") // tight: just expense less reimbursed
+		head += fmt.Sprintf("%9s  %-*s %s", "Owed", statusWidth, "Status", "Note") // tight: just expense less reimbursed
 	}
 	b.WriteString(dimStyle.Render("    "+head) + "\n")
 	for i := top; i < end; i++ {
@@ -370,13 +376,15 @@ func (m model) expenseRow(e Entry, i, w int) string {
 	} else {
 		line += fmt.Sprintf("%9s  ", fmtMoney(int64(e.Owed())))
 	}
+	note := clip(strings.TrimSpace(deref(e.Note)), 40)
+	pad := strings.Repeat(" ", max(statusWidth-len([]rune(status)), 0))
 	if e.NotReimbursable {
 		status = errStyle.Render(status)
 	}
 	if i == m.expCursor {
-		return "> " + titleStyle.Render(line) + status + "\n"
+		return "> " + titleStyle.Render(line) + status + pad + " " + note + "\n"
 	}
-	return "  " + line + status + "\n"
+	return "  " + line + status + pad + " " + note + "\n"
 }
 
 func (m model) reimburseForm() string {

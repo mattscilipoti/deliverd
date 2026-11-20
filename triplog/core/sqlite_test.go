@@ -436,3 +436,27 @@ func TestDeleteSessionIsTombstone(t *testing.T) {
 		t.Error("row was hard-deleted")
 	}
 }
+
+func TestAnOldDatabaseKeepsItsExpenseLinksWhenTripIDBecomesEntryID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	st, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	raw, _ := sql.Open("sqlite", path)
+	if _, err := raw.Exec(`ALTER TABLE entries RENAME COLUMN entry_id TO trip_id`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	st, err = OpenSQLite(path) // opening migrates it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var n int
+	st.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name IN ('entry_id')`).Scan(&n)
+	if n != 1 {
+		t.Errorf("entry_id columns = %d, want 1", n)
+	}
+}
