@@ -244,6 +244,11 @@ type Settings struct {
 	Timezone    string    `json:"timezone,omitempty"`    // "America/New_York": the zone times are shown in and days end in
 	TimeFormat  string    `json:"timeFormat,omitempty"`  // "24-hour" (15:45) or "12-hour" (3:45pm): how clock times are shown
 	Basis       CostBasis `json:"basis"`
+	// Units is how sizes and weights are shown and what a bare number means (vehicle.go); a typed suffix always wins.
+	Units UnitSystem `json:"units,omitempty"`
+	// Vehicle is the active vehicle, whose cargo box and payload the fit alerts check (vehicle.go). It is kept in
+	// .vehicles.json, not here: LoadSettings and the vehicles screen fill it in.
+	Vehicle Vehicle `json:"-"`
 	// Miles is which miles net pay counts (route's own, or with the drive to the pickup), apart from the basis.
 	Miles MilesScope `json:"miles,omitempty"`
 	// The tax rates behind the after-tax basis (tax.go), as fractions: 0.12 is 12%. Marginal rates for the
@@ -327,6 +332,7 @@ func DefaultSettings() Settings {
 		MPG: DefaultMPG, GasPerGal: DefaultGasPerGal, IRSPerMile: DefaultIRSPerMile,
 		WearPerMile: DefaultWearPerMile, FedRate: DefaultFedRate, StateRate: DefaultStateRate, CountyRate: DefaultCountyRate,
 		HomeState: DefaultHomeState, Timezone: DefaultTimezone, TimeFormat: DefaultTimeFmt, Basis: DefaultBasis, Miles: DefaultMiles, UpdatedAt: DefaultsUpdated,
+		Vehicle: DefaultVehicle(),
 	}
 }
 
@@ -482,8 +488,16 @@ const settingsFile = ".settings.json"
 
 func (s Store) settingsPath() string { return filepath.Join(s.Dir, settingsFile) }
 
-// LoadSettings returns the saved settings, or the defaults if none are saved.
+// LoadSettings returns the saved settings, or the defaults if none are saved, with the active vehicle from .vehicles.json.
 func (s Store) LoadSettings() (Settings, error) {
+	set, err := s.loadSettings()
+	if list, verr := s.LoadVehicles(); verr == nil { // a bad vehicles file is reported by the caller that loads the list
+		set.Vehicle = ActiveVehicle(list)
+	}
+	return set, err
+}
+
+func (s Store) loadSettings() (Settings, error) {
 	if s.Dir == "" {
 		return DefaultSettings(), nil
 	}

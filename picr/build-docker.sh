@@ -32,6 +32,6 @@ docker run --rm \
   -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH="$arch" \
   -e GOFLAGS=-buildvcs=false -e GOCACHE=/tmp/gocache -e GOMODCACHE=/tmp/gomod \
   "$image" \
-  sh -c "go build -trimpath -ldflags='-s -w' -o /src/dist/${out} . && chown $(id -u):$(id -g) /src/dist/${out}"
+  sh -c "go build -trimpath -ldflags='-s -w -X main.release=true' -o /src/dist/${out} . && chown $(id -u):$(id -g) /src/dist/${out}"
 
 echo "built ../dist/${out} ($(du -h "../dist/${out}" | cut -f1)) with ${image}"

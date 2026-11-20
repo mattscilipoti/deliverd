@@ -5,9 +5,12 @@ A terminal tool for picking between delivery routes. Enter each candidate and it
 ## Run
 
 ```
-go run .                 # from the picr directory
+go run .                 # from the picr directory: DEV DATA, in picr/devdata (gitignored)
 go run . -dir ./sets     # keep saved sets somewhere else
+go run . -prod           # your real sets, from go run
 ```
+
+**Development data.** Only a build made by `build.sh` (it passes `-X main.release=true`) uses your real sets, settings and gig file (`<config dir>/deliverd/picr`). Anything else (`go run`, `go test`, a plain `go build`) uses `picr/devdata` in the source tree, which starts empty and is disposable, and writes its gig records inside it, so test gigs never reach triplog. The header then shows a red `DEV DATA` bar, and picr prints the folder on start. `-dev` and `-prod` choose either way; a `-dir` is used as given. Keys (the EIA key) and the geo cache are per folder, so a dev run starts without them: copy a key in if you want to test the gas price.
 
 ## Install (Ubuntu / Linux)
 
@@ -93,9 +96,9 @@ When you leave a field (Tab, Enter or the arrows) what you typed is replaced by 
 | Origin, Destination | optional; used as the route's name. A place with no state gets your home state (set on the costs screen, `MD` by default) added when you add the route, and again on save for sets opened from before: `Bowie` becomes `Bowie, MD`. The hint in the field says so. As you type, places from your saved sets are suggested in gray, most used first, the origins and destinations together (a place you went to is offered as a place to start from); Tab takes the suggestion |
 | Vendor carried over, Origin suggested | a new form starts with the carrier and vendor of the route you added last. Origin starts **empty** and shows its ordinary hint until you tab into it; then the suggestion appears in it, the cursor on its first character, followed by a `⇥` cue in the hint's colour (the cue is not part of the value). If the vendor is still the last route's, the suggestion is that route's origin; if you change the vendor, it is the place that vendor was last picked up from (when the history knows one). Like every suggestion it is saved only if you press **Tab** on it; moving on without Tab leaves Origin empty. Typing a first character clears the suggestion and starts the usual place suggestions from it. The next Tab moves on and never swaps in another city. `N` (a new session) starts clean |
 | Items | optional; how many items there are (more than the deliveries if some stops have several) |
-| Heaviest lb | optional; flagged as heavy from 50 lb |
-| Total lb | optional; the weight of everything |
-| Max dim in | optional; the longest side of the largest item, in inches |
+| Heaviest lb | optional; flagged as heavy from 50 lb (`kg` and a suffix, `400kg` or `900lb`, with Metric units) |
+| Total lb | optional; the weight of everything. An icon after the label says whether it is within what the active vehicle carries: `✓` fits, `⊘` too much (and the route does not fit) |
+| Max dim in | optional; the longest side of the largest item, in inches (`cm` with Metric units; a suffix such as `2260mm`, `226cm` or `34in` is always understood). The same icon as Total says whether it is within the active vehicle's cargo box. Under it, a read-only **Vehicle** line names the active vehicle and what it takes, `2013 Toyota Prius v · 89 in · 740 lb`; on a narrow screen that line goes under the columns, above the Home and Here lines. The active vehicle's name is also on the title line, on every layout |
 | From home | optional; the drive to the origin, miles and time together (`12.3 mi 25m`; the time is entered like the Duration field, and miles may be left out or the time alone), on top of the route's own. Looked up (below), and read-only: the cursor skips it. Saved as `travelMiles` and `travelDuration`. What it was measured to is shown under the **Origin** value (below) |
 | To home | optional; the drive from the destination home, in the same form, looked up the same way (read-only, like From home: the cursor skips it). Saved as `homeMiles` and `homeDuration`. Not counted in net pay |
 | Notes | optional; anything you want to remember about the gig, in your own words (up to 300 characters). It is the last field, on a line of its own under the two columns, and it takes spaces like any text. Saved with the route as `notes`. In the table it ends the Notes column as `✎ ask for Dana`, cut to 40 cells (the form has all of it); a copy keeps it. A very short terminal (under about 25 rows) leaves the line out of the form to make room |
@@ -211,6 +214,18 @@ In command mode the form at the top, the same one that adds and edits a route, s
 
 In command mode the selected row is underlined and keeps all its colours (fit, alerts, Net/hr, ranks); its rank number is a reversed block. The dim columns stay dim.
 
+## Vehicles
+
+The fit alerts check a route against the **active vehicle**, not a fixed car. `C` in the table (or the command palette) opens the **Vehicles** screen: the list of vehicles with the active one marked `●`; `↑↓` select, `Enter` (or `u`) makes the selected one active, `a` adds one, `e` edits it, `d` deletes it (asking first; the last one stays) and `x` switches the **units**. They are kept in `.vehicles.json` beside the settings; the first run has one vehicle, the 2013 Toyota Prius v, with the numbers picr has always used.
+
+A vehicle has a **name** (blank: its year, make and model, `2013 Toyota Prius v`), a **cargo box** (height, width and depth, in any order), a **payload** and the **driver's weight**. Payload is the figure on the door plaque, the "Tire and Loading Information" sticker (the 2013 Prius v's is 915 lb), or in the owner's manual. The driver is taken off it: 175 lb when none is given (`DefaultDriverLb`), so the Prius v carries 740 lb of cargo. A **note** records where the numbers came from (the Prius v's 89 x 42 x 31 in box, seats down, is deliverd's estimate, not a measurement). The screen shows what the vehicle implies: its **longest item** (the longest side of the box, a very basic guide), the **cargo weight** and roughly how many **boxed items** it holds (`MaxItemsInCar`, 60 for the Prius v, scaled by the volume of the box).
+
+A route whose longest item is longer than the vehicle's longest side, or whose total weight is more than its cargo weight, **does not fit** (`⊘`, red): the same alert and the same Skip verdict as a fit marked `no`, whatever the fit says. The alert gives the numbers. Items, a very heavy item and multi-pickup loads stay in the fit contradiction (`☈`).
+
+**Units** are US (inches and pounds) or Metric (centimetres and kilograms), a setting (`x` on the Vehicles screen, saved with the other settings), US to start. It decides what a bare number means and what is shown first, with the other unit after it (`89 in (226 cm)`); the form's Heaviest, Total and Max dim fields and the table's notes follow it too. A suffix is always understood, whatever the setting: `2260mm`, `226cm`, `34in`, `400kg`, `900lb`. The alert texts about weight that are not about the vehicle (a heavy item) still say pounds.
+
+**Make and model lookup.** When a year and a make are typed, picr asks NHTSA's vPIC service (a free US government service, no key) which models that make sold that year, and says under the form whether the typed model is listed, or which ones are (`vehiclelookup.go`). Only the make and the year are sent. It is a hint: it never changes what you typed, a model it does not list can still be saved, and when the lookup fails the form says so and carries on. NHTSA does not publish cargo boxes or payloads, so those are always typed. The costs screen names the active vehicle; its mpg and wear per mile are the same for every vehicle (per-vehicle costs are on the to-do list).
+
 ## The same vendor
 
 While the cursor is off the **Vendor** field of the form, and in command mode on the highlighted row, every route with the same vendor has its row tinted (a faint wash, adaptive to light and dark terminals) and its vendor's name in blue, so one vendor's offers can be seen together as you move through the list. The table's title then ends with the vendor and how many routes in the list have it, hidden ones included: `· "CVS GB" (2)`. Vendors match by their **first word** (`vendormatch.go`): "CVS AB" and "CVS GB", or "Omaha Steaks" and "omaha steaks inc", count as the same, and a leading "the" is ignored. This is looser than the statistics and the verdict, which group by the exact name. If it marks unlike vendors ("Home Depot", "Home Goods"), tighten `sameBrand`.
@@ -261,7 +276,7 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 | `$` | low net pay | net pay per hour (on the basis in use: the drive from home is included with the "route + from home" scope) is under $14 (`NetPerHourWarn`): yellow; under $10 (`NetPerHourBad`): **red**. A route that loses money is far under $10. The Net/hr cell is coloured the same way; with no money alert, a **tight fit** that is not yet confirmed makes the cell yellow too, and confirming the fit (`F`) removes that colour |
 | `⧖` | too few minutes per delivery | under 4 minutes each |
 | `⋮` | many deliveries | more than 8 (`ManyDeliveries`, the same threshold as the yellow count in the Del column) |
-| `☈` | fit contradicts the load | an easy fit or a multi-pickup route with an item over 100 lb; or more items than a Prius v holds (`MaxItemsInCar`, 60, counting the items given, or else the deliveries); or more than 740 lb in all (`MaxCargoLb`); or an item longer than 89 in (`MaxLengthIn`). Not raised for a route already marked as not fitting |
+| `☈` | fit contradicts the load | an easy fit or a multi-pickup route with an item over 100 lb; or more items than the active vehicle holds (the Prius v: `MaxItemsInCar`, 60, counting the items given, or else the deliveries; another box is scaled by its volume). Not raised for a route already marked as not fitting. A load that is too heavy or an item that is too long is `⊘` (does not fit) |
 | `$` (gold) | pay far above the others | $/hr or $/mile over 2x the median, with at least 4 routes. It is the same plain `$` as low net pay, told apart by colour: gold here, yellow or red there |
 | `⇅` | outside the norm | a route is far above or below the rest in miles, duration or deliveries: more than 1.5 middle-half widths beyond the middle half (`DeviationFence` in `norm.go`), with at least 4 routes (`DeviationMinRoutes`). The money columns are left to the two `$` alerts. The line names the columns with their value and the typical (median) one |
 | `⇢` | travel eats the pay | the travel leaves less than 70% (`TravelWarnKept`) of the route's hourly pay or pay per mile: yellow under 70%, **red under 50%** (`TravelBadKept`). A 60-minute route with 40 minutes of travel keeps 60% |
@@ -269,7 +284,7 @@ Alerts are things to review, not errors: the route is still counted. Each has a 
 | `↻` | origin and destination are the same | `Sterling, VA` and `Sterling Virginia` count as the same place |
 | `⊟` | tight fit | the fit is `tight` (yellow); green once you have confirmed it (`F`, or the flag after Fit in the form) |
 | `⊟` (magenta) | fit not known | the fit is `?`; magenta until you confirm it (`F`, or the flag after Fit), then it is the green tight-fit alert. Net/hr is magenta too until then |
-| `⊘` | does not fit | the fit is `no` (**red**); the route ranks below every other, closed or not |
+| `⊘` | does not fit | the fit is `no` (**red**), and the route ranks below every other, closed or not; or the route's longest item is longer than the **active vehicle**'s cargo box (its longest side), or its total weight is more than the vehicle carries (payload less the driver), whatever the fit says: the line gives the numbers. Either stops the verdict (Skip). Vehicles are on the Vehicles screen |
 | `⚑` (blue) | bid offered | you marked a bid offered on the route (`b`, or Space on the form's flag); informational, set by hand |
 | `⚑` (green) | bid accepted | the bid was accepted (`B`, or the form's second flag); the same flag, in green |
 | `⚑` (red) | bid denied | the bid was denied (`z`, or the form's third flag); the same flag, in a softer red than the red alerts, and informational |
@@ -394,3 +409,7 @@ Underlined rows are for the cost you are on. Yellow: due or late.
 | Costs check | every 3 months (the stale-costs warning) | no |
 
 `Ctrl+G` updates the cost you are on now. Only the gas price can be fetched; for the rest it says where to check, and you type the new value into the field. `Ctrl+T` marks it checked today, even if nothing changed, and saves the date in `.periodic.json` beside the saved sets. The main screen warns when a manual item is due. The list is `PeriodicItems` in `periodic.go`; adding an item is one entry.
+
+## Short and narrow screens
+
+When the form needs more rows than the screen has, it gives up lines in this order: the Home, Here, From here and To here lines under the columns (a wide screen has them in a third column, which costs no row), then the Vehicle line and the Notes line. The title line always names the active vehicle, and when the Notes line is gone and the route shown has notes it adds `✎ notes: M`; `M` in the table puts the highlighted route's notes on the status line (cut to the screen width).

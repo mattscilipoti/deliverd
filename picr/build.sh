@@ -5,6 +5,7 @@
 #
 # Usage: ./build.sh [amd64|arm64]     (default: amd64)
 # Output: ../dist/picr-linux-<arch>
+# The release flag (-X main.release=true) makes the program use real data; anything else uses picr/devdata (devmode.go).
 set -euo pipefail
 
 arch="${1:-amd64}"
@@ -23,6 +24,6 @@ out="../dist/picr-linux-${arch}"
 # The ZIP table and time zone data are embedded, so nothing else needs installing.
 # Cross-compiling needs no emulation: GOARCH picks the target.
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
-  go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$out" .
+  go build -buildvcs=false -trimpath -ldflags='-s -w -X main.release=true' -o "$out" .
 
 echo "built ${out} ($(du -h "$out" | cut -f1)) with $(go version | awk '{print $3}')"

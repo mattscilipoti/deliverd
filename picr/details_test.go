@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -249,22 +250,25 @@ func TestManyDeliveriesAlert(t *testing.T) {
 	}
 }
 
-func TestTheFitContradictionUsesItemsTotalWeightAndLength(t *testing.T) {
-	fitLines := func(r Route) []string {
+func TestTheFitContradictionUsesItemsAndTheVehicleTakesWeightAndLength(t *testing.T) {
+	prius := Settings{Vehicle: DefaultVehicle()}
+	lines := func(r Route, kind AlertKind) []string {
 		var out []string
-		for _, w := range Warnings([]Route{r}, []int{0}, Settings{}) {
-			if w.Kind == AlertFit {
+		for _, w := range Warnings([]Route{r}, []int{0}, prius) {
+			if w.Kind == kind {
 				out = append(out, w.Text)
 			}
 		}
 		return out
 	}
+	fitLines := func(r Route) []string { return lines(r, AlertFit) }
+	noFit := func(r Route) []string { return lines(r, AlertNoFit) }
 	base := clean(dup(60, 12, 3*time.Hour, 5))
 
 	// Items: the count given wins over the deliveries.
 	r := base
 	r.Items = MaxItemsInCar + 1
-	if l := fitLines(r); len(l) != 1 || !strings.Contains(l[0], "has 61 items") {
+	if l := fitLines(r); len(l) != 1 || !strings.Contains(l[0], "has 61 items") || !strings.Contains(l[0], "2013 Toyota Prius v") {
 		t.Errorf("61 items: %v", l)
 	}
 	r.Items = MaxItemsInCar
@@ -282,40 +286,62 @@ func TestTheFitContradictionUsesItemsTotalWeightAndLength(t *testing.T) {
 		t.Errorf("70 deliveries and no count: %v", l)
 	}
 
-	// Total weight.
+	// Total weight: the vehicle's payload less the driver is 740 lb for the Prius v. Over it, the route does not fit.
+	cargo := prius.Vehicle.CargoLb()
+	if cargo != 740 {
+		t.Fatalf("the Prius v carries 915 less the 175 lb driver = 740 lb, got %g", cargo)
+	}
 	r = base
-	r.TotalLb = MaxCargoLb + 1
-	if l := fitLines(r); len(l) != 1 || !strings.Contains(l[0], "weighs 741 lb in all") {
+	r.TotalLb = cargo + 1
+	if l := noFit(r); len(l) != 1 || !strings.Contains(l[0], "does not fit") || !strings.Contains(l[0], "741 lb in all") || !strings.Contains(l[0], "740 lb") {
 		t.Errorf("741 lb: %v", l)
 	}
-	r.TotalLb = MaxCargoLb
 	if l := fitLines(r); len(l) != 0 {
+		t.Errorf("too heavy is a does-not-fit, no longer a contradiction: %v", l)
+	}
+	r.TotalLb = cargo
+	if l := noFit(r); len(l) != 0 {
 		t.Errorf("740 lb is within the limit: %v", l)
 	}
 
-	// Length.
+	// Length: the longest side of the cargo box.
 	r = base
-	r.MaxDimIn = MaxLengthIn + 1
-	if l := fitLines(r); len(l) != 1 || !strings.Contains(l[0], "an item 90 in long") {
+	r.MaxDimIn = prius.Vehicle.LongestIn() + 1
+	if l := noFit(r); len(l) != 1 || !strings.Contains(l[0], "an item 90 in long") {
 		t.Errorf("90 in: %v", l)
 	}
-	r.MaxDimIn = MaxLengthIn
-	if l := fitLines(r); len(l) != 0 {
+	r.MaxDimIn = prius.Vehicle.LongestIn()
+	if l := noFit(r); len(l) != 0 {
 		t.Errorf("89 in fits with the seats down: %v", l)
 	}
 
-	// All three at once: three lines, one symbol, and none when the fit is already "no".
+	// All three at once: one contradiction and two does-not-fit lines, and none when the fit is already "no".
 	r = base
 	r.Items, r.TotalLb, r.MaxDimIn = 70, 800, 100
-	if l := fitLines(r); len(l) != 3 {
-		t.Errorf("three limits exceeded should give three lines: %v", l)
+	if len(fitLines(r)) != 1 || len(noFit(r)) != 2 {
+		t.Errorf("want 1 contradiction (items) and 2 does-not-fit lines (weight, length): %v / %v", fitLines(r), noFit(r))
 	}
-	if got := AlertSymbols(kindsOf([]Route{r}, Settings{})[1]); !strings.Contains(got, FitMark) || strings.Count(got, FitMark) != 1 {
-		t.Errorf("one fit symbol on the row, got %q", got)
+	got := AlertSymbols(kindsOf([]Route{r}, prius)[1])
+	if strings.Count(got, FitMark) != 1 || !strings.Contains(got, AlertNoFit.Symbol()) {
+		t.Errorf("one fit symbol and the does-not-fit symbol on the row, got %q", got)
 	}
 	r.Fit = FitNo
-	if l := fitLines(r); len(l) != 0 {
-		t.Errorf("already marked as not fitting: %v", l)
+	if len(fitLines(r)) != 0 || len(noFit(r)) != 1 { // only the "does not fit in the car" of the Fit field itself
+		t.Errorf("already marked as not fitting: %v / %v", fitLines(r), noFit(r))
+	}
+
+	// Another vehicle has other limits: a van with a 120 x 60 x 50 in box and 1500 lb payload takes what the Prius v does not.
+	van := Settings{Vehicle: Vehicle{Make: "Ford", Model: "Transit", CargoH: 120, CargoW: 60, CargoD: 50, PayloadLb: 1500}}
+	r = base
+	r.TotalLb, r.MaxDimIn = 800, 100
+	for _, w := range Warnings([]Route{r}, []int{0}, van) {
+		if w.Kind == AlertNoFit {
+			t.Errorf("the van takes 800 lb and 100 in: %v", w.Text)
+		}
+	}
+	r.TotalLb = 1500
+	if ws := Warnings([]Route{r}, []int{0}, van); !strings.Contains(fmt.Sprint(ws), "Ford Transit") {
+		t.Errorf("the alert names the vehicle: %v", ws)
 	}
 }
 

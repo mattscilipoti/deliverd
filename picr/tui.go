@@ -121,7 +121,7 @@ const RequiredMark = "˚"
 // the ring if the field is required, then dim dot leaders out to the value.
 func (m *model) setPrompts() {
 	for i := range m.inputs {
-		label, mark := fieldLabels[i], ""
+		label, mark := fieldLabel(i, m.settings.Units), ""
 		used := runewidth.StringWidth(label)
 		if isRequired(i) {
 			mark = dimStyle.Render(RequiredMark)
@@ -137,8 +137,8 @@ func (m *model) setPrompts() {
 
 // promptWithMark is field i's prompt with an icon just after the label, in the room the leader dots leave: the label
 // (and the required mark), a space, the icon, then the dots, as wide as setPrompts makes the prompt (13 cells).
-func promptWithMark(i int, icon string) string {
-	label, mark := fieldLabels[i], ""
+func promptWithMark(i int, icon string, u UnitSystem) string {
+	label, mark := fieldLabel(i, u), ""
 	used := runewidth.StringWidth(label)
 	if isRequired(i) {
 		mark = dimStyle.Render(RequiredMark)
@@ -153,6 +153,22 @@ func promptWithMark(i int, icon string) string {
 		pad = " " + dimStyle.Render(strings.Repeat("·", 13-used-1))
 	}
 	return dimStyle.Render(label) + mark + " " + icon + pad
+}
+
+// fieldLabel is the label of field i: the weights and the size are in the Units setting's unit ("Total kg", "Max dim cm").
+func fieldLabel(i int, u UnitSystem) string {
+	if u != UnitsMetric {
+		return fieldLabels[i]
+	}
+	switch i {
+	case fHeaviest:
+		return "Heaviest kg"
+	case fTotalLb:
+		return "Total kg"
+	case fMaxDim:
+		return "Max dim cm"
+	}
+	return fieldLabels[i]
 }
 
 var fieldLabels = [numFields]string{
@@ -184,6 +200,7 @@ const (
 	modeBid                  // typing when a bid was offered or accepted
 	modeCompare              // two routes side by side
 	modeAnalysis             // the analysis of every saved offer (analysis_ui.go)
+	modeVehicles             // the vehicles: which is active, and adding and editing them (vehicles_ui.go)
 )
 
 type model struct {
@@ -285,9 +302,14 @@ type model struct {
 	taxChecks  map[string]TaxCheck  // what the last look at each tax source found (.taxcheck.json)
 	vcache     *verdictCache        // the verdicts and the verdict order, kept until what they depend on changes (verdictcache.go)
 	analysis   analysisView         // the analysis screen's state
+	vehView    vehiclesView         // the Vehicles screen
+	dev        bool                 // development data is in use (devmode.go): the header says so
+	vehicles   []Vehicle            // every vehicle, one active (vehicle.go); the active one is also in settings.Vehicle
 	allOffers  []Route              // every saved offer, read when the Analysis tab was chosen (paylimits.go: savedOffers)
 	payRead    string               // what was typed in Pay when it was read as cents ("2995"); "" when it was not
 	payReadAs  string               // what the Pay field then held ("29.95"): the note goes when it is changed
+	specs      Specs                // the model lookup of the Vehicles screen; nil turns it off
+	modelCache map[string][]string  // the models NHTSA listed for a make and a year, kept for the session (vehiclelookup.go)
 	pages      Pages                // fetches the tax source pages; nil turns the tax checks off
 	periodicOn bool                 // warn on the main screen about due periodic items (set by main; tests leave it off)
 	gas        GasPrices            // looks up the weekly gas price; nil turns that off
@@ -317,6 +339,10 @@ func newModel(store Store) model {
 	if m.settings, err = store.LoadSettings(); err != nil {
 		m.status = "using default costs: " + err.Error()
 	}
+	if m.vehicles, err = store.LoadVehicles(); err != nil {
+		m.status = "using the default vehicle: " + err.Error()
+	}
+	m.settings.Vehicle = ActiveVehicle(m.vehicles)
 	if m.checked, err = store.LoadPeriodic(); err != nil {
 		m.status = "ignoring the periodic dates: " + err.Error()
 	}
@@ -442,6 +468,9 @@ func isExtraField(i int) bool { return i == fHome || i == fHere || i == fFromHer
 
 // fOriginInfo stands in a column for the line under Origin that says where its travel was measured to; it is not a field.
 const fOriginInfo = -1
+
+// fVehicleInfo likewise stands in the second column for the line under Max dim that names the active vehicle (vehicleinfo.go).
+const fVehicleInfo = -2
 
 // CountedMark follows the leg (From home, To home or From here) that the miles scope adds to the route's own
 // miles, so the form shows which distance net pay is using.
@@ -718,14 +747,15 @@ func (m model) parseForm() (Route, error) {
 		field int
 		what  string
 		dst   *float64
+		parse func(s, what string, u UnitSystem) (float64, error)
 	}{
-		{fHeaviest, "heaviest", &r.HeaviestLb}, {fTotalLb, "total weight", &r.TotalLb},
-		{fMaxDim, "max dimension", &r.MaxDimIn},
+		{fHeaviest, "heaviest", &r.HeaviestLb, ParseWeight}, {fTotalLb, "total weight", &r.TotalLb, ParseWeight},
+		{fMaxDim, "max dimension", &r.MaxDimIn, ParseLength}, // in the Units setting's unit, or with a suffix (1500mm, 400kg)
 	} {
 		if v(f.field) == "" {
 			continue
 		}
-		if *f.dst, err = ParseNumber(v(f.field), f.what); err != nil {
+		if *f.dst, err = f.parse(v(f.field), f.what, m.settings.Units); err != nil {
 			return r, err
 		}
 	}
@@ -771,9 +801,15 @@ func (m *model) loadForm(r Route) {
 	if r.Items > 0 {
 		set(fItems, strconv.Itoa(r.Items))
 	}
-	opt(fHeaviest, r.HeaviestLb)
-	opt(fTotalLb, r.TotalLb)
-	opt(fMaxDim, r.MaxDimIn)
+	if m.settings.Units == UnitsMetric { // the form shows what the Units setting says: kg and cm
+		opt(fHeaviest, math.Round(r.HeaviestLb*kgPerLb*10)/10)
+		opt(fTotalLb, math.Round(r.TotalLb*kgPerLb*10)/10)
+		opt(fMaxDim, math.Round(r.MaxDimIn*cmPerInch))
+	} else {
+		opt(fHeaviest, r.HeaviestLb)
+		opt(fTotalLb, r.TotalLb)
+		opt(fMaxDim, r.MaxDimIn)
+	}
 	set(fFromHome, FormatLeg(r.TravelMiles, r.TravelDuration))
 	set(fToHome, FormatLeg(r.HomeMiles, r.HomeDuration))
 	set(fHome, m.settings.Home().String()) // not the route's either: where you live
@@ -941,6 +977,10 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyPayLimits(pm)
 		return m, nil
 	}
+	if vm, ok := msg.(modelsMsg); ok {
+		m.applyModels(vm)
+		return m, nil
+	}
 	if tm, ok := msg.(taxMsg); ok {
 		m.applyTax(tm)
 		return m, nil
@@ -1049,6 +1089,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateCompare(key)
 	case modeAnalysis:
 		return m.updateAnalysis(key)
+	case modeVehicles:
+		return m.updateVehicles(key)
 	case modeCommand:
 		return m.updateCommand(key)
 	}
@@ -1314,10 +1356,12 @@ func (m model) fitFlagView(ins []textinput.Model) string {
 }
 
 // formView lays the fields out in columns side by side.
-func (m model) formView() string { return m.formViewWith(true) }
+func (m model) formView() string { return m.formViewAt(0) }
 
-// formViewWith is the form, with its Notes line unless withNotes is false: a very short terminal drops it first.
-func (m model) formViewWith(withNotes bool) string {
+// formViewAt is the form at a level of room: 0 has everything; 1 drops the Home, Here and From/To here lines that sit under
+// the columns on a narrow screen (a wide one has them in a third column, which costs no row); 2 drops the Vehicle line and
+// the Notes line too, which is the least a very short terminal can do (the title line then names the vehicle and flags notes).
+func (m model) formViewAt(level int) string {
 	ins := append([]textinput.Model(nil), m.formInputs()...)
 	for i := range ins {
 		// The width counts the prompt for a placeholder but not for a value, so allow for both.
@@ -1351,11 +1395,13 @@ func (m model) formViewWith(withNotes bool) string {
 		}
 		switch i { // how exactly the place is located, just after the label, in the room the leader dots leave
 		case fOrigin:
-			ins[i].Prompt = promptWithMark(i, m.originAccuracy())
+			ins[i].Prompt = promptWithMark(i, m.originAccuracy(), m.settings.Units)
 		case fHome:
-			ins[i].Prompt = promptWithMark(i, m.homeAccuracy())
+			ins[i].Prompt = promptWithMark(i, m.homeAccuracy(), m.settings.Units)
 		case fHere:
-			ins[i].Prompt = promptWithMark(i, m.hereAccuracy())
+			ins[i].Prompt = promptWithMark(i, m.hereAccuracy(), m.settings.Units)
+		case fMaxDim, fTotalLb: // whether the typed size or weight fits the active vehicle
+			ins[i].Prompt = promptWithMark(i, m.fitIcon(i, ins[i].Value()), m.settings.Units)
 		}
 		if isReadOnly(i) { // read-only: dim
 			ins[i].TextStyle, ins[i].Cursor.TextStyle = dimStyle, dimStyle
@@ -1389,7 +1435,7 @@ func (m model) formViewWith(withNotes bool) string {
 	// and the Here fields are lines of their own under the columns (homeLine and hereLine, dropped with Notes).
 	var cols [][]int
 	if m.hereColumn() {
-		cols = [][]int{lines[:formColumns[0]], lines[formColumns[0] : len(lines)-2], {fHome, fFromHome, fToHome, fHere, fFromHere, fToHere}}
+		cols = [][]int{lines[:formColumns[0]], append(append([]int(nil), lines[formColumns[0]:len(lines)-2]...), fVehicleInfo), {fHome, fFromHome, fToHome, fHere, fFromHere, fToHere}}
 	} else {
 		cols = [][]int{lines[:formColumns[0]], lines[formColumns[0]:]}
 	}
@@ -1414,6 +1460,8 @@ func (m model) formViewWith(withNotes bool) string {
 			cell := ""
 			if r < len(col) && col[r] == fOriginInfo {
 				cell = strings.Repeat(" ", 13) + m.travelInfo()
+			} else if r < len(col) && col[r] == fVehicleInfo {
+				cell = m.vehicleCell()
 			} else if r < len(col) {
 				field := col[r]
 				if isExtraField(field) {
@@ -1456,13 +1504,16 @@ func (m model) formViewWith(withNotes bool) string {
 		}
 		b.WriteString(strings.TrimRight(line, " ") + "\n")
 	}
-	if !withNotes {
+	if level >= 2 {
 		return b.String()
 	}
-	if !m.hereColumn() { // on lines of their own, dropped with Notes on a short screen
-		b.WriteString(m.homeLine(ins) + "\n")
-		b.WriteString(m.hereLine(ins) + "\n")
-		b.WriteString(m.legsLine(ins) + "\n")
+	if !m.hereColumn() { // on lines of their own: the Here ones go first on a short screen, then the vehicle and Notes
+		b.WriteString(strings.TrimRight(fitCell(m.vehicleCell(), formCellWidth), " ") + "\n")
+		if level == 0 {
+			b.WriteString(m.homeLine(ins) + "\n")
+			b.WriteString(m.hereLine(ins) + "\n")
+			b.WriteString(m.legsLine(ins) + "\n")
+		}
 	}
 	// Notes: a line of its own, as wide as the two columns.
 	notes := ins[fNotes]
@@ -1720,7 +1771,8 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m model) costsView() string {
 	var b strings.Builder
-	b.WriteString(m.askHeading("Costs") + "\n\n")
+	b.WriteString(m.askHeading("Costs") + "\n")
+	b.WriteString(dimStyle.Render("Vehicle: "+m.settings.Vehicle.DisplayName()+" (C in the table). The mpg and wear below are shared by all vehicles.") + "\n")
 	notes := append(m.costNotes(), m.taxNotes()...) // none for the home fields, which sit between the two
 	for i, in := range m.costInputs {
 		b.WriteString(in.View())
@@ -1829,6 +1881,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(order) > 0 {
 			return m.nextVendorLocation(order[m.sel])
 		}
+	case "M": // the highlighted route's notes in full
+		m.showNotes(order)
 	case "c": // compare: mark A, then c on another route
 		m.markCompare(order)
 	case "y": // copy
@@ -1851,6 +1905,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.paste()
 	case "O":
 		return m.showAllSets()
+	case "C": // the vehicles
+		return m.openVehicles()
 	case "A":
 		return m.openAnalysis()
 	case ":":
@@ -2019,7 +2075,12 @@ type note struct {
 }
 
 // notes lists the things that make a route harder than its pay suggests.
-func notes(r Route) []note {
+func notes(r Route) []note { return notesIn(r, UnitsUS) }
+
+// notesIn is notes with the weights and the size in the Units setting's unit.
+func notesIn(r Route, u UnitSystem) []note {
+	w := func(lb float64) string { return WeightText(lb, u, true) }
+	l := func(in float64) string { return LengthText(in, u, true) }
 	var n []note
 	if r.Closed() {
 		if r.AutoClosed() {
@@ -2046,18 +2107,18 @@ func notes(r Route) []note {
 		n = append(n, note{text: "multi-pickup"})
 	}
 	if r.Heavy() {
-		n = append(n, note{fmt.Sprintf("heavy %glb", r.HeaviestLb), r.VeryHeavy()})
+		n = append(n, note{"heavy " + shortUnit(w(r.HeaviestLb)), r.VeryHeavy()})
 	} else if r.HeaviestLb > 0 {
-		n = append(n, note{text: fmt.Sprintf("%glb max", r.HeaviestLb)})
+		n = append(n, note{text: shortUnit(w(r.HeaviestLb)) + " max"})
 	}
 	if r.Items > 0 {
 		n = append(n, note{text: fmt.Sprintf("%d items", r.Items)})
 	}
 	if r.TotalLb > 0 {
-		n = append(n, note{text: fmt.Sprintf("%glb total", r.TotalLb)})
+		n = append(n, note{text: shortUnit(w(r.TotalLb)) + " total"})
 	}
 	if r.MaxDimIn > 0 {
-		n = append(n, note{text: fmt.Sprintf("longest %gin", r.MaxDimIn)})
+		n = append(n, note{text: "longest " + shortUnit(l(r.MaxDimIn))})
 	}
 	if r.TravelMiles > 0 || r.TravelDuration > 0 {
 		var t []string
@@ -2153,9 +2214,26 @@ func b2i(b bool) int {
 // routeGap is the number of spaces between the longest route and the next column.
 const routeGap = 1
 
+// titleLine is the first line: the name, the active vehicle (the model, so it shows on every layout), the development data
+// bar, and with withNoteFlag the mark for notes the form has no room to show (M shows them).
+func (m model) titleLine(withNoteFlag bool) string {
+	s := titleStyle.Render("picr") + dimStyle.Render("  pick the best route  ·  "+m.settings.Vehicle.DisplayName()) + devBar(m.dev)
+	if withNoteFlag && m.notesHidden() {
+		s += "  " + dimStyle.Render(NoteMark+" notes: M")
+	}
+	return s
+}
+
+// notesHidden says the route the form shows has notes.
+func (m model) notesHidden() bool {
+	ins := m.formInputs()
+	return len(ins) > fNotes && strings.TrimSpace(ins[fNotes].Value()) != ""
+}
+
 func (m model) View() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("picr") + dimStyle.Render("  pick the best route") + "\n")
+	title := m.titleLine(false)
+	b.WriteString(title + "\n")
 	b.WriteString(m.setLineView() + "\n")
 	if w := m.settings.StaleWarning(m.now()); w != "" && m.mode != modeHelp && m.mode != modeCosts {
 		b.WriteString(warnStyle.Render("⚠ "+w) + "\n")
@@ -2165,7 +2243,7 @@ func (m model) View() string {
 			b.WriteString(styled(warnStyle, info(w)) + "\n")
 		}
 	}
-	if m.mode == modeHelp || m.mode == modePalette || m.mode == modeOpen || m.mode == modeCosts || m.mode == modeCompare || m.mode == modeAnalysis {
+	if m.mode == modeHelp || m.mode == modePalette || m.mode == modeOpen || m.mode == modeCosts || m.mode == modeCompare || m.mode == modeAnalysis || m.mode == modeVehicles {
 		b.WriteString("\n")
 	} else {
 		b.WriteString(m.modeHeading() + "\n") // which of the form and the table has the keys
@@ -2192,15 +2270,23 @@ func (m model) View() string {
 		b.WriteString(m.analysisScreen())
 		b.WriteString("\n" + m.footer() + "\n")
 		return b.String()
+	case modeVehicles:
+		b.WriteString(m.vehiclesScreen())
+		b.WriteString("\n" + m.footer() + "\n")
+		return b.String()
 	}
 	head := b.String()
-	prefix, prefixShort := head+m.formView(), head+m.formViewWith(false) // the short one drops the Notes line
+	headShort := m.titleLine(true) + strings.TrimPrefix(head, title) // the short one flags notes the form no longer shows
+	prefix, prefixMid, prefixShort := head+m.formViewAt(0), head+m.formViewAt(1), headShort+m.formViewAt(2)
 	legend := dimStyle.Render("  Pay, Miles, Duration, Deliveries, Fit and Posted are required ("+RequiredMark+"); Posted fills itself in. The rest are optional") + "\n"
 	feedback := m.formFeedback() + "\n" // the line under the form: why a field did not read, or that a route is being edited
 	// Above the table, then the table in what room is left (0 for no limit). If the table would get
 	// too little, the panel's body shrinks, then the form's legend goes, then the panel's body.
 	above := func(level, body int) (string, int) {
 		s := prefix + legend + feedback + m.askArea() + "\n"
+		if level == 1 { // the form without the Here lines
+			s = prefixMid + legend + feedback + m.askArea() + "\n"
+		}
 		if level >= 2 { // nothing but the form (without its Notes line): no legend or spare blank lines
 			s = prefixShort
 			if feedback != "\n" {
@@ -2214,7 +2300,7 @@ func (m model) View() string {
 		return s, m.height - strings.Count(s, "\n") - m.footerHeight() - 2 - (body + 2) // the panel's strip and body, and the last message
 	}
 	want := m.wantedBody()
-	steps := [][2]int{{0, want}, {0, panelBodyLeast}, {2, panelBodyLeast}, {2, 2}, {2, 1}, {2, 0}}
+	steps := [][2]int{{0, want}, {0, panelBodyLeast}, {1, panelBodyLeast}, {2, panelBodyLeast}, {2, 2}, {2, 1}, {2, 0}}
 	if want < panelBodyLeast {
 		steps = steps[:0]
 		steps = append(steps, [2]int{0, want})
@@ -2348,6 +2434,11 @@ func (m model) footer() string {
 			return two("y keep the address  n remove it and save", "Esc go back to editing")
 		}
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+G update  Ctrl+T checked  Ctrl+R defaults  Esc cancel")
+	case modeVehicles:
+		if m.vehView.editing {
+			return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save  Ctrl+S save now", "a size or weight can end in mm, cm, in, kg or lb  Esc cancel")
+		}
+		return two("↑↓ select  Enter make active  a add  e edit  d delete  x units", "Esc, q or C back to the table  Ctrl+C quit")
 	case modeAnalysis:
 		return two("1-7 or ←→ tab  s sort  x basis  m miles  f which offers  r which dates  l route miles/hours", "↑↓ PgUp PgDn scroll  Esc, q or A back to the table  Ctrl+C quit")
 	case modeCompare:
@@ -2699,7 +2790,7 @@ func (m model) tableIn(room int) string {
 			line += rankMark(tops[c.key][i])
 		}
 		line += render("  ", false)
-		for i, n := range notes(r) {
+		for i, n := range notesIn(r, m.settings.Units) {
 			if i > 0 {
 				line += render(", ", false)
 			}
@@ -2787,7 +2878,7 @@ The rest is optional and shows up as notes when you compare.
   Fit            required: easy, tight, no / does not fit, or ? for unknown (e / t / n / ?); starts as easy.
                  Any fit can be confirmed (the flag after it, or F in the table)
   Multi-pickup   y or n
-  Notes          optional free text about the gig, last in the form on a line of its own; shows in the table as ✎
+  Notes          optional free text about the gig, last in the form on a line of its own; shows in the table as ✎, and M shows it on the status line
   Items          how many (optional); Heaviest lb comes next, flagged heavy from 50 lb
   Total lb       the weight of everything (optional)
   Max dim in     the longest side of the largest item, inches (optional)
@@ -2808,7 +2899,7 @@ The rest is optional and shows up as notes when you compare.
   Here          where you are now, kept on this computer until you change it (never saved in a set), with when
                 you set it. From here and To here, beside it, only show the drive from Here to the origin and
                 from the destination to Here, measured for one row by h in the table; yellow "stale" when the
-                measurement is old or from another Here. They are dropped with Notes on a short screen.
+                measurement is old or from another Here. They are the first to go on a short screen; then the Vehicle line and Notes (the title line then flags notes with ✎, and M shows them on the status line).
 
 Net is pay minus what the miles cost you (the basis, x), and Net/hr spreads it over the time. Which
 miles is the miles scope (m): the route's own, plus none (the default, so a route's net does not
@@ -2849,14 +2940,15 @@ Esc switches to command mode (a or Enter goes back to the form):
     $ low net pay: under ` + fmt.Sprintf("$%.0f", NetPerHourWarn) + `/hr (yellow), under ` + fmt.Sprintf("$%.0f", NetPerHourBad) + `/hr (red); the Net/hr cell is coloured too
     $ (gold) pay far above the others: check it
     ↯ implausible speed        ⧖ too few minutes per delivery
-    ☈ fit contradicts the load: a very heavy item on an easy fit, or more items (` + fmt.Sprint(MaxItemsInCar) + `),
-      weight (` + fmt.Sprint(MaxCargoLb) + ` lb) or length (` + fmt.Sprint(MaxLengthIn) + ` in) than a Prius v takes
+    ☈ fit contradicts the load: a very heavy item on an easy fit, or more items than the active vehicle holds
+      (the Prius v: ` + fmt.Sprint(MaxItemsInCar) + `, other boxes in proportion), or a heavy item on a multi-pickup route
     ⇅ outside the norm: far above or below the rest in miles, duration or deliveries
     ☍ (red) details that cannot be true: the heaviest item outweighs the total
     ⋮ many deliveries (over ` + fmt.Sprint(ManyDeliveries) + `)    ⇢ travel leaves under ` + fmt.Sprintf("%.0f%%", TravelWarnKept*100) + ` of the pay (red under ` + fmt.Sprintf("%.0f%%", TravelBadKept*100) + `)
     ↻ origin and destination are the same     ? a top route with no fit or heaviest item
     ∅ missing required info (a route with no posted time)
-    ⊟ (yellow) a tight fit      ⊘ (red) does not fit: it ranks below every other route, even the closed
+    ⊟ (yellow) a tight fit      ⊘ (red) does not fit: marked no, or an item longer or a load heavier
+      than the active vehicle takes (the Vehicles screen). A marked one ranks below every other, even the closed
     ⚑ (blue) a bid you offered   ⚑ (green) the bid was accepted   ⚑ (red) it was denied (b B z, or Space on the form's flags)
   A row shows at most ` + fmt.Sprint(MaxAlertCells) + ` cells: more than that shows what fits in ` + fmt.Sprint(MaxAlertCells-unseenWidth) + ` and a ⁺ and digit: how many
   alerts are left out (see them all below). Red alerts come first, so one is always shown

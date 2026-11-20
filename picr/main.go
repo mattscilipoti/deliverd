@@ -17,7 +17,9 @@ import (
 )
 
 func main() {
-	dir := flag.String("dir", "", "directory for saved sets (default: user config dir)")
+	dir := flag.String("dir", "", "directory for saved sets (default: development data under go run, else the user config dir)")
+	devFlag := flag.Bool("dev", false, "use development data (the default for go run and any build not made by build.sh)")
+	prodFlag := flag.Bool("prod", false, "use real data (the default for a build made by build.sh)")
 	fill := flag.Bool("fill-posted", false, "give routes with no Posted time the day in their set's file name, then exit")
 	write := flag.Bool("write", false, "with -fill-posted, -export-gigs or -pay-limits, change the files (otherwise only report)")
 	gigsPath := flag.String("gigs", "", `gig exchange file for triplog (default: <config dir>/deliverd/exchange/gigs.jsonl); "off" turns it off`)
@@ -25,10 +27,18 @@ func main() {
 	payLimits := flag.Bool("pay-limits", false, "work out the realistic pay limits from the saved sets and report them, then exit (add -write to save them)")
 	flag.Parse()
 
+	dev := DevMode(*devFlag, *prodFlag)
 	storeDir := *dir
 	if storeDir == "" {
 		// An error leaves storeDir empty, which disables saving with a message in the TUI.
-		storeDir, _ = DefaultStoreDir()
+		if dev {
+			storeDir, _ = DevStoreDir()
+		} else {
+			storeDir, _ = DefaultStoreDir()
+		}
+	}
+	if dev {
+		fmt.Fprintln(os.Stderr, "picr: DEV DATA in", storeDir)
 	}
 	if l, ok, err := (Store{Dir: storeDir}).LoadPayLimits(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -55,7 +65,9 @@ func main() {
 	var gigs *GigLog
 	if *gigsPath != "off" {
 		path := *gigsPath
-		if path == "" {
+		if path == "" && dev {
+			path = DevGigsPath(storeDir)
+		} else if path == "" {
 			path, _ = DefaultGigsPath()
 		}
 		if path != "" {
@@ -80,6 +92,7 @@ func main() {
 	}
 	m := newModel(Store{Dir: storeDir})
 	m.gigs = gigs
+	m.dev = dev
 	if err := ApplyTimezone(m.settings.Timezone); err != nil {
 		m.status = err.Error()
 	}
@@ -89,6 +102,7 @@ func main() {
 	eia := NewEIA()
 	eia.Lookup = func() string { v, _ := m.store.SecretValue(EIAKey); return v }
 	m.gas = eia
+	m.specs = VPIC{Client: &http.Client{Timeout: 30 * time.Second}}
 	m.pages = HTTPPages{Client: &http.Client{Timeout: 30 * time.Second}}
 	exe, _ := os.Executable()
 	m.noCtrlP = devInVSCode(os.Getenv("TERM_PROGRAM"), exe)

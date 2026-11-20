@@ -71,3 +71,16 @@ Things I asked for and have not had yet. Remind them when we next work on costs 
 
 - **Their real maintenance, repair and tire spend** per mile (or per year and miles). It would replace the $0.18 midpoint. (Also a dated item in picr: on `g`, Wear $/mile shows it as due 27-08-06.) **Deferred on purpose:** the user bought the Prius v on 2026-08-06 and has no history yet. **Remind them on or after 2027-08-06** (one year of ownership), not before. Ask for: total spent on maintenance, repairs and tires since purchase, and the odometer reading then and now.
 - **Whether AAA's Maintenance/Repair line includes an extended-warranty premium** (it may not be separable on the page). If it does, the high estimate is overstated. No action needed from the user unless they happen to know.
+
+## Vehicle limits (the Vehicles screen, `vehicle.go`)
+
+Not costs, but numbers with sources, kept here with the others. They are the starting vehicle, the 2013 Toyota Prius v; a vehicle you add has the numbers you type.
+
+| Number | Value | Source |
+|---|---|---|
+| Payload | 915 lb | The limit on the Prius v's door plaque ("Tire and Loading Information"), the figure deliverd has always used. People and cargo together. |
+| Driver | 175 lb | deliverd's figure, kept as the default (`DefaultDriverLb`) when a vehicle has none of its own. The user kept 175 on 2026-11-20 when 200 was suggested. Cargo weight is payload less driver: **740 lb**. |
+| Cargo box | 89 x 42 x 31 in, seats down | **deliverd's estimate, not a measurement.** 38 in long with the seats up. The longest side, 89 in, is the longest item that fits. |
+| Boxed items | about 60 | deliverd's packer on that box (12x12x8 in cartons 63; 14x10x10 72; 16x12x12 30; 12x9x6 over 150). Another vehicle's count is scaled by the volume of its box. |
+
+Open: **measure the real cargo box** of the Prius v (seats down, and seats up) and replace the estimate. Cargo dimensions and payload by year, make and model are not in any free source found on 2026-11-20 (NHTSA's vPIC lists makes and models only), so they are typed from the door plaque or the owner's manual.

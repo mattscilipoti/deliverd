@@ -504,6 +504,10 @@ func TestSettingsStore(t *testing.T) {
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
 	}
+	want.Vehicle = DefaultVehicle() // not in the settings file: the active vehicle of .vehicles.json, or the default one
+	if err := s.SaveSettings(want); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := s.LoadSettings(); err != nil || got != want {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
 	}

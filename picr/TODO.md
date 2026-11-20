@@ -18,6 +18,17 @@ Open questions for when it is built:
   alerts read these fields (heavy item, fit contradiction), a wrong guess that was accepted without a look would change
   a verdict, so say where the value came from (the source rule for numbers).
 
+## Vehicles: more than the box and the payload (asked 2026-11-20)
+
+The Vehicles screen checks only the longest side of the cargo box and the cargo weight. Later:
+- **Per-vehicle costs.** MPG and wear per mile are still global on the costs screen. A second vehicle with another mpg
+  would change net pay, so each vehicle should carry its own (and the periodic MPG check with it).
+- **A real fit guide.** The longest side is a very basic guide: a long item fits a box diagonally or not at all, and
+  items stack. Packing an item of `MaxDimIn` x unknown width into the box needs more fields.
+- **Seats up / seats down.** The Prius v's 89 in is seats down (38 in with them up); a vehicle may have two boxes.
+- **A keyed specs source** for cargo box and payload by year, make and model, if a trustworthy one is found (none free was).
+- **Metric alert texts.** The alert texts about weight that are not about the vehicle still say pounds.
+
 ## Toggle the sort direction (to discuss, 2026-11-19)
 
 Today `s` and `S` step through the sort keys, each with one fixed direction (best first). How to flip the current

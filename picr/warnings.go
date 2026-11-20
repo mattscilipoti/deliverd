@@ -34,18 +34,13 @@ var (
 	// OutlierMinRoutes is how many routes there must be for a median to mean anything.
 	OutlierMinRoutes = 4
 
-	// MaxItemsInCar is how many boxed items a Prius v is taken to hold, seats down. A
+	// MaxItemsInCar is how many boxed items a Prius v is taken to hold, seats down; another vehicle's count is
+	// scaled by the volume of its cargo box (Vehicle.MaxItems). A
 	// delivery is at least one item, so more deliveries than this can't all fit. From
 	// deliverd's packer on the 2013 Prius v's cargo box (89x42x31 in seats down; seats up
 	// is about half): 12x12x8 in cartons, 63; 14x10x10, 72; 16x12x12, 30; 12x9x6, over 150.
 	// 60 suits medium cartons; much smaller parcels would allow more.
 	MaxItemsInCar = 60
-	// MaxCargoLb is the most a Prius v can carry with a driver: the 915 lb limit on the door
-	// plaque less a 175 lb driver (the numbers deliverd uses).
-	MaxCargoLb = 740.0
-	// MaxLengthIn is the longest item the cargo area takes, seats down (deliverd's estimate; 38 in with the seats up).
-	MaxLengthIn = 89.0
-
 	// NetPerHourWarn and NetPerHourBad are the net pay per hour (travel included) below which a
 	// route is worth a second look (yellow) and is poor (red). Both colour the $ and the Net/hr cell.
 	NetPerHourWarn = 14.0
@@ -448,18 +443,20 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if r.Deliveries > ManyDeliveries {
 			add(AlertMany, p, fmt.Sprintf("has %d deliveries, more than %d: a lot of stops to get through.", r.Deliveries, ManyDeliveries))
 		}
-		if r.ItemCount() > MaxItemsInCar && r.Fit != FitNo {
+		if maxItems := s.Vehicle.MaxItems(); r.ItemCount() > maxItems && r.Fit != FitNo {
 			if r.Items > 0 {
-				add(AlertFit, p, fmt.Sprintf("has %d items, more than the roughly %d boxed items a Prius v holds.", r.Items, MaxItemsInCar))
+				add(AlertFit, p, fmt.Sprintf("has %d items, more than the roughly %d boxed items the %s holds.", r.Items, maxItems, s.Vehicle.DisplayName()))
 			} else {
-				add(AlertFit, p, fmt.Sprintf("has %d deliveries, so at least that many items: more than the roughly %d boxed items a Prius v holds.", r.Deliveries, MaxItemsInCar))
+				add(AlertFit, p, fmt.Sprintf("has %d deliveries, so at least that many items: more than the roughly %d boxed items the %s holds.", r.Deliveries, maxItems, s.Vehicle.DisplayName()))
 			}
 		}
-		if r.TotalLb > MaxCargoLb && r.Fit != FitNo {
-			add(AlertFit, p, fmt.Sprintf("weighs %g lb in all, more than the roughly %g lb a Prius v carries with a driver.", r.TotalLb, MaxCargoLb))
-		}
-		if r.MaxDimIn > MaxLengthIn && r.Fit != FitNo {
-			add(AlertFit, p, fmt.Sprintf("has an item %g in long, more than the roughly %g in a Prius v takes with the seats down.", r.MaxDimIn, MaxLengthIn))
+		if r.Fit != FitNo { // an item longer than the cargo box, or more weight than the vehicle carries, does not fit: whatever the fit says
+			tooLong, tooHeavy := s.Vehicle.Fits(r, s.Units)
+			for _, why := range []string{tooLong, tooHeavy} {
+				if why != "" {
+					add(AlertNoFit, p, "does not fit: it has "+why+".")
+				}
+			}
 		}
 		if r.HeaviestLb > 0 && r.TotalLb > 0 && r.HeaviestLb > r.TotalLb {
 			add(AlertInconsistent, p, fmt.Sprintf("has a heaviest item of %g lb but only %g lb in all: one of the two is wrong.", r.HeaviestLb, r.TotalLb))

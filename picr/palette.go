@@ -57,6 +57,8 @@ var paletteCommands = []paletteCommand{
 	{"Open a saved set", "o", false},
 	{"Show all the saved sets together, read-only (again to go back)", "O", false},
 	{"New session (clear the routes, no set open)", "N", false},
+	{"Notes: show the highlighted route's notes on the status line", "M", true},
+	{"Vehicles: the cars you deliver in, which is active, its cargo box and payload", "C", false},
 	{"Analysis of every saved offer: take, watch for, best time, route length, taxes", "A", false},
 	{"Help", "?", false},
 	{"Quit", "q", false},
