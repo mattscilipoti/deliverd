@@ -58,15 +58,18 @@ var RedHeavyLb = 100.0
 type Route struct {
 	// ID names the gig for good: a random v4 UUID, given when the route is first accepted (or on the first save
 	// after that, for older routes). It survives save, load and edits; a pasted copy is another gig and gets none.
-	ID          string        `json:"id,omitempty"`
-	Pay         float64       `json:"pay"` // USD
-	Miles       float64       `json:"miles"`
-	Duration    time.Duration `json:"duration"`
-	Deliveries  int           `json:"deliveries"`
-	Fit         Fit           `json:"fit,omitempty"`
-	MultiPickup bool          `json:"multiPickup,omitempty"`
-	Origin      string        `json:"origin,omitempty"` // older sets call these "start" and "end": see UnmarshalJSON
-	Destination string        `json:"destination,omitempty"`
+	ID         string        `json:"id,omitempty"`
+	Pay        float64       `json:"pay"` // USD
+	Miles      float64       `json:"miles"`
+	Duration   time.Duration `json:"duration"`
+	Deliveries int           `json:"deliveries"`
+	Fit        Fit           `json:"fit,omitempty"`
+	// FitVehicle is the cargo space (Vehicle.FitKey) the Fit and its confirmation were judged against; empty on a route saved
+	// before vehicles, which was judged against the Prius v. A Fit for another cargo space does not count (FitStale).
+	FitVehicle  string `json:"fitVehicle,omitempty"`
+	MultiPickup bool   `json:"multiPickup,omitempty"`
+	Origin      string `json:"origin,omitempty"` // older sets call these "start" and "end": see UnmarshalJSON
+	Destination string `json:"destination,omitempty"`
 	// Entry is the order the route was entered in its set (1, 2, ...), kept so it can be found again in the
 	// source material; it is not reused when a route is deleted. 0 for a route saved before it was kept.
 	Entry   int    `json:"entry,omitempty"`
@@ -226,6 +229,32 @@ const (
 func (r Route) Offered() bool  { return !r.BidOfferedAt.IsZero() }
 func (r Route) Accepted() bool { return !r.BidAcceptedAt.IsZero() }
 func (r Route) Denied() bool   { return !r.BidDeniedAt.IsZero() }
+
+// FitStale is a Fit (and its confirmation) that was judged against another cargo space than the vehicle's: it says nothing about
+// this vehicle. A vehicle with no numbers at all is never stale.
+func (r Route) FitStale(v Vehicle) bool {
+	if v == (Vehicle{}) {
+		return false
+	}
+	key := r.FitVehicle
+	if key == "" {
+		key = DefaultVehicle().FitKey()
+	}
+	return key != v.FitKey()
+}
+
+// ForVehicle is the route as the checks see it with this vehicle: a load over its limits is a No; a stale Fit is "?" and unconfirmed (the "fit not known" alert,
+// which lowers the verdict until you confirm it again), whatever was typed. The saved route is not changed, so the Fit comes
+// back when the vehicle does.
+func (r Route) ForVehicle(v Vehicle) Route {
+	if r.Fit != FitUnknown && r.FitStale(v) {
+		r.Fit, r.FitConfirmedAt = FitUnchecked, time.Time{}
+	}
+	if v.CannotFit(r) { // the longest item or the total weight is over the vehicle's: no, whatever was typed or confirmed
+		r.Fit, r.FitConfirmedAt = FitNo, time.Time{}
+	}
+	return r
+}
 
 // FitConfirmed is a fit that was confirmed: any fit can be. A confirmed tight or "?" fit loses its colour; an easy
 // fit has no alert to lose, and one that is no stays an alert.
@@ -558,7 +587,7 @@ func TopBy(routes []Route, k SortKey, f Filter, s Settings) map[int]int {
 		if k == SortPosted && routes[i].PostedAt.IsZero() {
 			continue // no time, no rank
 		}
-		if routes[i].Fit != FitNo && !routes[i].Closed() {
+		if routes[i].ForVehicle(s.Vehicle).Fit != FitNo && !routes[i].Closed() {
 			top[i] = len(top) + 1
 		}
 	}
@@ -610,7 +639,8 @@ var TieTolerance = 0.25
 // routes that don't fit the vehicle come last. Ties keep entry order.
 // rankTier is which group a route is ranked in: the open ones first, then the closed, then the
 // ones that do not fit (closed or not), which are never worth taking.
-func rankTier(r Route) int {
+func rankTier(r Route, v Vehicle) int {
+	r = r.ForVehicle(v)
 	switch {
 	case r.Fit == FitNo:
 		return 2
@@ -654,7 +684,7 @@ func Ranked(routes []Route, k SortKey, f Filter, s Settings) []int {
 		}
 	}
 	// Closed routes sink to the bottom, and below them the ones that do not fit; each group keeps its order.
-	sort.SliceStable(idx, func(a, b int) bool { return rankTier(routes[idx[a]]) < rankTier(routes[idx[b]]) })
+	sort.SliceStable(idx, func(a, b int) bool { return rankTier(routes[idx[a]], s.Vehicle) < rankTier(routes[idx[b]], s.Vehicle) })
 	return idx
 }
 
@@ -669,7 +699,7 @@ func TiebreakAffected(routes []Route, order []int, k SortKey, s Settings) map[in
 	for p, i := range order {
 		for _, j := range order[p+1:] {
 			a, b := routes[i], routes[j]
-			if rankTier(a) != rankTier(b) {
+			if rankTier(a, s.Vehicle) != rankTier(b, s.Vehicle) {
 				continue
 			}
 			va, vb := k.value(a, s), k.value(b, s)

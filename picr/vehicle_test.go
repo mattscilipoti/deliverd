@@ -204,3 +204,111 @@ func TestAVehicleThatCannotTakeTheLoadStopsTheVerdict(t *testing.T) {
 		}
 	}
 }
+
+func TestAFitOnlyCountsForTheCargoSpaceItWasJudgedFor(t *testing.T) {
+	prius := DefaultVehicle()
+	van := Vehicle{Make: "Ford", Model: "Transit", CargoH: 100, CargoW: 60, CargoD: 48, PayloadLb: 1500}
+	twin := prius
+	twin.Name, twin.CargoH, twin.CargoW, twin.CargoD = "Other badge", 31, 89, 42 // the same box in another order
+	old := Route{Fit: FitNo}                                                     // saved before vehicles: judged for the Prius v
+	if old.FitStale(prius) || old.FitStale(twin) || !old.FitStale(van) {
+		t.Error("an old route's Fit is the Prius v's, and holds for a vehicle with the same box and weight")
+	}
+	got := old.ForVehicle(van)
+	if got.Fit != FitUnchecked || got.FitConfirmed() || old.Fit != FitNo {
+		t.Errorf("for the van the Fit is ? and unconfirmed, and the saved route is unchanged: %+v", got)
+	}
+	conf := Route{Fit: FitTight, FitConfirmedAt: time.Now(), FitVehicle: van.FitKey()}
+	if conf.FitStale(van) || !conf.FitStale(prius) || !conf.ForVehicle(van).FitConfirmed() || conf.ForVehicle(prius).FitConfirmed() {
+		t.Error("a confirmation goes stale with the Fit")
+	}
+	if (Route{Fit: FitNo}).FitStale(Vehicle{}) {
+		t.Error("a vehicle with no numbers makes nothing stale")
+	}
+}
+
+func TestSwitchingVehicleMakesAStaleNoFitUnknownAndRaisesTheFitNotKnownAlert(t *testing.T) {
+	s := DefaultSettings()
+	s.Vehicle = DefaultVehicle()
+	r := Route{Pay: 5000, Miles: 20, Duration: time.Hour, Deliveries: 2, Fit: FitNo, PostedAt: time.Now()}
+	ws := Warnings([]Route{r}, []int{0}, s)
+	if !hasWarning(ws, AlertNoFit) {
+		t.Fatal("a no for the Prius v does not fit it")
+	}
+	s.Vehicle = Vehicle{Make: "Ford", Model: "Transit", CargoH: 100, CargoW: 60, CargoD: 48, PayloadLb: 1500}
+	ws = Warnings([]Route{r}, []int{0}, s)
+	if hasWarning(ws, AlertNoFit) || !hasWarning(ws, AlertFitUnsure) {
+		t.Errorf("for the van the Fit is not known: %+v", ws)
+	}
+	if got := Ranked([]Route{r, {Pay: 100, Fit: FitEasy, Duration: time.Hour}}, SortNetPerHour, Filter{}, s); len(got) == 0 || rankTier(r, s.Vehicle) != 0 {
+		t.Error("the stale no no longer sinks the route")
+	}
+}
+
+func hasWarning(ws []Warning, k AlertKind) bool {
+	for _, w := range ws {
+		if w.Kind == k {
+			return true
+		}
+	}
+	return false
+}
+
+func TestEditingARouteKeepsItsFitVehicleUnlessTheFitChanges(t *testing.T) {
+	m := newModel(Store{})
+	m.settings.Vehicle = Vehicle{Make: "Ford", Model: "Transit", CargoH: 100, CargoW: 60, CargoD: 48, PayloadLb: 1500}
+	m.routes = []Route{{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitNo}} // saved before vehicles
+	m.editing = 0
+	m.loadForm(m.routes[0])
+	got, err := m.parseForm()
+	if err != nil || got.FitVehicle != "" || !got.FitStale(m.settings.Vehicle) {
+		t.Fatalf("an edit that leaves the Fit alone keeps it for the old vehicle: %q, %v", got.FitVehicle, err)
+	}
+	m.inputs[fFit].SetValue("easy")
+	got, err = m.parseForm()
+	if err != nil || got.FitVehicle != m.settings.Vehicle.FitKey() || got.FitStale(m.settings.Vehicle) {
+		t.Errorf("a Fit typed now is for the active vehicle: %q, %v", got.FitVehicle, err)
+	}
+}
+
+func TestALoadOverTheMaxDimOrTotalIsANoWhateverFitWasTyped(t *testing.T) {
+	prius := DefaultVehicle()
+	long := Route{Fit: FitEasy, FitConfirmedAt: time.Now(), MaxDimIn: 95}
+	heavy := Route{Fit: FitUnknown, TotalLb: 800}
+	for name, r := range map[string]Route{"too long": long, "too heavy": heavy} {
+		if got := r.ForVehicle(prius); got.Fit != FitNo || got.FitConfirmed() {
+			t.Errorf("%s: Fit %v, confirmed %v; want No, unconfirmed", name, got.Fit, got.FitConfirmed())
+		}
+	}
+	ok := Route{Fit: FitEasy, MaxDimIn: 89, TotalLb: 740}
+	if ok.ForVehicle(prius).Fit != FitEasy {
+		t.Error("at the limit it fits")
+	}
+	s := DefaultSettings()
+	s.Vehicle = prius
+	if rankTier(long, prius) != 2 {
+		t.Error("it sinks with the ones that do not fit")
+	}
+	s.Vehicle = Vehicle{CargoH: 120, CargoW: 60, CargoD: 50, PayloadLb: 1500}
+	if got := long.ForVehicle(s.Vehicle); got.Fit == FitNo {
+		t.Error("a bigger vehicle takes it (its Fit is for another vehicle, so ?)")
+	}
+}
+
+func TestAFormOverTheMaxDimOrTotalSavesFitNoForThisVehicle(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitEasy, FitConfirmedAt: time.Now(), MaxDimIn: 95}}
+	m.editing = 0
+	m.loadForm(m.routes[0])
+	if got := m.inputs[fFit].Value(); got != "no" {
+		t.Errorf("an item over the box shows Fit no, got %q", got)
+	}
+	r, err := m.parseForm()
+	if err != nil || r.Fit != FitNo || r.FitConfirmed() || r.FitVehicle != m.settings.Vehicle.FitKey() {
+		t.Errorf("saved as no for this vehicle, the earlier easy lost: %+v, %v", r, err)
+	}
+	m.inputs[fFit].SetValue("easy") // typed over it: still over the limit
+	if r, _ := m.parseForm(); r.Fit != FitNo {
+		t.Errorf("typing easy cannot make 95 in fit an 89 in box: %v", r.Fit)
+	}
+}

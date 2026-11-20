@@ -712,6 +712,15 @@ func (m model) parseForm() (Route, error) {
 	if r.FitConfirmedAt, err = bidTime(v(fFitConfirmed), bidBase(r.PostedAt, m.now())); err != nil {
 		return r, fmt.Errorf("confirmed time: %w", err)
 	}
+	r.FitVehicle = m.settings.Vehicle.FitKey() // a Fit typed now is for this vehicle; one left as it was keeps its own
+	if m.editing >= 0 && m.editing < len(m.routes) {
+		// The form shows the Fit for the active vehicle (loadForm), so only a Fit changed from that is a new judgement; one left as
+		// it was keeps what was saved (the typed Fit, its confirmation and the vehicle it was for).
+		old := m.routes[m.editing]
+		if eff := old.ForVehicle(m.settings.Vehicle); eff.Fit == r.Fit && eff.FitConfirmedAt.Truncate(time.Minute).Equal(r.FitConfirmedAt.Truncate(time.Minute)) {
+			r.Fit, r.FitConfirmedAt, r.FitVehicle = old.Fit, old.FitConfirmedAt, old.FitVehicle
+		}
+	}
 	bidDay := bidBase(r.PostedAt, m.now())
 	if r.BidOfferedAt, err = bidTime(v(fBidOffered), bidDay); err != nil {
 		return r, fmt.Errorf("offer time: %w", err)
@@ -765,6 +774,9 @@ func (m model) parseForm() (Route, error) {
 	if r.HomeMiles, r.HomeDuration, err = ParseLeg(v(fToHome), "to home"); err != nil {
 		return r, err
 	}
+	if m.settings.Vehicle.CannotFit(r) { // the longest item or the total is over the vehicle's: the Fit is No, and saved as such for this vehicle
+		r.Fit, r.FitConfirmedAt, r.FitVehicle = FitNo, time.Time{}, m.settings.Vehicle.FitKey()
+	}
 	return r, nil
 }
 
@@ -779,8 +791,9 @@ func (m *model) loadForm(r Route) {
 	set(fDeliveries, strconv.Itoa(r.Deliveries))
 	set(fPosted, whenInput(r.PostedAt))
 	set(fClosed, whenInput(r.ClosedAt))
-	set(fFit, r.Fit.String())
-	set(fFitConfirmed, flagText(r.FitConfirmedAt, r.PostedAt))
+	eff := r.ForVehicle(m.settings.Vehicle) // the Fit as it stands for the active vehicle: a No for a load over its limits, ? for another vehicle's
+	set(fFit, eff.Fit.String())
+	set(fFitConfirmed, flagText(eff.FitConfirmedAt, r.PostedAt))
 	set(fPickups, map[bool]string{true: "y", false: ""}[r.MultiPickup])
 	set(fOrigin, r.Origin)
 	set(fDestination, r.Destination)
@@ -2677,7 +2690,7 @@ func (m model) tableIn(room int) string {
 		switch {
 		case gone:
 			base = lipgloss.NewStyle().Faint(true)
-		case r.Fit == FitNo:
+		case r.ForVehicle(m.settings.Vehicle).Fit == FitNo:
 			base = badStyle
 		}
 		selected := m.mode == modeCommand && rank == m.sel
@@ -2790,7 +2803,7 @@ func (m model) tableIn(room int) string {
 			line += rankMark(tops[c.key][i])
 		}
 		line += render("  ", false)
-		for i, n := range notesIn(r, m.settings.Units) {
+		for i, n := range notesIn(r.ForVehicle(m.settings.Vehicle), m.settings.Units) {
 			if i > 0 {
 				line += render(", ", false)
 			}

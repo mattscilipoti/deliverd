@@ -278,6 +278,7 @@ type RowAdvice struct {
 //
 // The money reason is not an alert (it is relative to the other offers, which an alert is not), so it stays in Text.
 func adviceFor(r Route, nph, good float64, vendorGroup, wide []Route, s Settings, kinds []AlertKind) RowAdvice {
+	r = r.ForVehicle(s.Vehicle)
 	ref, refName := vendorGroup, "its vendor's"
 	if len(ref) < MinGroupN {
 		ref, refName = wide, "all"

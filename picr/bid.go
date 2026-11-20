@@ -365,11 +365,11 @@ func (m model) confirmFit(i int) (tea.Model, tea.Cmd) {
 	r := &m.routes[i]
 	name := routeName(*r, i+1, m.routeMode, m.settings.HomeState)
 	switch {
-	case r.FitConfirmed():
+	case r.FitConfirmed() && !r.FitStale(m.settings.Vehicle): // a confirmation for another vehicle is confirmed again, not cleared
 		r.FitConfirmedAt = time.Time{}
 		m.status = name + ": fit confirmation cleared"
 	default:
-		r.FitConfirmedAt = m.now()
+		r.FitConfirmedAt, r.FitVehicle = m.now(), m.settings.Vehicle.FitKey()
 		m.status = fmt.Sprintf("%s %s: fit confirmed at %s (F again clears it)", FitConfirmedMark, name, BidClock(r.FitConfirmedAt))
 	}
 	return m, nil

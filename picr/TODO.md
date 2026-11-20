@@ -25,9 +25,17 @@ The Vehicles screen checks only the longest side of the cargo box and the cargo 
   would change net pay, so each vehicle should carry its own (and the periodic MPG check with it).
 - **A real fit guide.** The longest side is a very basic guide: a long item fits a box diagonally or not at all, and
   items stack. Packing an item of `MaxDimIn` x unknown width into the box needs more fields.
+  Several items each just under the longest side may not fit where one does, so a Fit of No is only certain for a single item or
+  the total weight being over; "fits" is never certain.
 - **Seats up / seats down.** The Prius v's 89 in is seats down (38 in with them up); a vehicle may have two boxes.
 - **A keyed specs source** for cargo box and payload by year, make and model, if a trustworthy one is found (none free was).
 - **Metric alert texts.** The alert texts about weight that are not about the vehicle still say pounds.
+
+## Fields that take limits, not only exact values (asked 2026-11-20)
+Offers often say "at least" or "up to", or nothing. Support values like `Total Items: 56+`, `Total Weight: < 953 lbs`, `Heaviest Item: --` (none / not given, which is not the same as blank) and `Max Dimension: < 41"`. To settle: how a bound is stored (value plus a `<`, `>` or `+` kind), how each check reads it (a `56+` load can only be more than 56 items; `< 953 lb` is safe against a 740 lb limit but `+` against it is not known), how it sorts and shows in the table and the Analysis bands, and whether `--` for Heaviest means "none" for the weight analysis (today blank is left out of it).
+
+## Plausibility check for miles, time and deliveries (asked 2026-11-20)
+A gig of 17 miles, 1 delivery and 3 h 32 min looked too long. Today only miles/time (outside 5-65 mph) and minutes per delivery (under 4) are checked; 17 mi in 3.5 h is 4.8 mph, just under the 5 mph floor. Check the three together, and the other way too (too short for the stops). Idea: an expected time = drive time (miles / a local speed, about 20-30 mph) + a few minutes per delivery + a pickup allowance, flagged when the offer is far above or below it. Better, learn it from your own offers: fit time against miles and deliveries (a least-squares line over the saved offers) and flag the ones more than about 2 standard deviations off, as the "far from the rest" alert already does for money. To settle: the allowance for pickup and loading, and whether a 1-delivery gig is checked harder (no stops to explain the time).
 
 ## Toggle the sort direction (to discuss, 2026-11-19)
 

@@ -51,6 +51,7 @@ func fingerprint(routes []Route) uint64 {
 		mix(uint64(r.Deliveries))
 		mix(uint64(r.Items))
 		mix(uint64(r.Fit))
+		str(r.FitVehicle)
 		if r.MultiPickup {
 			mix(1)
 		}
@@ -95,7 +96,7 @@ func (m model) verdictState() *verdictCache {
 		return -1
 	}
 	sort.SliceStable(order, func(a, b int) bool {
-		ta, tb := rankTier(m.routes[order[a]]), rankTier(m.routes[order[b]])
+		ta, tb := rankTier(m.routes[order[a]], m.settings.Vehicle), rankTier(m.routes[order[b]], m.settings.Vehicle)
 		if ta != tb {
 			return ta < tb // closed routes and ones that do not fit sink, as in Ranked
 		}

@@ -428,13 +428,13 @@ func TestAlertsDemoSet(t *testing.T) {
 		"Elkridge, MD > Hunt Valley Warehouse":      {AlertMany, AlertFit, AlertDeviation}, // 75 deliveries: a lot of stops, more than a Prius v holds, and far from the rest
 		"Frederick, MD > Gaithersburg":              {AlertSpeed, AlertLowNet, AlertDeviation},
 		"Arlington, VA > Arlington Virginia":        {AlertHeavy, AlertSpeed, AlertLowNet, AlertPace, AlertMany, AlertFit, AlertDeviation, AlertLoop},
-		"Bowie, MD > Camp Springs":                  {AlertTravel},                                                  // travel keeps 41% of the pay per mile: red
-		"Laurel, MD > Savage Mill":                  {AlertTravel},                                                  // 64%: yellow
-		"Waldorf, MD > Charlotte Hall":              {AlertLowNet, AlertDeviation},                                  // about $13.50 an hour: under the $14 minimum, over the $10 red line; and 2.5 hours is long
-		"Severn, MD > Glen Burnie Mall":             {AlertHeavy, AlertInconsistent},                                // a 60 lb item but 40 lb in all
-		"Annapolis, MD > Wholesale Club":            {AlertHeavy, AlertFit, AlertDeviation, AlertTight, AlertNoFit}, // 70 items, 800 lb (over 740) and a 100 in item (over 89): too much for the Prius v; and 3 hours is far from the typical route
-		"Glen Burnie, MD > Annapolis Mall":          nil,                                                            // the ordinary routes draw nothing
-		"Silver Spring, MD > Rockville Town Center": {AlertTight, AlertBidAccepted},                                 // and a bid accepted, marked by hand
+		"Bowie, MD > Camp Springs":                  {AlertTravel},                            // travel keeps 41% of the pay per mile: red
+		"Laurel, MD > Savage Mill":                  {AlertTravel},                            // 64%: yellow
+		"Waldorf, MD > Charlotte Hall":              {AlertLowNet, AlertDeviation},            // about $13.50 an hour: under the $14 minimum, over the $10 red line; and 2.5 hours is long
+		"Severn, MD > Glen Burnie Mall":             {AlertHeavy, AlertInconsistent},          // a 60 lb item but 40 lb in all
+		"Annapolis, MD > Wholesale Club":            {AlertHeavy, AlertDeviation, AlertNoFit}, // 70 items, 800 lb (over 740) and a 100 in item (over 89): cannot fit the Prius v, so its Fit is No and the fit contradictions go; and 3 hours is far from the typical route
+		"Glen Burnie, MD > Annapolis Mall":          nil,                                      // the ordinary routes draw nothing
+		"Silver Spring, MD > Rockville Town Center": {AlertTight, AlertBidAccepted},           // and a bid accepted, marked by hand
 		"Bowie, MD > Largo Town Center":             nil,
 		"Columbia, MD > Ellicott City":              {AlertHeavy, AlertTight, AlertBidOffered}, // a bid offered; 60 lb: flagged, nothing to review
 		"Laurel, MD > College Park":                 {AlertNoFit},                              // marked not to fit

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -58,6 +59,14 @@ func DefaultVehicle() Vehicle {
 		Note:   "payload from the door plaque; the 89x42x31 in box (seats down) is deliverd's estimate, not a measurement",
 		Active: true,
 	}
+}
+
+// FitKey names the cargo space a Fit was judged against: the box's three sides (in any order) and the cargo weight it takes,
+// to a tenth. Two vehicles with the same box and weight have the same key, so a Fit set for one still holds for the other.
+func (v Vehicle) FitKey() string {
+	d := []float64{v.CargoH, v.CargoW, v.CargoD}
+	sort.Float64s(d)
+	return fmt.Sprintf("%.1fx%.1fx%.1f/%.1f", d[0], d[1], d[2], v.CargoLb())
 }
 
 // DisplayName is the name, or the year, make and model.
@@ -239,6 +248,12 @@ func pairText(us, metric string, u UnitSystem, short bool) string {
 // trimNum is f with at most places decimals and no trailing zeros.
 func trimNum(f float64, places int) string {
 	return strconv.FormatFloat(math.Round(f*math.Pow(10, float64(places)))/math.Pow(10, float64(places)), 'f', -1, 64)
+}
+
+// CannotFit is a load that is over the vehicle's longest side or its cargo weight: it cannot go in, whatever Fit was typed.
+func (v Vehicle) CannotFit(r Route) bool {
+	tooLong, tooHeavy := v.Fits(r, UnitsUS)
+	return tooLong != "" || tooHeavy != ""
 }
 
 // Fits says how a route's longest item and total weight stand against the vehicle: each is "" when it fits or is not given, or

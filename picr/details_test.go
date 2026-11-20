@@ -105,6 +105,7 @@ func TestTheOptionalFieldsRoundTripThroughTheFormAndASavedSet(t *testing.T) {
 		Items: 12, HeaviestLb: 45, TotalLb: 310.5, MaxDimIn: 52, TravelMiles: 8.5, TravelDuration: 65 * time.Minute}
 	m := newModel(Store{})
 	m.loadForm(want)
+	want.FitVehicle = m.settings.Vehicle.FitKey() // a Fit typed now is for the active vehicle
 	got, err := m.parseForm()
 	if err != nil || got != want {
 		t.Fatalf("form round trip: %+v, %v", got, err)
@@ -315,18 +316,19 @@ func TestTheFitContradictionUsesItemsAndTheVehicleTakesWeightAndLength(t *testin
 		t.Errorf("89 in fits with the seats down: %v", l)
 	}
 
-	// All three at once: one contradiction and two does-not-fit lines, and none when the fit is already "no".
+	// All three at once: a load over the weight or length cannot fit, so it is a No whatever was typed, and the items
+	// contradiction (which only applies to a Fit that is not no) goes: two does-not-fit lines, no contradiction.
 	r = base
 	r.Items, r.TotalLb, r.MaxDimIn = 70, 800, 100
-	if len(fitLines(r)) != 1 || len(noFit(r)) != 2 {
-		t.Errorf("want 1 contradiction (items) and 2 does-not-fit lines (weight, length): %v / %v", fitLines(r), noFit(r))
+	if len(fitLines(r)) != 0 || len(noFit(r)) != 2 {
+		t.Errorf("want no contradiction and 2 does-not-fit lines (weight, length): %v / %v", fitLines(r), noFit(r))
 	}
 	got := AlertSymbols(kindsOf([]Route{r}, prius)[1])
-	if strings.Count(got, FitMark) != 1 || !strings.Contains(got, AlertNoFit.Symbol()) {
-		t.Errorf("one fit symbol and the does-not-fit symbol on the row, got %q", got)
+	if strings.Count(got, FitMark) != 0 || !strings.Contains(got, AlertNoFit.Symbol()) {
+		t.Errorf("the does-not-fit symbol on the row and no fit symbol, got %q", got)
 	}
 	r.Fit = FitNo
-	if len(fitLines(r)) != 0 || len(noFit(r)) != 1 { // only the "does not fit in the car" of the Fit field itself
+	if len(fitLines(r)) != 0 || len(noFit(r)) != 2 { // the reasons, not only "does not fit in the car"
 		t.Errorf("already marked as not fitting: %v / %v", fitLines(r), noFit(r))
 	}
 
@@ -857,7 +859,7 @@ func TestTheNetPerHourCellHasTheColourOfTheMoneySymbolForBothAlerts(t *testing.T
 		if ok && !strings.Contains(rows[p], want) {
 			t.Errorf("row %d: the Net/hr cell should be drawn %q like its alert: %q", p+1, want, rows[p])
 		}
-		if !ok && r.Fit != FitNo && (strings.Contains(rows[p], LevelReview.style().Render(cellText)) || strings.Contains(rows[p], LevelBad.style().Render(cellText)) || strings.Contains(rows[p], LevelCheck.style().Render(cellText))) {
+		if !ok && r.ForVehicle(m.settings.Vehicle).Fit != FitNo && (strings.Contains(rows[p], LevelReview.style().Render(cellText)) || strings.Contains(rows[p], LevelBad.style().Render(cellText)) || strings.Contains(rows[p], LevelCheck.style().Render(cellText))) {
 			t.Errorf("row %d has no money alert, so its Net/hr cell should be plain: %q", p+1, rows[p])
 		}
 		if ok {

@@ -115,6 +115,7 @@ const (
 // (which includes losing money), a heaviest item over RedHeavyLb (the barbell is yellow from HeavyLb up to that),
 // and travel that leaves less than TravelBadKept of the pay.
 func LevelFor(k AlertKind, r Route, s Settings) AlertLevel {
+	r = r.ForVehicle(s.Vehicle)
 	switch {
 	case k == AlertLowNet && s.NetPerHour(r) < NetPerHourBad:
 		return LevelBad
@@ -157,6 +158,7 @@ func hasKind(kinds []AlertKind, want AlertKind) bool {
 // that is not yet confirmed makes it yellow, so the squeeze is hard to miss, and a fit that is not entered or
 // is "?" makes it magenta; once confirmed the colour goes. ok is false when the row has none of these.
 func MoneyCellLevel(kinds []AlertKind, r Route, s Settings) (level AlertLevel, ok bool) {
+	r = r.ForVehicle(s.Vehicle)
 	for _, k := range []AlertKind{AlertLowNet, AlertOutlier} {
 		if !hasKind(kinds, k) {
 			continue
@@ -384,7 +386,7 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 	top := map[int]bool{}
 	shown := make([]Route, len(order))
 	for p, i := range order {
-		shown[p] = routes[i]
+		shown[p] = routes[i].ForVehicle(s.Vehicle)
 	}
 	for _, p := range Ranked(shown, SortNetPerHour, Filter{}, s) {
 		if len(top) >= min(TopRoutesMarked, 9) {
@@ -396,7 +398,8 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 	}
 
 	for p, i := range order {
-		r := routes[i]
+		r := routes[i].ForVehicle(s.Vehicle)
+		stale := routes[i].Fit != FitUnknown && routes[i].FitStale(s.Vehicle)
 		switch {
 		case r.Accepted():
 			add(AlertBidAccepted, p, "your bid was accepted"+atClock(r.BidAcceptedAt)+".")
@@ -410,7 +413,11 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 			if r.FitConfirmed() {
 				add(AlertTight, p, "has an unknown fit, but it was confirmed to fit"+atClock(r.FitConfirmedAt)+".")
 			} else {
-				add(AlertFitUnsure, p, "has an unknown fit (?): check that it fits (F confirms it).")
+				if stale {
+					add(AlertFitUnsure, p, fmt.Sprintf("was judged for another vehicle: check that it fits the %s (F confirms it).", s.Vehicle.DisplayName()))
+				} else {
+					add(AlertFitUnsure, p, "has an unknown fit (?): check that it fits (F confirms it).")
+				}
 			}
 		case FitTight:
 			if r.FitConfirmed() {
@@ -419,7 +426,9 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 				add(AlertTight, p, "is a tight fit: it will be a squeeze.")
 			}
 		case FitNo:
-			add(AlertNoFit, p, "does not fit in the car.")
+			if tooLong, tooHeavy := s.Vehicle.Fits(r, s.Units); tooLong == "" && tooHeavy == "" { // else the reasons below say why
+				add(AlertNoFit, p, "does not fit in the car.")
+			}
 		}
 		if r.Heavy() {
 			if r.VeryHeavy() {
@@ -450,7 +459,7 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 				add(AlertFit, p, fmt.Sprintf("has %d deliveries, so at least that many items: more than the roughly %d boxed items the %s holds.", r.Deliveries, maxItems, s.Vehicle.DisplayName()))
 			}
 		}
-		if r.Fit != FitNo { // an item longer than the cargo box, or more weight than the vehicle carries, does not fit: whatever the fit says
+		{ // an item longer than the cargo box, or more weight than the vehicle carries, does not fit: whatever the fit says
 			tooLong, tooHeavy := s.Vehicle.Fits(r, s.Units)
 			for _, why := range []string{tooLong, tooHeavy} {
 				if why != "" {
