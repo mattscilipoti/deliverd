@@ -724,13 +724,13 @@ func TestOutsideTheNormAlert(t *testing.T) {
 	if len(devs) != 2 {
 		t.Fatalf("want the 400-mile and the 0.5-mile routes, got %+v", devs)
 	}
-	typical := fmt.Sprintf("(typical %.0f)", 11.25) // the median of the eight mileages
+	typical := fmt.Sprintf("(typical %.0f;", 11.25) // the median of the eight mileages
 	for i, want := range []string{"Miles 400 " + typical, "Miles 0 " + typical} {
 		w := devs[i]
 		if w.Level != LevelReview {
 			t.Errorf("the alert should be yellow like the rest, got level %v", w.Level)
 		}
-		if !strings.Contains(w.Text, "is outside the norm: "+want+".") {
+		if !strings.Contains(w.Text, "is outside the norm: "+want) || !strings.Contains(w.Text, "net $") {
 			t.Errorf("line %d should be exactly the one column, with its typical value: %q (want %q)", i, w.Text, want)
 		}
 	}
@@ -814,8 +814,8 @@ func TestOutsideTheNormNamesTheMostExtremeColumnsFirst(t *testing.T) {
 	if mi < 0 || ti < 0 || mi > ti {
 		t.Errorf("Miles (the more extreme) should come before Time: %q", line)
 	}
-	if strings.Contains(line, "Net") || strings.Contains(line, "Pay") || strings.Contains(line, "$") {
-		t.Errorf("no money columns in this line: %q", line)
+	if strings.Contains(line, "Net ") || strings.Contains(line, "Pay") || !strings.Contains(line, "net $") {
+		t.Errorf("no money columns in this line, only the net $/hr at the typical value: %q", line)
 	}
 }
 
@@ -836,5 +836,29 @@ func TestOutsideTheNormIsAlertsColumnMaterial(t *testing.T) {
 	// And a bare mark in the cells is gone: the columns hold only values.
 	if strings.Contains(m.table(), "ꜛ") || strings.Contains(m.table(), "ꜜ") {
 		t.Errorf("the superscript arrows are replaced by the alert:\n%s", m.table())
+	}
+}
+
+func TestSpeedAndPaceAlertsSayWhatTheNetPerHourWouldBeWithinTheNorm(t *testing.T) {
+	s := DefaultSettings()
+	r := Route{Pay: 3000, Miles: 17, Duration: 3*time.Hour + 32*time.Minute, Deliveries: 1, Fit: FitEasy, PostedAt: time.Now()}
+	var speed string
+	for _, w := range Warnings([]Route{r}, []int{0}, s) {
+		if w.Kind == AlertSpeed {
+			speed = w.Text
+		}
+	}
+	if !strings.Contains(speed, "At 5 mph (3h:24m) it would be net $") || !strings.Contains(speed, "/hr if so, now $") {
+		t.Errorf("17 mi in 3h32m: %q", speed)
+	}
+	r = Route{Pay: 3000, Miles: 10, Duration: 10 * time.Minute, Deliveries: 20, Fit: FitEasy, PostedAt: time.Now()}
+	var pace string
+	for _, w := range Warnings([]Route{r}, []int{0}, s) {
+		if w.Kind == AlertPace {
+			pace = w.Text
+		}
+	}
+	if !strings.Contains(pace, "At 4 min each (1h:20m) it would be net $") {
+		t.Errorf("20 deliveries in 10 min: %q", pace)
 	}
 }

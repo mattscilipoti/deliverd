@@ -327,7 +327,7 @@ func travelText(r Route) string {
 // deviations names the columns where route r is far above or below the rest, most extreme
 // first (the money columns are left out: the two $ alerts speak for them), each with its value and
 // the typical (median) one: "Miles 45.0 (typical 15.5)". That leaves miles, time and deliveries.
-func deviations(cols []column, stats []colStats, r Route) []string {
+func deviations(cols []column, stats []colStats, r Route, s Settings) []string {
 	type hit struct {
 		text  string
 		score float64
@@ -340,8 +340,15 @@ func deviations(cols []column, stats []colStats, r Route) []string {
 		}
 		// How many middle-half widths from the median; a column with no spread counts by the value alone.
 		width := math.Max(stats[ci].q3-stats[ci].q1, 1e-9)
+		typical := c.format(stats[ci].median)
+		switch c.name { // what the pay would come to at the typical miles or time
+		case "Miles":
+			typical += "; " + netIfText(s, r, stats[ci].median, r.Duration)
+		case "Dur":
+			typical += "; " + netIfText(s, r, r.Miles, time.Duration(stats[ci].median*float64(time.Hour)))
+		}
 		hits = append(hits, hit{
-			text:  fmt.Sprintf("%s %s (typical %s)", c.name, c.format(v), c.format(stats[ci].median)),
+			text:  fmt.Sprintf("%s %s (typical %s)", c.name, c.format(v), typical),
 			score: math.Abs(v-stats[ci].median) / width,
 		})
 	}
@@ -351,6 +358,14 @@ func deviations(cols []column, stats []colStats, r Route) []string {
 		out[i] = h.text
 	}
 	return out
+}
+
+// netIfText says what the route's net $/hr would be with other miles and time (the value that is outside the norm brought back
+// within it), against what it is: "net $12.40/hr if so, now $6.10".
+func netIfText(s Settings, r Route, miles float64, dur time.Duration) string {
+	was := s.NetPerHour(r)
+	r.Miles, r.Duration = miles, dur
+	return fmt.Sprintf("net %s/hr if so, now %s/hr", money(s.NetPerHour(r)), money(was))
 }
 
 // maxWarningLines caps how many warnings are listed under the table.
@@ -438,13 +453,19 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 			}
 		}
 		if mph := r.Miles / r.Duration.Hours(); mph > MaxPlausibleMph || mph < MinPlausibleMph {
-			add(AlertSpeed, p, fmt.Sprintf("covers %.1f mi in %s, %.0f mph: check the miles or the time.", r.Miles, FormatDuration(r.Duration), mph))
+			norm := MaxPlausibleMph // too fast: the time at the fastest plausible speed; too slow: at the slowest
+			if mph < MinPlausibleMph {
+				norm = MinPlausibleMph
+			}
+			ok := time.Duration(r.Miles / norm * float64(time.Hour))
+			add(AlertSpeed, p, fmt.Sprintf("covers %.1f mi in %s, %.0f mph: check the miles or the time. At %.0f mph (%s) it would be %s.", r.Miles, FormatDuration(r.Duration), mph, norm, FormatDuration(ok), netIfText(s, r, r.Miles, ok)))
 		}
 		if nph := s.NetPerHour(r); nph < NetPerHourWarn {
 			add(AlertLowNet, p, lowNetText(r, s))
 		}
 		if per := r.Duration.Minutes() / float64(r.Deliveries); per < MinMinutesPerDelivery {
-			add(AlertPace, p, fmt.Sprintf("has %d deliveries in %s, %.1f min each: check the duration or the count.", r.Deliveries, FormatDuration(r.Duration), per))
+			ok := time.Duration(float64(r.Deliveries) * MinMinutesPerDelivery * float64(time.Minute))
+			add(AlertPace, p, fmt.Sprintf("has %d deliveries in %s, %.1f min each: check the duration or the count. At %.0f min each (%s) it would be %s.", r.Deliveries, FormatDuration(r.Duration), per, MinMinutesPerDelivery, FormatDuration(ok), netIfText(s, r, r.Miles, ok)))
 		}
 		if r.VeryHeavy() && r.Fit == FitEasy {
 			add(AlertFit, p, fmt.Sprintf("is marked an easy fit but its heaviest item is %g lb.", r.HeaviestLb))
@@ -491,7 +512,7 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if len(why) > 0 {
 			add(AlertOutlier, p, "pays far above the others ("+strings.Join(why, ", ")+"): check the pay, miles or time.")
 		}
-		if parts := deviations(cols, stats, r); len(parts) > 0 {
+		if parts := deviations(cols, stats, r, s); len(parts) > 0 {
 			add(AlertDeviation, p, "is outside the norm: "+strings.Join(parts, ", ")+".")
 		}
 		if missing := r.Missing(); len(missing) > 0 {

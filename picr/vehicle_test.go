@@ -312,3 +312,25 @@ func TestAFormOverTheMaxDimOrTotalSavesFitNoForThisVehicle(t *testing.T) {
 		t.Errorf("typing easy cannot make 95 in fit an 89 in box: %v", r.Fit)
 	}
 }
+
+func TestTheAlertsLineGivesTheBestPossibleNetWhenTheTimeIsTooLong(t *testing.T) {
+	m := newModel(Store{})
+	m.routes = []Route{{Pay: 4000, Miles: 17, Duration: 3*time.Hour + 32*time.Minute, Deliveries: 1, Fit: FitEasy, PostedAt: time.Now()}}
+	kinds := []AlertKind{AlertSpeed}
+	best, at, ok := m.bestPossible(m.routes[0], kinds)
+	if !ok || best <= m.settings.NetPerHour(m.routes[0]) {
+		t.Fatalf("at 5 mph the time is 3h24m, a little better: %v %v", best, ok)
+	}
+	if at.Duration >= m.routes[0].Duration {
+		t.Error("the route as it would be has the shorter time")
+	}
+	if line := plainText(m.alertsLine(m.routes[0], kinds, RowAdvice{})); !strings.Contains(line, "best possible net $") || !strings.Contains(line, "/hr ▲ (now $") && !strings.Contains(line, "/hr ► (now $") && !strings.Contains(line, "/hr ▼ (now $") {
+		t.Errorf("alerts line: %q", line)
+	}
+	if _, _, ok := m.bestPossible(m.routes[0], nil); ok {
+		t.Error("no alert, no best possible")
+	}
+	if line := plainText(m.alertsLine(m.routes[0], nil, RowAdvice{})); strings.Contains(line, "best possible") {
+		t.Errorf("no alert: %q", line)
+	}
+}

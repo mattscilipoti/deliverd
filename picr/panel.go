@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -282,6 +283,13 @@ func (m model) alertsLine(r Route, kinds []AlertKind, adv RowAdvice) string {
 		icons = append(icons, b.Level.style().Render(b.Text))
 	}
 	line := dimStyle.Render(fmt.Sprintf("Alerts %d:", len(badges))) + " " + strings.Join(icons, " ")
+	if best, c, ok := m.bestPossible(r, kinds); ok {
+		line += dimStyle.Render(fmt.Sprintf(" · best possible net %s/hr", money(best)))
+		if v, rated := RouteVerdict(c, m.routes, m.allOffers, m.settings, kinds); rated { // the verdict it would have
+			line += " " + adviceStyle(v.String()).Bold(true).Render(adviceIcon(v))
+		}
+		line += dimStyle.Render(fmt.Sprintf(" (now %s/hr)", money(m.settings.NetPerHour(r))))
+	}
 	if len(adv.Stops) > 0 {
 		line += dimStyle.Render(" · ") + badStyle.Render("stopped by: "+strings.Join(adv.Stops, ", "))
 	}
@@ -289,6 +297,36 @@ func (m model) alertsLine(r Route, kinds []AlertKind, adv RowAdvice) string {
 		line += dimStyle.Render(" · ") + warnStyle.Render("lowered by: "+strings.Join(adv.Lowers, ", "))
 	}
 	return line
+}
+
+// bestPossible is the highest net $/hr the route could have if its time were within the norm, for a route whose speed or time
+// alert says the time is too long: at the slowest plausible speed (MinPlausibleMph), or at the typical (median) time of the
+// routes shown when the time is outside their norm, and the route as it would be then. ok is false when there is no such alert, or nothing would make it better.
+func (m model) bestPossible(r Route, kinds []AlertKind) (best float64, at Route, ok bool) {
+	var times []time.Duration
+	if hasKind(kinds, AlertSpeed) {
+		if hi := time.Duration(r.Miles / MinPlausibleMph * float64(time.Hour)); hi > 0 && r.Duration > hi {
+			times = append(times, hi)
+		}
+	}
+	if hasKind(kinds, AlertDeviation) && len(m.routes) >= DeviationMinRoutes {
+		hours := make([]float64, len(m.routes))
+		for i, o := range m.routes {
+			hours[i] = o.Duration.Hours()
+		}
+		if med := time.Duration(median(hours) * float64(time.Hour)); med > 0 && r.Duration > med {
+			times = append(times, med)
+		}
+	}
+	best, at = m.settings.NetPerHour(r), r
+	for _, d := range times {
+		c := r
+		c.Duration = d
+		if nph := m.settings.NetPerHour(c); nph > best {
+			best, at, ok = nph, c, true
+		}
+	}
+	return best, at, ok
 }
 
 // analysisPanelLines is the Analysis tab: RouteInsight for the route, wrapped to the width, the first line and the
