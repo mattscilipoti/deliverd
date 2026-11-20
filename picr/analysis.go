@@ -266,15 +266,18 @@ const (
 	DimHour
 	DimWeekday
 	DimLength
+	DimWeight
 	NumDims
 )
 
 func (d Dim) String() string {
-	return [...]string{"Carrier", "Vendor", "Origin", "Hour posted", "Weekday", "Length"}[d]
+	return [...]string{"Carrier", "Vendor", "Origin", "Hour posted", "Weekday", "Length", "Heaviest item"}[d]
 }
 
 // natural says the dimension has an order of its own (the clock, the week, the length), not a ranking.
-func (d Dim) natural() bool { return d == DimHour || d == DimWeekday || d == DimLength }
+func (d Dim) natural() bool {
+	return d == DimHour || d == DimWeekday || d == DimLength || d == DimWeight
+}
 
 // A Group is the offers that share one value of a dimension, and what they come to.
 type Group struct {
@@ -306,6 +309,23 @@ func lengthLabels(cuts []float64, unit string) []string {
 		out = append(out, n(cuts[i-1])+"-"+n(cuts[i])+" "+unit)
 	}
 	return append(out, n(cuts[len(cuts)-1])+"+ "+unit)
+}
+
+// WeightCuts are where the heaviest-item bands break, in lb: the alerts already treat HeavyLb as heavy and RedHeavyLb as very heavy.
+func WeightCuts() []float64 { return []float64{25, HeavyLb, RedHeavyLb} }
+
+// weightLabels names the heaviest-item bands: "<25 lb", "25-50 lb", "50-100 lb", "100+ lb".
+func weightLabels() []string { return lengthLabels(WeightCuts(), "lb") }
+
+// WithWeight counts the offers that say how heavy their heaviest item is: the weight analysis can only use those.
+func WithWeight(routes []Route) int {
+	n := 0
+	for _, r := range routes {
+		if r.HeaviestLb > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // bandOf is the index of the length band v falls in.
@@ -384,6 +404,12 @@ func keyOf(d Dim, r Route, b Bands) (name string, order int, ok bool) {
 	case DimLength:
 		i := b.of(r)
 		return b.labels()[i], i, true
+	case DimWeight:
+		if r.HeaviestLb <= 0 {
+			return "", 0, false // most offers do not say: they are left out, and the screen counts them
+		}
+		i := bandOf(r.HeaviestLb, WeightCuts())
+		return weightLabels()[i], i, true
 	}
 	return "", 0, false
 }

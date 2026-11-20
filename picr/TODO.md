@@ -35,20 +35,24 @@ Today `s` and `S` step through the sort keys, each with one fixed direction (bes
 column between ascending and descending is open. Skipped for now (2026-11-19); options were a separate key (`r`) or
 `s` on the current column, which would change what `s` means.
 
-## Analysis by weight (asked 2026-11-18)
+## Analysis by weight (asked 2026-11-18; first tab built 2026-11-20)
 
-Are routes with heavier items better pay? And is that so for some carriers and not others? The offers carry
-`HeaviestLb`, `TotalLb`, `Items` and `MaxDimIn` (all optional, so many offers have none), so first count how many
-saved offers have a weight at all and say so on the screen: a comparison needs `MinGroupN` offers per group.
-
-Ideas to start from (the arithmetic is `GroupBy` and `VendorLength` in `analysis.go`; a new `Dim` and `Bands`):
-- a **Weight** tab on the analysis screen (`A`): bands of heaviest item (for example under 25, 25-50, 50-100, 100+ lb; the
-  alerts already treat 50 lb as heavy and 100 lb as very heavy, `HeavyLb` and `RedHeavyLb`) with median net $/hr per band;
-- a carrier by weight matrix, like vendor by length, with the best band marked and the advice line ("Roadie pays more for
-  heavy items: ... over ... ") only when both bands have enough offers;
-- the same for total weight, and for pay per pound beside net $/hr;
+Are routes with heavier items better pay? And is that so for some carriers and not others? The **Heaviest item** tab (`8` on
+the analysis screen) now bands the offers by heaviest item (under 25, 25-50, 50-100, 100+ lb) with the usual columns, leaves out
+the offers with no weight and says how many have one. Still to do:
+- a **carrier by weight matrix**, like vendor by length (`VendorLength` in `analysis.go`), with the best band marked and an advice
+  line ("Roadie pays more for heavy items: ... over ...") only when both bands have `MinGroupN` offers;
+- the same for **total weight**, and **pay per pound** beside net $/hr;
 - one line in the Analysis tab of the panel for the highlighted route: its weight band, and what that band pays for its carrier;
-- watch for: weight is also a fit problem (the Prius v carries about 740 lb with a driver), so say when a band is mostly "tight" or "no" fits.
+- say when a band is mostly "tight" or "no" fits (weight is also a fit problem: the active vehicle's cargo weight);
+- the band labels are in lb whatever the Units setting (like the weight alert texts).
+
+## Analysis: show the details of the selected Best / Worst offer (asked 2026-11-20)
+
+The Best offers and Worst offer lines at the top of the analysis screen are one-line summaries. Let a line be selected and show
+its details (the route's form values, its alerts and the working of its net, like the table's panel), and say which set it is in.
+Open: whether to select with the keys the tabs already use or new ones, whether the details open under the line or in the panel, and
+whether Enter goes to that route in its set.
 
 ## Verdict: let the money outweigh the work, with a weight/importance factor (asked 2026-11-19)
 

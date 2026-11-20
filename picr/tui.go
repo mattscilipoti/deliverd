@@ -2440,7 +2440,7 @@ func (m model) footer() string {
 		}
 		return two("↑↓ select  Enter make active  a add  e edit  d delete  x units", "Esc, q or C back to the table  Ctrl+C quit")
 	case modeAnalysis:
-		return two("1-7 or ←→ tab  s sort  x basis  m miles  f which offers  r which dates  l route miles/hours", "↑↓ PgUp PgDn scroll  Esc, q or A back to the table  Ctrl+C quit")
+		return two("1-8 or ←→ tab  s sort  x basis  m miles  f which offers  r which dates  l route miles/hours", "↑↓ PgUp PgDn scroll  Esc, q or A back to the table  Ctrl+C quit")
 	case modeCompare:
 		return two("↑↓ B steps through the other routes  x swap A and B", "Esc, c or q back to the table  Ctrl+C quit")
 	case modeCommand:
