@@ -119,6 +119,11 @@ analysis confirms it. Click a line to see its rows on the scan.
 - If the dash was started at the work area (closer to the restaurants, to be near jobs), the drive from home
   happened before the log began: enter the leaving-home time and odometer, or tick "not logged (estimate
   later)". The same goes for the end of the day if you stopped at the work area and drove home after.
+- **Trip colours.** A strip down the left edge of the scan shows each trip (from one entry's row to the next) in
+  the colour of its category, and the Tax tab has a **Where the miles went** bar of the same trips in order, with
+  miles by category under it. Business is green, commute blue, personal magenta, unknown amber and hatched (the drive from a break to the next job starts out unknown, as a question for the tax preparer), and
+  a trip with no category yet is grey. Hover a piece to see its times and miles. The "trip colors" box above
+  the scan turns the strip off.
 - The business figure here is the first job to the last job: a guess for analysis to refine. scanin does
   not decide gaps (relocating, not worked, unknown): that is analysis.
 - If the day's log has no arrival-home reading (it is easy to forget), the **Day end** line says so and shows
@@ -133,6 +138,19 @@ analysis confirms it. Click a line to see its rows on the scan.
 - The tab is a record, not tax advice: confirm with your tax preparer how each category is treated.
 
 Tax verification is separate from checking the entries, so a page can be tax-verified first. The Import tab stores the tax record with the entries.
+
+## Trips tab
+
+The **Trips** tab (after Import) lists every trip between two odometer readings and what it counts as for tax:
+business, commute, personal or unknown. Anything not clear is **unknown** (be generous with questions).
+Click a trip to see it on the scan (its pill shows its category and miles beside the colour strip, which
+is on every tab); change its category if you know better. It is the same record as the Tax tab's.
+
+Rules used (a prototype of analysis in core, which will own them): between the first and last job is business;
+a drive to a break is personal; the drive from a break to the next job is unknown (the direct drive rule: only
+what the direct drive from the last delivery would have cost is deductible); home to the first job and the last
+job to home are unknown until you choose (commute is the usual answer); the leg between home and the work area
+that happens outside the log is listed too.
 
 ## What moved out
 

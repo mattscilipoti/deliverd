@@ -237,3 +237,29 @@ func TestTheDriveToABreakIsKeyedByItsEntryAndTravelsAsPersonal(t *testing.T) {
 		t.Errorf("categories = %+v", f.Sessions[0].Tax.Categories)
 	}
 }
+
+func TestTheDriveFromABreakToTheNextJobTravelsAsUnknown(t *testing.T) {
+	dir := t.TempDir()
+	writeDraft(t, dir, "p", `{"date":"2026-10-29","session":{"started_at":"09:00"},"tax":{"status":"verified","category":{"from_break:r3":"unknown"}},
+	 "rows":[{"id":"r1","time":"09:30","action":"deliver","carrier":"roadie"},{"id":"r2","time":"10:00","action":"break"},{"id":"r3","time":"11:00","action":"pickup","carrier":"roadie"}]}`)
+	f, _, err := BuildExport(dir, time.UTC)
+	if err != nil || len(f.Sessions) != 1 {
+		t.Fatalf("%v %+v", err, f)
+	}
+	if got := f.Sessions[0].Tax.Categories["from_break:"+stableID("p#r3")]; got != "unknown" {
+		t.Errorf("categories = %+v", f.Sessions[0].Tax.Categories)
+	}
+}
+
+func TestAnyTripCategoryIsKeyedByTheEntryItEndsAt(t *testing.T) {
+	dir := t.TempDir()
+	writeDraft(t, dir, "p", `{"date":"2026-10-29","session":{"started_at":"09:00"},"tax":{"status":"verified","category":{"trip:r2":"unknown"}},
+	 "rows":[{"id":"r1","time":"09:30","action":"pickup","carrier":"roadie"},{"id":"r2","time":"10:00","action":"deliver","carrier":"roadie"}]}`)
+	f, _, err := BuildExport(dir, time.UTC)
+	if err != nil || len(f.Sessions) != 1 {
+		t.Fatalf("%v %+v", err, f)
+	}
+	if got := f.Sessions[0].Tax.Categories["trip:"+stableID("p#r2")]; got != "unknown" {
+		t.Errorf("categories = %+v", f.Sessions[0].Tax.Categories)
+	}
+}

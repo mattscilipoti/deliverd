@@ -230,7 +230,7 @@ func taxRecord(page string, doc obj, loc *time.Location) (*core.SessionTax, erro
 		return nil, err
 	}
 	key := func(k string) string {
-		for _, prefix := range []string{"gap:", "break:"} { // a drive named by the entry it ends at
+		for _, prefix := range []string{"gap:", "break:", "from_break:", "trip:"} { // a drive named by the entry it ends at
 			if row, ok := strings.CutPrefix(k, prefix); ok {
 				return prefix + stableID(page+"#"+row)
 			}

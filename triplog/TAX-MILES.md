@@ -94,6 +94,9 @@ Decided: a drive to a break is personal, whatever its length. The suspect-gap ru
 Built: `core.Estimates`, the Offer action (TUI key `o`), `core.TripsOf` (trips with their miles, incomplete ones kept) and `core.GuessSessionCategory`
 (business when the first and last entries are clearly business and nothing in the middle clearly is not).
 
+Prototype: scanin's Trips tab (decided 2026-11-19) shows each trip's category and the colour strip on the scan, using
+these rules in JavaScript until they are ported to core, as the earlier analysis was.
+
 Not built:
 - trips between sessions, with category and reason;
 - detours and the direct-drive calculation;
