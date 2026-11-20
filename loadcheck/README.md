@@ -56,14 +56,15 @@ On the layout screen: `s` searches longer for a better layout (any key stops it 
 | `-payload LB`, `-occupants LB` | override the weight limit and occupant weight |
 | `-dolly off\|seats\|items` | where the dolly goes |
 | `-merge=false` | keep identical sets separate |
-| `-dir PATH` | where saved loads live |
+| `-dir PATH` | where saved loads live (used as given in either mode) |
+| `-dev`, `-prod` | force development or real data (see below) |
 | `-image-dir PATH` | where layout images are saved (default: temp dir) |
 | `-search-time DUR` | how long the layout search runs (default 10s) |
 | `-version` | print the build time and exit |
 
 ## Files it writes
 
-- **Saved loads**: one JSON file each in `~/.config/deliverd/loads/` (or `-dir`). Item sets and weights only; the vehicle, seats and dolly are not saved. In the dev container this folder is a persisted volume, so it survives rebuilds.
+- **Saved loads**: one JSON file each in `~/.config/deliverd/loads/` (or `-dir`) in a build made by `build.sh`; `go run`, `go test` and a plain `go build` use `loadcheck/devdata/` instead (gitignored, disposable), the main screen shows a red `DEV DATA` bar, and the folder is printed on start. The first dev run fills it with example loads (seed.go): almost empty, a grocery run, full, overweight, irregular shapes, near the maximum size, too big to fit, and one that fits by volume but that the packer can't place. `-dev` and `-prod` choose either way. Item sets and weights only; the vehicle, seats and dolly are not saved. In the dev container this folder is a persisted volume, so it survives rebuilds.
 - **Layout images**: `loadcheck-layout-<time>.svg` in the temp directory (or `-image-dir`).
 
 ## Assumptions and limits

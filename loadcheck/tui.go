@@ -36,6 +36,7 @@ var (
 )
 
 type model struct {
+	dev         bool // development data is in use (devmode.go): the main screen says so
 	load        Load
 	mode        mode
 	itemInputs  []textinput.Model // L, W, H, Wt, Qty
@@ -103,6 +104,7 @@ type options struct {
 	// occupantsSet says occupants was given, since 0 is a valid weight.
 	occupantsSet bool
 	storeDir     string // where saved loads live; empty disables saving
+	dev          bool   // development data is in use: the main screen says so
 	imageDir     string // where layout images are written; empty means the temp dir
 	searchBudget time.Duration
 	searchSeed   int64
@@ -119,6 +121,7 @@ func newModel(o options) model {
 		occInputs:    newInputs([]string{"Limit lb", "Occupants lb"}),
 		merge:        o.merge,
 		editing:      -1,
+		dev:          o.dev,
 		store:        Store{Dir: o.storeDir},
 		imageDir:     o.imageDir,
 		searchBudget: o.searchBudget,
@@ -601,7 +604,7 @@ func (m model) View() string {
 	var b strings.Builder
 	sp := m.load.Space
 
-	b.WriteString(titleStyle.Render("loadcheck — will it fit?") + "  " + dimStyle.Render(buildLabel()) + "\n")
+	b.WriteString(titleStyle.Render("loadcheck — will it fit?") + "  " + dimStyle.Render(buildLabel()) + devBar(m.dev) + "\n")
 	veh := Vehicles[m.vehicle]
 	fmt.Fprintf(&b, "Vehicle: %s (%d of %d) — %s\n", veh.Name, m.vehicle+1, len(Vehicles), seatsLabel(m.seatsDown))
 	label := "Cargo space"

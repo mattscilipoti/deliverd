@@ -7,3 +7,4 @@ triplog/mobile/.env
 triplog/devdata/
 tools/obdx/devdata/
 picr/devdata/
+loadcheck/devdata/

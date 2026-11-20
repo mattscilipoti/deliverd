@@ -46,6 +46,8 @@ func main() {
 	flag.StringVar(&o.imageDir, "image-dir", "", "directory for exported layout images (default: temp dir)")
 	flag.DurationVar(&o.searchBudget, "search-time", defaultSearchBudget, "how long the layout screen's s search runs")
 	version := flag.Bool("version", false, "print the build time and exit")
+	devFlag := flag.Bool("dev", false, "use development data (the default for go run and any build not made by build.sh)")
+	prodFlag := flag.Bool("prod", false, "use real data (the default for a build made by build.sh)")
 	dir := flag.String("dir", "", "directory for saved loads (default: user config dir)")
 	flag.Parse()
 
@@ -84,10 +86,23 @@ func main() {
 		os.Exit(2)
 	}
 
+	o.dev = DevMode(*devFlag, *prodFlag)
 	o.storeDir = *dir
 	if o.storeDir == "" {
 		// An error leaves storeDir empty, which disables saving with a message in the TUI.
-		o.storeDir, _ = DefaultStoreDir()
+		if o.dev {
+			o.storeDir, _ = DevStoreDir()
+			if n, err := SeedDev(Store{Dir: o.storeDir}); err != nil {
+				fmt.Fprintln(os.Stderr, "loadcheck: could not seed example loads:", err)
+			} else if n > 0 {
+				fmt.Fprintf(os.Stderr, "loadcheck: wrote %d example loads\n", n)
+			}
+		} else {
+			o.storeDir, _ = DefaultStoreDir()
+		}
+	}
+	if o.dev {
+		fmt.Fprintln(os.Stderr, "loadcheck: DEV DATA in", o.storeDir)
 	}
 
 	if _, err := tea.NewProgram(startModel(o)).Run(); err != nil {
