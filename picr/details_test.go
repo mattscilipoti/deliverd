@@ -180,8 +180,7 @@ func TestTheTravelLineSaysWhatTheTravelCosts(t *testing.T) {
 			line = x.Text
 		}
 	}
-	for _, want := range []string{"#1 has travel that eats the pay", "50m of travel on a 1h:15m route leaves 60% of the hourly pay",
-		"20.0 mi of travel on a 14.0 mi route leaves 41% of the pay per mile"} {
+	for _, want := range []string{"#1 travel eats the pay.", "1/2 of your time (60%)", "1/2 of your miles (41%)"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the line should contain %q: %q", want, line)
 		}

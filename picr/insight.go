@@ -310,7 +310,7 @@ func adviceFor(r Route, nph, good float64, vendorGroup, wide []Route, s Settings
 		{AlertFitUnsure, !r.FitConfirmed(), &adv.Lowers, "fit not known"},
 		{AlertFit, true, &adv.Lowers, "fit contradicts the load"},
 		{AlertMany, true, &adv.Lowers, "many deliveries"},
-		{AlertTravel, r.TravelKept() < TravelBadKept, &adv.Lowers, "travel eats the pay"},
+		{AlertTravel, s.TravelKept(r) < TravelBadKept, &adv.Lowers, "travel eats the pay"},
 		{AlertLowNet, nph < NetPerHourBad, &adv.Lowers, "net under " + perHour(NetPerHourBad)},
 		{AlertHeavy, r.VeryHeavy(), &adv.Lowers, fmt.Sprintf("an item over %g lb", RedHeavyLb)},
 		{AlertTight, !r.FitConfirmed(), &adv.Notes, "tight fit"},

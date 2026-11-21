@@ -230,6 +230,14 @@ func (r Route) Offered() bool  { return !r.BidOfferedAt.IsZero() }
 func (r Route) Accepted() bool { return !r.BidAcceptedAt.IsZero() }
 func (r Route) Denied() bool   { return !r.BidDeniedAt.IsZero() }
 
+// MinMph is the slowest plausible speed for the route: MinPlausibleMph, or FewStopsMinMph for one with FewStops deliveries or fewer.
+func (r Route) MinMph() float64 {
+	if r.Deliveries > 0 && r.Deliveries <= FewStops {
+		return FewStopsMinMph
+	}
+	return MinPlausibleMph
+}
+
 // FitStale is a Fit (and its confirmation) that was judged against another cargo space than the vehicle's: it says nothing about
 // this vehicle. A vehicle with no numbers at all is never stale.
 func (r Route) FitStale(v Vehicle) bool {
@@ -603,13 +611,17 @@ func TopByNetPerHour(routes []Route, f Filter, s Settings) map[int]int {
 type Filter struct {
 	PostedWithin   time.Duration // show only routes posted this recently; 0 is off. A route with no posted time is not recent
 	DuplicatesOnly bool          // show only routes that may be duplicates of another
+	Vendor         string        // show only this vendor's routes (the same brand: "Home Depot" and "The Home Depot"); "" is off
 }
 
-func (f Filter) Active() bool { return f.PostedWithin > 0 || f.DuplicatesOnly }
+func (f Filter) Active() bool { return f.PostedWithin > 0 || f.DuplicatesOnly || f.Vendor != "" }
 
 // Match applies the filters that look at one route alone; DuplicatesOnly needs
 // the other routes too, so Ranked applies it.
 func (f Filter) Match(r Route) bool {
+	if f.Vendor != "" && !sameBrand(r.Vendor, f.Vendor) {
+		return false
+	}
 	return f.PostedWithin <= 0 || !r.PostedAt.IsZero() && filterNow().Sub(r.PostedAt) <= f.PostedWithin
 }
 
@@ -623,6 +635,9 @@ func (f Filter) String() string {
 	}
 	if f.DuplicatesOnly {
 		parts = append(parts, "possible duplicates only")
+	}
+	if f.Vendor != "" {
+		parts = append(parts, "vendor "+f.Vendor)
 	}
 	if len(parts) == 0 {
 		return "none"

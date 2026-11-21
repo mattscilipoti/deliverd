@@ -27,6 +27,10 @@ var (
 	// MaxPlausibleMph and MinPlausibleMph bound miles / time; outside them the miles or time is probably a typo.
 	MaxPlausibleMph = 65.0
 	MinPlausibleMph = 5.0
+	// A route of FewStops deliveries or fewer has no stops to explain a slow trip, so it is held to FewStopsMinMph (a
+	// 17 mile, 1 delivery gig that took 3h32m was 4.8 mph and only just tripped the 5 mph floor).
+	FewStops       = 2
+	FewStopsMinMph = 10.0
 	// MinMinutesPerDelivery is the least time one delivery is expected to take.
 	MinMinutesPerDelivery = 4.0
 	// OutlierFactor is how many times the median $/hr or $/mile a route can pay before it looks like a typo.
@@ -121,7 +125,7 @@ func LevelFor(k AlertKind, r Route, s Settings) AlertLevel {
 		return LevelBad
 	case k == AlertHeavy && r.VeryHeavy():
 		return LevelBad
-	case k == AlertTravel && r.TravelKept() < TravelBadKept:
+	case k == AlertTravel && s.TravelKept(r) < TravelBadKept:
 		return LevelBad
 	case k == AlertBidOffered:
 		return LevelOffered
@@ -305,23 +309,69 @@ func lowNetText(r Route, s Settings) string {
 	return fmt.Sprintf("nets only %s/hr on the %s basis, under the %s/hr minimum.", money(nph), s.BasisName(), money(NetPerHourWarn))
 }
 
-// travelText says how much of the pay the travel leaves, for whichever of time and
-// distance is below TravelWarnKept.
-func travelText(r Route) string {
+// travelFacts is what the travel alert is worded from: the route's time and miles, the drive's, its name and whether the
+// net $/hr counts it.
+type travelFacts struct {
+	routeTime, driveTime   time.Duration
+	routeMiles, driveMiles float64
+	name                   string
+	inNet                  bool
+}
+
+func (t travelFacts) timeKept() float64 {
+	if t.driveTime <= 0 {
+		return 1
+	}
+	return float64(t.routeTime) / float64(t.routeTime+t.driveTime)
+}
+
+func (t travelFacts) milesKept() float64 {
+	if t.driveMiles <= 0 {
+		return 1
+	}
+	return t.routeMiles / (t.routeMiles + t.driveMiles)
+}
+
+// netNote says the drive is, or is not, in the net $/hr.
+func (t travelFacts) netNote() string {
+	if t.inNet {
+		return "The drive " + t.name + " is in your net."
+	}
+	return "The drive " + t.name + " is the longest leg, and it is not in your net (route only)."
+}
+
+// quarters says a share rounded to the nearest quarter as a fraction: 57% is "1/2", 31% "1/4".
+func quarters(share float64) string {
+	return map[float64]string{0: "0", 0.25: "1/4", 0.5: "1/2", 0.75: "3/4", 1: "1"}[math.Round(share*4)/4]
+}
+
+// roughly says a share to the nearest quarter, as words: "more than half" for 57%, "less than half" for 48%.
+func roughly(share float64) string {
+	q := math.Round(share*4) / 4
+	words := map[float64]string{0: "none", 0.25: "a quarter", 0.5: "half", 0.75: "three quarters", 1: "all"}[q]
+	switch {
+	case share-q > 0.005:
+		return "more than " + words
+	case q-share > 0.005:
+		return "less than " + words
+	}
+	return words
+}
+
+// travelText words the travel alert for whichever of time and miles is below TravelWarnKept, to the nearest quarter as a
+// fraction with the percent (57% is 1/2: the user's pick of six wordings, 2026-11-21), and says whether the drive
+// (Settings.TravelLeg) is in the net $/hr: on "route only" it is the longer leg and it is not.
+func travelText(r Route, s Settings) string {
+	m, d, name, inNet := s.TravelLeg(r)
+	t := travelFacts{r.Duration, d, r.Miles, m, name, inNet}
 	var parts []string
-	if r.TravelDuration > 0 {
-		if kept := float64(r.Duration) / float64(r.TotalDuration()); kept < TravelWarnKept {
-			parts = append(parts, fmt.Sprintf("%s of travel on a %s route leaves %.0f%% of the hourly pay",
-				FormatDuration(r.TravelDuration), FormatDuration(r.Duration), kept*100))
-		}
+	if k := t.timeKept(); t.driveTime > 0 && k < TravelWarnKept {
+		parts = append(parts, fmt.Sprintf("%s of your time (%.0f%%)", quarters(k), k*100))
 	}
-	if r.TravelMiles > 0 {
-		if kept := r.Miles / r.TotalMiles(); kept < TravelWarnKept {
-			parts = append(parts, fmt.Sprintf("%.1f mi of travel on a %.1f mi route leaves %.0f%% of the pay per mile",
-				r.TravelMiles, r.Miles, kept*100))
-		}
+	if k := t.milesKept(); t.driveMiles > 0 && k < TravelWarnKept {
+		parts = append(parts, fmt.Sprintf("%s of your miles (%.0f%%)", quarters(k), k*100))
 	}
-	return "has travel that eats the pay: " + strings.Join(parts, "; ") + "."
+	return "travel eats the pay. You are paid for about " + strings.Join(parts, " and ") + ". " + t.netNote()
 }
 
 // deviations names the columns where route r is far above or below the rest, most extreme
@@ -452,10 +502,10 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 				add(AlertHeavy, p, fmt.Sprintf("has a %g lb heaviest item (%d lb or more is flagged).", r.HeaviestLb, HeavyLb))
 			}
 		}
-		if mph := r.Miles / r.Duration.Hours(); mph > MaxPlausibleMph || mph < MinPlausibleMph {
+		if mph := r.Miles / r.Duration.Hours(); mph > MaxPlausibleMph || mph < r.MinMph() {
 			norm := MaxPlausibleMph // too fast: the time at the fastest plausible speed; too slow: at the slowest
-			if mph < MinPlausibleMph {
-				norm = MinPlausibleMph
+			if mph < r.MinMph() {
+				norm = r.MinMph()
 			}
 			ok := time.Duration(r.Miles / norm * float64(time.Hour))
 			add(AlertSpeed, p, fmt.Sprintf("covers %.1f mi in %s, %.0f mph: check the miles or the time. At %.0f mph (%s) it would be %s.", r.Miles, FormatDuration(r.Duration), mph, norm, FormatDuration(ok), netIfText(s, r, r.Miles, ok)))
@@ -491,8 +541,8 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if r.HeaviestLb > 0 && r.TotalLb > 0 && r.HeaviestLb > r.TotalLb {
 			add(AlertInconsistent, p, fmt.Sprintf("has a heaviest item of %g lb but only %g lb in all: one of the two is wrong.", r.HeaviestLb, r.TotalLb))
 		}
-		if kept := r.TravelKept(); kept < TravelWarnKept {
-			add(AlertTravel, p, travelText(r))
+		if kept := s.TravelKept(r); kept < TravelWarnKept {
+			add(AlertTravel, p, travelText(r, s))
 		}
 		if r.VeryHeavy() && r.MultiPickup {
 			add(AlertFit, p, fmt.Sprintf("is a multi-pickup route with a %g lb item.", r.HeaviestLb))

@@ -437,7 +437,7 @@ func TestAlertsDemoSet(t *testing.T) {
 		"Silver Spring, MD > Rockville Town Center": {AlertTight, AlertBidAccepted},           // and a bid accepted, marked by hand
 		"Bowie, MD > Largo Town Center":             nil,
 		"Columbia, MD > Ellicott City":              {AlertHeavy, AlertTight, AlertBidOffered}, // a bid offered; 60 lb: flagged, nothing to review
-		"Laurel, MD > College Park":                 {AlertNoFit},                              // marked not to fit
+		"Laurel, MD > College Park":                 {AlertSpeed, AlertNoFit},                  // marked not to fit; and one delivery under 10 mph
 		"Towson, MD > Baltimore Inner Harbor":       {AlertTight, AlertBidDenied},              // a bid denied, marked by hand
 	}
 	if len(got) != len(want) {
@@ -848,7 +848,7 @@ func TestSpeedAndPaceAlertsSayWhatTheNetPerHourWouldBeWithinTheNorm(t *testing.T
 			speed = w.Text
 		}
 	}
-	if !strings.Contains(speed, "At 5 mph (3h:24m) it would be net $") || !strings.Contains(speed, "/hr if so, now $") {
+	if !strings.Contains(speed, "At 10 mph (1h:42m) it would be net $") || !strings.Contains(speed, "/hr if so, now $") {
 		t.Errorf("17 mi in 3h32m: %q", speed)
 	}
 	r = Route{Pay: 3000, Miles: 10, Duration: 10 * time.Minute, Deliveries: 20, Fit: FitEasy, PostedAt: time.Now()}
@@ -860,5 +860,21 @@ func TestSpeedAndPaceAlertsSayWhatTheNetPerHourWouldBeWithinTheNorm(t *testing.T
 	}
 	if !strings.Contains(pace, "At 4 min each (1h:20m) it would be net $") {
 		t.Errorf("20 deliveries in 10 min: %q", pace)
+	}
+}
+
+func TestAFewStopsRouteIsHeldToTenMphAndABusyOneToFive(t *testing.T) {
+	s := DefaultSettings()
+	speed := func(deliveries int) bool {
+		r := Route{Pay: 3000, Miles: 8, Duration: time.Hour, Deliveries: deliveries, Fit: FitEasy, PostedAt: time.Now()} // 8 mph
+		for _, w := range Warnings([]Route{r}, []int{0}, s) {
+			if w.Kind == AlertSpeed {
+				return true
+			}
+		}
+		return false
+	}
+	if !speed(1) || !speed(2) || speed(3) {
+		t.Errorf("8 mph: flagged for 1 and 2 deliveries, not for 3: %v %v %v", speed(1), speed(2), speed(3))
 	}
 }

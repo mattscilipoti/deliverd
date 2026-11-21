@@ -53,6 +53,7 @@ var tableHotkeys = []hotkey{
 	{"x", "net pay basis (what a mile costs): vehicle + tax (the default), vehicle, IRS rate, gas only"},
 	{"h", "Here: measure the drive from where you are to this row's origin and from its destination back, and use route + from here for this row only"},
 	{"M", "show the highlighted route's notes on the status line (cut to the screen width; the title line flags them with ✎ when the form has no room for its Notes line)"},
+	{"alt+v", "show only the highlighted route's vendor (the same brand), and again for all vendors"},
 	{"m", "miles scope, apart from the basis: route only, route + longer leg, route + from home, route + to home"},
 	{"y", "copy the highlighted route to the clipboard"},
 	{"z", "the bid was denied (also marks it offered)"},

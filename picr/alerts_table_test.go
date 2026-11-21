@@ -124,7 +124,7 @@ func TestRowsWithAnAlertShowItsSymbolInTheAlertColumn(t *testing.T) {
 	m.routes = []Route{
 		clean(dup(40, 12.3, 70*time.Minute, 3)),   // the pair
 		clean(dup(40.2, 12.3, 70*time.Minute, 3)), // the pair
-		clean(dup(90, 3, 20*time.Minute, 1)),      // on its own
+		clean(dup(90, 5, 20*time.Minute, 1)),      // on its own
 	}
 	rows := tableLines(m.table())
 	head := []rune(rows[2])

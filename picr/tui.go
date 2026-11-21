@@ -1990,6 +1990,19 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		} else {
 			m.status = "Panel back to the usual size (v for taller)"
 		}
+	case "alt+v": // only the highlighted route's vendor, and again for all vendors
+		if m.filter.Vendor != "" {
+			m.filter.Vendor, m.sel = "", 0
+			m.status = "Showing all vendors"
+			break
+		}
+		order := m.ranked()
+		if m.sel < 0 || m.sel >= len(order) || strings.TrimSpace(m.routes[order[m.sel]].Vendor) == "" {
+			m.status = "The highlighted route has no vendor to filter by"
+			break
+		}
+		m.filter.Vendor, m.sel = strings.TrimSpace(m.routes[order[m.sel]].Vendor), 0
+		m.status = "Showing only " + m.filter.Vendor + " (alt+v for all vendors)"
 	case "D":
 		m.filter.DuplicatesOnly = !m.filter.DuplicatesOnly
 		m.sel = 0

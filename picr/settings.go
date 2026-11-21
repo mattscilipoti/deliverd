@@ -189,6 +189,43 @@ func (s Settings) Leg(r Route) (miles float64, d time.Duration, name string) {
 	return 0, 0, ""
 }
 
+// TravelLeg is the drive the travel alert measures: the one the miles scope adds to the net (inNet), or, on "route only", which
+// adds none, the longer of the drive from home and the drive home, which the net leaves out. name is "from home", "to home" or
+// "from here"; it is "" when there is no drive.
+func (s Settings) TravelLeg(r Route) (miles float64, d time.Duration, name string, inNet bool) {
+	switch s.Scope() {
+	case MilesFrom:
+		return r.TravelMiles, r.TravelDuration, "from home", true
+	case MilesTo:
+		return r.HomeMiles, r.HomeDuration, "to home", true
+	case MilesHere:
+		return r.Here.FromMiles, r.Here.FromDuration, "from here", true
+	case MilesLonger:
+		if r.HomeMiles > r.TravelMiles {
+			return r.HomeMiles, r.HomeDuration, "to home", true
+		}
+		return r.TravelMiles, r.TravelDuration, "from home", true
+	}
+	if r.HomeMiles > r.TravelMiles { // route only: the longer leg, to warn about
+		return r.HomeMiles, r.HomeDuration, "to home", false
+	}
+	return r.TravelMiles, r.TravelDuration, "from home", false
+}
+
+// TravelKept is the share of the route's hourly and per-mile pay left once TravelLeg is driven: the smaller of the two, 1 when
+// there is no drive.
+func (s Settings) TravelKept(r Route) float64 {
+	m, d, _, _ := s.TravelLeg(r)
+	kept := 1.0
+	if d > 0 {
+		kept = math.Min(kept, float64(r.Duration)/float64(r.Duration+d))
+	}
+	if m > 0 {
+		kept = math.Min(kept, r.Miles/(r.Miles+m))
+	}
+	return kept
+}
+
 // BasisName is the cost basis and the miles scope together: "Vehicle + tax · route miles".
 func (s Settings) BasisName() string { return s.Basis.String() + " · " + s.Scope().String() }
 

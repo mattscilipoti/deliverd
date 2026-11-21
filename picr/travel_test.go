@@ -3,6 +3,7 @@
 package main
 
 import (
+	tea "github.com/charmbracelet/bubbletea"
 	"math"
 	"os"
 	"path/filepath"
@@ -146,5 +147,65 @@ func TestSetsWithTheOldStartAndEndKeysLoadAndAreSavedWithTheNewOnes(t *testing.T
 	}
 	if again, err := st.Load("old"); err != nil || again[0] != routes[0] {
 		t.Errorf("reload = %+v, %v", again, err)
+	}
+}
+
+func TestTheTravelAlertFollowsTheScopeAndOnRouteOnlyUsesTheLongestLegAndSaysItIsNotInTheNet(t *testing.T) {
+	r := Route{Pay: 1213, Miles: 13, Duration: 34 * time.Minute, Deliveries: 1, Fit: FitEasy, PostedAt: time.Now(),
+		TravelMiles: 13.9, TravelDuration: 26 * time.Minute, HomeMiles: 13.7, HomeDuration: 28 * time.Minute}
+	text := func(s Settings) string {
+		for _, w := range Warnings([]Route{r}, []int{0}, s) {
+			if w.Kind == AlertTravel {
+				return w.Text
+			}
+		}
+		return ""
+	}
+	s := DefaultSettings()
+	s.Miles = MilesRoute
+	if got := text(s); !strings.Contains(got, "(57%)") || !strings.Contains(got, "from home is the longest leg, and it is not in your net") {
+		t.Errorf("route only: the longer leg in miles is from home (13.9 mi against 13.7): %q", got)
+	}
+	s.Miles = MilesFrom
+	if got := text(s); !strings.Contains(got, "(57%)") || !strings.Contains(got, "from home is in your net") {
+		t.Errorf("route + from home: %q", got)
+	}
+	s.Miles = MilesTo
+	if got := text(s); !strings.Contains(got, "(55%)") || !strings.Contains(got, "to home is in your net") {
+		t.Errorf("route + to home: %q", got)
+	}
+}
+
+func TestAltVFiltersByTheHighlightedVendorAndAgainShowsAll(t *testing.T) {
+	m := newModel(Store{})
+	mk := func(vendor string) Route {
+		return Route{Pay: 5000, Miles: 20, Duration: time.Hour, Deliveries: 2, Fit: FitEasy, Vendor: vendor, PostedAt: time.Now()}
+	}
+	m.routes = []Route{mk("Home Depot"), mk("Lowe's"), mk("The Home Depot")}
+	m.enterCommandMode()
+	if len(m.ranked()) != 3 {
+		t.Fatal("three routes")
+	}
+	next, _ := m.updateCommand(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("v"), Alt: true})
+	m = next.(model)
+	if got := m.ranked(); len(got) != 2 || m.filter.Vendor == "" || !strings.Contains(m.filter.String(), "vendor") {
+		t.Errorf("only the Home Depot routes (the same brand): %v, %q", got, m.filter)
+	}
+	next, _ = m.updateCommand(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("v"), Alt: true})
+	m = next.(model)
+	if len(m.ranked()) != 3 || m.filter.Vendor != "" {
+		t.Error("again shows all")
+	}
+}
+
+func TestTheTravelAlertSaysTheFractionsToTheNearestQuarterWithThePercents(t *testing.T) {
+	r := Route{Pay: 1213, Miles: 13, Duration: 34 * time.Minute, Deliveries: 1, TravelMiles: 13.9, TravelDuration: 26 * time.Minute}
+	got := travelText(r, DefaultSettings())
+	want := "travel eats the pay. You are paid for about 1/2 of your time (57%) and 1/2 of your miles (48%). The drive from home is the longest leg, and it is not in your net (route only)."
+	if got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	if quarters(0.31) != "1/4" || quarters(0.8) != "3/4" || quarters(0.05) != "0" {
+		t.Error("quarters")
 	}
 }

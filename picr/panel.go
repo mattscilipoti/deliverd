@@ -305,7 +305,7 @@ func (m model) alertsLine(r Route, kinds []AlertKind, adv RowAdvice) string {
 func (m model) bestPossible(r Route, kinds []AlertKind) (best float64, at Route, ok bool) {
 	var times []time.Duration
 	if hasKind(kinds, AlertSpeed) {
-		if hi := time.Duration(r.Miles / MinPlausibleMph * float64(time.Hour)); hi > 0 && r.Duration > hi {
+		if hi := time.Duration(r.Miles / r.MinMph() * float64(time.Hour)); hi > 0 && r.Duration > hi {
 			times = append(times, hi)
 		}
 	}
