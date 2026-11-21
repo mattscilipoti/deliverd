@@ -289,7 +289,7 @@ func TestTheHomeAndHereFieldsAreAThirdColumnWhenThereIsRoomAndLinesOtherwise(t *
 		t.Errorf("narrow: From home and To home stay in the second column")
 	}
 	m.width = 2*formCellWidth + hereColWidth
-	for prefix, want := range map[string]string{"Carrier": "Home", "Vendor": "From home", "Pay": "To home", "Miles": "Here", "Duration": "From here", "Deliveries": "To here"} {
+	for prefix, want := range map[string]string{"Carrier": "Posted", "Vendor": "Closed", "Pay": "Home", "Miles": "From home", "Duration": "To home", "Deliveries": "Here", "Fit": "From here"} {
 		if l := rowOf(m, prefix); !strings.Contains(l, want) {
 			t.Errorf("wide: row %s lacks %s:\n%s", prefix, want, l)
 		}

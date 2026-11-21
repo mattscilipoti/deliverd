@@ -131,6 +131,10 @@ func rankVendors(all []string) []string {
 	return out
 }
 
+// PickupSuggestion is what the empty Multi-pickup field offers in gray when it has the keys: no, the usual answer. Tab takes it;
+// left blank it saves as no all the same.
+const PickupSuggestion = "n"
+
 // fitSuggestions are the fits the Fit field offers.
 var fitSuggestions = []string{"easy", "tight", "no", "?"}
 
@@ -184,11 +188,19 @@ func mergeDistinct(a, b []string) []string {
 // acceptSuggestion takes the suggestion showing in the focused field, if there is one.
 func (m *model) acceptSuggestion() bool {
 	switch m.focus {
-	case fCarrier, fVendor, fOrigin, fDestination, fFit:
+	case fCarrier, fVendor, fOrigin, fDestination, fFit, fPickups:
 	default:
 		return false
 	}
 	in := &m.inputs[m.focus]
+	if m.focus == fPickups {
+		if strings.TrimSpace(in.Value()) != "" {
+			return false
+		}
+		in.SetValue(PickupSuggestion)
+		in.CursorEnd()
+		return true
+	}
 	if m.focus == fOrigin && strings.TrimSpace(in.Value()) == "" && m.originSuggest != "" {
 		in.SetValue(m.originSuggest) // shown gray in the empty field: Tab takes it
 		in.CursorEnd()
@@ -216,6 +228,9 @@ func (m model) cueFor(field int, in textinput.Model) (width int, ok bool) {
 	}
 	if field == fOrigin && m.originGhostShown() && strings.TrimSpace(in.Value()) == "" {
 		return lipgloss.Width(in.Prompt) + runewidth.StringWidth(m.originSuggest), true
+	}
+	if field == fPickups && strings.TrimSpace(in.Value()) == "" {
+		return lipgloss.Width(in.Prompt) + runewidth.StringWidth(PickupSuggestion), true
 	}
 	if in.Value() == "" {
 		return 0, false

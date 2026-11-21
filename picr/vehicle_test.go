@@ -334,3 +334,30 @@ func TestTheAlertsLineGivesTheBestPossibleNetWhenTheTimeIsTooLong(t *testing.T) 
 		t.Errorf("no alert: %q", line)
 	}
 }
+
+func TestMultiPickupShowsNoInGrayWhenFocusedAndTabTakesIt(t *testing.T) {
+	m := newModel(Store{})
+	m.setFocus(fPickups)
+	form := plainText(m.formView())
+	line := ""
+	for _, l := range strings.Split(form, "\n") {
+		if strings.Contains(l, "Multi-pickup") {
+			line = l
+		}
+	}
+	if !strings.Contains(line, "n") || strings.Contains(line, "y or n") || !strings.Contains(line, TabCue) {
+		t.Errorf("focused and empty: a gray n and the Tab cue: %q", line)
+	}
+	if m.inputs[fPickups].Value() != "" {
+		t.Error("only a suggestion until Tab takes it")
+	}
+	if !m.acceptSuggestion() || m.inputs[fPickups].Value() != "n" {
+		t.Errorf("Tab takes it: %q", m.inputs[fPickups].Value())
+	}
+	if m.acceptSuggestion() {
+		t.Error("nothing more to take once it has a value")
+	}
+	if b, err := ParseBool("n", "multi-pickup"); err != nil || b {
+		t.Error("n reads as no")
+	}
+}

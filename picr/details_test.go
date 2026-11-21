@@ -22,7 +22,7 @@ func TestTheOptionalFieldsFollowTheDestinationInTheRequestedOrder(t *testing.T) 
 		label string
 	}{
 		{fDestination, "Destination"}, {fItems, "Items"}, {fHeaviest, "Heaviest lb"}, {fTotalLb, "Total lb"},
-		{fMaxDim, "Max dim in"}, {fFromHome, "From home"}, {fToHome, "To home"},
+		{fMaxDim, "Max dim in"}, {fPosted, "Posted"}, {fClosed, "Closed"}, {fFromHome, "From home"}, {fToHome, "To home"},
 	}
 	for i, o := range order {
 		if fieldLabels[o.field] != o.label {

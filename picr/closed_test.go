@@ -198,9 +198,21 @@ func TestTheBreakdownSaysWhenItWasPostedAndClosed(t *testing.T) {
 	}
 }
 
-func TestPostedIsAFormFieldJustAfterFit(t *testing.T) {
-	if fFit != fDeliveries+1 || fPosted != fFitConfirmed+1 {
-		t.Fatalf("Fit is field %d, Confirmed %d, Posted %d, Deliveries %d", fFit, fFitConfirmed, fPosted, fDeliveries)
+func TestPostedIsAFormFieldJustAfterFitOnANarrowFormAndTopOfTheThirdColumnOnAWideOne(t *testing.T) {
+	if fFit != fDeliveries+1 || fPosted != fMaxDim+1 || fClosed != fPosted+1 || fFromHome != fClosed+1 {
+		t.Fatalf("Fit is field %d, Posted %d, Closed %d, Max dim %d, Deliveries %d", fFit, fPosted, fClosed, fMaxDim, fDeliveries)
+	}
+	narrow, wide := formOrder(false), formOrder(true)
+	at := func(o []int, f int) int {
+		for i, x := range o {
+			if x == f {
+				return i
+			}
+		}
+		return -1
+	}
+	if at(narrow, fPosted) != at(narrow, fFitConfirmed)+1 || at(wide, fPosted) != at(wide, fMaxDim)+1 {
+		t.Errorf("Tab order: Posted follows the Fit on a narrow form (%v) and Max dim on a wide one (%v)", narrow, wide)
 	}
 	if fieldLabels[fPosted] != "Posted" || isRequired(fPosted) == false {
 		t.Errorf("Posted is optional and labelled %q", fieldLabels[fPosted])
@@ -209,7 +221,7 @@ func TestPostedIsAFormFieldJustAfterFit(t *testing.T) {
 	if v := plainText(m.formView()); strings.Index(v, "Fit") > strings.Index(v, "Posted") || strings.Index(v, "Deliveries") > strings.Index(v, "Fit") {
 		t.Errorf("Fit should sit between Deliveries and Posted:\n%s", v)
 	}
-	// Tab from the fit's confirmation lands on it.
+	// Tab from the fit's confirmation lands on it (on a narrow form).
 	m = m.withFocus(fFitConfirmed)
 	if m = press(m, tea.KeyTab); m.focus != fPosted {
 		t.Errorf("focus = %d", m.focus)
@@ -655,5 +667,27 @@ func TestPostedLeavesTheDateOffForTodayAndTheColumnShrinksToFit(t *testing.T) {
 	}
 	if mixed := header(m); lipgloss.Width(allToday) >= lipgloss.Width(mixed) {
 		t.Errorf("the column did not shrink when every route is from today: %d vs %d cells", lipgloss.Width(allToday), lipgloss.Width(mixed))
+	}
+}
+
+func TestTabGoesFromMaxDimToPostedAndClosedOnAWideFormAndFromFitOnANarrowOne(t *testing.T) {
+	m := newModel(Store{})
+	m.width = 2*formCellWidth + hereColWidth
+	if !m.hereColumn() {
+		t.Fatal("wide enough for the third column")
+	}
+	for _, c := range []struct{ from, want int }{{fMaxDim, fPosted}, {fPosted, fClosed}, {fClosed, fHere}, {fFitConfirmed, fPickups}, {fPickups, fOrigin}} {
+		if got := m.stepField(c.from, 1); got != c.want {
+			t.Errorf("wide: after %s comes %s, want %s", fieldLabels[c.from], fieldLabels[got], fieldLabels[c.want])
+		}
+	}
+	m.width = 100
+	if m.hereColumn() {
+		t.Fatal("narrow")
+	}
+	for _, c := range []struct{ from, want int }{{fFitConfirmed, fPosted}, {fPosted, fClosed}, {fClosed, fPickups}, {fMaxDim, fHere}} {
+		if got := m.stepField(c.from, 1); got != c.want {
+			t.Errorf("narrow: after %s comes %s, want %s", fieldLabels[c.from], fieldLabels[got], fieldLabels[c.want])
+		}
 	}
 }

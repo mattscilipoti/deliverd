@@ -67,8 +67,6 @@ const (
 	fDeliveries
 	fFit          // required: easy, tight, no or ? (unknown)
 	fFitConfirmed // a flag, drawn after the Fit value: when the fit was confirmed
-	fPosted
-	fClosed
 	fPickups
 	fOrigin
 	fDestination
@@ -76,6 +74,8 @@ const (
 	fHeaviest
 	fTotalLb
 	fMaxDim
+	fPosted // when it was posted, and when it closed: top of the third column, so Tab reaches them after Max dim
+	fClosed
 	fFromHome // the drive from home to the origin: miles and time together
 	fToHome   // the drive from the destination home
 	fHome     // read-only: your home as configured on the costs screen, with an icon for how exactly it was located
@@ -172,16 +172,16 @@ func fieldLabel(i int, u UnitSystem) string {
 }
 
 var fieldLabels = [numFields]string{
-	"Carrier", "Offered", "Accepted", "Denied", "Vendor", "Pay $", "Miles", "Duration", "Deliveries", "Fit", "Confirmed", "Posted", "Closed", "Multi-pickup", "Origin", "Destination",
-	"Items", "Heaviest lb", "Total lb", "Max dim in", "From home", "To home", "Home", "Here", "From here", "To here", "Notes",
+	"Carrier", "Offered", "Accepted", "Denied", "Vendor", "Pay $", "Miles", "Duration", "Deliveries", "Fit", "Confirmed", "Multi-pickup", "Origin", "Destination",
+	"Items", "Heaviest lb", "Total lb", "Max dim in", "Posted", "Closed", "From home", "To home", "Home", "Here", "From here", "To here", "Notes",
 }
 
 var fieldHints = [numFields]string{
 	"Roadie, DoorDash (optional)", "", "", "", "Walmart, CVS, Omaha Steaks (optional)",
-	"45.50, $45.50 or 4550 (cents)", "", "1h:30m, 5 39 or 90m", "", "easy, tight, no or ? (unknown)", "when the fit was checked (optional)", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "y or n (optional)",
+	"45.50, $45.50 or 4550 (cents)", "", "1h:30m, 5 39 or 90m", "", "easy, tight, no or ? (unknown)", "when the fit was checked (optional)", "y or n (optional)",
 	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
-	"longest side, inches (optional)", "dist, time from home", "dist, time to home", "set on the costs screen (g)", "where you are now (kept until you change it)", "h measures it", "h measures it", "anything to remember about this gig (optional)",
+	"longest side, inches (optional)", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "dist, time from home", "dist, time to home", "set on the costs screen (g)", "where you are now (kept until you change it)", "h measures it", "h measures it", "anything to remember about this gig (optional)",
 }
 
 type mode int
@@ -607,14 +607,37 @@ func isReadOnly(i int) bool {
 }
 
 // stepField is the field after (dir 1) or before (dir -1) field i in the Tab order, skipping the read-only ones.
-func stepField(i, dir int) int {
-	for n := 0; n < numFields; n++ {
-		i = (i + dir + numFields) % numFields
-		if !isReadOnly(i) {
-			return i
+func (m model) stepField(i, dir int) int {
+	order := formOrder(m.hereColumn())
+	pos := 0
+	for p, f := range order {
+		if f == i {
+			pos = p
+		}
+	}
+	for n := 0; n < len(order); n++ {
+		pos = (pos + dir + len(order)) % len(order)
+		if !isReadOnly(order[pos]) {
+			return order[pos]
 		}
 	}
 	return i
+}
+
+// formOrder is the fields in the order the form draws them down its columns, which is the Tab order. With room for the third
+// column (wide) Posted and Closed are the top of it, after Max dim; without, they follow Fit in the first column.
+func formOrder(wide bool) []int {
+	var order []int
+	for i := 0; i < numFields; i++ {
+		if !wide && i == fPosted || !wide && i == fClosed {
+			continue
+		}
+		order = append(order, i)
+		if !wide && i == fFitConfirmed {
+			order = append(order, fPosted, fClosed)
+		}
+	}
+	return order
 }
 
 func (m *model) clearForm() {
@@ -1199,9 +1222,9 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if key.String() == "tab" && m.acceptSuggestion() {
 			return m, nil
 		}
-		return m, m.setFocus(stepField(m.focus, 1))
+		return m, m.setFocus(m.stepField(m.focus, 1))
 	case "shift+tab", "up":
-		return m, m.setFocus(stepField(m.focus, -1))
+		return m, m.setFocus(m.stepField(m.focus, -1))
 	case "ctrl+x":
 		m.closeNowAndSave()
 		return m, nil
@@ -1215,7 +1238,7 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		// The required fields come first; past them Enter adds the route.
 		if m.focus < fFit || m.focus == fHere { // Here is not part of the route: Enter keeps it and moves on
-			return m, m.setFocus(stepField(m.focus, 1))
+			return m, m.setFocus(m.stepField(m.focus, 1))
 		}
 		if m.submit(); m.err == nil {
 			m.autosave()
@@ -1403,6 +1426,10 @@ func (m model) formViewAt(level int) string {
 			ins[i].Placeholder = m.originSuggest   // with the cursor on its first character
 			ins[i].PlaceholderStyle = suggestStyle // a suggestion, not a hint
 		}
+		if i == fPickups && m.mode == modeForm && m.focus == fPickups && strings.TrimSpace(ins[i].Value()) == "" {
+			ins[i].Placeholder = PickupSuggestion // gray, like Origin's: Tab takes it
+			ins[i].PlaceholderStyle = suggestStyle
+		}
 		if m.needsHome(i) {
 			ins[i].Placeholder = NeedsHomeHint
 		}
@@ -1433,7 +1460,7 @@ func (m model) formViewAt(level int) string {
 	}
 	// The fields drawn as lines: all but the flags, which are drawn after the Carrier value.
 	var lines []int
-	for i := range ins {
+	for _, i := range formOrder(m.hereColumn()) {
 		if !isFlag(i) && i != fNotes && !isExtraField(i) {
 			lines = append(lines, i)
 		}
@@ -1448,7 +1475,7 @@ func (m model) formViewAt(level int) string {
 	// and the Here fields are lines of their own under the columns (homeLine and hereLine, dropped with Notes).
 	var cols [][]int
 	if m.hereColumn() {
-		cols = [][]int{lines[:formColumns[0]], append(append([]int(nil), lines[formColumns[0]:len(lines)-2]...), fVehicleInfo), {fHome, fFromHome, fToHome, fHere, fFromHere, fToHere}}
+		cols = [][]int{lines[:7], append(append([]int(nil), lines[7:len(lines)-4]...), fVehicleInfo), {fPosted, fClosed, fHome, fFromHome, fToHome, fHere, fFromHere, fToHere}}
 	} else {
 		cols = [][]int{lines[:formColumns[0]], lines[formColumns[0]:]}
 	}
