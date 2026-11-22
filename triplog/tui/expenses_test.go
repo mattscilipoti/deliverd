@@ -361,7 +361,7 @@ func TestEntryExpenseKindAndBlankHandling(t *testing.T) {
 func TestEAddsAnotherExpenseToTheSelectedTrip(t *testing.T) {
 	ss, entry := entrySession(t)
 	ss.press("E")
-	if ss.m.mode != modeEntry || ss.m.action != ActionExpense || ss.m.focus != fExpense || ss.m.expKind != "toll" || !strings.Contains(ss.m.View(), "New expense for deliver CVS") {
+	if ss.m.mode != modeEntry || ss.m.action != ActionExpense || ss.m.focus != fExpense || ss.m.expKind != "toll" || !strings.Contains(ss.m.View(), "New expense for delivery CVS") {
 		t.Fatalf("E form: mode %v action %q focus %v\n%s", ss.m.mode, ss.m.action, ss.m.focus, ss.m.View())
 	}
 	ss.m.expense.SetValue("4")
@@ -445,7 +445,7 @@ func TestEditingAnExpenseDirectlyKeepsItsReimbursement(t *testing.T) {
 	ss.m.reload()
 	ss.m.cursor = 1 // the expense row
 	ss.press("e")
-	if ss.m.action != ActionExpense || !strings.Contains(ss.m.View(), "Edit expense for deliver CVS") {
+	if ss.m.action != ActionExpense || !strings.Contains(ss.m.View(), "Edit expense for delivery CVS") {
 		t.Fatalf("edit form:\n%s", ss.m.View())
 	}
 	ss.m.note.SetValue("E-ZPass, Bay Bridge")
@@ -475,10 +475,10 @@ func TestDeletingAnEntryDeletesItsExpenses(t *testing.T) {
 func TestNextActionIgnoresExpenseEntries(t *testing.T) {
 	pickup := Entry{Action: ActionPickup}
 	expense := Entry{Action: ActionExpense}
-	if got := nextAction([]Entry{pickup, expense}); got != ActionDeliver {
+	if got := nextAction([]Entry{pickup, expense}); got != ActionDelivery {
 		t.Errorf("after a pickup and its expense: %s, want deliver", got)
 	}
-	if got := nextAction([]Entry{{Action: ActionDeliver}, expense}); got != ActionPickup {
+	if got := nextAction([]Entry{{Action: ActionDelivery}, expense}); got != ActionPickup {
 		t.Errorf("after a delivery and its expense: %s, want pickup", got)
 	}
 }

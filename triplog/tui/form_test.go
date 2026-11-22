@@ -13,11 +13,11 @@ func TestBuildEntry(t *testing.T) {
 		pay     int
 		expense int
 	}{
-		{"deliver takes pay", formValues{Action: ActionDeliver, Pay: "12.50", Expense: "9"}, true, 1250, 0},
+		{"deliver takes pay", formValues{Action: ActionDelivery, Pay: "12.50", Expense: "9"}, true, 1250, 0},
 		{"gas takes expense", formValues{Action: ActionGas, Pay: "5", Expense: "20"}, true, 0, 2000},
 		{"pickup keeps pay", formValues{Action: ActionPickup, Pay: "5", Expense: "5"}, true, 500, 0},
 		{"break ignores money", formValues{Action: ActionBreak, Pay: "5", Expense: "5"}, true, 0, 0},
-		{"bad pay", formValues{Action: ActionDeliver, Pay: "x"}, false, 0, 0},
+		{"bad pay", formValues{Action: ActionDelivery, Pay: "x"}, false, 0, 0},
 		{"bad odometer", formValues{Action: ActionPickup, Odometer: "-4"}, false, 0, 0},
 		{"bad action", formValues{Action: "nap"}, false, 0, 0},
 		{"bad carrier", formValues{Action: ActionPickup, Carrier: "uber"}, false, 0, 0},
@@ -52,10 +52,10 @@ func TestNextAction(t *testing.T) {
 	if got := nextAction(nil); got != ActionPickup {
 		t.Errorf("empty = %s", got)
 	}
-	if got := nextAction([]Entry{{Action: ActionPickup}}); got != ActionDeliver {
+	if got := nextAction([]Entry{{Action: ActionPickup}}); got != ActionDelivery {
 		t.Errorf("after pickup = %s", got)
 	}
-	if got := nextAction([]Entry{{Action: ActionPickup}, {Action: ActionDeliver}}); got != ActionPickup {
+	if got := nextAction([]Entry{{Action: ActionPickup}, {Action: ActionDelivery}}); got != ActionPickup {
 		t.Errorf("after deliver = %s", got)
 	}
 }
@@ -72,7 +72,7 @@ func TestBuildEntryCancel(t *testing.T) {
 	if err != nil || e.Reason != nil {
 		t.Errorf("a reason is optional: %+v, %v", e, err)
 	}
-	e, err = buildEntry(NewID(), NewID(), t0, formValues{Action: ActionDeliver, Reason: "customer"})
+	e, err = buildEntry(NewID(), NewID(), t0, formValues{Action: ActionDelivery, Reason: "customer"})
 	if err != nil || e.Reason != nil {
 		t.Errorf("reason should be dropped off a cancel: %+v, %v", e, err)
 	}

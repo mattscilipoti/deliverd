@@ -4,11 +4,11 @@ import "time"
 
 // Entry actions.
 const (
-	ActionPickup  = "pickup"
-	ActionDeliver = "deliver"
-	ActionBreak   = "break"
-	ActionGas     = "gas"
-	ActionHome    = "home"
+	ActionPickup   = "pickup"
+	ActionDelivery = "delivery"
+	ActionBreak    = "break"
+	ActionGas      = "gas"
+	ActionHome     = "home"
 )
 
 // Summary is the money and time rollup for one session.

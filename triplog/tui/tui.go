@@ -296,7 +296,7 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "p":
 		return m, m.openEntry(ActionPickup)
 	case "d":
-		return m, m.openEntry(ActionDeliver)
+		return m, m.openEntry(ActionDelivery)
 	case "b":
 		return m, m.openEntry(ActionBreak)
 	case "g":
@@ -308,7 +308,7 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		return m, m.openEntry(ActionReturn)
 	case "o":
-		return m, m.openEntry(ActionOffer)
+		return m, m.openEntry(ActionAccepted)
 	case "E":
 		m.openExpenseFor()
 	case "S":
@@ -583,7 +583,7 @@ func (m model) visible() []field {
 
 // takesExpenses says whether the action is one an entry's pay and expenses attach to.
 func takesExpenses(action string) bool {
-	return action == ActionPickup || action == ActionDeliver || action == ActionCancel
+	return action == ActionPickup || action == ActionDelivery || action == ActionCancel
 }
 
 // linkedExpenses are the expense entries that belong to the entry with this id, in order.
@@ -946,7 +946,7 @@ func (m model) help() string {
 	if m.session == nil {
 		return undo + "s start session · tab history, expenses, analysis · q quit"
 	}
-	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · r return · o offer · E expense · e edit · S end session · x delete · ↑↓ select · tab history, expenses, analysis · q quit"
+	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · r return · o accepted · E expense · e edit · S end session · x delete · ↑↓ select · tab history, expenses, analysis · q quit"
 }
 
 func (m model) sessionView() string {
@@ -1191,7 +1191,7 @@ func reimbursedNote(s Summary) string {
 	return "  " + dimStyle.Render("(reimbursed "+fmtMoney(s.ReimbursedCents)+")")
 }
 
-// entryName is how an entry is called in the expense form's title: "deliver CVS at 10:35".
+// entryName is how an entry is called in the expense form's title: "delivery CVS at 10:35".
 func (m model) entryName(id string) string {
 	for _, e := range m.entries {
 		if e.ID == id {

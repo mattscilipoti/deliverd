@@ -59,7 +59,7 @@ func TestReimbursementTransitions(t *testing.T) {
 	if m, err := MarkRequested(n, at); err != nil || m.NotReimbursable {
 		t.Fatalf("requesting a not-reimbursable expense: %+v %v", m, err)
 	}
-	if _, err := MarkRequested(Entry{ID: NewID(), SessionID: e.SessionID, OccurredAt: at, Action: ActionDeliver}, at); err == nil {
+	if _, err := MarkRequested(Entry{ID: NewID(), SessionID: e.SessionID, OccurredAt: at, Action: ActionDelivery}, at); err == nil {
 		t.Error("an entry with no expense cannot be reimbursed")
 	}
 }
@@ -68,7 +68,7 @@ func TestReimbursedExpensesDoNotCostNetPay(t *testing.T) {
 	start := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
 	end := start.Add(2 * time.Hour)
 	s := Session{ID: "11111111-1111-4111-8111-111111111111", StartedAt: start, EndedAt: &end}
-	deliver := Entry{ID: NewID(), SessionID: s.ID, OccurredAt: start.Add(30 * time.Minute), Action: ActionDeliver, PayCents: 5000}
+	deliver := Entry{ID: NewID(), SessionID: s.ID, OccurredAt: start.Add(30 * time.Minute), Action: ActionDelivery, PayCents: 5000}
 	gas := expenseEntry(2000)
 	gas.OccurredAt = start.Add(time.Hour)
 
@@ -113,7 +113,7 @@ func TestBuildExpenses(t *testing.T) {
 	b, _ = MarkRequested(b, start.Add(time.Hour))
 	c, _ = MarkReceived(c, start.Add(2*time.Hour), 2500)
 	d, _ = SetReimbursable(d, false)
-	for _, e := range []Entry{a, b, c, d, {ID: NewID(), SessionID: sid, OccurredAt: start, Action: ActionDeliver, PayCents: 900}} {
+	for _, e := range []Entry{a, b, c, d, {ID: NewID(), SessionID: sid, OccurredAt: start, Action: ActionDelivery, PayCents: 900}} {
 		if err := st.PutEntry(e); err != nil {
 			t.Fatal(err)
 		}
@@ -160,7 +160,7 @@ func TestEntryExpensesBelongToTheTripAndAreReportedWithIt(t *testing.T) {
 	if err := st.PutSession(Session{ID: sid, StartedAt: start}); err != nil {
 		t.Fatal(err)
 	}
-	entry := Entry{ID: NewID(), SessionID: sid, OccurredAt: start.Add(time.Hour), Action: ActionDeliver, PayCents: 4500, Vendor: &sid}
+	entry := Entry{ID: NewID(), SessionID: sid, OccurredAt: start.Add(time.Hour), Action: ActionDelivery, PayCents: 4500, Vendor: &sid}
 	toll := Entry{ID: NewID(), SessionID: sid, OccurredAt: entry.OccurredAt, Action: ActionExpense, ExpenseCents: 400, ExpenseKind: &[]string{"toll"}[0], EntryID: &entry.ID}
 	parking := toll
 	parking.ID, parking.ExpenseCents, parking.ExpenseKind = NewID(), 1500, &[]string{"parking"}[0]
@@ -211,7 +211,7 @@ func TestEntriesPutAnEntryBeforeItsExpensesEvenAfterTheTripIsEdited(t *testing.T
 	if err := st.PutSession(Session{ID: sid, StartedAt: at.Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	entry := Entry{ID: NewID(), SessionID: sid, OccurredAt: at, Action: ActionDeliver}
+	entry := Entry{ID: NewID(), SessionID: sid, OccurredAt: at, Action: ActionDelivery}
 	toll := Entry{ID: NewID(), SessionID: sid, OccurredAt: at, Action: ActionExpense, ExpenseCents: 400, EntryID: &entry.ID}
 	for _, e := range []Entry{entry, toll} {
 		if err := st.PutEntry(e); err != nil {

@@ -32,6 +32,7 @@ type ImportSession struct {
 	Tax           *SessionTax   `json:"tax"`        // what was verified for tax, if anything
 	StartFrom     *string       `json:"start_from"` // where the start came from when the page had none (see FromFirstEntry)
 	EndFrom       *string       `json:"end_from"`   // the same for the end
+	Vehicle       *string       `json:"vehicle"`    // the vehicle named on the page, if any
 	Entries       []ImportEntry `json:"entries"`
 }
 
@@ -177,7 +178,7 @@ func ApplyImport(st Store, f ImportFile, p ImportPlan) error {
 	}
 	for _, s := range f.Sessions {
 		if err := st.PutSession(Session{ID: s.ID, StartedAt: s.StartedAt, EndedAt: s.EndedAt,
-			StartOdometer: s.StartOdometer, EndOdometer: s.EndOdometer, Tax: s.Tax, StartFrom: s.StartFrom, EndFrom: s.EndFrom}); err != nil {
+			StartOdometer: s.StartOdometer, EndOdometer: s.EndOdometer, Tax: s.Tax, StartFrom: s.StartFrom, EndFrom: s.EndFrom, Vehicle: s.Vehicle}); err != nil {
 			return err
 		}
 	}

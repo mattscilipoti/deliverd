@@ -86,7 +86,7 @@ func TestStartLogAndEnd(t *testing.T) {
 
 	ss.at(60)
 	ss.press("n") // follows a pickup, so deliver
-	if ss.m.action != ActionDeliver {
+	if ss.m.action != ActionDelivery {
 		t.Fatalf("action = %s, want deliver", ss.m.action)
 	}
 	if ss.m.odo.Value() != "1010" {
@@ -457,7 +457,7 @@ func TestEditEntry(t *testing.T) {
 
 	ss.at(60)
 	ss.press("e")
-	if ss.m.editing == nil || ss.m.action != ActionDeliver || ss.m.vendor.Value() != "" || ss.m.pay.Value() != "9.50" {
+	if ss.m.editing == nil || ss.m.action != ActionDelivery || ss.m.vendor.Value() != "" || ss.m.pay.Value() != "9.50" {
 		t.Fatalf("form not filled from the entry: %+v pay %q", ss.m.editing, ss.m.pay.Value())
 	}
 	if !strings.Contains(ss.m.View(), "Edit entry") {
@@ -596,7 +596,7 @@ func TestSessionViewSaysWhatWasLeftOutAsGaps(t *testing.T) {
 	ss.m.session = &Session{ID: NewID(), StartedAt: t0, StartOdometer: f(1000)}
 	ss.cur = at(240)
 	ss.m.entries = []Entry{
-		{OccurredAt: at(30), Action: ActionDeliver, Odometer: f(1010), PayCents: 1000},
+		{OccurredAt: at(30), Action: ActionDelivery, Odometer: f(1010), PayCents: 1000},
 		{OccurredAt: at(150), Action: ActionPickup, Odometer: f(1040), GapKind: &off},
 	}
 	if view := ss.m.sessionView(); !strings.Contains(view, "Left out as gaps: 2h 00m, 30.0 mi") {
@@ -615,7 +615,7 @@ func TestSessionViewTotalsWaitingRelocatingAndDelay(t *testing.T) {
 	ss.cur = at(240)
 	ss.m.entries = []Entry{
 		{OccurredAt: at(30), Action: ActionPickup, GapKind: &waiting},
-		{OccurredAt: at(150), Action: ActionDeliver, GapKind: &delay},
+		{OccurredAt: at(150), Action: ActionDelivery, GapKind: &delay},
 	}
 	if view := ss.m.sessionView(); !strings.Contains(view, "Waiting 30m · relocating 0m · delay 2h 00m") || strings.Contains(view, "Left out") {
 		t.Errorf("view should total the kinds and leave nothing out:\n%s", view)

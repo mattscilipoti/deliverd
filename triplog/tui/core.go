@@ -21,15 +21,15 @@ type (
 
 // Entry actions.
 const (
-	ActionPickup  = core.ActionPickup
-	ActionDeliver = core.ActionDeliver
-	ActionBreak   = core.ActionBreak
-	ActionGas     = core.ActionGas
-	ActionHome    = core.ActionHome
-	ActionCancel  = core.ActionCancel
-	ActionReturn  = core.ActionReturn
-	ActionOffer   = core.ActionOffer
-	ActionExpense = core.ActionExpense
+	ActionPickup   = core.ActionPickup
+	ActionDelivery = core.ActionDelivery
+	ActionBreak    = core.ActionBreak
+	ActionGas      = core.ActionGas
+	ActionHome     = core.ActionHome
+	ActionCancel   = core.ActionCancel
+	ActionReturn   = core.ActionReturn
+	ActionAccepted = core.ActionAccepted
+	ActionExpense  = core.ActionExpense
 )
 
 var (

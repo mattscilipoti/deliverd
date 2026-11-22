@@ -16,7 +16,7 @@ func analysisSession(t *testing.T, ss *session) Entry {
 		t.Fatal(err)
 	}
 	p := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionPickup, Odometer: f(102), Carrier: &roadie}
-	d := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(190), Action: ActionDeliver, Odometer: f(104), Carrier: &roadie, PayCents: 800, Note: sp("I-95 closed")}
+	d := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(190), Action: ActionDelivery, Odometer: f(104), Carrier: &roadie, PayCents: 800, Note: sp("I-95 closed")}
 	for _, e := range []Entry{p, d} {
 		if err := ss.s.PutEntry(e); err != nil {
 			t.Fatal(err)
@@ -93,7 +93,7 @@ func TestAnalysisSuggestsABlankTimeAndAcceptingItVerifiesIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	blank := Entry{ID: NewID(), SessionID: d.SessionID, Action: ActionDeliver, Odometer: f(103), Seq: 2, Blank: []string{core.BlankTime}}
+	blank := Entry{ID: NewID(), SessionID: d.SessionID, Action: ActionDelivery, Odometer: f(103), Seq: 2, Blank: []string{core.BlankTime}}
 	if err := ss.s.PutEntry(blank); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestAcceptingASuggestionIsLoggedAndEditingAScannedEntryKeepsItsScanFields(t
 		ss.s.PutEntry(es[i])
 	}
 	src, ref := "scan", "20261102_log#r2"
-	blank := Entry{ID: NewID(), SessionID: d.SessionID, Action: ActionDeliver, Odometer: f(103), Seq: 2, Blank: []string{core.BlankTime}, Source: &src, SourceRef: &ref}
+	blank := Entry{ID: NewID(), SessionID: d.SessionID, Action: ActionDelivery, Odometer: f(103), Seq: 2, Blank: []string{core.BlankTime}, Source: &src, SourceRef: &ref}
 	ss.s.PutEntry(blank)
 	ss.press("tab")
 	ss.press("tab")

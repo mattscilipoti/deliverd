@@ -26,7 +26,7 @@ func TestAnEntryTheScanLeftBlankIsStoredAsBlankAndComesBackInItsPlaceInTheLog(t 
 		}
 	}
 	put(Entry{OccurredAt: clock(9, 5), Action: ActionPickup, Seq: 1})
-	put(Entry{Action: ActionDeliver, Seq: 2, Blank: []string{BlankTime}, Odometer: f64(105)}) // no time on the scan
+	put(Entry{Action: ActionDelivery, Seq: 2, Blank: []string{BlankTime}, Odometer: f64(105)}) // no time on the scan
 	put(Entry{OccurredAt: clock(10, 0), Action: ActionPickup, Seq: 3})
 	put(Entry{OccurredAt: clock(10, 20), Seq: 4, Blank: []string{BlankAction}, PayCents: 800})
 	es, err := st.Entries(sid)
@@ -68,7 +68,7 @@ func blankDay() (Session, []Entry) {
 	s := Session{ID: "s", StartedAt: clock(9, 0), EndedAt: ptrT(clock(12, 0)), StartOdometer: f64(100), EndOdometer: f64(130)}
 	return s, []Entry{
 		{ID: "a", OccurredAt: clock(9, 10), Action: ActionPickup, Odometer: f64(101), Seq: 1},
-		{ID: "b", Action: ActionDeliver, Odometer: f64(110), PayCents: 900, Seq: 2, Blank: []string{BlankTime}},
+		{ID: "b", Action: ActionDelivery, Odometer: f64(110), PayCents: 900, Seq: 2, Blank: []string{BlankTime}},
 		{ID: "c", OccurredAt: clock(10, 10), Action: ActionHome, Odometer: f64(120), Seq: 3},
 	}
 }
@@ -119,13 +119,13 @@ func TestAnalysisSuggestsATimeFromTheMilesAndNeverFillsItIn(t *testing.T) {
 func TestATypeIsSuggestedFromPayAndLeftAloneWhenNothingDecidesIt(t *testing.T) {
 	es := []Entry{{ID: "a", OccurredAt: clock(9, 0), Action: ActionPickup}, {ID: "b", OccurredAt: clock(9, 30), PayCents: 700, Blank: []string{BlankAction}}, {ID: "c", OccurredAt: clock(10, 0), Blank: []string{BlankAction}}}
 	got := Suggest(es)
-	if len(got) != 1 || got[0].EntryID != "b" || got[0].Value != ActionDeliver {
+	if len(got) != 1 || got[0].EntryID != "b" || got[0].Value != ActionDelivery {
 		t.Errorf("suggestions %+v", got)
 	}
 }
 
 func TestATimeNeedsAnEntryWithATimeOnEachSideToBeSuggested(t *testing.T) {
-	es := []Entry{{ID: "a", Action: ActionPickup, Blank: []string{BlankTime}}, {ID: "b", OccurredAt: clock(9, 0), Action: ActionDeliver}}
+	es := []Entry{{ID: "a", Action: ActionPickup, Blank: []string{BlankTime}}, {ID: "b", OccurredAt: clock(9, 0), Action: ActionDelivery}}
 	if got := Suggest(es); len(got) != 0 {
 		t.Errorf("%+v", got)
 	}
@@ -135,7 +135,7 @@ func TestTheImportFileCarriesTheBlanksAndTheLogPosition(t *testing.T) {
 	st, _ := OpenSQLite(filepath.Join(t.TempDir(), "t.db"))
 	sid, eid := NewID(), NewID()
 	f := ImportFile{Format: ImportFormat, Sessions: []ImportSession{{ID: sid, StartedAt: clock(9, 0), SourceRef: "p",
-		Entries: []ImportEntry{{ID: eid, Action: ActionDeliver, Seq: 2, Blank: []string{BlankTime}}}}}}
+		Entries: []ImportEntry{{ID: eid, Action: ActionDelivery, Seq: 2, Blank: []string{BlankTime}}}}}}
 	plan, err := PlanImport(st, f)
 	if err != nil || len(plan.Errors) != 0 {
 		t.Fatalf("%v %v", err, plan.Errors)
@@ -179,5 +179,59 @@ func TestFillingABlankLogsWhatWasSuggestedNextToWhatWasChosenAndTheReportTallies
 	}
 	if _, err := st.VerifyEvidence(); err != nil {
 		t.Errorf("chain: %v", err)
+	}
+}
+
+func TestSessionVehicleIsStored(t *testing.T) {
+	st, err := OpenSQLite(t.TempDir() + "/v.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	v := "Miata"
+	end := time.Date(2026, 11, 21, 17, 30, 0, 0, time.UTC)
+	if err := st.PutSession(Session{ID: "s1", StartedAt: end.Add(-2 * time.Hour), EndedAt: &end, Vehicle: &v}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutSession(Session{ID: "s2", StartedAt: end.Add(-5 * time.Hour), EndedAt: &end}); err != nil {
+		t.Fatal(err)
+	}
+	ss, err := st.EndedSessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]*string{}
+	for _, s := range ss {
+		got[s.ID] = s.Vehicle
+	}
+	if got["s1"] == nil || *got["s1"] != "Miata" || got["s2"] != nil {
+		t.Errorf("vehicles: %v %v", got["s1"], got["s2"])
+	}
+}
+
+func TestOldActionNamesAreMigrated(t *testing.T) {
+	path := t.TempDir() + "/m.db"
+	st, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`INSERT INTO sessions (id, started_at, hlc, deleted) VALUES ('s', '2026-11-01T09:00:00Z', 'h', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	for i, a := range []string{"deliver", "offer"} {
+		if _, err := st.db.Exec(`INSERT INTO entries (id, session_id, occurred_at, action, hlc, deleted) VALUES (?, 's', '2026-11-01T09:0'||?||':00Z', ?, 'h', 0)`, a, i, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Close()
+	st, err = OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var n int
+	st.db.QueryRow(`SELECT COUNT(*) FROM entries WHERE action IN ('delivery', 'accepted')`).Scan(&n)
+	if n != 2 {
+		t.Errorf("migrated %d of 2", n)
 	}
 }

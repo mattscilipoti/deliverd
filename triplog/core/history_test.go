@@ -23,7 +23,7 @@ func TestBuildHistory(t *testing.T) {
 		if err := st.PutSession(s); err != nil {
 			t.Fatal(err)
 		}
-		e := Entry{ID: NewID(), SessionID: id, OccurredAt: start.Add(30 * time.Minute), Action: ActionDeliver, PayCents: pay}
+		e := Entry{ID: NewID(), SessionID: id, OccurredAt: start.Add(30 * time.Minute), Action: ActionDelivery, PayCents: pay}
 		if addr != "" {
 			e.Address = &addr
 		}

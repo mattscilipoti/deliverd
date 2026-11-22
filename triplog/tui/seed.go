@@ -99,7 +99,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 			if isOpen && j == jobs-1 {
 				break // the current pickup is still in progress
 			}
-			done := Entry{ID: core.NewID(), OccurredAt: start.Add(time.Duration(at) * time.Minute), Action: ActionDeliver, Carrier: &carrier,
+			done := Entry{ID: core.NewID(), OccurredAt: start.Add(time.Duration(at) * time.Minute), Action: ActionDelivery, Carrier: &carrier,
 				Vendor: &vendor, Odometer: fptr(odo + miles*float64(2*j+2)/float64(2*jobs+1))}
 			switch {
 			case rng.Intn(6) == 0 && (j > 0 || rng.Intn(2) == 0): // a cancel; less often on a session's first job, so a few sessions have no parent

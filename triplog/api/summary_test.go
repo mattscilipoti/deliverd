@@ -20,10 +20,10 @@ func TestSummarize(t *testing.T) {
 	s := Session{StartedAt: t0, EndedAt: &end, StartOdometer: f(1000)}
 	entries := []Entry{
 		{OccurredAt: at(30), Action: ActionPickup, Odometer: f(1010)},
-		{OccurredAt: at(60), Action: ActionDeliver, Odometer: f(1025), PayCents: 1500},
+		{OccurredAt: at(60), Action: ActionDelivery, Odometer: f(1025), PayCents: 1500},
 		{OccurredAt: at(90), Action: ActionBreak, Odometer: f(1025)},
 		{OccurredAt: at(120), Action: ActionGas, Odometer: f(1026), ExpenseCents: 2000},
-		{OccurredAt: at(180), Action: ActionDeliver, Odometer: f(1050), PayCents: 2500},
+		{OccurredAt: at(180), Action: ActionDelivery, Odometer: f(1050), PayCents: 2500},
 		{OccurredAt: at(240), Action: ActionHome, Odometer: f(1060)},
 	}
 	got := summarize(s, entries, at(999))
@@ -53,7 +53,7 @@ func TestSummarize(t *testing.T) {
 
 func TestSummarizeOpenSessionUsesNow(t *testing.T) {
 	s := Session{StartedAt: t0}
-	got := summarize(s, []Entry{{OccurredAt: at(30), Action: ActionDeliver, PayCents: 1000}}, at(120))
+	got := summarize(s, []Entry{{OccurredAt: at(30), Action: ActionDelivery, PayCents: 1000}}, at(120))
 	if got.DurationSec != 2*3600 {
 		t.Errorf("duration = %d", got.DurationSec)
 	}

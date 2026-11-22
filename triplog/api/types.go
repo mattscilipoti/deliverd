@@ -35,7 +35,7 @@ type Entry struct {
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 var (
-	validActions = map[string]bool{ActionPickup: true, ActionDeliver: true, ActionBreak: true, ActionGas: true, ActionHome: true}
+	validActions = map[string]bool{ActionPickup: true, ActionDelivery: true, ActionBreak: true, ActionGas: true, ActionHome: true}
 	validVendors = map[string]bool{"roadie": true, "doordash": true, "other": true}
 )
 

@@ -19,7 +19,7 @@ func TestNewID(t *testing.T) {
 
 func TestValidateEntry(t *testing.T) {
 	good := func() Entry {
-		return Entry{ID: NewID(), SessionID: NewID(), OccurredAt: time.Now(), Action: ActionDeliver}
+		return Entry{ID: NewID(), SessionID: NewID(), OccurredAt: time.Now(), Action: ActionDelivery}
 	}
 	s := func(v string) *string { return &v }
 	tests := []struct {

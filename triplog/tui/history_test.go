@@ -22,7 +22,7 @@ func TestHistoryTab(t *testing.T) {
 		if err := ss.s.PutSession(Session{ID: id, StartedAt: start, EndedAt: &e, StartOdometer: f(100), EndOdometer: f(130), Carrier: &roadie}); err != nil {
 			t.Fatal(err)
 		}
-		if err := ss.s.PutEntry(Entry{ID: NewID(), SessionID: id, OccurredAt: start.Add(time.Hour), Action: ActionDeliver, PayCents: pay}); err != nil {
+		if err := ss.s.PutEntry(Entry{ID: NewID(), SessionID: id, OccurredAt: start.Add(time.Hour), Action: ActionDelivery, PayCents: pay}); err != nil {
 			t.Fatal(err)
 		}
 	}

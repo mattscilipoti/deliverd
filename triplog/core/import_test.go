@@ -35,7 +35,7 @@ func readImportString(t *testing.T, s string) ImportFile {
 
 func TestImportDryRunWritesNothingAndApplyDoes(t *testing.T) {
 	st, _ := testStore(t)
-	f := readImportString(t, importJSON(1000, "deliver"))
+	f := readImportString(t, importJSON(1000, "delivery"))
 	p, err := PlanImport(st, f)
 	if err != nil || p.Count("new") != 2 || p.Count("changed") != 0 || len(p.Errors) != 0 {
 		t.Fatalf("plan = %+v, %v", p, err)
@@ -55,7 +55,7 @@ func TestImportDryRunWritesNothingAndApplyDoes(t *testing.T) {
 
 func TestImportingTheSameFileAgainChangesNothing(t *testing.T) {
 	st, _ := testStore(t)
-	f := readImportString(t, importJSON(1000, "deliver"))
+	f := readImportString(t, importJSON(1000, "delivery"))
 	p, _ := PlanImport(st, f)
 	if err := ApplyImport(st, f, p); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestImportingTheSameFileAgainChangesNothing(t *testing.T) {
 
 func TestACorrectedRowIsUpdatedInPlaceAndNamesTheFieldsChanged(t *testing.T) {
 	st, _ := testStore(t)
-	f := readImportString(t, importJSON(1000, "deliver"))
+	f := readImportString(t, importJSON(1000, "delivery"))
 	p, _ := PlanImport(st, f)
 	ApplyImport(st, f, p)
 	f2 := readImportString(t, importJSON(1000, "cancel"))
@@ -104,7 +104,7 @@ func TestAFileWithAnErrorImportsNothing(t *testing.T) {
 
 func TestStoredEntriesTheFileDroppedAreKeptAndReported(t *testing.T) {
 	st, _ := testStore(t)
-	f := readImportString(t, importJSON(1000, "deliver"))
+	f := readImportString(t, importJSON(1000, "delivery"))
 	p, _ := PlanImport(st, f)
 	ApplyImport(st, f, p)
 	f.Sessions[0].Entries = f.Sessions[0].Entries[:1] // the delivery was deleted in review
@@ -132,7 +132,7 @@ func TestReadImportRefusesAnotherFormatAndUnknownFields(t *testing.T) {
 
 func TestImportCarriesTheTaxRecordAndRejectsABadOne(t *testing.T) {
 	st, _ := testStore(t)
-	body := strings.Replace(importJSON(1000, "deliver"), `"source_ref":"20261029_log","entries"`,
+	body := strings.Replace(importJSON(1000, "delivery"), `"source_ref":"20261029_log","entries"`,
 		`"source_ref":"20261029_log","tax":{"start_place":"home","end_place":"work area","categories":{"to_work":"commute"},"verified_at":"2026-11-19T15:00:00Z"},"entries"`, 1)
 	f := readImportString(t, body)
 	p, err := PlanImport(st, f)

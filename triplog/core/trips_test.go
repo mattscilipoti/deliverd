@@ -15,8 +15,8 @@ func TestTripsRunFromReadingToReadingAndEstimateMissingOnes(t *testing.T) {
 	s := Session{StartOdometer: fp(100)}
 	es := []Entry{
 		tripEntry(10, fp(105), ActionPickup),
-		tripEntry(20, nil, ActionDeliver), // the reading was skipped
-		tripEntry(30, fp(120), ActionDeliver),
+		tripEntry(20, nil, ActionDelivery), // the reading was skipped
+		tripEntry(30, fp(120), ActionDelivery),
 		tripEntry(35, nil, ActionExpense),    // a toll: not a place
 		tripEntry(40, fp(118), ActionReturn), // misread backwards
 	}
@@ -41,7 +41,7 @@ func TestTripsRunFromReadingToReadingAndEstimateMissingOnes(t *testing.T) {
 	if trips[3].Complete() {
 		t.Errorf("a backwards reading leaves the trip incomplete")
 	}
-	if trips[3].From == nil || trips[3].From.Action != ActionDeliver {
+	if trips[3].From == nil || trips[3].From.Action != ActionDelivery {
 		t.Errorf("last trip begins at the delivery, not at the expense")
 	}
 }
@@ -52,10 +52,10 @@ func TestSessionCategoryGuess(t *testing.T) {
 		actions []string
 		want    string
 	}{
-		{"deliveries, a break and a gas stop, ending at home", []string{ActionPickup, ActionDeliver, ActionBreak, ActionGas, ActionPickup, ActionDeliver, ActionReturn, ActionHome}, CategoryBusiness},
-		{"starts at home", []string{ActionHome, ActionPickup, ActionDeliver}, CategoryUnknown},
-		{"home in the middle", []string{ActionPickup, ActionDeliver, ActionHome, ActionPickup, ActionDeliver}, CategoryUnknown},
-		{"ends on a break", []string{ActionPickup, ActionDeliver, ActionBreak}, CategoryUnknown},
+		{"deliveries, a break and a gas stop, ending at home", []string{ActionPickup, ActionDelivery, ActionBreak, ActionGas, ActionPickup, ActionDelivery, ActionReturn, ActionHome}, CategoryBusiness},
+		{"starts at home", []string{ActionHome, ActionPickup, ActionDelivery}, CategoryUnknown},
+		{"home in the middle", []string{ActionPickup, ActionDelivery, ActionHome, ActionPickup, ActionDelivery}, CategoryUnknown},
+		{"ends on a break", []string{ActionPickup, ActionDelivery, ActionBreak}, CategoryUnknown},
 		{"nothing", nil, CategoryUnknown},
 	}
 	for _, c := range cases {
@@ -72,7 +72,7 @@ func TestSessionCategoryGuess(t *testing.T) {
 func TestAnOfferWithOnlyATimeGetsAnEstimatedReadingAndTheRawEntryIsUntouched(t *testing.T) {
 	s := Session{StartedAt: time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC), StartOdometer: fp(100)}
 	es := []Entry{
-		tripEntry(10, nil, ActionOffer),      // accepted at 09:10, no reading
+		tripEntry(10, nil, ActionAccepted),   // accepted at 09:10, no reading
 		tripEntry(30, fp(110), ActionPickup), // 09:30 at 110
 	}
 	got := Estimates(s, es)

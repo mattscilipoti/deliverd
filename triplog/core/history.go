@@ -81,7 +81,7 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 				notes = append(notes, n)
 			}
 			switch e.Action {
-			case ActionDeliver:
+			case ActionDelivery:
 				row.Deliveries++
 			case ActionCancel:
 				row.Cancels = append(row.Cancels, e)
@@ -91,7 +91,7 @@ func BuildHistory(st Store, now time.Time) (History, error) {
 				if row.Origin == "" {
 					row.Origin = joinText(e.Vendor, e.Address)
 				}
-			case ActionDeliver:
+			case ActionDelivery:
 				if p := firstText(e.Address, e.Vendor); p != "" {
 					row.Destination = p
 				}

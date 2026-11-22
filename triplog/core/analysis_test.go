@@ -22,7 +22,7 @@ func aSession() Session {
 
 func TestFindGapsGuessesDelayWithAJobInHandAndAClosureNote(t *testing.T) {
 	p := aEntry(10, ActionPickup, 105)
-	d := aEntry(130, ActionDeliver, 107)
+	d := aEntry(130, ActionDelivery, 107)
 	d.Note = aS("I-95 closed, stuck")
 	gaps := FindGaps(aSession(), []Entry{p, d})
 	if len(gaps) != 1 || gaps[0].Index != 1 || gaps[0].Minutes != 120 || gaps[0].Miles != 2 || gaps[0].Undelivered != 1 {
@@ -36,7 +36,7 @@ func TestFindGapsGuessesDelayWithAJobInHandAndAClosureNote(t *testing.T) {
 func TestFindGapsSkipsShortStretchesAndOpenBreaks(t *testing.T) {
 	b := aEntry(10, ActionBreak, 105)
 	next := aEntry(200, ActionPickup, 105) // a break with no end runs to here: not a gap by itself
-	short := aEntry(250, ActionDeliver, 106)
+	short := aEntry(250, ActionDelivery, 106)
 	if gaps := FindGaps(aSession(), []Entry{b, next, short}); len(gaps) != 0 {
 		t.Fatalf("gaps = %+v, want none", gaps)
 	}
@@ -67,16 +67,16 @@ func TestGuessGapWithNoJob(t *testing.T) {
 func TestExpenseTarget(t *testing.T) {
 	p1 := aEntry(1, ActionPickup, 100)
 	p1.Vendor = aS("Nando's")
-	d1 := aEntry(2, ActionDeliver, 101)
+	d1 := aEntry(2, ActionDelivery, 101)
 	if got := ExpenseTarget([]Entry{p1, d1}, 0); got != 1 {
 		t.Errorf("one delivery after the pickup: target %d, want 1", got)
 	}
 	// Stacked pickups: the delivery with the same vendor.
 	p2 := aEntry(3, ActionPickup, 102)
 	p2.Vendor = aS("Other")
-	d2 := aEntry(4, ActionDeliver, 103)
+	d2 := aEntry(4, ActionDelivery, 103)
 	d2.Vendor = aS(" nando's ")
-	d3 := aEntry(5, ActionDeliver, 104)
+	d3 := aEntry(5, ActionDelivery, 104)
 	d3.Vendor = aS("Other")
 	if got := ExpenseTarget([]Entry{p1, p2, d2, d3}, 0); got != 2 {
 		t.Errorf("stacked, same vendor: target %d, want 2", got)
@@ -86,7 +86,7 @@ func TestExpenseTarget(t *testing.T) {
 	}
 	// Unclear: two deliveries follow and no vendor.
 	q := aEntry(1, ActionPickup, 100)
-	if got := ExpenseTarget([]Entry{q, aEntry(2, ActionDeliver, 101), aEntry(3, ActionDeliver, 102)}, 0); got != -1 {
+	if got := ExpenseTarget([]Entry{q, aEntry(2, ActionDelivery, 101), aEntry(3, ActionDelivery, 102)}, 0); got != -1 {
 		t.Errorf("unclear: target %d, want -1", got)
 	}
 }
@@ -97,7 +97,7 @@ func TestCheckRules(t *testing.T) {
 	p := aEntry(10, ActionPickup, 105)
 	p.Carrier = nil // no carrier on the pickup or the session
 	p.ExpenseCents, p.ExpenseKind = 300, aS("toll")
-	d := aEntry(5, ActionDeliver, 90) // earlier than the pickup, odometer below it
+	d := aEntry(5, ActionDelivery, 90) // earlier than the pickup, odometer below it
 	d.Carrier = nil
 	got := Check(s, []Entry{p, d})
 	var texts []string
@@ -120,7 +120,7 @@ func TestCheckRules(t *testing.T) {
 func TestAnalyzeCountsUndecidedGapsAndFollowUps(t *testing.T) {
 	p := aEntry(10, ActionPickup, 105)
 	p.FollowUp = aS("assign the toll")
-	d := aEntry(200, ActionDeliver, 106)
+	d := aEntry(200, ActionDelivery, 106)
 	a := Analyze(aSession(), []Entry{p, d}, aAt(300))
 	if a.Undecided != 1 || a.FollowUps != 1 || len(a.Gaps) != 1 {
 		t.Errorf("analysis = undecided %d, follow-ups %d, gaps %d", a.Undecided, a.FollowUps, len(a.Gaps))
@@ -155,7 +155,7 @@ func TestACancelWithAPickupInHandExpectsAReturn(t *testing.T) {
 
 func TestAnExpenseEntryOnAPickupIsQuestioned(t *testing.T) {
 	p := aEntry(10, ActionPickup, 105)
-	d := aEntry(20, ActionDeliver, 110)
+	d := aEntry(20, ActionDelivery, 110)
 	x := aEntry(10, ActionExpense, 0)
 	x.Odometer, x.ExpenseCents, x.EntryID = nil, 400, &p.ID
 	if !ExpenseOnPickup([]Entry{p, d, x}, 0) || ExpenseOnPickup([]Entry{p, d, x}, 1) {
@@ -170,10 +170,10 @@ func TestAnExpenseEntryOnAPickupIsQuestioned(t *testing.T) {
 func TestSuspectGapsNeedALongStretchWithNothingInHand(t *testing.T) {
 	es := []Entry{
 		aEntry(10, ActionPickup, 105),
-		aEntry(40, ActionDeliver, 110),  // delivered: nothing in hand
-		aEntry(200, ActionPickup, 130),  // 160 min later: suspect
-		aEntry(400, ActionDeliver, 140), // 200 min, but a pickup is in hand: not suspect
-		aEntry(450, ActionDeliver, 150), // 50 min: short
+		aEntry(40, ActionDelivery, 110),  // delivered: nothing in hand
+		aEntry(200, ActionPickup, 130),   // 160 min later: suspect
+		aEntry(400, ActionDelivery, 140), // 200 min, but a pickup is in hand: not suspect
+		aEntry(450, ActionDelivery, 150), // 50 min: short
 	}
 	got := SuspectGaps(es)
 	if len(got) != 1 || got[0] != 2 {

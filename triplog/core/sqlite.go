@@ -197,7 +197,7 @@ func migrate(db *sql.DB) error {
 			return fmt.Errorf("add sessions.carrier: %w", err)
 		}
 	}
-	for _, col := range []string{"start_from", "end_from"} {
+	for _, col := range []string{"start_from", "end_from", "vehicle"} {
 		var has int
 		db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = ?`, col).Scan(&has)
 		if has == 0 {
@@ -208,6 +208,9 @@ func migrate(db *sql.DB) error {
 	}
 	// Terms were settled on 2026-11-19: "review" became "unknown", and a tax record's "classes" became "categories".
 	db.Exec(`UPDATE entries SET gap_kind = 'unknown' WHERE gap_kind = 'review'`)
+	// Settled on 2026-11-22: the action "deliver" became "delivery", and "offer" became "accepted" (Accepted Bid).
+	db.Exec(`UPDATE entries SET action = 'delivery' WHERE action = 'deliver'`)
+	db.Exec(`UPDATE entries SET action = 'accepted' WHERE action = 'offer'`)
 	db.Exec(`UPDATE sessions SET tax = REPLACE(REPLACE(tax, '"classes"', '"categories"'), 'needs_review', 'unknown') WHERE tax LIKE '%"classes"%'`)
 	return nil
 }
@@ -292,13 +295,13 @@ func (s *SQLiteStore) PutSession(x Session) error {
 			t := string(raw)
 			tax = &t
 		}
-		_, err := tx.Exec(`INSERT INTO sessions (id, started_at, ended_at, start_odometer, end_odometer, carrier, tax, start_from, end_from, hlc, deleted)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		_, err := tx.Exec(`INSERT INTO sessions (id, started_at, ended_at, start_odometer, end_odometer, carrier, tax, start_from, end_from, vehicle, hlc, deleted)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 			ON CONFLICT(id) DO UPDATE SET started_at = excluded.started_at, ended_at = excluded.ended_at,
 				start_odometer = excluded.start_odometer, end_odometer = excluded.end_odometer,
-				carrier = excluded.carrier, tax = excluded.tax, start_from = excluded.start_from, end_from = excluded.end_from,
+				carrier = excluded.carrier, tax = excluded.tax, start_from = excluded.start_from, end_from = excluded.end_from, vehicle = excluded.vehicle,
 				hlc = excluded.hlc, deleted = 0`,
-			x.ID, fmtTime(x.StartedAt), fmtTimePtr(x.EndedAt), x.StartOdometer, x.EndOdometer, x.Carrier, tax, x.StartFrom, x.EndFrom, hlc)
+			x.ID, fmtTime(x.StartedAt), fmtTimePtr(x.EndedAt), x.StartOdometer, x.EndOdometer, x.Carrier, tax, x.StartFrom, x.EndFrom, x.Vehicle, hlc)
 		return err
 	})
 }
@@ -323,7 +326,7 @@ func (s *SQLiteStore) DeleteSession(id string) error {
 }
 
 func (s *SQLiteStore) EndedSessions() ([]Session, error) {
-	rows, err := s.db.Query(`SELECT id, started_at, ended_at, start_odometer, end_odometer, carrier, tax, start_from, end_from FROM sessions
+	rows, err := s.db.Query(`SELECT id, started_at, ended_at, start_odometer, end_odometer, carrier, tax, start_from, end_from, vehicle FROM sessions
 		WHERE ended_at IS NOT NULL AND deleted = 0 ORDER BY started_at DESC`)
 	if err != nil {
 		return nil, err
@@ -335,8 +338,8 @@ func (s *SQLiteStore) EndedSessions() ([]Session, error) {
 		var started string
 		var ended sql.NullString
 		var start, end sql.NullFloat64
-		var carrier, tax, startFrom, endFrom sql.NullString
-		if err := rows.Scan(&x.ID, &started, &ended, &start, &end, &carrier, &tax, &startFrom, &endFrom); err != nil {
+		var carrier, tax, startFrom, endFrom, vehicle sql.NullString
+		if err := rows.Scan(&x.ID, &started, &ended, &start, &end, &carrier, &tax, &startFrom, &endFrom, &vehicle); err != nil {
 			return nil, err
 		}
 		if x.StartedAt, err = parseTime(started); err != nil {
@@ -351,7 +354,7 @@ func (s *SQLiteStore) EndedSessions() ([]Session, error) {
 		}
 		x.StartOdometer, x.EndOdometer = floatPtr(start), floatPtr(end)
 		x.StartFrom, x.EndFrom = stringPtr(startFrom), stringPtr(endFrom)
-		x.Carrier = stringPtr(carrier)
+		x.Carrier, x.Vehicle = stringPtr(carrier), stringPtr(vehicle)
 		if x.Tax, err = parseTax(tax); err != nil {
 			return nil, err
 		}
@@ -361,7 +364,7 @@ func (s *SQLiteStore) EndedSessions() ([]Session, error) {
 }
 
 func (s *SQLiteStore) OpenSessions() ([]Session, error) {
-	rows, err := s.db.Query(`SELECT id, started_at, start_odometer, carrier, tax, start_from FROM sessions
+	rows, err := s.db.Query(`SELECT id, started_at, start_odometer, carrier, tax, start_from, vehicle FROM sessions
 		WHERE ended_at IS NULL AND deleted = 0 ORDER BY started_at DESC`)
 	if err != nil {
 		return nil, err
@@ -372,8 +375,8 @@ func (s *SQLiteStore) OpenSessions() ([]Session, error) {
 		var x Session
 		var started string
 		var start sql.NullFloat64
-		var carrier, tax, startFrom sql.NullString
-		if err := rows.Scan(&x.ID, &started, &start, &carrier, &tax, &startFrom); err != nil {
+		var carrier, tax, startFrom, vehicle sql.NullString
+		if err := rows.Scan(&x.ID, &started, &start, &carrier, &tax, &startFrom, &vehicle); err != nil {
 			return nil, err
 		}
 		if x.StartedAt, err = parseTime(started); err != nil {
@@ -381,7 +384,7 @@ func (s *SQLiteStore) OpenSessions() ([]Session, error) {
 		}
 		x.StartOdometer = floatPtr(start)
 		x.StartFrom = stringPtr(startFrom)
-		x.Carrier = stringPtr(carrier)
+		x.Carrier, x.Vehicle = stringPtr(carrier), stringPtr(vehicle)
 		if x.Tax, err = parseTax(tax); err != nil {
 			return nil, err
 		}

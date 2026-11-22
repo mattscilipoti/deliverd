@@ -23,10 +23,10 @@ func TestSummarize(t *testing.T) {
 	s := Session{StartedAt: t0, EndedAt: &end, StartOdometer: f(1000)}
 	entries := []Entry{
 		{OccurredAt: at(30), Action: ActionPickup, Odometer: f(1010)},
-		{OccurredAt: at(60), Action: ActionDeliver, Odometer: f(1025), PayCents: 1500},
+		{OccurredAt: at(60), Action: ActionDelivery, Odometer: f(1025), PayCents: 1500},
 		{OccurredAt: at(90), Action: ActionBreak, Odometer: f(1025)},
 		{OccurredAt: at(120), Action: ActionGas, Odometer: f(1026), ExpenseCents: 2000},
-		{OccurredAt: at(180), Action: ActionDeliver, Odometer: f(1050), PayCents: 2500},
+		{OccurredAt: at(180), Action: ActionDelivery, Odometer: f(1050), PayCents: 2500},
 		{OccurredAt: at(240), Action: ActionHome, Odometer: f(1060)},
 	}
 	got := Summarize(s, entries, at(999))
@@ -56,7 +56,7 @@ func TestSummarize(t *testing.T) {
 
 func TestSummarizeOpenSessionUsesNow(t *testing.T) {
 	s := Session{StartedAt: t0}
-	got := Summarize(s, []Entry{{OccurredAt: at(30), Action: ActionDeliver, PayCents: 1000}}, at(120))
+	got := Summarize(s, []Entry{{OccurredAt: at(30), Action: ActionDelivery, PayCents: 1000}}, at(120))
 	if got.DurationSec != 2*3600 {
 		t.Errorf("duration = %d", got.DurationSec)
 	}
@@ -96,9 +96,9 @@ func gapSession(gap *string) (Session, []Entry) {
 	s := Session{StartedAt: t0, EndedAt: &end, StartOdometer: f(1000)}
 	return s, []Entry{
 		{OccurredAt: at(30), Action: ActionPickup, Odometer: f(1010)},
-		{OccurredAt: at(60), Action: ActionDeliver, Odometer: f(1025), PayCents: 2000},
+		{OccurredAt: at(60), Action: ActionDelivery, Odometer: f(1025), PayCents: 2000},
 		{OccurredAt: at(150), Action: ActionPickup, Odometer: f(1045), GapKind: gap},
-		{OccurredAt: at(180), Action: ActionDeliver, Odometer: f(1060), PayCents: 3000},
+		{OccurredAt: at(180), Action: ActionDelivery, Odometer: f(1060), PayCents: 3000},
 	}
 }
 
@@ -209,7 +209,7 @@ func TestSummarizeAGapWithoutOdometerReadingsLeavesMilesAlone(t *testing.T) {
 	got := Summarize(s, []Entry{
 		{OccurredAt: at(10), Action: ActionPickup, Odometer: f(100)},
 		{OccurredAt: at(90), Action: ActionPickup, GapKind: &off}, // no reading here
-		{OccurredAt: at(100), Action: ActionDeliver, Odometer: f(140)},
+		{OccurredAt: at(100), Action: ActionDelivery, Odometer: f(140)},
 	}, at(999))
 	if got.GapMiles != 0 || got.Miles != 40 {
 		t.Errorf("gap miles %v, miles %v; a gap with no reading removes no miles", got.GapMiles, got.Miles)
@@ -231,10 +231,10 @@ func TestSummarizeWorkedGapKindsStayInTheRatesAndAreTotalled(t *testing.T) {
 	s := Session{StartedAt: t0, EndedAt: &end, StartOdometer: f(1000)}
 	waiting, relocating, delay := "waiting", "relocating", "delay"
 	got := Summarize(s, []Entry{
-		{OccurredAt: at(30), Action: ActionPickup, Odometer: f(1010), GapKind: &waiting},                 // 0 to 30: waiting for a job
-		{OccurredAt: at(60), Action: ActionDeliver, Odometer: f(1025), PayCents: 2000},                   //
-		{OccurredAt: at(150), Action: ActionPickup, Odometer: f(1045), GapKind: &relocating},             // 60 to 150: driving to the next job
-		{OccurredAt: at(180), Action: ActionDeliver, Odometer: f(1060), PayCents: 3000, GapKind: &delay}, // 150 to 180: stuck with the job
+		{OccurredAt: at(30), Action: ActionPickup, Odometer: f(1010), GapKind: &waiting},                  // 0 to 30: waiting for a job
+		{OccurredAt: at(60), Action: ActionDelivery, Odometer: f(1025), PayCents: 2000},                   //
+		{OccurredAt: at(150), Action: ActionPickup, Odometer: f(1045), GapKind: &relocating},              // 60 to 150: driving to the next job
+		{OccurredAt: at(180), Action: ActionDelivery, Odometer: f(1060), PayCents: 3000, GapKind: &delay}, // 150 to 180: stuck with the job
 	}, at(999))
 	if got.WaitingSec != 30*60 || got.RelocatingSec != 90*60 || got.DelaySec != 30*60 {
 		t.Errorf("waiting %d, relocating %d, delay %d; want 1800, 5400, 1800", got.WaitingSec, got.RelocatingSec, got.DelaySec)

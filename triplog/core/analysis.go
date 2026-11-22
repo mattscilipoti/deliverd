@@ -120,7 +120,7 @@ func FindGaps(s Session, entries []Entry) []Gap {
 		switch e.Action {
 		case ActionPickup:
 			undelivered++
-		case ActionDeliver, ActionCancel:
+		case ActionDelivery, ActionCancel:
 			undelivered = max(undelivered-1, 0)
 		}
 	}
@@ -183,11 +183,11 @@ func vendorKey(e Entry) string { return strings.ToLower(strings.TrimSpace(deref(
 func ExpenseTarget(entries []Entry, i int) int {
 	var after []int
 	for j := i + 1; j < len(entries); j++ {
-		if a := entries[j].Action; a == ActionPickup || a == ActionDeliver {
+		if a := entries[j].Action; a == ActionPickup || a == ActionDelivery {
 			after = append(after, j)
 		}
 	}
-	if len(after) > 0 && entries[after[0]].Action == ActionDeliver && (len(after) < 2 || entries[after[1]].Action != ActionDeliver) {
+	if len(after) > 0 && entries[after[0]].Action == ActionDelivery && (len(after) < 2 || entries[after[1]].Action != ActionDelivery) {
 		return after[0]
 	}
 	// Stacked pickups: the first later delivery for the same vendor, unless another pickup of that vendor comes first.
@@ -199,7 +199,7 @@ func ExpenseTarget(entries []Entry, i int) int {
 		switch {
 		case entries[j].Action == ActionPickup && vendorKey(entries[j]) == v:
 			return -1
-		case entries[j].Action == ActionDeliver && vendorKey(entries[j]) == v:
+		case entries[j].Action == ActionDelivery && vendorKey(entries[j]) == v:
 			return j
 		}
 	}
@@ -276,7 +276,7 @@ func Check(s Session, entries []Entry) []Finding {
 		if e.Action == ActionPickup && !hasCarrier {
 			add(i, false, "a pickup needs a carrier")
 		}
-		if e.Action == ActionDeliver && !hasCarrier {
+		if e.Action == ActionDelivery && !hasCarrier {
 			add(i, true, "no carrier: it helps link this delivery to its pickup")
 		}
 		if ExpenseOnPickup(entries, i) && (e.FollowUp == nil || *e.FollowUp == "") {
@@ -289,7 +289,7 @@ func Check(s Session, entries []Entry) []Finding {
 		switch e.Action {
 		case ActionPickup:
 			inHand++
-		case ActionDeliver:
+		case ActionDelivery:
 			inHand = max(inHand-1, 0)
 		case ActionCancel:
 			// A cancel after a pickup almost always means driving the item back. (DoorDash does not always
@@ -351,7 +351,7 @@ func SuspectGaps(entries []Entry) []int {
 		switch e.Action {
 		case ActionPickup:
 			inHand++
-		case ActionDeliver, ActionCancel:
+		case ActionDelivery, ActionCancel:
 			inHand = max(inHand-1, 0)
 		}
 	}

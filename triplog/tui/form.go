@@ -35,7 +35,7 @@ func buildEntry(id, sessionID string, at time.Time, v formValues) (Entry, error)
 		e.Reason = &v.Reason
 	}
 	// A cancel can carry pay too: a cancellation fee.
-	if v.Action == ActionDeliver || v.Action == ActionPickup || v.Action == ActionCancel {
+	if v.Action == ActionDelivery || v.Action == ActionPickup || v.Action == ActionCancel {
 		if e.PayCents, err = parseMoney(v.Pay); err != nil {
 			return Entry{}, err
 		}
@@ -115,7 +115,7 @@ func nextAction(entries []Entry) string {
 			continue
 		}
 		if entries[i].Action == ActionPickup {
-			return ActionDeliver
+			return ActionDelivery
 		}
 		break
 	}

@@ -14,14 +14,16 @@ import (
 
 // Entry actions.
 const (
-	ActionPickup  = "pickup"
-	ActionDeliver = "deliver"
-	ActionBreak   = "break"
-	ActionGas     = "gas"
-	ActionHome    = "home"
-	ActionCancel  = "cancel" // a delivery that was canceled; Reason says why
-	ActionOffer   = "offer"  // an accepted offer: business starts here. Usually only a time, no odometer reading: analysis estimates it
-	ActionReturn  = "return" // driving an item back to the store, usually the pickup location; the note says what
+	ActionPickup      = "pickup"
+	ActionDelivery    = "delivery"
+	ActionBreak       = "break"
+	ActionGas         = "gas"
+	ActionHome        = "home"
+	ActionCancel      = "cancel"       // a delivery that was canceled; Reason says why
+	ActionAccepted    = "accepted"     // Accepted Bid (A on paper): business starts here. Usually only a time, no odometer reading: analysis estimates it
+	ActionOffice      = "office"       // parked at the place of business: a trip from or to here is business (home counts the same once it is set as the office)
+	ActionStagingZone = "staging_zone" // in the staging zone, waiting for orders (shown as "Staging"): staging to a pickup or delivery is business, questionable
+	ActionReturn      = "return"       // driving an item back to the store, usually the pickup location; the note says what
 	// ActionExpense is a toll, parking or other expense caused by an entry (a pickup, delivery or cancel): EntryID names
 	// that entry, so the expense can be reimbursed with it. It is not an action the driver picks, so it is not in
 	// Actions. Gas is separate: its own action, and not reimbursed.
@@ -29,7 +31,7 @@ const (
 )
 
 var (
-	Actions  = []string{ActionPickup, ActionDeliver, ActionBreak, ActionGas, ActionHome, ActionCancel, ActionReturn, ActionOffer}
+	Actions  = []string{ActionPickup, ActionDelivery, ActionBreak, ActionGas, ActionHome, ActionCancel, ActionReturn, ActionAccepted, ActionStagingZone, ActionOffice}
 	Carriers = []string{"roadie", "doordash", "other"} // the delivery company
 	// reasons a delivery is canceled. "other" means say why in the note.
 	Reasons = []string{"customer", "no-show", "unavailable", "closed", "address", "other"}
@@ -72,6 +74,9 @@ type Session struct {
 	// Carrier is the session's default delivery company (nearly every session has one). An entry's own
 	// carrier overrides it, for the rare stretch of work for two at once. nil: not chosen.
 	Carrier *string
+	// Vehicle is the name of the vehicle driven, as written on the log (a short name the user keeps unique among
+	// their vehicles: "Miata", "Prius v"). nil: none written, which is the default vehicle.
+	Vehicle *string
 	// Tax is what was verified for tax from a scanned log (nil: nothing). It is one record, stored whole.
 	Tax *SessionTax
 }

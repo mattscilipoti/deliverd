@@ -59,7 +59,7 @@ func TestStoreTwoOpenSessionsNewestFirst(t *testing.T) {
 func TestStoreEntries(t *testing.T) {
 	s, _ := testStore(t)
 	sid := NewID()
-	late := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(20), Action: ActionDeliver, PayCents: 1500, Odometer: f(10), Carrier: sp("roadie"), Vendor: sp("Chipotle"), Note: sp("hi")}
+	late := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(20), Action: ActionDelivery, PayCents: 1500, Odometer: f(10), Carrier: sp("roadie"), Vendor: sp("Chipotle"), Note: sp("hi")}
 	early := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionPickup}
 	other := Entry{ID: NewID(), SessionID: NewID(), OccurredAt: at(5), Action: ActionGas}
 	for _, e := range []Entry{late, early, other} {
@@ -109,7 +109,7 @@ func TestStoreLastReadingAndCarrier(t *testing.T) {
 	sid := NewID()
 	end := at(100)
 	s.PutSession(Session{ID: sid, StartedAt: t0, StartOdometer: f(100), EndedAt: &end, EndOdometer: f(150)})
-	s.PutEntry(Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionDeliver, Odometer: f(120), Carrier: sp("doordash"), Vendor: sp("Wendys")})
+	s.PutEntry(Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionDelivery, Odometer: f(120), Carrier: sp("doordash"), Vendor: sp("Wendys")})
 	s.PutEntry(Entry{ID: NewID(), SessionID: sid, OccurredAt: at(20), Action: ActionGas})
 	if v, _ := s.LastReading(); v == nil || *v != 150 {
 		t.Errorf("last reading = %v, want the session end 150", v)
@@ -188,7 +188,7 @@ func TestStoreKeepsTheOptionalEntryFields(t *testing.T) {
 	s, _ := testStore(t)
 	sid := NewID()
 	end, off, conf := at(40), GapOff, 35
-	e := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionDeliver, ExpenseCents: 300,
+	e := Entry{ID: NewID(), SessionID: sid, OccurredAt: at(10), Action: ActionDelivery, ExpenseCents: 300,
 		EndedAt: &end, GapKind: &off, ExpenseKind: sp("toll"), FollowUp: sp("assign the toll to a delivery"),
 		Source: sp("scan"), SourceRef: sp("20261029_log#r3"), ReadConfidence: &conf}
 	if err := s.PutEntry(e); err != nil {
@@ -261,7 +261,7 @@ func TestMigrateAddsTheOptionalEntryColumns(t *testing.T) {
 }
 
 func TestValidateRejectsBadOptionalFields(t *testing.T) {
-	base := Entry{ID: NewID(), SessionID: NewID(), OccurredAt: t0, Action: ActionDeliver}
+	base := Entry{ID: NewID(), SessionID: NewID(), OccurredAt: t0, Action: ActionDelivery}
 	bad, early := 101, t0.Add(-time.Minute)
 	for name, mut := range map[string]func(*Entry){
 		"expense kind": func(e *Entry) { e.ExpenseKind = sp("meal") },

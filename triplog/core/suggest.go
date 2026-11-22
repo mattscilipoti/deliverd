@@ -120,7 +120,7 @@ func SuggestAction(entries []Entry, i int) (Suggestion, bool) {
 		switch x.Action {
 		case ActionPickup:
 			inHand++
-		case ActionDeliver, ActionCancel:
+		case ActionDelivery, ActionCancel:
 			inHand = max(inHand-1, 0)
 		}
 	}
@@ -129,7 +129,7 @@ func SuggestAction(entries []Entry, i int) (Suggestion, bool) {
 	}
 	switch {
 	case e.PayCents > 0:
-		return mk(ActionDeliver, 75, "it has pay", RuleActionPay)
+		return mk(ActionDelivery, 75, "it has pay", RuleActionPay)
 	case e.ExpenseCents > 0 && e.EntryID == nil:
 		return mk(ActionGas, 40, "it has an expense and no delivery to belong to", RuleActionGas)
 	case inHand == 0 && e.Vendor != nil && *e.Vendor != "":

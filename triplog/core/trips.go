@@ -76,7 +76,7 @@ type CategoryGuess struct {
 
 // businessAction says an entry is clearly business: it is the delivery work itself.
 func businessAction(a string) bool {
-	return a == ActionOffer || a == ActionPickup || a == ActionDeliver || a == ActionCancel || a == ActionReturn
+	return a == ActionAccepted || a == ActionPickup || a == ActionDelivery || a == ActionCancel || a == ActionReturn
 }
 
 // GuessSessionCategory guesses a session's category. It is business when its first and last entries are
