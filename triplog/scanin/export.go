@@ -54,6 +54,8 @@ type exportSession struct {
 	EndOdometer   *float64         `json:"end_odometer"`
 	SourceRef     string           `json:"source_ref"`
 	Tax           *core.SessionTax `json:"tax"`
+	StartFrom     *string          `json:"start_from"`
+	EndFrom       *string          `json:"end_from"`
 	Entries       []exportEntry    `json:"entries"`
 }
 
@@ -75,6 +77,8 @@ type exportEntry struct {
 	Source         *string    `json:"source"`
 	SourceRef      *string    `json:"source_ref"`
 	ReadConfidence *int       `json:"read_confidence"`
+	Seq            int        `json:"seq,omitempty"`
+	Blank          []string   `json:"blank,omitempty"` // what the scan left blank (the value is then empty)
 }
 
 func strp(s string) *string {
@@ -155,15 +159,18 @@ func exportSessionOf(page string, doc obj, loc *time.Location, check PageCheck) 
 	if s.Tax, err = taxRecord(page, doc, loc); err != nil {
 		return s, err
 	}
-	if s.StartedAt, err = atLocal(date, str(sess, "started_at"), loc); err != nil {
-		return s, fmt.Errorf("session start: %w", err)
+	hasStart := str(sess, "started_at") != ""
+	if hasStart {
+		if s.StartedAt, err = atLocal(date, str(sess, "started_at"), loc); err != nil {
+			return s, fmt.Errorf("session start: %w", err)
+		}
 	}
 	if e := str(sess, "ended_at"); e != "" {
 		end, err := atLocal(date, e, loc)
 		if err != nil {
 			return s, fmt.Errorf("session end: %w", err)
 		}
-		if end.Before(s.StartedAt) {
+		if hasStart && end.Before(s.StartedAt) {
 			end = end.Add(24 * time.Hour) // the shift ran past midnight
 		}
 		s.EndedAt = &end
@@ -181,11 +188,15 @@ func exportSessionOf(page string, doc obj, loc *time.Location, check PageCheck) 
 		e := exportEntry{ID: stableID(ref), Action: str(m, "action"), Odometer: numPtr(m, "odometer"),
 			Carrier: strp(str(m, "carrier")), Vendor: strp(str(m, "vendor")), Reason: strp(str(m, "reason")),
 			ExpenseKind: strp(str(m, "expense_kind")), Note: strp(str(m, "note")), FollowUp: strp(str(m, "follow_up")),
-			Source: strp("scan"), SourceRef: &ref}
+			Source: strp(sourceOf(m)), SourceRef: &ref}
+		// What the scan left blank is imported as blank, not filled in: analysis suggests values and a person verifies them.
+		e.Seq = i + 1
 		if e.Action == "" {
-			return s, fmt.Errorf("row %d (%s) has no action", i+1, ref)
+			e.Blank = append(e.Blank, core.BlankAction)
 		}
-		if e.OccurredAt, err = atLocal(date, str(m, "time"), loc); err != nil {
+		if str(m, "time") == "" {
+			e.Blank = append(e.Blank, core.BlankTime)
+		} else if e.OccurredAt, err = atLocal(date, str(m, "time"), loc); err != nil {
 			return s, fmt.Errorf("row %d (%s): %w", i+1, ref, err)
 		}
 		if v := str(m, "ended_at"); v != "" {
@@ -221,7 +232,72 @@ func exportSessionOf(page string, doc obj, loc *time.Location, check PageCheck) 
 		}
 		s.Entries = append(s.Entries, e)
 	}
+	fillMissingEnds(&s, hasStart)
 	return s, nil
+}
+
+// sourceOf says where an entry came from: the scan, or the person reviewing it (an entry added by hand).
+func sourceOf(row obj) string {
+	if row["added"] == true {
+		return "user"
+	}
+	return "scan"
+}
+
+// fillMissingEnds gives a shift with no start or no end on its page one from its entries, so a scanned page is
+// never left open (an open shift is measured up to now, and looks like the live session). The first entry starts
+// it and the last one ends it, even a pickup. Each says so in its follow_up; analysis may extend or correct it.
+func fillMissingEnds(s *exportSession, hasStart bool) {
+	var timed []*exportEntry // an entry the scan left without a time cannot start or end the shift
+	for i := range s.Entries {
+		if !s.Entries[i].OccurredAt.IsZero() {
+			timed = append(timed, &s.Entries[i])
+		}
+	}
+	if len(timed) == 0 {
+		return
+	}
+	flag := func(e *exportEntry, text string) {
+		if e.FollowUp != nil && *e.FollowUp != "" {
+			text = *e.FollowUp + "; " + text
+		}
+		e.FollowUp = &text
+	}
+	if !hasStart {
+		first := timed[0]
+		for _, e := range timed {
+			if e.OccurredAt.Before(first.OccurredAt) {
+				first = e
+			}
+		}
+		s.StartedAt = first.OccurredAt
+		s.StartFrom = strp(core.FromFirstEntry)
+		if s.StartOdometer == nil {
+			s.StartOdometer = first.Odometer
+		}
+		flag(first, "scan: the page has no start; the shift was started at this entry: analysis may extend it")
+	}
+	if s.EndedAt == nil {
+		last := timed[0]
+		endOf := func(e exportEntry) time.Time {
+			if e.EndedAt != nil {
+				return *e.EndedAt
+			}
+			return e.OccurredAt
+		}
+		for _, e := range timed {
+			if endOf(*e).After(endOf(*last)) {
+				last = e
+			}
+		}
+		end := endOf(*last)
+		s.EndedAt = &end
+		s.EndFrom = strp(core.FromLastEntry)
+		if s.EndOdometer == nil {
+			s.EndOdometer = last.Odometer
+		}
+		flag(last, "scan: the page has no end; the shift was ended at this entry: analysis may extend it")
+	}
 }
 
 // runExport writes the import file and says what went in and what was left out.

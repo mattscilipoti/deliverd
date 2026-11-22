@@ -106,6 +106,30 @@ func (p PageImage) PNG() []byte {
 	return b.Bytes()
 }
 
+// stack joins the pages of one log into a single tall image, first page on top, so one log is one image whatever
+// its length and every position on it is a single y. It also returns where the second and later pages begin.
+// The pages must have the same width and depth (one scanner, one setting): it refuses rather than stretch or pad
+// a page, because a stretched scan is not the original.
+func stack(imgs []PageImage) (PageImage, []int, error) {
+	if len(imgs) == 1 {
+		return imgs[0], nil, nil
+	}
+	out := PageImage{Width: imgs[0].Width, Bits: imgs[0].Bits}
+	var breaks []int
+	for i, im := range imgs {
+		if im.Width != out.Width || im.Bits != out.Bits {
+			return PageImage{}, nil, fmt.Errorf("page %d is %d px wide at %d bits, page 1 is %d px at %d bits: scan all the pages the same way",
+				i+1, im.Width, im.Bits, out.Width, out.Bits)
+		}
+		if i > 0 {
+			breaks = append(breaks, out.Height)
+		}
+		out.Height += im.Height
+		out.Rows = append(out.Rows, im.Rows...)
+	}
+	return out, breaks, nil
+}
+
 // PageMeta is written beside each page image.
 type PageMeta struct {
 	Name   string `json:"name"`   // file stem, e.g. 20261029_log
@@ -113,9 +137,14 @@ type PageMeta struct {
 	SHA256 string `json:"sha256"` // of the PDF, to refuse a second import of the same scan
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
+	// Pages and Breaks are set only for a log of more than one page: the pages are stacked into the one image,
+	// first page at the top, and Breaks are the y (pixels from the top) where the second page, the third and so on
+	// begin. Everything read from the image, a row's y included, is a position in the stacked image.
+	Pages  int   `json:"pages,omitempty"`
+	Breaks []int `json:"breaks,omitempty"`
 }
 
-// Ingest converts one PDF into <dir>/<stem>.png and <stem>.json, and returns the meta. A PDF whose
+// Ingest converts one PDF (one log, of one page or several) into <dir>/<stem>.png and <stem>.json, and returns the meta. A PDF whose
 // hash is already present under dir is skipped (second result false).
 func Ingest(pdfPath, dir string) (PageMeta, bool, error) {
 	data, err := os.ReadFile(pdfPath)
@@ -139,14 +168,18 @@ func Ingest(pdfPath, dir string) (PageMeta, bool, error) {
 	if err != nil {
 		return PageMeta{}, false, fmt.Errorf("%s: %w", pdfPath, err)
 	}
-	if len(imgs) != 1 {
-		return PageMeta{}, false, fmt.Errorf("%s: %d images, expected one page", pdfPath, len(imgs))
+	img, breaks, err := stack(imgs)
+	if err != nil {
+		return PageMeta{}, false, fmt.Errorf("%s: %w", pdfPath, err)
 	}
-	meta := PageMeta{Name: stem, Source: pdfPath, SHA256: hash, Width: imgs[0].Width, Height: imgs[0].Height}
+	meta := PageMeta{Name: stem, Source: pdfPath, SHA256: hash, Width: img.Width, Height: img.Height}
+	if len(imgs) > 1 {
+		meta.Pages, meta.Breaks = len(imgs), breaks
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return meta, false, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, stem+".png"), imgs[0].PNG(), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, stem+".png"), img.PNG(), 0o644); err != nil {
 		return meta, false, err
 	}
 	mj, _ := json.MarshalIndent(meta, "", "  ")

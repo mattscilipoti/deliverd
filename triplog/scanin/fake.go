@@ -368,7 +368,7 @@ func (d fakeDay) draft(page string, ys []int) map[string]any {
 		rows = append(rows, m)
 	}
 	return map[string]any{"page": page, "status": "draft", "transcriber": "fake data (scanin seed)", "date": d.date,
-		"header_note": "Fake page for development: columns are time, odometer (last 3 digits), type, carrier, vendor, pay, notes.",
+		"header_note": "time, odometer (last 3 digits), type, carrier, vendor, pay, notes",
 		"session":     map[string]any{"started_at": d.startAt, "start_odometer": d.startOdo, "ended_at": d.endAt, "end_odometer": d.endOdo},
 		"rows":        rows}
 }

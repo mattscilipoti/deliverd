@@ -54,11 +54,11 @@ func TestIngestRegistersEachScanOnceAndVerifyPasses(t *testing.T) {
 	if len(docs) != 1 || len(log) != 1 || log[0].Kind != core.EvDocumentImported || log[0].Program != "scanin" {
 		t.Fatalf("documents %+v, evidence %+v; want one of each however often it is ingested", docs, log)
 	}
-	if docs[0].RelPath != filepath.Join("scans", "20261029_log.pdf") {
+	if docs[0].RelPath != filepath.Join("scanin", "scans", "20261029_log.pdf") {
 		t.Errorf("registered path %q is not relative to the data directory", docs[0].RelPath)
 	}
 	var out bytes.Buffer
-	if err := runVerify(evidence, dir, P.scans, &out); err != nil || !strings.Contains(out.String(), "chain intact") || !strings.Contains(out.String(), "ok: scans") {
+	if err := runVerify(evidence, dir, P.scans, &out); err != nil || !strings.Contains(out.String(), "chain intact") || !strings.Contains(out.String(), "ok: scanin/scans") {
 		t.Errorf("verify = %v\n%s", err, out.String())
 	}
 }
@@ -82,7 +82,7 @@ func TestVerifyReportsAChangedMissingOrUnregisteredScan(t *testing.T) {
 	if err == nil {
 		t.Fatal("verify passed with a changed, a missing and an unregistered scan")
 	}
-	for _, want := range []string{"CHANGED: scans/a.pdf", "MISSING: scans/b.pdf", "NOT REGISTERED", "c.pdf", "3 problems"} {
+	for _, want := range []string{"CHANGED: scanin/scans/a.pdf", "MISSING: scanin/scans/b.pdf", "NOT REGISTERED", "c.pdf", "3 problems"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("verify output is missing %q:\n%s", want, out.String())
 		}
@@ -121,5 +121,21 @@ func TestDevDataIsSeparateFromRealData(t *testing.T) {
 	}
 	if !strings.HasSuffix(filepath.Dir(dev.db), "devdata") || dev.scans != core.ScansDir(dev.dir) {
 		t.Errorf("dev paths = %+v; want everything, scans included, in triplog/devdata", dev)
+	}
+}
+
+func TestVerifyFindsAScanRegisteredBeforeScansMovedUnderScanin(t *testing.T) {
+	dir := withDataDir(t)
+	data := []byte("pdf bytes")
+	if err := os.WriteFile(filepath.Join(P.scans, "a.pdf"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// the registry as it was written before 2026-11-21: scans/NAME
+	if _, _, err := evidence.RegisterDocument("a", filepath.Join("scans", "a.pdf"), data); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runVerify(evidence, dir, P.scans, &out); err != nil || !strings.Contains(out.String(), "0 problems") {
+		t.Errorf("verify = %v\n%s", err, out.String())
 	}
 }

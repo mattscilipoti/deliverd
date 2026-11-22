@@ -30,9 +30,23 @@ type Server struct {
 	Store                *core.SQLiteStore // the database imports go to; nil in tests that do not import
 	Dev                  bool              // running on development data: the page says so in red
 	Dir                  string            // the data directory, shown with the warning
+	// Lab is the reader lab's review of the reference drafts: the same page with no import and no rescan (the lab has
+	// no database, and its images are made by scanin lab init).
+	Lab bool
 	// WebDir, with Dev, serves the page from this folder instead of the copy built into the program, so an
 	// edit to the page shows on reload with no restart. (Go code is compiled in: that still needs one.)
 	WebDir string
+}
+
+// noLab refuses a call that would import or ingest when this is the reader lab.
+func (s *Server) noLab(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.Lab {
+			fail(w, 403, errors.New("the reader lab imports nothing"))
+			return
+		}
+		h(w, r)
+	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -49,7 +63,7 @@ func (s *Server) Handler() http.Handler {
 		}
 	}
 	mux.Handle("/", files)
-	mux.HandleFunc("POST /api/rescan", s.rescan)
+	mux.HandleFunc("POST /api/rescan", s.noLab(s.rescan))
 	mux.HandleFunc("GET /api/mode", s.mode)
 	mux.HandleFunc("GET /api/vendors", s.vendors)
 	mux.HandleFunc("GET /api/next-start", s.nextStart)
@@ -58,7 +72,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/pages/{name}", s.putDraft)
 	mux.HandleFunc("GET /api/pages/{name}/image", s.image)
 	mux.HandleFunc("GET /api/pages/{name}/import", s.importStatus)
-	mux.HandleFunc("POST /api/pages/{name}/import", s.importApply)
+	mux.HandleFunc("POST /api/pages/{name}/import", s.noLab(s.importApply))
 	return mux
 }
 
@@ -121,7 +135,17 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		tax, _ := doc["tax"].(obj)
-		out = append(out, obj{"name": name, "status": str(doc, "status"), "open": open, "total": total, "tax": str(tax, "status")})
+		// reviewed: in the lab, the reference is marked checked against the scan; on the import, the Overview is
+		// verified and no doubt about the reading is left open. Anything else is awaiting review.
+		state := "awaiting review"
+		if ref, _ := doc["reference"].(obj); s.Lab {
+			if ref != nil && ref["reviewed"] == true {
+				state = "reviewed"
+			}
+		} else if str(tax, "status") == "verified" && open == 0 {
+			state = "reviewed"
+		}
+		out = append(out, obj{"name": name, "status": str(doc, "status"), "state": state, "open": open, "total": total, "tax": str(tax, "status")})
 	}
 	json.NewEncoder(w).Encode(out)
 }
@@ -261,7 +285,7 @@ func contains(list []string, s string) bool {
 // mode tells the page whether it is on development data, so it can say so.
 func (s *Server) mode(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"dev": s.Dev, "dir": s.Dir})
+	json.NewEncoder(w).Encode(map[string]any{"dev": s.Dev, "dir": s.Dir, "lab": s.Lab})
 }
 
 func (s *Server) nextStart(w http.ResponseWriter, r *http.Request) {

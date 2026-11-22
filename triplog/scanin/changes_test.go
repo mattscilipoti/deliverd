@@ -15,7 +15,7 @@ func mustDoc(t *testing.T, s string) obj {
 	return d
 }
 
-const base = `{"date":"2026-10-29","session":{"started_at":"09:00"},"tax":{"status":"open","category":{}},
+const base = `{"date":"2026-10-29","session":{"started_at":"09:00"},"tax":{"status":"open"},
 "rows":[{"id":"r1","time":"09:30","odometer":105,"action":"pickup","note":null,"verified":false},{"id":"r2","time":"10:00","action":"deliver"}],
 "checks":[{"id":"c1","row":"r1","text":"7 or 2?","resolved":false,"answer":""},{"id":"c2","row":"r2","text":"no odometer","resolved":false,"auto":true}]}`
 
@@ -32,7 +32,7 @@ func TestDiffRecordsCorrectionsAndVerificationsButNotWhatTheAppDid(t *testing.T)
 	checks[0].(obj)["resolved"] = true
 	checks[1].(obj)["resolved"] = true // filled in by the app
 	checks[1].(obj)["resolved_by"] = "auto"
-	cur["tax"] = obj{"status": "verified", "start_place": "home", "category": obj{"to_work": "commute"}}
+	cur["tax"] = obj{"status": "verified", "start_place": "home"}
 	got := DiffDrafts("p", old, cur)
 	var lines []string
 	for _, c := range got {
@@ -47,7 +47,6 @@ func TestDiffRecordsCorrectionsAndVerificationsButNotWhatTheAppDid(t *testing.T)
 		`verification p#r1 map[answer: check:c1 resolved:true text:7 or 2? what:doubt]`,
 		`tax p map[verified:true what:tax verified]`,
 		`tax p map[field:start_place from:<nil> to:home]`,
-		`tax p map[field:category of to_work from:<nil> to:commute]`,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing %q in:\n%s", want, all)

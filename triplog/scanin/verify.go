@@ -1,5 +1,5 @@
 // Verify: re-checks the chain of evidence and that every registered scan is still the file that was
-// registered, and says which files in scans/ were never registered.
+// registered, and says which files in scanin/scans/ were never registered.
 
 package main
 
@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"triplog/core"
 )
@@ -34,8 +35,15 @@ func runVerify(st *core.SQLiteStore, dataDir, scansDir string, out io.Writer) er
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(dataDir, path)
 		}
-		known[path] = true
 		data, err := os.ReadFile(path)
+		// Scans were registered as scans/NAME before they moved to scanin/scans/NAME (2026-11-21).
+		if err != nil && !filepath.IsAbs(d.RelPath) && strings.HasPrefix(d.RelPath, "scans"+string(filepath.Separator)) {
+			if moved := filepath.Join(dataDir, "scanin", d.RelPath); fileExists(moved) {
+				path = moved
+				data, err = os.ReadFile(path)
+			}
+		}
+		known[path] = true
 		switch {
 		case err != nil:
 			fmt.Fprintf(out, "MISSING: %s (registered %s)\n", d.RelPath, d.ImportedAt.Local().Format("2006-01-02"))
@@ -65,3 +73,5 @@ func sha(data []byte) string {
 	s := sha256.Sum256(data)
 	return hex.EncodeToString(s[:])
 }
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }

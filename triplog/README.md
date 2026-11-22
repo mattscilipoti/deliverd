@@ -51,7 +51,7 @@ Programs built by `triplog/build.sh` use **real data**. Everything else (`go run
 `go build`) defaults to **development data**: `triplog/devdata/` in the source tree, which is gitignored and
 holds its own database, scans, drafts and caches, so developing never touches your real records. Both modes
 print which one they are in, and `where` says too. To choose explicitly: `-dev` forces development data (also
-on a built program, where it uses `<config dir>/triplog-dev`) and `-prod` forces real data from a `go run`.
+on a built program, where it uses `<config dir>/deliverd/triplog-dev`) and `-prod` forces real data from a `go run`.
 `-dir DIR` (or `TRIPLOG_DIR`) names a data directory outright and wins over both.
 
 To play with fake data, from `triplog/scanin/`: `go run . seed` makes two fake scanned pages and their drafts

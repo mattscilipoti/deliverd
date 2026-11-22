@@ -106,7 +106,7 @@ func DiffDrafts(page string, old, cur obj) []Change {
 				"text": str(m, "text"), "resolved": m["resolved"] == true, "answer": m["answer"]}})
 		}
 	}
-	// The tax record: verification, places, readings and categories.
+	// The tax facts: verification, places and readings.
 	ot, _ := old["tax"].(obj)
 	ct, _ := cur["tax"].(obj)
 	if str(ot, "status") != str(ct, "status") {
@@ -115,25 +115,6 @@ func DiffDrafts(page string, old, cur obj) []Change {
 	for _, f := range []string{"start_place", "end_place", "left_home", "home_again", "left_home_unknown", "home_again_unknown"} {
 		if !same(ot[f], ct[f]) {
 			out = append(out, Change{"tax", page, map[string]any{"field": f, "from": ot[f], "to": ct[f]}})
-		}
-	}
-	oc, _ := ot["category"].(obj)
-	cc, _ := ct["category"].(obj)
-	keys := map[string]bool{}
-	for k := range oc {
-		keys[k] = true
-	}
-	for k := range cc {
-		keys[k] = true
-	}
-	var sorted []string
-	for k := range keys {
-		sorted = append(sorted, k)
-	}
-	sort.Strings(sorted)
-	for _, k := range sorted {
-		if !same(oc[k], cc[k]) {
-			out = append(out, Change{"tax", page, map[string]any{"field": "category of " + k, "from": oc[k], "to": cc[k]}})
 		}
 	}
 	return out

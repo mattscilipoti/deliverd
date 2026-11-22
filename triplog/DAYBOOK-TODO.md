@@ -35,7 +35,7 @@ Keep the evidence trail as scans are imported and as updates are made.
 ## Data layout (decided)
 
 - One SQLite file per device, in its own **data directory** outside the code repo (default
-  `<user config dir>/triplog/`), with the scan files in a `scans/` subdirectory. The data directory is
+  `<user config dir>/deliverd/triplog/`, since 2026-11-21), with the scan files in `scanin/scans/`. The data directory is
   backed up separately; the method is not chosen yet (a private git repo with text snapshots was
   suggested). Throwaway test databases go in temp directories.
 - A shared Go module `triplog/core` holds the schema, migrations, HLC, validation, import/apply, staging and
@@ -87,7 +87,7 @@ Keep the evidence trail as scans are imported and as updates are made.
   delivery for the same vendor when pickups are stacked, else leave it with `follow_up`. Gray-area rule for
   old logs: a toll between a delivery and the next pickup belongs to the pickup below. (`tollTarget`)
 - [ ] **Cancels and X rows**: flag every X; a delayed pickup is not a cancel; link the rows.
-- [ ] **Time approximated**: a time typed where none was written adds "time approximated by user".
+- [x] **Blank time or type**: stored as blank (not guessed); Analysis suggests a value, a person accepts it (2026-11-22). Replaces "time approximated by user".
 - [ ] Pickup–delivery link (`pickup_id`) so rules stop guessing by vendor and order.
 
 ## Gaps, breaks and time

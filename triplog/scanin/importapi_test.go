@@ -41,7 +41,7 @@ func call(t *testing.T, method, url string) (int, obj) {
 }
 
 const importable = `{"date":"2026-10-29","session":{"started_at":"09:00","start_odometer":100,"ended_at":"12:00","end_odometer":130},
-"tax":{"status":"verified","start_place":"home","end_place":"home","category":{"to_work":"commute"},"auto":["to_work"]},
+"tax":{"status":"verified","start_place":"home","end_place":"home","auto":["to_work"]},
 "rows":[{"id":"r1","time":"09:30","odometer":105,"action":"pickup","carrier":"roadie","confidence":50},
         {"id":"r2","time":"10:00","odometer":110,"action":"deliver","carrier":"roadie","pay_cents":800}]}`
 
@@ -64,7 +64,7 @@ func TestImportDoesNotWaitForTaxAndStoresTheRestWithItsQuestions(t *testing.T) {
 		t.Fatalf("import: %d %+v", code, st)
 	}
 	ended, _ := s.Store.EndedSessions()
-	if len(ended) != 1 || ended[0].Tax == nil || ended[0].Tax.Categories["to_work"] != "commute" {
+	if len(ended) != 1 || ended[0].Tax == nil || ended[0].Tax.StartPlace != "home" {
 		t.Fatalf("session = %+v", ended)
 	}
 	es, _ := s.Store.Entries(ended[0].ID)
@@ -91,7 +91,7 @@ func TestImportDoesNotWaitForTaxAndStoresTheRestWithItsQuestions(t *testing.T) {
 }
 
 func TestImportIsBlockedByWhatCannotBeStored(t *testing.T) {
-	srv, _ := importServer(t, strings.Replace(importable, `"action":"deliver"`, `"action":""`, 1))
+	srv, _ := importServer(t, strings.Replace(importable, `"odometer":105`, `"odometer":"1o5"`, 1))
 	_, st := call(t, "GET", srv.URL+"/api/pages/p1/import")
 	chk := st["check"].(map[string]any)
 	if st["ready"] != false || len(chk["blocking"].([]any)) != 1 {

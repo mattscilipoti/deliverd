@@ -26,9 +26,10 @@ type RowNote struct {
 // PageCheck is the import status of one page. The tax record is imported as it stands, verified or not:
 // verifying all of it is the analysis step's job.
 type PageCheck struct {
-	TaxVerified bool      `json:"tax_verified"`
-	Blocking    []RowNote `json:"blocking"`  // must be fixed before the page can be imported
-	Questions   []RowNote `json:"questions"` // imported flagged for later: not blocking
+	TaxVerified   bool      `json:"tax_verified"`
+	TripsVerified bool      `json:"trips_verified"`
+	Blocking      []RowNote `json:"blocking"`  // must be fixed before the page can be imported
+	Questions     []RowNote `json:"questions"` // imported flagged for later: not blocking
 }
 
 // Ready says whether the page can be imported now.
@@ -36,6 +37,13 @@ func (c PageCheck) Ready() bool { return len(c.Blocking) == 0 }
 
 // lowConfidence is the reading confidence below which a row is flagged for a later look.
 const lowConfidence = 65
+
+// A trip (one reading to the next) faster than maxMph, or farther than maxHop miles, suggests a misread digit or a
+// missing entry. The page applies the same limits.
+const (
+	maxMph = 80.0
+	maxHop = 60.0
+)
 
 // hhmm parses "HH:MM" into minutes after midnight.
 func hhmm(s string) (int, bool) {
@@ -76,8 +84,19 @@ func CheckPage(doc obj) PageCheck {
 	tax, _ := doc["tax"].(obj)
 	c := PageCheck{TaxVerified: str(tax, "status") == "verified"}
 	sess, _ := doc["session"].(obj)
-	if _, ok := hhmm(str(sess, "started_at")); !ok {
+	hasTimedEntry := false
+	for _, nr := range dataRows(doc) {
+		if _, ok := hhmm(str(nr.M, "time")); ok {
+			hasTimedEntry = true
+		}
+	}
+	if str(sess, "started_at") == "" && hasTimedEntry {
+		c.Questions = append(c.Questions, RowNote{"", "the page has no start: the shift will start at the first entry, flagged"})
+	} else if _, ok := hhmm(str(sess, "started_at")); !ok {
 		c.Blocking = append(c.Blocking, RowNote{"", "the session start time is missing or not HH:MM"})
+	}
+	if str(sess, "ended_at") == "" && hasTimedEntry {
+		c.Questions = append(c.Questions, RowNote{"", "the page has no end: the shift will end at the last entry, flagged"})
 	}
 	if e := str(sess, "ended_at"); e != "" {
 		if _, ok := hhmm(e); !ok {
@@ -87,9 +106,13 @@ func CheckPage(doc obj) PageCheck {
 	if _, err := time.Parse("2006-01-02", str(doc, "date")); err != nil {
 		c.Blocking = append(c.Blocking, RowNote{"", "the page date is missing"})
 	}
-	sMin, _ := hhmm(str(sess, "started_at"))
+	sMin, sOK := hhmm(str(sess, "started_at"))
 	eMin, hasEnd := hhmm(str(sess, "ended_at"))
 	lastT, lastO := -1, -1.0
+	prevT, prevO, prevOK := sMin, 0.0, false // the row above that has a time and a reading: the session start to begin with
+	if so, ok := sess["start_odometer"].(float64); ok && sOK {
+		prevO, prevOK = so, true
+	}
 	for _, nr := range dataRows(doc) {
 		m := nr.M
 		id := str(m, "id")
@@ -101,13 +124,16 @@ func CheckPage(doc obj) PageCheck {
 				c.Questions = append(c.Questions, RowNote{id, n + t})
 			}
 		}
+		// The import checks that the reading matches the scan: a blank on the scan is a fact, not an error. It is
+		// asked about (Verify confirms it is blank there) and imported as blank; analysis suggests a value.
 		if str(m, "action") == "" {
-			block("no action (pickup, deliver, break, gas, home or cancel)")
+			ask("no action: is the scan blank there? (verify it)")
 		}
 		t, ok := hhmm(str(m, "time"))
+		okTime := ok && str(m, "time") != ""
 		switch {
 		case str(m, "time") == "":
-			block("no time")
+			ask("no time: is the scan blank there? (verify it)")
 		case !ok:
 			block("the time is not HH:MM")
 		default:
@@ -140,11 +166,25 @@ func CheckPage(doc obj) PageCheck {
 				}
 			}
 		}
+		if o, ok := m["odometer"].(float64); ok && okTime && prevOK { // a trip too fast or too far for a delivery drive
+			if mins := t - prevT; mins > 0 && o >= prevO {
+				if mph := (o - prevO) / (float64(mins) / 60); mph > maxMph {
+					ask(fmt.Sprintf("%.0f mph from the row above is faster than a delivery drive: misread?", mph))
+				} else if o-prevO > maxHop {
+					ask(fmt.Sprintf("%.0f miles from the row above in one hop: a missing entry?", o-prevO))
+				}
+			} else if mins == 0 && o == prevO {
+				ask("the same time and odometer as the row above: a duplicate?")
+			}
+		}
 		if o, ok := m["odometer"].(float64); ok {
 			if lastO >= 0 && o < lastO {
 				ask(fmt.Sprintf("the odometer %v is below the row above: misread?", o))
 			}
 			lastO = o
+		}
+		if o, ok := m["odometer"].(float64); ok && okTime {
+			prevT, prevO, prevOK = t, o, true
 		}
 		if cf, ok := m["confidence"].(float64); ok && cf < lowConfidence {
 			ask(fmt.Sprintf("low confidence reading (%d)", int(cf)))
@@ -194,8 +234,9 @@ func (c PageCheck) questionsFor(row string) string {
 	return "scan question: " + strings.Join(parts, "; ")
 }
 
-// taxRecord turns the page's tax verification (in the draft) into what the database keeps. Drives are keyed
-// the way the draft keys them, except that a row id inside a key becomes the entry's stable id.
+// taxRecord turns the page's tax facts (in the draft) into what the database keeps: where the day started and
+// ended, the readings outside the log, and when they were verified. What a mile counts as for tax is not here:
+// analysis decides it.
 func taxRecord(page string, doc obj, loc *time.Location) (*core.SessionTax, error) {
 	tax, _ := doc["tax"].(obj)
 	if len(tax) == 0 {
@@ -228,23 +269,6 @@ func taxRecord(page string, doc obj, loc *time.Location) (*core.SessionTax, erro
 	}
 	if out.HomeAgain, err = reading("home_again"); err != nil {
 		return nil, err
-	}
-	key := func(k string) string {
-		for _, prefix := range []string{"gap:", "break:", "from_break:", "trip:"} { // a drive named by the entry it ends at
-			if row, ok := strings.CutPrefix(k, prefix); ok {
-				return prefix + stableID(page+"#"+row)
-			}
-		}
-		return k
-	}
-	categories, _ := tax["category"].(obj)
-	for k, v := range categories {
-		if s, ok := v.(string); ok && s != "" {
-			if out.Categories == nil {
-				out.Categories = map[string]string{}
-			}
-			out.Categories[key(k)] = s
-		}
 	}
 	if v := str(tax, "verified_at"); v != "" {
 		if t, err := time.Parse(time.RFC3339, v); err == nil {

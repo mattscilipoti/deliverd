@@ -141,10 +141,19 @@ func EnsureChecks(doc obj) {
 var origFields = []string{"time", "ended_at", "odometer", "action", "carrier", "vendor", "pay_cents", "expense_cents", "expense_kind", "reason", "note"}
 
 // EnsureOriginals records, once per row, what the row held when it was first opened, so a later edit can be
-// told from a reading that was accepted as it stood. Rows the reviewer added by hand ("added") have no
+// told from a reading that was accepted as it stood. It does the same once for the page (date, start and end). Rows the reviewer added by hand ("added") have no
 // original. It reports whether it changed anything.
 func EnsureOriginals(doc obj) bool {
 	changed := false
+	if _, has := doc["orig_page"]; !has {
+		sess, _ := doc["session"].(obj)
+		o := obj{"date": doc["date"]}
+		for _, f := range []string{"started_at", "start_odometer", "ended_at", "end_odometer"} {
+			o[f] = sess[f]
+		}
+		doc["orig_page"] = o
+		changed = true
+	}
 	rows, _ := doc["rows"].([]any)
 	for _, r := range rows {
 		m, ok := r.(obj)

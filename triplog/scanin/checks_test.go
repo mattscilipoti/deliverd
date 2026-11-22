@@ -101,3 +101,19 @@ func TestEnsureGapKindsConvertsTheOldTrueFalse(t *testing.T) {
 		t.Error("converted twice")
 	}
 }
+
+func TestEnsureOriginalsKeepsThePagesFirstReadingToo(t *testing.T) {
+	doc := obj{"date": "2026-01-05", "session": obj{"started_at": "09:05", "start_odometer": 100000.0}, "rows": []any{}}
+	if !EnsureOriginals(doc) {
+		t.Fatal("the first call records the page")
+	}
+	doc["date"] = "2026-01-06"
+	doc["session"].(obj)["started_at"] = "09:10"
+	if EnsureOriginals(doc) {
+		t.Error("the page's first reading is kept, not recorded again")
+	}
+	o := doc["orig_page"].(obj)
+	if o["date"] != "2026-01-05" || o["started_at"] != "09:05" || o["start_odometer"] != 100000.0 || o["ended_at"] != nil {
+		t.Errorf("orig_page = %+v", o)
+	}
+}

@@ -1,21 +1,25 @@
 // scanin: reads scanned handwritten trip logs into data for the rest of triplog.
 //
 // Usage: scanin [-dir DIR] [-dev|-prod] [-yes] ingest <file.pdf>...   page images from the given scans, registered as evidence
-//        scanin [-dir DIR] serve [addr]           ingests any new scans, then the reading/review page
+//        scanin [-dir DIR] serve [-open] [addr]   ingests any new scans, then the reading/review page
 //                                                 on http://127.0.0.1:8099 (default)
 //        scanin [-dir DIR] export [file]          reviewed pages as a file for `triplog -import`
 //        scanin [-dir DIR] verify                 re-checks the scans and the chain of evidence
 //        scanin [-dir DIR] where                  prints where everything is
+//        scanin [-dir DIR] files                  table: each page's scan, evidence, page-image cache and draft
+//        scanin [-dir DIR] lab init|serve|score   (dev or real data) the reader lab: compare ways of reading, apart from the import
 //        scanin [-dir DIR] seed                   (dev only) fake scans and their drafts, to try things on
 //
-// Everything lives in the data directory (-dir, else $TRIPLOG_DIR, else <user config dir>/triplog).
+// Everything lives in the data directory (-dir, else $TRIPLOG_DIR, else <user config dir>/deliverd/triplog).
 
 package main
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -40,7 +44,7 @@ func resolvePaths(dir string, dev bool) (paths, error) {
 		return paths{}, err
 	}
 	return paths{dev: dev, dir: d, db: core.DBPath(d), scans: core.ScansDir(d), drafts: filepath.Join(d, "scanin", "drafts"),
-		pages: filepath.Join(d, "cache", "pages"), export: filepath.Join(d, "export", "import.json")}, nil
+		pages: filepath.Join(d, "scanin", "cache", "pages"), export: filepath.Join(d, "scanin", "export", "import.json")}, nil
 }
 
 var (
@@ -70,7 +74,7 @@ func main() {
 		}
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where | seed")
+		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where | files | seed [-reset] | reset | lab ...")
 		os.Exit(2)
 	}
 	var err error
@@ -91,10 +95,36 @@ func main() {
 			die(err)
 		}
 		return
-	case "serve", "ingest", "verify", "seed":
+	case "files":
+		var docs []core.Document
+		haveDB := fileExists(P.db)
+		if haveDB {
+			st, err := core.OpenSQLiteAs(P.db, "scanin")
+			if err != nil {
+				die(fmt.Errorf("open %s: %w", P.db, err))
+			}
+			docs, _ = st.Documents()
+			st.Close()
+		}
+		runFiles(os.Stdout, P, docs, haveDB)
+		return
+	case "lab": // before the database is opened: the lab never touches it
+		if err := runLab(P, rest, os.Stdout); err != nil {
+			die(err)
+		}
+		return
+	case "serve", "ingest", "verify", "seed", "reset":
 	default:
-		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where | seed")
+		fmt.Fprintln(os.Stderr, "usage: scanin [-dir DIR] ingest <file.pdf>... | serve [addr] | export [file] | verify | where | files | seed [-reset] | reset | lab ...")
 		os.Exit(2)
+	}
+	if cmd == "reset" || (cmd == "seed" && len(rest) > 0 && rest[0] == "-reset") { // before the database is opened
+		if err := runReset(P, os.Stdin, os.Stdout, yes, core.IsTerminal(os.Stdin)); err != nil {
+			die(err)
+		}
+		if cmd == "reset" {
+			return
+		}
 	}
 	if err := firstRun(yes); err != nil {
 		die(err)
@@ -125,13 +155,27 @@ func main() {
 			os.Exit(1)
 		}
 	case "serve":
-		addr := "127.0.0.1:8099"
-		if len(rest) > 0 {
-			addr = rest[0]
+		addr, open := "127.0.0.1:8099", false
+		for _, a := range rest {
+			if a == "-open" {
+				open = true
+			} else {
+				addr = a
+			}
 		}
 		ingestAll(globScans())
-		fmt.Println("review app on http://" + addr + "  (data directory " + P.dir + ")")
-		if err := http.ListenAndServe(addr, (&Server{Scans: P.scans, Pages: P.pages, Drafts: P.drafts, Store: evidence, Dev: P.dev, Dir: P.dir, WebDir: sourceWebDir()}).Handler()); err != nil {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			die(err)
+		}
+		url := "http://" + ln.Addr().String()
+		fmt.Println("review app on " + url + "  (data directory " + P.dir + ")")
+		if open {
+			if err := openBrowser(url); err != nil {
+				fmt.Fprintln(os.Stderr, "could not open a browser ("+err.Error()+"): open "+url+" yourself")
+			}
+		}
+		if err := http.Serve(ln, (&Server{Scans: P.scans, Pages: P.pages, Drafts: P.drafts, Store: evidence, Dev: P.dev, Dir: P.dir, WebDir: sourceWebDir()}).Handler()); err != nil {
 			die(err)
 		}
 	}
@@ -242,4 +286,15 @@ func sourceWebDir() string {
 		return ""
 	}
 	return filepath.Join(filepath.Dir(file), "web")
+}
+
+// openBrowser opens the page in the person's browser: xdg-open on Linux, open on macOS, start on Windows.
+func openBrowser(url string) error {
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", url).Start()
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	}
+	return exec.Command("xdg-open", url).Start()
 }

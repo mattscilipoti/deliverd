@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -74,5 +75,49 @@ func TestIngestRefusesNameCollision(t *testing.T) {
 	os.WriteFile(pdf, fakePDF(4, 2, []byte{0x00, 0xFF}), 0o644) // same name, different scan
 	if _, added, err := Ingest(pdf, out); err == nil || added {
 		t.Fatalf("want a name collision error, got added=%v err=%v", added, err)
+	}
+}
+
+// twoPagePDF is two of fakePDF's images in one file (4 px wide, 2 bits, one row each page).
+func twoPagePDF(w1, w2 int) []byte {
+	a, b := fakePDF(w1, 1, make([]byte, (w1*2+7)/8)), fakePDF(w2, 1, make([]byte, (w2*2+7)/8))
+	i := bytes.Index(b, []byte("1 0 obj"))
+	return append(a[:bytes.Index(a, []byte("%%EOF"))], b[i:]...)
+}
+
+func TestALogOfSeveralPagesIsStackedIntoOneImageWithTheBreaksRecorded(t *testing.T) {
+	dir := t.TempDir()
+	pdf := filepath.Join(dir, "20261027_log.pdf")
+	os.WriteFile(pdf, twoPagePDF(4, 4), 0o644)
+	out := filepath.Join(dir, "pages")
+	m, added, err := Ingest(pdf, out)
+	if err != nil || !added {
+		t.Fatalf("ingest: added=%v err=%v", added, err)
+	}
+	if m.Pages != 2 || len(m.Breaks) != 1 || m.Breaks[0] != 1 || m.Height != 2 || m.Width != 4 {
+		t.Errorf("meta = %+v: want 2 pages stacked 4x2, the second beginning at y=1", m)
+	}
+	f, _ := os.Open(filepath.Join(out, "20261027_log.png"))
+	defer f.Close()
+	if im, err := png.Decode(f); err != nil || im.Bounds().Dy() != 2 {
+		t.Errorf("png: %v, want a 2-row image", err)
+	}
+	// a one-page log is as before: no page fields
+	one := filepath.Join(dir, "20261028_log.pdf")
+	os.WriteFile(one, fakePDF(4, 2, []byte{0xE4, 0x1B}), 0o644)
+	if m, _, err := Ingest(one, out); err != nil || m.Pages != 0 || m.Breaks != nil {
+		t.Errorf("one page: %+v %v", m, err)
+	}
+}
+
+func TestPagesScannedAtDifferentSizesAreRefusedNotStretched(t *testing.T) {
+	dir := t.TempDir()
+	pdf := filepath.Join(dir, "20261027_log.pdf")
+	os.WriteFile(pdf, twoPagePDF(4, 8), 0o644)
+	if _, _, err := Ingest(pdf, filepath.Join(dir, "pages")); err == nil || !strings.Contains(err.Error(), "scan all the pages the same way") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pages", "20261027_log.png")); err == nil {
+		t.Error("a refused log must write nothing")
 	}
 }
