@@ -211,6 +211,7 @@ async function loadPages() {
 }
 async function openPage(n) {
   name = n; selected = null; imp = null; impMsg = ""; hiKind = null; hiOne = null;
+  try { history.replaceState(null, "", "#page=" + encodeURIComponent(n)); } catch (_) { /* the address stays as it was */ } // a refresh reopens this page
   doc = await (await fetch("/api/pages/" + n)).json();
   await loadNextDay(n);
   $("img").src = "/api/pages/" + n + "/image";
@@ -1024,7 +1025,9 @@ for (const b of document.querySelectorAll("#zoom button")) b.onclick = () => { $
   setTab(startTab);
   await fetch("/api/rescan", { method: "POST" }); // pick up any scan added since the server started
   const list = await loadPages();
-  if (list.length) await openPage(list[0].name); else $("work").textContent = "No pages. Run: scanin ingest <file.pdf>";
+  const wanted = (/^#page=(.+)$/.exec(location.hash) || [])[1];
+  const first = wanted && list.find((p) => p.name === decodeURIComponent(wanted)) ? decodeURIComponent(wanted) : list[0]?.name;
+  if (first) await openPage(first); else $("work").textContent = "No pages. Run: scanin ingest <file.pdf>";
 })();
 </script>
 </body>
