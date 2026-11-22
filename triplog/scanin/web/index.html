@@ -401,12 +401,17 @@ function overviewModel() {
   const points = doc.rows.filter((r) => r.odometer != null && typeof r.odometer === "number");
   const segs = [];
   const rowPt = (r) => ({ id: r.id, y: r.y, time: r.time, odometer: r.odometer });
-  const add = (from, to, outside) => segs.push({ key: (from.id || "out") + ">" + (to.id || "out"), from, to, outside: !!outside, ...tripCheck(from, to) });
+  const add = (from, to, outside, note) => segs.push({ key: (from.id || "out") + ">" + (to.id || "out"), from, to, outside: !!outside, note: note || "", ...tripCheck(from, to) });
   if (T.start_place === "work area" && T.left_home?.odometer != null) { // an optional note: the drive from home came before the log began
     const lh = reading(T.left_home);
     add({ time: lh.time, odometer: lh.odo }, rowPt(startRow || {}), true);
   }
+  // The page's own start and end readings are points too, when no entry holds them (a lined page writes the start odometer in the header).
+  if (points.length && s.start_odometer != null && points[0].odometer !== s.start_odometer && !(T.start_place === "work area" && T.left_home?.odometer != null))
+    add({ time: s.started_at || null, odometer: s.start_odometer }, rowPt(points[0]), true, "from the page's start");
   for (let i = 1; i < points.length; i++) add(rowPt(points[i - 1]), rowPt(points[i]));
+  if (points.length && s.end_odometer != null && points[points.length - 1].odometer !== s.end_odometer && !(T.end_place === "work area" && T.home_again?.odometer != null))
+    add(rowPt(points[points.length - 1]), { time: s.ended_at || null, odometer: s.end_odometer }, true, "to the page's end");
   if (T.end_place === "work area" && T.home_again?.odometer != null) { // an optional note: the drive home came after the log ended
     const ha = reading(T.home_again);
     add(rowPt(homeRow || {}), { time: ha.time, odometer: ha.odo }, true);
@@ -449,6 +454,46 @@ function syncSessionFrom(r, key) { // a start or end entry was edited: the page'
   const s = (doc.session ||= {});
   if (r === startRow()) { if (key === "time") s.started_at = r.time; if (key === "odometer") s.start_odometer = r.odometer; }
   if (r === endRow()) { if (key === "time") s.ended_at = r.time; if (key === "odometer") s.end_odometer = r.odometer; }
+}
+// A short odometer reading (the last digits, as the paper asks) is expanded from the last full reading before it, which
+// for the first entry is the page's start odometer. So the entries follow the start odometer: when it is corrected they
+// are expanded again. An entry counts as expanded when the digits written are the end of its reading (the front digits
+// came from somewhere else); one whose last digits differ from what was written was corrected by a person and is left
+// alone, and it becomes the base for the entries after it.
+function expandOdo(written, prev, fullLen) {
+  const d = String(written ?? "").replace(/\D/g, "");
+  if (!d) return null;
+  if (d.length >= fullLen) return Number(d);
+  if (prev == null) return null;
+  const unit = 10 ** d.length;
+  let v = prev - (prev % unit) + Number(d);
+  if (v < prev - unit / 2) v += unit; // the digits rolled over
+  return v;
+}
+let startNote = null; // { page, text }: what the last start odometer correction recalculated
+// What each entry's odometer should be given this start odometer: [{ row, now }] for the entries that would change.
+function odometerChanges(start) {
+  const out = [];
+  if (start == null) return out;
+  const fullLen = String(Math.trunc(start)).length;
+  let prev = start;
+  for (const r of doc.rows) {
+    if (r.raw?.odo == null || r.raw.odo === "") continue;
+    const d = String(r.raw.odo).replace(/\D/g, "");
+    if (d.length >= fullLen) { prev = Number(d); continue; } // written in full
+    const unit = 10 ** d.length;
+    const expanded = typeof r.odometer !== "number" || r.odometer % unit === Number(d); // else a person corrected it
+    if (!expanded) { prev = r.odometer; continue; }
+    const now = expandOdo(d, prev, fullLen);
+    if (now != null && now !== r.odometer) out.push({ row: r, now });
+    prev = now ?? prev;
+  }
+  return out;
+}
+function rederiveOdometers(start) {
+  const ch = odometerChanges(start);
+  for (const c of ch) { c.row.odometer = c.now; c.row.odometer_note = `expanded from the start odometer ${start}`; c.row.verified = false; }
+  return ch.length;
 }
 // The page's date, start and end, read-only (edit them in the first and last entries; the date on the Overview).
 function pageInfo() {
@@ -695,7 +740,7 @@ function renderTrips() {
     const at = (p) => `${p.time || "?"}${p.odometer != null ? " @ " + p.odometer : ""}`;
     list.append(h("div", { class: "triprow" + (g.key === selTrip ? " sel" : ""), onclick() { selTrip = g.key; if (g.to.id) select_row(g.to.id); else { placeTrips(); renderTrips(); } } },
       h("span", { class: "num", textContent: i + 1 }),
-      h("span", {}, at(g.from) + "  →  " + at(g.to) + (g.outside ? "  (outside the log)" : "")),
+      h("span", {}, at(g.from) + "  →  " + at(g.to) + (g.outside ? "  (" + (g.note || "outside the log") + ")" : "")),
       h("span", { textContent: g.miles != null ? g.miles + " mi" + (g.mph != null ? " · " + g.mph + " mph" : "") : "unknown" }),
       h("span", { class: "tstat " + statusClass(g.status), textContent: TRIP_STATUS[g.status] }),
       g.why ? h("div", { class: "why", textContent: g.why }) : ""));
@@ -731,6 +776,10 @@ function renderOverview() {
     const ses = (doc.session ||= {}), row = id === "start" ? startRow() : endRow();
     if (id === "start") ses[key === "time" ? "started_at" : "start_odometer"] = v; else ses[key === "time" ? "ended_at" : "end_odometer"] = v;
     if (row) row[key] = v;
+    if (id === "start" && key === "odometer" && v != null) {
+      const n = rederiveOdometers(v);
+      startNote = { page: name, text: n ? `${n} entr${n === 1 ? "y's" : "ies'"} odometer${n === 1 ? "" : "s"} recalculated from the new start odometer (and reopened for checking).` : "no entry's odometer depended on the start odometer." };
+    }
     T.ok[id] = false;
   };
   // an optional note: the drive between home and the work area, outside the log (nothing here needs it)
@@ -752,6 +801,12 @@ function renderOverview() {
         h("label", {}, "odometer", h("input", { size: 9, value: l.p.odo ?? "", placeholder: "full digits", onchange: set((el) => { const v = el.value.trim(); setPoint(l.id, "odometer", v === "" ? null : Number(v)); }) })),
         h("label", {}, "where", select(T[l.placeKey], PLACES, (v) => { T[l.placeKey] = v; }, "—")),
         h("span", { class: "where", textContent: "any of these may be blank" })));
+    if (l.id === "start" && startNote && startNote.page === name) card.append(h("div", { class: "where", textContent: startNote.text }));
+    if (l.id === "start") {
+      const stale = odometerChanges((doc.session || {}).start_odometer);
+      if (stale.length) card.append(h("div", { class: "warn" }, `⚠ ${stale.length} entr${stale.length === 1 ? "y's" : "ies'"} odometer ${stale.length === 1 ? "does" : "do"} not follow from the start odometer (the last digits written, the front digits from the start). `,
+        h("button", { textContent: "Recalculate them", onclick(e) { e.stopPropagation(); const n = rederiveOdometers(doc.session.start_odometer); startNote = { page: name, text: `${n} odometer${n === 1 ? "" : "s"} recalculated from the start odometer (and reopened for checking).` }; changed(); } })));
+    }
     if (l.id === "start" && T.start_place === "work area") card.append(readingNote("left_home", "left home", "left_home_unknown"));
     if (l.id === "end" && T.end_place === "work area") card.append(readingNote("home_again", "got home", "home_again_unknown"));
     if (l.needsArrival) card.append(arrivalForm(T));
