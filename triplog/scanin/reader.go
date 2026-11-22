@@ -1,0 +1,479 @@
+// A reader for the lab: one prospective way of turning a page image into draft rows. Today there is one kind,
+// "ollama": the page image is cut into overlapping bands (a model reads a few lines at a time better than a whole
+// page), each band goes to a local model with a prompt that says to transcribe exactly and never correct, and the
+// replies are put back together as a draft in the same format the review page and the score read. A reader's
+// directory is readers/NAME/ with reader.json (what it is, so a run can be repeated), drafts/ and run.log.
+//
+// The prompt asks only for what is written. This file turns that into values (a type letter into an action, 3 or 4
+// odometer digits into the full reading from the last full one on the page), and nothing else is guessed here: a
+// value the model did not give stays empty, and what it said it was unsure of becomes the draft's doubt list.
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// readerConfig is readers/NAME/reader.json.
+type readerConfig struct {
+	Kind       string         `json:"kind"`                  // "ollama"
+	Model      string         `json:"model"`                 // the model name as Ollama knows it
+	Host       string         `json:"host,omitempty"`        // default http://localhost:11434
+	Prompt     string         `json:"prompt,omitempty"`      // which prompt text: "v1"
+	BandPx     int            `json:"band_px,omitempty"`     // height of a band in image pixels (default 1200)
+	OverlapPx  int            `json:"overlap_px,omitempty"`  // how much a band repeats of the one above (default 150)
+	TimeoutSec int            `json:"timeout_sec,omitempty"` // per band (default 900: CPU-only models are slow)
+	Options    map[string]any `json:"options,omitempty"`     // passed to the model (num_ctx, ...)
+}
+
+func (c *readerConfig) fill() error {
+	if c.Kind == "" {
+		c.Kind = "ollama"
+	}
+	if c.Kind != "ollama" {
+		return fmt.Errorf("reader kind %q: only ollama is built", c.Kind)
+	}
+	if c.Model == "" {
+		return errors.New("reader.json needs a model")
+	}
+	if c.Host == "" {
+		c.Host = "http://localhost:11434"
+	}
+	if c.Prompt == "" {
+		c.Prompt = "v1"
+	}
+	if _, ok := prompts[c.Prompt]; !ok {
+		return fmt.Errorf("unknown prompt %q", c.Prompt)
+	}
+	if c.BandPx <= 0 {
+		c.BandPx = 1200
+	}
+	if c.OverlapPx < 0 || c.OverlapPx >= c.BandPx {
+		c.OverlapPx = 150
+	}
+	if c.TimeoutSec <= 0 {
+		c.TimeoutSec = 900
+	}
+	return nil
+}
+
+// prompts are versioned: a score is only comparable between readers when the prompt is named.
+var prompts = map[string]string{
+	"v1": `This image is part of a handwritten delivery driver's log. Each line is one entry, usually: a time, an odometer reading, a type letter (P pickup, D deliver, S start, H home, Stop), a carrier (R or DD), a place, and sometimes an amount of money.
+Transcribe every line EXACTLY as written, top to bottom. Never correct, complete or interpret: if a time or number looks wrong, copy it as it looks. If something is not written, use "" for it. Do not invent lines. A number written over another is the one that looks written last.
+Reply with only JSON: {"rows":[{"time":"","odo":"","type":"","carrier":"","vendor":"","pay":"","note":"","y":0.0,"unsure":[]}]}
+"y" is the line's vertical position in this image, from 0 (top) to 1 (bottom). "unsure" lists the fields ("time","odo","type","carrier","vendor","pay") you could not read with confidence. Put anything else written on the line in "note".`,
+}
+
+func loadReader(l labPaths, name string) (readerConfig, error) {
+	var c readerConfig
+	raw, err := os.ReadFile(filepath.Join(l.readers, name, "reader.json"))
+	if err != nil {
+		return c, fmt.Errorf("reader %s: %w (write readers/%s/reader.json: {\"kind\":\"ollama\",\"model\":\"...\"})", name, err, name)
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return c, fmt.Errorf("reader %s: reader.json: %w", name, err)
+	}
+	return c, c.fill()
+}
+
+// band is a slice of the page image.
+type band struct {
+	top, bottom int
+}
+
+// bandsOf cuts a page of height h into bands of bandPx that repeat overlapPx of the one above, so a line cut by one
+// edge is whole in the next. The last band ends at the bottom.
+func bandsOf(h, bandPx, overlapPx int) []band {
+	var out []band
+	for top := 0; ; top += bandPx - overlapPx {
+		bottom := min(top+bandPx, h)
+		out = append(out, band{top, bottom})
+		if bottom >= h {
+			return out
+		}
+	}
+}
+
+// inkFraction is the share of (sampled) pixels that are dark: a band of blank paper has almost none.
+func inkFraction(img image.Image) float64 {
+	b := img.Bounds()
+	dark, n := 0, 0
+	for y := b.Min.Y; y < b.Max.Y; y += 3 {
+		for x := b.Min.X; x < b.Max.X; x += 3 {
+			g := color.GrayModel.Convert(img.At(x, y)).(color.Gray)
+			if g.Y < 140 {
+				dark++
+			}
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return float64(dark) / float64(n)
+}
+
+// minInk is the share of dark pixels below which a band is treated as blank paper and not sent to the model.
+const minInk = 0.0005
+
+// bandRow is one line a model read from one band.
+type bandRow struct {
+	Time, Odo, Type, Carrier, Vendor, Pay, Note string
+	Y                                           float64
+	Unsure                                      []string
+}
+
+func (r *bandRow) UnmarshalJSON(b []byte) error {
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	s := func(k string) string {
+		switch v := m[k].(type) {
+		case nil:
+			return ""
+		case string:
+			return strings.TrimSpace(v)
+		case float64:
+			return strings.TrimSuffix(strconv.FormatFloat(v, 'f', -1, 64), ".0")
+		}
+		return strings.TrimSpace(fmt.Sprint(m[k]))
+	}
+	r.Time, r.Odo, r.Type, r.Carrier, r.Vendor, r.Pay, r.Note = s("time"), s("odo"), s("type"), s("carrier"), s("vendor"), s("pay"), s("note")
+	if y, ok := m["y"].(float64); ok {
+		r.Y = y
+	}
+	if us, ok := m["unsure"].([]any); ok {
+		for _, u := range us {
+			if t, ok := u.(string); ok {
+				r.Unsure = append(r.Unsure, t)
+			}
+		}
+	}
+	return nil
+}
+
+var fenceRe = regexp.MustCompile("(?s)```(?:json)?(.*?)```")
+
+// parseReply reads the rows out of a model's reply: JSON, perhaps in a code fence or after some words, either
+// {"rows":[...]} or a bare list. A reply with no rows in it is an error, not an empty band.
+func parseReply(reply string) ([]bandRow, error) {
+	text := strings.TrimSpace(reply)
+	if m := fenceRe.FindStringSubmatch(text); m != nil {
+		text = strings.TrimSpace(m[1])
+	}
+	var wrapped struct {
+		Rows []bandRow `json:"rows"`
+	}
+	if i, j := strings.Index(text, "{"), strings.LastIndex(text, "}"); i >= 0 && j > i {
+		if err := json.Unmarshal([]byte(text[i:j+1]), &wrapped); err == nil && wrapped.Rows != nil {
+			return wrapped.Rows, nil
+		}
+	}
+	if i, j := strings.Index(text, "["), strings.LastIndex(text, "]"); i >= 0 && j > i && (i < strings.Index(text+"{", "{")) {
+		var rows []bandRow
+		if err := json.Unmarshal([]byte(text[i:j+1]), &rows); err == nil {
+			return rows, nil
+		}
+	}
+	short := text
+	if len(short) > 80 {
+		short = short[:80] + "..."
+	}
+	return nil, fmt.Errorf("no rows in the reply: %q", short)
+}
+
+var timeRe = regexp.MustCompile(`^(\d{1,2})[:.](\d{2})$`)
+
+// normTime turns what was written ("9:25", "14.45") into HH:MM; "" when it is not a time.
+func normTime(s string) string {
+	m := timeRe.FindStringSubmatch(strings.TrimSpace(s))
+	if m == nil {
+		return ""
+	}
+	h, _ := strconv.Atoi(m[1])
+	mi, _ := strconv.Atoi(m[2])
+	if h > 23 || mi > 59 {
+		return ""
+	}
+	return fmt.Sprintf("%02d:%02d", h, mi)
+}
+
+// actionOf maps the written type to an action: the letters of the logs' legend, or a word.
+func actionOf(t string) string {
+	switch strings.ToLower(strings.Trim(strings.TrimSpace(t), ".")) {
+	case "p", "pickup", "pick up":
+		return "pickup"
+	case "d", "del", "deliver", "delivery":
+		return "deliver"
+	case "s", "h", "start", "home", "stop", "end":
+		return "home"
+	case "b", "break":
+		return "break"
+	case "g", "gas":
+		return "gas"
+	case "x", "c", "cancel", "cancelled", "canceled":
+		return "cancel"
+	}
+	return ""
+}
+
+func carrierOf(c string) string {
+	switch strings.ToLower(strings.Trim(strings.TrimSpace(c), ".")) {
+	case "r", "roadie":
+		return "roadie"
+	case "dd", "d d", "doordash":
+		return "doordash"
+	}
+	return ""
+}
+
+// payCents reads "8.66" or "$12" as cents; false when it is not an amount.
+func payCents(s string) (int, bool) {
+	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "$"))
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f < 0 {
+		return 0, false
+	}
+	return int(math.Round(f * 100)), true
+}
+
+// expandOdometer turns what was written (the last 3 or 4 digits, or all 6) into the full reading, taking the front
+// digits from prev, the last full reading on the page (0 when there is none yet). Without a prev a short reading
+// cannot be expanded, and false says so.
+func expandOdometer(s string, prev float64) (float64, bool) {
+	d := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, s)
+	if d == "" {
+		return 0, false
+	}
+	n, _ := strconv.ParseFloat(d, 64)
+	if len(d) >= 6 {
+		return n, true
+	}
+	if prev == 0 {
+		return 0, false
+	}
+	unit := math.Pow10(len(d))
+	v := prev - math.Mod(prev, unit) + n
+	if v < prev-unit/2 { // the thousands rolled over
+		v += unit
+	}
+	return v, true
+}
+
+// pageRow is a row with its place in the page, before bands are merged.
+type pageRow struct {
+	bandRow
+	y int // in page pixels
+}
+
+// mergeBands puts the bands' rows in page order and drops the repeat of a line that two overlapping bands both
+// read: the same time and odometer within 60 pixels of each other.
+func mergeBands(rows []pageRow) []pageRow {
+	var out []pageRow
+	for _, r := range rows {
+		dup := false
+		for _, o := range out {
+			if absInt(o.y-r.y) < 60 && o.Time == r.Time && o.Odo == r.Odo && o.Type == r.Type {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func absInt(a int) int {
+	if a < 0 {
+		return -a
+	}
+	return a
+}
+
+// draftRows turns merged rows into the draft's rows. Odometers are expanded in order from the last full reading.
+func draftRows(rows []pageRow) []obj {
+	var out []obj
+	prev := 0.0
+	for i, r := range rows {
+		unsure := map[string]bool{}
+		for _, u := range r.Unsure {
+			unsure[strings.ToLower(u)] = true
+		}
+		doubt := []string{}
+		row := obj{"id": fmt.Sprintf("r%d", i+1), "y": r.y,
+			"raw": obj{"time": r.Time, "odo": r.Odo, "type": r.Type, "carrier": r.Carrier, "vendor": r.Vendor, "pay": r.Pay}}
+		mark := func(field, key string) {
+			if unsure[key] || unsure[field] {
+				doubt = append(doubt, field)
+			}
+		}
+		if t := normTime(r.Time); t != "" {
+			row["time"] = t
+		} else if r.Time != "" {
+			doubt = append(doubt, "time")
+		}
+		mark("time", "time")
+		if r.Odo != "" {
+			if v, ok := expandOdometer(r.Odo, prev); ok {
+				row["odometer"] = v
+				prev = v
+			} else {
+				doubt = append(doubt, "odometer")
+			}
+		}
+		mark("odometer", "odo")
+		if a := actionOf(r.Type); a != "" {
+			row["action"] = a
+		} else if r.Type != "" {
+			doubt = append(doubt, "action")
+		}
+		mark("action", "type")
+		if c := carrierOf(r.Carrier); c != "" {
+			row["carrier"] = c
+		}
+		mark("carrier", "carrier")
+		if r.Vendor != "" {
+			row["vendor"] = r.Vendor
+		}
+		mark("vendor", "vendor")
+		if r.Pay != "" {
+			if c, ok := payCents(r.Pay); ok {
+				row["pay_cents"] = c
+			} else {
+				doubt = append(doubt, "pay")
+			}
+		}
+		mark("pay", "pay")
+		if r.Note != "" {
+			row["note"] = r.Note
+		}
+		conf := 85
+		if len(doubt) > 0 {
+			conf = 55
+		}
+		row["confidence"], row["doubt"] = conf, doubt
+		out = append(out, row)
+	}
+	return out
+}
+
+// readPage reads one page image with a reader and returns the draft. say reports progress.
+func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error) {
+	f, err := os.Open(pngPath)
+	if err != nil {
+		return nil, 0, err
+	}
+	img, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		return nil, 0, fmt.Errorf("%s: %w", pngPath, err)
+	}
+	sub, ok := img.(interface {
+		SubImage(image.Rectangle) image.Image
+	})
+	if !ok {
+		return nil, 0, errors.New("cannot cut this image into bands")
+	}
+	b := img.Bounds()
+	var all []pageRow
+	asked := 0
+	for i, bd := range bandsOf(b.Dy(), c.BandPx, c.OverlapPx) {
+		part := sub.SubImage(image.Rect(b.Min.X, b.Min.Y+bd.top, b.Max.X, b.Min.Y+bd.bottom))
+		if inkFraction(part) < minInk {
+			say(fmt.Sprintf("band %d (y %d-%d): blank, not sent", i+1, bd.top, bd.bottom))
+			continue
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, part); err != nil {
+			return nil, asked, err
+		}
+		asked++
+		reply, err := ollamaChat(c.Host, c.Model, prompts[c.Prompt], buf.Bytes(), time.Duration(c.TimeoutSec)*time.Second, c.Options)
+		if err != nil {
+			return nil, asked, err
+		}
+		rows, err := parseReply(reply)
+		if err != nil {
+			return nil, asked, fmt.Errorf("band %d (y %d-%d): %w", i+1, bd.top, bd.bottom, err)
+		}
+		say(fmt.Sprintf("band %d (y %d-%d): %d rows", i+1, bd.top, bd.bottom, len(rows)))
+		for _, r := range rows {
+			all = append(all, pageRow{r, bd.top + int(r.Y*float64(bd.bottom-bd.top))})
+		}
+	}
+	return obj{"rows": draftRows(mergeBands(all))}, asked, nil
+}
+
+// runReader reads every lab scan (or just only) with the named reader and writes its drafts. A page that fails
+// is reported and skipped, so one bad reply does not lose the rest of a long run.
+func runReader(l labPaths, name, only string, out io.Writer) error {
+	c, err := loadReader(l, name)
+	if err != nil {
+		return err
+	}
+	pages, _ := filepath.Glob(filepath.Join(l.pages, "*.png"))
+	if len(pages) == 0 {
+		return errors.New("no page images in the lab: run scanin lab init first")
+	}
+	dir := filepath.Join(l.readers, name, "drafts")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	logf, err := os.OpenFile(filepath.Join(l.readers, name, "run.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer logf.Close()
+	note := func(s string) {
+		line := time.Now().Format("2006-01-02 15:04:05") + " " + s
+		fmt.Fprintln(out, line)
+		fmt.Fprintln(logf, line)
+	}
+	failed := 0
+	for _, p := range pages {
+		page := strings.TrimSuffix(filepath.Base(p), ".png")
+		if only != "" && page != only {
+			continue
+		}
+		start := time.Now()
+		doc, bands, err := readPage(c, p, func(s string) { note(page + " " + s) })
+		if err != nil {
+			note(page + " FAILED: " + err.Error())
+			failed++
+			continue
+		}
+		secs := time.Since(start).Seconds()
+		doc["page"], doc["reader"] = page, obj{"name": name, "model": c.Model, "prompt": c.Prompt, "seconds": math.Round(secs*10) / 10}
+		if err := writeJSON(filepath.Join(dir, page+".json"), doc); err != nil {
+			return err
+		}
+		note(fmt.Sprintf("%s: %d rows in %.0fs (%d bands sent)", page, len(rowsOf(doc)), secs, bands))
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d page(s) failed; see %s", failed, filepath.Join(l.readers, name, "run.log"))
+	}
+	return nil
+}

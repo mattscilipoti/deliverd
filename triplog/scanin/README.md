@@ -295,12 +295,28 @@ checked every entry.
     scanin lab init [-ref DIR] FILE.pdf...   copy scans into the lab, make their page images, and copy the drafts that
                                              read them (from -ref, default the import's drafts) as reference drafts
     scanin lab serve [-open] [addr]          the review page on the reference drafts, on 127.0.0.1:8098, with a purple bar
+    scanin lab run -reader NAME [-page P]    have the reader in readers/NAME/ read the lab's scans (all, or one log)
     scanin lab score [-reader NAME]          compare each reader's drafts with the reference; a table, also kept in reports/
 
     scanin/lab/scans/           copies of the logs under test
     scanin/lab/reference/       the answer key: reference drafts, read by Claude, corrected by you in `lab serve`
-    scanin/lab/readers/NAME/    one directory per prospective reader: drafts/ (same draft format), later reader.json and run.log
+    scanin/lab/readers/NAME/    one directory per prospective reader: reader.json (what it is), drafts/ (same draft format), run.log
     scanin/lab/reports/         score tables
+
+**Readers.** A reader is a directory with a `reader.json`. The one kind built is `ollama`: a local model server
+(<https://ollama.com>, default `http://localhost:11434`; nothing leaves the machine). Install Ollama, pull a model
+(`ollama pull MODEL`), then:
+
+    readers/glm-ocr/reader.json:   {"kind":"ollama","model":"MODEL NAME"}     optional: host, prompt ("v1"), band_px, overlap_px,
+                                                                               timeout_sec, options (such as {"num_ctx":8192})
+
+`lab run` cuts each page image into overlapping bands (blank bands are not sent), asks the model to transcribe each
+line exactly as written (the prompt is versioned: `prompt` in reader.json, text in `reader.go`), and writes the rows as
+a draft in `readers/NAME/drafts/`, a line per band and page in `run.log`. A type letter becomes an action (P pickup, D
+deliver, S/H/Stop home), 3 or 4 odometer digits become the full reading from the last full one, and the fields the
+model said it was unsure of become the draft's doubt list; nothing else is guessed. A page whose reply cannot be read
+fails alone and the run goes on. The host has no GPU, so use small models (about 1B parameters); a 7B vision model
+takes minutes per band.
 
 A reference draft says who read it (`reference: {by, reviewed}`). Scores for unreviewed references are shown apart and
 marked as not independent evidence: an answer key Claude wrote is not proof, least of all for a Claude reader. The score

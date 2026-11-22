@@ -5,6 +5,7 @@
 //
 //	scanin lab init [-ref DIR] FILE.pdf...   copy scans (and the drafts that read them) into the lab
 //	scanin lab serve [-open] [addr]          review and correct the reference drafts (nothing imports)
+//	scanin lab run -reader NAME [-page P]    have a reader (readers/NAME/reader.json) read the lab's scans
 //	scanin lab score [-reader NAME]          compare each reader's drafts with the reference
 
 package main
@@ -44,7 +45,7 @@ func labPathsOf(p paths) labPaths {
 func runLab(p paths, args []string, out io.Writer) error {
 	l := labPathsOf(p)
 	if len(args) == 0 {
-		return errors.New("usage: scanin lab init [-ref DIR] FILE.pdf... | serve [-open] [addr] | score [-reader NAME]")
+		return errors.New("usage: scanin lab init [-ref DIR] FILE.pdf... | serve [-open] [addr] | run -reader NAME [-page P] | score [-reader NAME]")
 	}
 	switch args[0] {
 	case "init":
@@ -56,6 +57,17 @@ func runLab(p paths, args []string, out io.Writer) error {
 		return labInit(l, *ref, fs.Args(), out)
 	case "serve":
 		return labServe(p, l, args[1:], out)
+	case "run":
+		fs := flag.NewFlagSet("lab run", flag.ContinueOnError)
+		reader := fs.String("reader", "", "the reader to run (a directory under readers/ with a reader.json)")
+		page := fs.String("page", "", "read only this log (default: every log in the lab)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *reader == "" {
+			return errors.New("lab run needs -reader NAME")
+		}
+		return runReader(l, *reader, *page, out)
 	case "score":
 		fs := flag.NewFlagSet("lab score", flag.ContinueOnError)
 		reader := fs.String("reader", "", "score only this reader (default: every reader)")
