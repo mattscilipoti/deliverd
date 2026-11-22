@@ -73,9 +73,11 @@ func (c costSpec) line(now time.Time) costNote {
 		}
 		parts = append(parts, "User "+date)
 	}
-	parts = append(parts, c.label+" "+c.format(c.ref)+" "+c.refDate)
+	if c.ref > 0 { // a vehicle with no EPA rating of its own has none to compare with
+		parts = append(parts, c.label+" "+c.format(c.ref)+" "+c.refDate)
+	}
 	differs := false
-	if err == nil && !math.IsNaN(v) {
+	if err == nil && !math.IsNaN(v) && c.ref > 0 {
 		var d string
 		d, differs = delta(c.ref, v, c.deltaFmt)
 		parts = append(parts, d)
@@ -101,14 +103,31 @@ func (m model) costNotes() []costNote {
 	}
 	gas.manual = !same(in(1), gas.ref, dollars)
 
+	// The mpg and wear are the active vehicle's: its own EPA rating and date to compare with, and its name in front.
+	veh := s.Vehicle
+	manualDefault := ""
+	if veh.Make == "Toyota" && veh.Model == "Prius v" {
+		manualDefault = MPGReported.Format(shortDate) // the average the user reported for it on 2026-10-31
+	}
+	wearRef, _ := veh.WearDefault()
+	gasForVehicle := func(n costNote) costNote { // the typed price is regular; a vehicle that takes premium pays the spread more
+		if veh.FuelGrade() == FuelPremium {
+			n.text += fmt.Sprintf(" · %s takes premium: +$%.2f = $%.2f/gal", veh.DisplayName(), s.Spread(), s.PricePerGal())
+		}
+		return n
+	}
+	forVehicle := func(n costNote) costNote {
+		n.text = veh.DisplayName() + ": " + n.text
+		return n
+	}
 	return []costNote{
-		costSpec{valueText: in(0), saved: s.MPG, setAt: s.MPGSetAt, manual: true, manualDefault: MPGReported.Format(shortDate),
-			label: "EPA", ref: DefaultEPAMPG, refDate: EPARetrieved.Format(shortDate), format: mpg, deltaFmt: mpg}.line(m.now()),
-		gas.line(m.now()),
+		forVehicle(costSpec{valueText: in(0), saved: s.MPG, setAt: s.MPGSetAt, manual: true, manualDefault: manualDefault,
+			label: "EPA", ref: veh.EPAMPG, refDate: veh.EPAAt.Format(shortDate), format: mpg, deltaFmt: mpg}.line(m.now())),
+		gasForVehicle(gas.line(m.now())),
 		costSpec{valueText: in(2), saved: s.IRSPerMile, setAt: s.IRSSetAt, manual: !same(in(2), DefaultIRSPerMile, cents),
 			label: "IRS", ref: DefaultIRSPerMile, refDate: defaults, format: cents, deltaFmt: cents}.line(m.now()),
-		costSpec{valueText: in(3), saved: s.WearPerMile, setAt: s.WearSetAt, manual: !same(in(3), DefaultWearPerMile, cents),
-			label: "Est.", ref: DefaultWearPerMile, refDate: defaults, format: cents, deltaFmt: cents}.line(m.now()),
+		forVehicle(costSpec{valueText: in(3), saved: s.WearPerMile, setAt: s.WearSetAt, manual: !same(in(3), wearRef, cents),
+			label: "Est.", ref: wearRef, refDate: defaults, format: cents, deltaFmt: cents}.line(m.now())),
 	}
 }
 
@@ -157,7 +176,8 @@ func markSetByHand(old, next *Settings, now time.Time) {
 	}
 	stamp(old.GasPerGal, next.GasPerGal, gasRef, &next.GasSetAt)
 	stamp(old.IRSPerMile, next.IRSPerMile, DefaultIRSPerMile, &next.IRSSetAt)
-	stamp(old.WearPerMile, next.WearPerMile, DefaultWearPerMile, &next.WearSetAt)
+	wearRef, _ := next.Vehicle.WearDefault()
+	stamp(old.WearPerMile, next.WearPerMile, wearRef, &next.WearSetAt)
 	stamp(old.FedRate, next.FedRate, DefaultFedRate, &next.FedSetAt)
 	stamp(old.StateRate, next.StateRate, DefaultStateRate, &next.StateSetAt)
 	stamp(old.CountyRate, next.CountyRate, DefaultCountyRate, &next.CountySetAt)

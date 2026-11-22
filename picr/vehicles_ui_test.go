@@ -22,7 +22,7 @@ func vehiclesModel(t *testing.T) model {
 func addVan(t *testing.T, m model) model {
 	t.Helper()
 	m = typeInto(m, "a")
-	for _, f := range []string{"2020", "Ford", "Transit", "", "120", "60", "50", "3000", "", "from the door sticker"} {
+	for _, f := range []string{"2020", "Ford", "Transit", "", "120", "60", "50", "3000", "", "25", "", "regular", "", "from the door sticker"} {
 		m = typeInto(m, f)
 		m = press(m, tea.KeyTab)
 	}
@@ -151,6 +151,7 @@ func TestAVehicleFormRejectsWhatCannotBeRead(t *testing.T) {
 	if !m.vehView.editing || m.vehView.err == "" {
 		t.Errorf("a bad size stays in the form: %q", m.vehView.err)
 	}
+	m.vehView.inputs[vfMPG].SetValue("25")
 	m.vehView.inputs[vfHeight].SetValue("2200mm")
 	m = press(m, tea.KeyCtrlS)
 	if m.vehView.editing || len(m.vehicles) != 2 || near2(m.vehicles[1].CargoH, 2200/25.4) {
@@ -280,5 +281,42 @@ func TestMShowsTheNotes(t *testing.T) {
 	m = typeInto(m, "M")
 	if !strings.Contains(m.status, "gate code 1234") {
 		t.Errorf("M puts the notes on the status line: %q", m.status)
+	}
+}
+
+func TestEachVehicleHasItsOwnMpgAndWearAndTheActiveOneIsUsed(t *testing.T) {
+	m := vehiclesModel(t)
+	if m.settings.MPG != DefaultMPG || m.settings.WearPerMile != DefaultWearPerMile {
+		t.Fatalf("the Prius v: %v mpg, wear %v", m.settings.MPG, m.settings.WearPerMile)
+	}
+	m = typeInto(m, "a")
+	for _, f := range []string{"2020", "Ford", "Transit", "", "120", "60", "50", "3000", "", "24.5", "25", "regular", "0.22", "diesel van"} {
+		m = typeInto(m, f)
+		m = press(m, tea.KeyTab)
+	}
+	m = press(m, tea.KeyCtrlS)
+	if m.vehView.err != "" {
+		t.Fatal(m.vehView.err)
+	}
+	van := m.vehicles[1]
+	if van.MPG != 24.5 || van.EPAMPG != 25 || van.WearPerMile != 0.22 || van.MPGSetAt.IsZero() || van.WearSetAt.IsZero() || !van.EPAAt.After(van.MPGSetAt.Add(-time.Second)) {
+		t.Errorf("the van's own numbers, dated: %+v", van)
+	}
+	if m.settings.MPG != DefaultMPG {
+		t.Error("the Prius v is still the active vehicle, so its mpg is used")
+	}
+	r := Route{Pay: 6000, Miles: 100, Duration: 3 * time.Hour, Deliveries: 5, Fit: FitEasy}
+	prius := m.settings.Net(r)
+	m = press(m, tea.KeyDown)
+	m = press(m, tea.KeyEnter) // the van becomes the active one
+	if m.settings.MPG != 24.5 || m.settings.WearPerMile != 0.22 || m.settings.Net(r) >= prius {
+		t.Errorf("the van is active: %v mpg, wear %v, net %v against the Prius v's %v", m.settings.MPG, m.settings.WearPerMile, m.settings.Net(r), prius)
+	}
+	if again := newModel(Store{Dir: m.store.Dir}); again.settings.MPG != 24.5 || again.settings.Vehicle.DisplayName() != "2020 Ford Transit" {
+		t.Errorf("kept with the vehicle across a restart: %v mpg", again.settings.MPG)
+	}
+	// A vehicle with no mpg of its own uses the default and says so.
+	if got := vehicleLimits(Vehicle{Make: "X", Model: "Y"}, UnitsUS); !strings.Contains(got, "mpg not set (41 used)") {
+		t.Errorf("limits line: %q", got)
 	}
 }

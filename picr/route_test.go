@@ -504,7 +504,7 @@ func TestSettingsStore(t *testing.T) {
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
 	}
-	want.Vehicle = DefaultVehicle() // not in the settings file: the active vehicle of .vehicles.json, or the default one
+	want.UseVehicle(DefaultVehicle()) // not in the settings file: the active vehicle of .vehicles.json (or the default one) and its mpg and wear
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
 	}
@@ -602,6 +602,7 @@ func TestOldSettingsFileGetsTheEstimate(t *testing.T) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 	// A file that has the field keeps its basis, even a zero wear.
+	dir = t.TempDir()
 	os.WriteFile(filepath.Join(dir, settingsFile),
 		[]byte(`{"mpg":40,"gasPerGal":3,"irsPerMile":0.7,"wearPerMile":0,"basis":0,"updatedAt":"2026-10-31T00:00:00Z"}`), 0o644)
 	got, _ = (Store{Dir: dir}).LoadSettings()

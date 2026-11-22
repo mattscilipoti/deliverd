@@ -31,6 +31,21 @@ This is AAA's own calculator, but its figure is nearly twice AAA's 11.04¢ categ
 
 The page's other lines are fixed ownership costs and are not used. Its fuel line, 8.6¢/mi, is a cross-check on the 10.0¢ picr computes from 41 mpg and $4.0896.
 
+## How the $0.11/mile wear estimate for a Mazda MX-5 Miata was built (2026-11-22)
+
+Asked for by the user: an average wear value for the Miata, with the Prius v staying at 0.18 (`Vehicle.WearDefault` in `vehicle.go`). The same 0.11 is used for any vehicle with no estimate of its own (AAA's average), so no other car borrows the Prius v's hybrid-battery reserve. It is an estimate from search snippets: I did not open the KBB or RepairPal pages, and **the year of the user's Miata is not known to me**, so it is not age-adjusted (an older car costs more).
+
+Annual figures, turned into cents per mile at an assumed **15,000 mi/yr** (the same assumption as the Prius v build-up; a gig driver covers more, which lowers the per-mile share of any fixed yearly item):
+- **Kelley Blue Book, 2025 Miata** ([cost to own](https://www.kbb.com/mazda/mx-5-miata/2025/cost-to-own)): about $906 maintenance + $395 repairs = $1,301/yr = **8.7¢**. Whether its maintenance includes tires is not known.
+- **[RepairPal](https://repairpal.com/mazda/mx-5-miata)** $429/yr repairs (2.9¢) + **[YourMechanic](https://www.yourmechanic.com/estimates/mazda/mx-5-miata)** $1,159/yr maintenance (7.7¢) = **10.6¢**, before tires. My own tire allowance, not a sourced figure: about $600 a set for a sports-car size over 40,000 mi = 1.5¢, which makes it **12.1¢**.
+- **AAA 2025** *Your Driving Costs* ([fact sheet](https://newsroom.aaa.com/wp-content/uploads/2025/09/UPDATE-AAA-Fact-Sheet-Your-Driving-Cost-9.2025-1.pdf)): maintenance, repair and tires, weighted average for new cars, **11.04¢**.
+
+The three sit between 8.7¢ and 12.1¢ with nothing crazy in them, and AAA's average is in the middle, so the estimate is **$0.11** (the midpoint of 10.2¢ and 12.1¢ is 11.2¢; AAA's 11.04¢ rounds to the same). There is no battery reserve: it is a gasoline car with an ordinary 12-volt battery. Replace it with the user's own service records.
+
+## Premium gas (the Miata, 2026-11-22)
+
+A vehicle takes `regular` or `premium` (`Vehicle.Fuel`; blank is by model). The Miata takes premium: the 2012 owner's manual ([ManualsLib copy](https://www.manualslib.com/manual/516747/Mazda-Mx-5.html?page=132)) lists 91 octane or above, and the [2012 Smart Start Guide](https://portal.mazdausa.com/m176/MusaWeb/musa2/pdf/smartguides/2012_MX5_Miata_QT.pdf) allows 87 only temporarily. The price used is the regular price (global, EIA or typed) plus the **premium spread**. With an EIA key picr stores the difference of the EIA's premium and regular prices for the same week and area. Without one, `DefaultPremiumSpread` is **$0.90**, which is **an approximation from memory of recent years' US average difference, not looked up on a date**: a search on 2026-11-22 found no 2026 premium figure. **Ask the user** for the premium and regular prices at their station to check it. The EIA has the weekly premium series ([EIA Gasoline and Diesel Fuel Update](https://www.eia.gov/petroleum/gasdiesel/)).
+
 ## Tax rules (the after-tax basis)
 
 Read **2026-11-16**. The user chose: married filing jointly, the 12% federal bracket, Anne Arundel County, MD. Refresh every January (the periodic table's Fed tax and MD tax rows check the sources by themselves).

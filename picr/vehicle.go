@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // DefaultDriverLb is the driver's weight taken off the payload when a vehicle has none of its own: the 175 lb picr has always
@@ -46,6 +47,91 @@ type Vehicle struct {
 	DriverLb  float64 `json:"driverLb,omitempty"`  // 0: not given, DefaultDriverLb is used
 	Note      string  `json:"note,omitempty"`      // where the numbers came from
 	Active    bool    `json:"active,omitempty"`
+	// What the vehicle costs to run per mile, apart from fuel's price: its own average mpg (from your fuel log) with the EPA
+	// rating beside it for comparison, and the wear allowance (maintenance, repairs, tires, battery). 0 is "not set": the
+	// defaults below are used, and the Vehicles screen says so. The dates are when each was last set by hand or read.
+	MPG      float64   `json:"mpg,omitempty"`
+	MPGSetAt time.Time `json:"mpgSetAt,omitzero"`
+	EPAMPG   float64   `json:"epaMpg,omitempty"`
+	EPAAt    time.Time `json:"epaAt,omitzero"`
+	// Fuel is the grade of gasoline it takes, "regular" or "premium"; blank is by model (FuelGrade): premium for a Miata, which
+	// Mazda specifies at 91 octane.
+	Fuel        string    `json:"fuel,omitempty"`
+	WearPerMile float64   `json:"wearPerMile,omitempty"` // USD
+	WearSetAt   time.Time `json:"wearSetAt,omitzero"`
+}
+
+// mpgReported is the date the user reported their own average for this vehicle without setting it on a screen: only the Prius v
+// has one (2026-10-31), and the zero time for any other.
+func (v Vehicle) mpgReported() time.Time {
+	if v.Make == "Toyota" && v.Model == "Prius v" {
+		return MPGReported
+	}
+	return time.Time{}
+}
+
+// DefaultWearGeneric is the wear allowance for a vehicle with no estimate of its own: AAA's 2025 weighted average for
+// maintenance, repairs and tires, 11.04 cents a mile (new cars), to the cent.
+const DefaultWearGeneric = 0.11
+
+// DefaultWearMiata is the estimate for a Mazda MX-5 Miata: three sources agree with AAA's average to within about a cent (see
+// COSTS.md), so it is the same 0.11.
+const DefaultWearMiata = 0.11
+
+// WearDefault is the wear allowance used when the vehicle has none of its own, and where it came from: the Prius v's midpoint
+// estimate, the Miata's, or AAA's average for anything else.
+func (v Vehicle) WearDefault() (perMile float64, source string) {
+	model := strings.ToLower(v.Model)
+	switch {
+	case strings.EqualFold(v.Make, "Toyota") && strings.EqualFold(strings.TrimSpace(v.Model), "Prius v"):
+		return DefaultWearPerMile, "Prius v estimate (COSTS.md)"
+	case strings.EqualFold(v.Make, "Mazda") && (strings.Contains(model, "miata") || strings.Contains(model, "mx-5")):
+		return DefaultWearMiata, "Miata estimate (COSTS.md)"
+	}
+	return DefaultWearGeneric, "AAA 2025 average, 11.04c/mi"
+}
+
+// The grades of gasoline a vehicle can take.
+const (
+	FuelRegular = "regular"
+	FuelPremium = "premium"
+)
+
+// FuelGrade is the grade the vehicle takes: the one typed, else premium for a Mazda MX-5 Miata (the owner's manual lists 91
+// octane or above), else regular.
+func (v Vehicle) FuelGrade() string {
+	switch strings.ToLower(strings.TrimSpace(v.Fuel)) {
+	case FuelPremium:
+		return FuelPremium
+	case FuelRegular:
+		return FuelRegular
+	}
+	model := strings.ToLower(v.Model)
+	if strings.EqualFold(v.Make, "Mazda") && (strings.Contains(model, "miata") || strings.Contains(model, "mx-5")) {
+		return FuelPremium
+	}
+	return FuelRegular
+}
+
+// MPGKnown is whether the vehicle has an mpg to work net pay out with: its own average, or its EPA rating.
+func (v Vehicle) MPGKnown() bool { return v.MPG > 0 || v.EPAMPG > 0 }
+
+// UseVehicle makes v the active vehicle in the settings: the cargo limits the fit alerts check, and the mpg and wear every net
+// pay is worked out with: its own mpg, else its EPA rating, else (a vehicle that has neither, which the screens warn about) the
+// default; and its own wear, else the estimate for its model.
+func (s *Settings) UseVehicle(v Vehicle) {
+	s.Vehicle = v
+	s.MPG, s.MPGSetAt = v.MPG, v.MPGSetAt
+	if s.MPG <= 0 {
+		s.MPG = v.EPAMPG
+	}
+	if s.MPG <= 0 {
+		s.MPG = DefaultMPG
+	}
+	s.WearPerMile, s.WearSetAt = v.WearPerMile, v.WearSetAt
+	if s.WearPerMile <= 0 && v.WearSetAt.IsZero() { // a wear of 0 that was set by hand is kept
+		s.WearPerMile, _ = v.WearDefault()
+	}
 }
 
 // priusVBoxIn is the Prius v's cargo box, seats down, in inches: deliverd's estimate (not measured), the one MaxItemsInCar was packed for.
@@ -58,6 +144,7 @@ func DefaultVehicle() Vehicle {
 		CargoH: priusVBoxIn[0], CargoW: priusVBoxIn[1], CargoD: priusVBoxIn[2], PayloadLb: 915,
 		Note:   "payload from the door plaque; the 89x42x31 in box (seats down) is deliverd's estimate, not a measurement",
 		Active: true,
+		MPG:    DefaultMPG, EPAMPG: DefaultEPAMPG, EPAAt: EPARetrieved, WearPerMile: DefaultWearPerMile,
 	}
 }
 
@@ -129,6 +216,9 @@ func (v Vehicle) Validate() error {
 		if math.IsNaN(x) || math.IsInf(x, 0) || x < 0 {
 			return errors.New("sizes and weights must be numbers, 0 or more")
 		}
+	}
+	if f := strings.ToLower(strings.TrimSpace(v.Fuel)); f != "" && f != FuelRegular && f != FuelPremium {
+		return errors.New("fuel must be regular or premium")
 	}
 	if v.Year < 0 || v.Year > 2100 {
 		return errors.New("the year is not a year")

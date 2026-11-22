@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -362,18 +364,24 @@ func TestTheHomeFieldsSayWhatTheyAreUsedFor(t *testing.T) {
 	}
 }
 
-func TestDatesOfHandSetCostsSurviveSettingsSavedWithoutThem(t *testing.T) {
+func TestDatesOfHandSetCostsSurviveSettingsSavedWithoutThemAndTheOldMpgAndWearMoveToTheVehicle(t *testing.T) {
 	st := Store{Dir: t.TempDir()}
 	saved := time.Date(2026, 11, 1, 12, 56, 0, 0, time.UTC)
-	set := DefaultSettings()
-	set.GasPerGal, set.GasRef, set.GasManual, set.UpdatedAt = 3.9, 4.25, true, saved
-	set.WearPerMile = 0.15
-	if err := st.SaveSettings(set); err != nil {
-		t.Fatal(err)
-	}
+	// A settings file from before the mpg and wear were the vehicle's, with a wear that is not the default.
+	os.WriteFile(filepath.Join(st.Dir, settingsFile), []byte(`{"mpg":41,"gasPerGal":3.9,"gasRef":4.25,"gasManual":true,"irsPerMile":0.76,"wearPerMile":0.15,"basis":0,"updatedAt":"2026-11-01T12:56:00Z"}`), 0o644)
 	got, err := st.LoadSettings()
 	if err != nil || !got.GasSetAt.Equal(saved) || !got.WearSetAt.Equal(saved) || !got.MPGSetAt.IsZero() {
 		t.Errorf("err=%v gas=%v wear=%v mpg=%v; want the save date for the two changed costs", err, got.GasSetAt, got.WearSetAt, got.MPGSetAt)
+	}
+	list, _ := st.LoadVehicles()
+	if v := ActiveVehicle(list); v.WearPerMile != 0.15 || !v.WearSetAt.Equal(saved) || got.WearPerMile != 0.15 {
+		t.Errorf("the wear moved to the active vehicle: %+v", v)
+	}
+	if data, _ := os.ReadFile(filepath.Join(st.Dir, settingsFile)); strings.Contains(string(data), "wearPerMile") || !strings.Contains(string(data), "vehicleCosts") {
+		t.Errorf("the settings file no longer has them: %s", data)
+	}
+	if again, _ := st.LoadSettings(); again.WearPerMile != 0.15 || again.Basis != BasisIRS {
+		t.Errorf("and loading again keeps them: %+v", again)
 	}
 }
 
@@ -405,4 +413,28 @@ func gasMsgFrom(cmd tea.Cmd) tea.Msg {
 		}
 	}
 	return nil
+}
+
+func TestEIAFetchesThePremiumPriceOfTheSameWeekAndTheSpreadIsKept(t *testing.T) {
+	reply := `{"response":{"data":[
+ {"period":"2026-10-26","area-name":"PADD 1B","product":"EPMP","product-name":"Premium Gasoline","value":"4.049"},
+ {"period":"2026-10-26","area-name":"PADD 1B","product":"EPMR","product-name":"Regular Gasoline","value":"3.149"},
+ {"period":"2026-10-19","area-name":"PADD 1B","product":"EPMP","product-name":"Premium Gasoline","value":"9.9"}]}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, reply) }))
+	defer srv.Close()
+	e := &EIA{Client: srv.Client(), URL: srv.URL, Key: "k"}
+	p, err := e.Fetch(context.Background(), "MD")
+	if err != nil || p.Dollars != 3.15 || p.Premium != 4.05 || p.Period != "2026-10-26" {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	m := newModel(Store{})
+	m.applyGas(gasMsg{price: p})
+	if m.settings.PremiumSpread != 0.9 {
+		t.Errorf("spread %v", m.settings.PremiumSpread)
+	}
+	// No premium in the answer: the spread is left as it was.
+	m.applyGas(gasMsg{price: GasPrice{Dollars: 3.2, Area: "X", Period: "2026-11-02"}})
+	if m.settings.PremiumSpread != 0.9 {
+		t.Errorf("kept: %v", m.settings.PremiumSpread)
+	}
 }

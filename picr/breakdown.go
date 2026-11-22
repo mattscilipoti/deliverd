@@ -72,7 +72,7 @@ func breakdownLines(r Route, s Settings) []string {
 		)
 	case BasisGas:
 		lines = append(lines,
-			row("Gas", fmt.Sprintf("%.1f mi ÷ %g mpg × $%.4f/gal", total, s.MPG, s.GasPerGal), loss(s.GasCost(total))),
+			row("Gas", fmt.Sprintf("%.1f mi ÷ %g mpg × $%.4f/gal%s", total, s.MPG, s.PricePerGal(), s.gradeNote()), loss(s.GasCost(total))),
 			row("", "(wear is not counted on this basis)", ""),
 		)
 	case BasisAfterTax: // gas and wear share a line, to leave one for the tax and keep the panel's height
@@ -83,7 +83,7 @@ func breakdownLines(r Route, s Settings) []string {
 		)
 	default:
 		lines = append(lines,
-			row("Gas", fmt.Sprintf("%.1f mi ÷ %g mpg × $%.4f/gal", total, s.MPG, s.GasPerGal), loss(s.GasCost(total))),
+			row("Gas", fmt.Sprintf("%.1f mi ÷ %g mpg × $%.4f/gal%s", total, s.MPG, s.PricePerGal(), s.gradeNote()), loss(s.GasCost(total))),
 			row("Wear", fmt.Sprintf("%.1f mi × $%.3f/mi", total, s.WearPerMile), loss(total*s.WearPerMile)),
 		)
 	}

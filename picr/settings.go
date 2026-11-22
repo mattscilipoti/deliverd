@@ -236,9 +236,12 @@ const (
 	// shown beside mpg for comparison (the first-published rating, 42, is in COSTS.md).
 	DefaultEPAMPG = 41.0
 
-	DefaultMPG        = 41.0   // the user's own average, reported 2026-10-31 (fueleconomy.gov lists the 2013 Prius v at 41 combined; older ratings said 42)
-	DefaultGasPerGal  = 4.0896 // AAA average regular, Washington DC metro area, 2026-10-31
-	DefaultIRSPerMile = 0.76   // IRS business rate, Jul 1 - Dec 31 2026 (Announcement 2026-11)
+	DefaultMPG       = 41.0   // the user's own average, reported 2026-10-31 (fueleconomy.gov lists the 2013 Prius v at 41 combined; older ratings said 42)
+	DefaultGasPerGal = 4.0896 // AAA average regular, Washington DC metro area, 2026-10-31
+	// DefaultPremiumSpread is what premium costs over regular until the EIA's own figures are fetched: an approximation from
+	// memory of recent years' US average difference (about 90 cents), not looked up on a date; see COSTS.md.
+	DefaultPremiumSpread = 0.90
+	DefaultIRSPerMile    = 0.76 // IRS business rate, Jul 1 - Dec 31 2026 (Announcement 2026-11)
 
 	// DefaultWearPerMile is a rough allowance for a 2013 Prius v past 150,000
 	// miles, not counting fuel, insurance or registration (those don't change
@@ -270,22 +273,29 @@ var CostsStaleMonths = 3
 
 // Settings are the vehicle and cost numbers behind net pay.
 type Settings struct {
-	MPG         float64   `json:"mpg"`
-	GasPerGal   float64   `json:"gasPerGal"`             // USD
-	IRSPerMile  float64   `json:"irsPerMile"`            // USD
-	WearPerMile float64   `json:"wearPerMile"`           // USD: maintenance, repairs, tires, battery
-	HomeState   string    `json:"homeState"`             // two letters; the state left out of an origin's initials
-	HomeCity    string    `json:"homeCity,omitempty"`    // "Glen Burnie, MD": where the first trip of a day starts from
-	HomeZip     string    `json:"homeZip,omitempty"`     // five digits; the smallest of the address, the city and the ZIP is used
-	HomeAddress string    `json:"homeAddress,omitempty"` // "123 Main St": the street address, the most exact home; sent to OpenStreetMap
-	Timezone    string    `json:"timezone,omitempty"`    // "America/New_York": the zone times are shown in and days end in
-	TimeFormat  string    `json:"timeFormat,omitempty"`  // "24-hour" (15:45) or "12-hour" (3:45pm): how clock times are shown
-	Basis       CostBasis `json:"basis"`
+	// MPG and WearPerMile are the active vehicle's (UseVehicle), kept with it in .vehicles.json: not saved here. A settings
+	// file from before vehicles has them, and LoadSettings moves them to the active vehicle.
+	MPG       float64 `json:"-"`
+	GasPerGal float64 `json:"gasPerGal"` // USD, regular grade; a vehicle that takes premium pays PremiumSpread more
+	// PremiumSpread is how much more a gallon of premium costs than regular, in USD: the EIA's weekly figures' difference when
+	// fetched, else DefaultPremiumSpread.
+	PremiumSpread float64   `json:"premiumSpread,omitempty"`
+	IRSPerMile    float64   `json:"irsPerMile"`            // USD
+	WearPerMile   float64   `json:"-"`                     // USD: maintenance, repairs, tires, battery
+	HomeState     string    `json:"homeState"`             // two letters; the state left out of an origin's initials
+	HomeCity      string    `json:"homeCity,omitempty"`    // "Glen Burnie, MD": where the first trip of a day starts from
+	HomeZip       string    `json:"homeZip,omitempty"`     // five digits; the smallest of the address, the city and the ZIP is used
+	HomeAddress   string    `json:"homeAddress,omitempty"` // "123 Main St": the street address, the most exact home; sent to OpenStreetMap
+	Timezone      string    `json:"timezone,omitempty"`    // "America/New_York": the zone times are shown in and days end in
+	TimeFormat    string    `json:"timeFormat,omitempty"`  // "24-hour" (15:45) or "12-hour" (3:45pm): how clock times are shown
+	Basis         CostBasis `json:"basis"`
 	// Units is how sizes and weights are shown and what a bare number means (vehicle.go); a typed suffix always wins.
 	Units UnitSystem `json:"units,omitempty"`
 	// Vehicle is the active vehicle, whose cargo box and payload the fit alerts check (vehicle.go). It is kept in
 	// .vehicles.json, not here: LoadSettings and the vehicles screen fill it in.
 	Vehicle Vehicle `json:"-"`
+	// legacyCosts is set when the file read had its own mpg and wear (see LoadSettings).
+	legacyCosts bool
 	// Miles is which miles net pay counts (route's own, or with the drive to the pickup), apart from the basis.
 	Miles MilesScope `json:"miles,omitempty"`
 	// The tax rates behind the after-tax basis (tax.go), as fractions: 0.12 is 12%. Marginal rates for the
@@ -308,10 +318,10 @@ type Settings struct {
 	GasFetched time.Time `json:"gasFetched,omitzero"`
 	GasManual  bool      `json:"gasManual,omitempty"`
 	// When each cost was last changed by hand on the costs screen (zero: never, so the default stands).
-	MPGSetAt  time.Time `json:"mpgSetAt,omitzero"`
+	MPGSetAt  time.Time `json:"-"`
 	GasSetAt  time.Time `json:"gasSetAt,omitzero"`
 	IRSSetAt  time.Time `json:"irsSetAt,omitzero"`
-	WearSetAt time.Time `json:"wearSetAt,omitzero"`
+	WearSetAt time.Time `json:"-"`
 	// UpdatedAt is when the numbers were last saved on the costs screen. The
 	// zero value means unknown.
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -421,7 +431,7 @@ func (s Settings) GasCost(miles float64) float64 {
 	if s.MPG <= 0 {
 		return 0
 	}
-	return miles / s.MPG * s.GasPerGal
+	return miles / s.MPG * s.PricePerGal()
 }
 
 func (s Settings) IRSCost(miles float64) float64 { return miles * s.IRSPerMile }
@@ -435,6 +445,30 @@ func (s Settings) Cost(miles float64) float64 {
 		return s.GasCost(miles) + miles*s.WearPerMile
 	}
 	return s.IRSCost(miles)
+}
+
+// Spread is the premium over regular: the fetched one, else the default.
+func (s Settings) Spread() float64 {
+	if s.PremiumSpread > 0 {
+		return s.PremiumSpread
+	}
+	return DefaultPremiumSpread
+}
+
+// PricePerGal is what a gallon costs for the active vehicle: the gas price, plus the premium spread when it takes premium.
+func (s Settings) PricePerGal() float64 {
+	if s.Vehicle.FuelGrade() == FuelPremium {
+		return s.GasPerGal + s.Spread()
+	}
+	return s.GasPerGal
+}
+
+// gradeNote says the gallon is premium, in a working line: " premium" for a vehicle that takes it, else nothing.
+func (s Settings) gradeNote() string {
+	if s.Vehicle.FuelGrade() == FuelPremium {
+		return " premium"
+	}
+	return ""
 }
 
 // CountsTravel is whether net pay counts a drive beyond the route's own miles: the miles scope says.
@@ -492,7 +526,7 @@ func (s Settings) BasisLine() (head, detail string) {
 			s.GasCost(1), s.WearPerMile, s.Cost(1), s.IRSPerMile)
 	case BasisGas:
 		detail = fmt.Sprintf("pay - gas ($%.2f/gal at %g mpg = $%.3f/mi) (against IRS $%.3f/mi)",
-			s.GasPerGal, s.MPG, s.GasCost(1), s.IRSPerMile)
+			s.PricePerGal(), s.MPG, s.GasCost(1), s.IRSPerMile)
 	default:
 		detail = fmt.Sprintf("pay - IRS rate ($%.3f/mi)", s.IRSPerMile)
 	}
@@ -529,7 +563,18 @@ func (s Store) settingsPath() string { return filepath.Join(s.Dir, settingsFile)
 func (s Store) LoadSettings() (Settings, error) {
 	set, err := s.loadSettings()
 	if list, verr := s.LoadVehicles(); verr == nil { // a bad vehicles file is reported by the caller that loads the list
-		set.Vehicle = ActiveVehicle(list)
+		if set.legacyCosts { // a settings file from before vehicles: its mpg and wear go to the active vehicle, once
+			for i := range list {
+				if list[i].Active && list[i].MPGSetAt.IsZero() && list[i].WearSetAt.IsZero() {
+					list[i].MPG, list[i].MPGSetAt, list[i].WearPerMile, list[i].WearSetAt = set.MPG, set.MPGSetAt, set.WearPerMile, set.WearSetAt
+				}
+			}
+			set.legacyCosts = false
+			if s.Dir != "" && s.SaveVehicles(list) == nil {
+				_ = s.SaveSettings(set) // without them now, so the move is not repeated
+			}
+		}
+		set.UseVehicle(ActiveVehicle(list))
 	}
 	return set, err
 }
@@ -561,8 +606,23 @@ func (s Store) loadSettings() (Settings, error) {
 	if set.GasSource != "" && set.GasRef == 0 && !set.GasManual {
 		set.GasRef = set.GasPerGal // saved before the reference was kept: the price was the EIA's
 	}
-	var probe struct {
-		Wear *float64 `json:"wearPerMile"`
+	var legacy struct { // from before the mpg and wear were the vehicle's
+		Moved     bool       `json:"vehicleCosts"`
+		Basis     *CostBasis `json:"basis"`
+		MPG       *float64   `json:"mpg"`
+		Wear      *float64   `json:"wearPerMile"`
+		MPGSetAt  time.Time  `json:"mpgSetAt"`
+		WearSetAt time.Time  `json:"wearSetAt"`
+	}
+	set.MPG, set.WearPerMile = DefaultMPG, DefaultWearPerMile
+	if json.Unmarshal(data, &legacy) == nil {
+		if legacy.MPG != nil {
+			set.MPG, set.legacyCosts = *legacy.MPG, true
+		}
+		if legacy.Wear != nil {
+			set.WearPerMile, set.legacyCosts = *legacy.Wear, true
+		}
+		set.MPGSetAt, set.WearSetAt = legacy.MPGSetAt, legacy.WearSetAt
 	}
 	var rates struct {
 		Fed    *float64 `json:"fedRate"`
@@ -580,9 +640,8 @@ func (s Store) loadSettings() (Settings, error) {
 			set.CountyRate = DefaultCountyRate
 		}
 	}
-	if json.Unmarshal(data, &probe) == nil && probe.Wear == nil {
-		// Saved before the estimate basis existed: adopt it and its default.
-		set.WearPerMile, set.Basis = DefaultWearPerMile, BasisEstimate
+	if legacy.Wear == nil && !legacy.Moved {
+		set.Basis = BasisEstimate // saved before the estimate basis existed: adopt it (its wear is the default, set above)
 	}
 	// Saved before the miles scope was its own choice: it is what the basis carried, and the old "vehicle, route
 	// miles only" basis is the vehicle's cost with route miles.
@@ -623,7 +682,10 @@ func (s Store) SaveSettings(set Settings) error {
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(set, "", "  ")
+	data, err := json.MarshalIndent(struct { // vehicleCosts: the mpg and wear are in .vehicles.json, so a missing one is not an old file
+		Settings
+		VehicleCosts bool `json:"vehicleCosts"`
+	}{set, true}, "", "  ")
 	if err != nil {
 		return err
 	}

@@ -21,8 +21,8 @@ Open questions for when it is built:
 ## Vehicles: more than the box and the payload (asked 2026-11-20)
 
 The Vehicles screen checks only the longest side of the cargo box and the cargo weight. Later:
-- **Per-vehicle costs.** MPG and wear per mile are still global on the costs screen. A second vehicle with another mpg
-  would change net pay, so each vehicle should carry its own (and the periodic MPG check with it).
+- **Per-vehicle costs: mpg and wear done (2026-11-21)**; the EPA lookup too (fueleconomy.gov, 2026-11-22); to do: per-vehicle periodic checks (the mpg and maintenance reminders follow the active vehicle only), and the other costs below.
+- **What else belongs to a vehicle:** fuel grade is done (regular or premium, 2026-11-22); an electric one would need $/kWh and mi/kWh, insurance and registration (fixed costs that now would not change with a route, so only for a per-mile total), depreciation or the IRS rate's basis for it, the odometer (wear rises past service intervals; obdx reads it), tires and battery as separate items, and seats up / down boxes.
 - **A real fit guide.** The longest side is a very basic guide: a long item fits a box diagonally or not at all, and
   items stack. Packing an item of `MaxDimIn` x unknown width into the box needs more fields.
   Several items each just under the longest side may not fit where one does, so a Fit of No is only certain for a single item or

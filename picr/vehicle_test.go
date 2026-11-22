@@ -361,3 +361,33 @@ func TestMultiPickupShowsNoInGrayWhenFocusedAndTabTakesIt(t *testing.T) {
 		t.Error("n reads as no")
 	}
 }
+
+func TestAVehicleThatTakesPremiumPaysTheSpreadForGas(t *testing.T) {
+	miata := Vehicle{Year: 2012, Make: "Mazda", Model: "MX-5 Miata", MPG: 24}
+	prius := DefaultVehicle()
+	if miata.FuelGrade() != FuelPremium || prius.FuelGrade() != FuelRegular {
+		t.Fatal("a Miata takes premium by model, a Prius v regular")
+	}
+	if (Vehicle{Make: "Mazda", Model: "Miata", Fuel: "regular"}).FuelGrade() != FuelRegular {
+		t.Error("what is typed wins")
+	}
+	if (Vehicle{Fuel: "diesel", Make: "X"}).Validate() == nil {
+		t.Error("only regular or premium")
+	}
+	s := DefaultSettings()
+	s.GasPerGal = 4
+	s.PremiumSpread = 0.8
+	s.UseVehicle(prius)
+	reg := s.GasCost(24) / 24 * s.MPG // $/gal
+	if math.Abs(reg-4) > 1e-9 {
+		t.Errorf("regular price %v", reg)
+	}
+	s.UseVehicle(miata)
+	if math.Abs(s.PricePerGal()-4.8) > 1e-9 || math.Abs(s.GasCost(24)-4.8) > 1e-9 { // 24 mi at 24 mpg is one gallon
+		t.Errorf("premium price %v, cost of one gallon %v", s.PricePerGal(), s.GasCost(24))
+	}
+	s.PremiumSpread = 0
+	if math.Abs(s.PricePerGal()-(4+DefaultPremiumSpread)) > 1e-9 {
+		t.Errorf("the default spread: %v", s.PricePerGal())
+	}
+}

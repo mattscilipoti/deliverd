@@ -308,7 +308,8 @@ type model struct {
 	allOffers  []Route              // every saved offer, read when the Analysis tab was chosen (paylimits.go: savedOffers)
 	payRead    string               // what was typed in Pay when it was read as cents ("2995"); "" when it was not
 	payReadAs  string               // what the Pay field then held ("29.95"): the note goes when it is changed
-	specs      Specs                // the model lookup of the Vehicles screen; nil turns it off
+	specs      Specs                // the model and EPA mpg lookups of the Vehicles screen; nil turns it off
+	epaCache   map[string]epaResult // the EPA mpg and fuel found, by epaKey
 	modelCache map[string][]string  // the models NHTSA listed for a make and a year, kept for the session (vehiclelookup.go)
 	pages      Pages                // fetches the tax source pages; nil turns the tax checks off
 	periodicOn bool                 // warn on the main screen about due periodic items (set by main; tests leave it off)
@@ -342,7 +343,7 @@ func newModel(store Store) model {
 	if m.vehicles, err = store.LoadVehicles(); err != nil {
 		m.status = "using the default vehicle: " + err.Error()
 	}
-	m.settings.Vehicle = ActiveVehicle(m.vehicles)
+	m.settings.UseVehicle(ActiveVehicle(m.vehicles))
 	if m.checked, err = store.LoadPeriodic(); err != nil {
 		m.status = "ignoring the periodic dates: " + err.Error()
 	}
@@ -1011,6 +1012,10 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if pm, ok := msg.(payLimitsMsg); ok {
 		m.applyPayLimits(pm)
+		return m, nil
+	}
+	if em, ok := msg.(epaMsg); ok {
+		m.applyEPA(em)
 		return m, nil
 	}
 	if vm, ok := msg.(modelsMsg); ok {
@@ -1768,6 +1773,17 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		markSetByHand(&m.settings, &next, m.now())
 		next.UpdatedAt = m.now()
+		list := append([]Vehicle(nil), m.vehicles...) // the mpg and wear on this screen are the active vehicle's: kept with it
+		for i := range list {
+			if list[i].Active {
+				list[i].MPG, list[i].MPGSetAt, list[i].WearPerMile, list[i].WearSetAt = next.MPG, next.MPGSetAt, next.WearPerMile, next.WearSetAt
+			}
+		}
+		if err := m.setVehicles(list); err != nil {
+			m.err = fmt.Errorf("couldn't save the vehicle's mpg and wear: %w", err)
+			return m, nil
+		}
+		next.Vehicle = m.settings.Vehicle
 		if err := m.store.SaveSettings(next); err != nil {
 			m.err = fmt.Errorf("couldn't save costs: %w", err)
 			return m, nil
@@ -2290,6 +2306,9 @@ func (m model) View() string {
 	b.WriteString(m.setLineView() + "\n")
 	if w := m.settings.StaleWarning(m.now()); w != "" && m.mode != modeHelp && m.mode != modeCosts {
 		b.WriteString(warnStyle.Render("⚠ "+w) + "\n")
+	}
+	if v := m.settings.Vehicle; !v.MPGKnown() && m.mode != modeHelp && m.mode != modeCosts && m.mode != modeVehicles {
+		b.WriteString(warnStyle.Render(fmt.Sprintf("⚠ %s has no mpg: net pay uses %s mpg, the Prius v's. Set its own on the Vehicles screen (C).", v.DisplayName(), trimNum(DefaultMPG, 0))) + "\n")
 	}
 	if m.periodicOn && m.mode != modeHelp && m.mode != modeCosts {
 		if w := m.periodicWarning(); w != "" {

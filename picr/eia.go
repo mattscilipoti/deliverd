@@ -35,7 +35,8 @@ const (
 
 // GasPrice is one weekly price for regular gasoline.
 type GasPrice struct {
-	Dollars float64 // per gallon
+	Dollars float64 // per gallon, regular
+	Premium float64 // per gallon, premium: 0 when the answer had none
 	Area    string  // "Central Atlantic (PADD 1B)"
 	Period  string  // the Monday the price is for, "2026-10-26"
 }
@@ -155,18 +156,37 @@ func (e *EIA) fetchArea(ctx context.Context, area string) (GasPrice, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return GasPrice{}, e.scrub(err)
 	}
-	// Regular gasoline is product EPMR, though sources disagree on the code, so the name counts too.
+	// Regular gasoline is product EPMR, premium EPMP, though sources disagree on the codes, so the names count too. The rows are
+	// newest first: the regular price of the newest week, and the premium price of that same week.
+	var out GasPrice
 	for _, r := range body.Response.Data {
-		if r.Product != "EPMR" && !strings.EqualFold(strings.TrimSpace(r.ProductName), "Regular Gasoline") {
+		isRegular := r.Product == "EPMR" || strings.EqualFold(strings.TrimSpace(r.ProductName), "Regular Gasoline")
+		isPremium := r.Product == "EPMP" || strings.EqualFold(strings.TrimSpace(r.ProductName), "Premium Gasoline")
+		if !isRegular && !isPremium {
 			continue
 		}
 		v, err := strconv.ParseFloat(strings.Trim(string(r.Value), `"`), 64)
 		if err != nil || math.IsNaN(v) || v < 0.5 || v > 20 {
 			continue
 		}
-		return GasPrice{Dollars: math.Round(v*100) / 100, Area: titleArea(r.AreaName), Period: r.Period}, nil
+		v = math.Round(v*100) / 100
+		switch {
+		case isRegular && out.Dollars == 0:
+			out = GasPrice{Dollars: v, Premium: out.Premium, Area: titleArea(r.AreaName), Period: r.Period}
+		case isPremium && out.Premium == 0 && (out.Period == "" || out.Period == r.Period):
+			out.Premium = v
+		}
+		if out.Dollars > 0 && out.Premium > 0 {
+			break
+		}
 	}
-	return GasPrice{}, fmt.Errorf("EIA had no regular gasoline price for %s", area)
+	if out.Dollars == 0 {
+		return GasPrice{}, fmt.Errorf("EIA had no regular gasoline price for %s", area)
+	}
+	if out.Premium > 0 && out.Premium < out.Dollars { // not a real answer
+		out.Premium = 0
+	}
+	return out, nil
 }
 
 // titleArea turns EIA's "PADD 1B" or "CENTRAL ATLANTIC (PADD 1B)" into "PADD 1B" or "Central Atlantic (PADD 1B)".
@@ -220,6 +240,9 @@ func (m *model) applyGas(msg gasMsg) {
 	}
 	s := &m.settings
 	s.GasRef = msg.price.Dollars
+	if msg.price.Premium > 0 {
+		s.PremiumSpread = math.Round((msg.price.Premium-msg.price.Dollars)*100) / 100
+	}
 	s.GasSource = fmt.Sprintf("EIA %s, week of %s", msg.price.Area, msg.price.Period)
 	s.GasFetched = m.now()
 	switch {

@@ -5,9 +5,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -25,17 +27,24 @@ const (
 	vfDepth
 	vfPayload
 	vfDriver
+	vfMPG
+	vfEPA
+	vfFuel
+	vfWear
 	vfNote
 	numVehicleFields
 )
 
-var vehicleFieldLabels = [numVehicleFields]string{"Year", "Make", "Model", "Name", "Cargo height", "Cargo width", "Cargo depth", "Payload", "Driver", "Note"}
+var vehicleFieldLabels = [numVehicleFields]string{"Year", "Make", "Model", "Name", "Cargo height", "Cargo width", "Cargo depth", "Payload", "Driver", "Your mpg", "EPA mpg", "Fuel", "Wear $/mile", "Note"}
 
 // vehicleHints say what goes in a field, in the empty field.
 var vehicleHints = [numVehicleFields]string{
 	"2013", "Toyota", "Prius v", "blank = year make model",
 	"the cargo box, in any order", "the longest side is the longest item", "e.g. 31 in or 80cm",
-	"the door plaque's limit, people and cargo", "blank = 175 lb", "where these numbers came from",
+	"the door plaque's limit, people and cargo", "blank = 175 lb",
+	"required: your own average, or the EPA rating below", "found for you from the year, make and model", "regular or premium; blank = by model",
+	"blank = the estimate for this model",
+	"where these numbers came from",
 }
 
 // vehiclesView is the Vehicles screen's state.
@@ -48,6 +57,8 @@ type vehiclesView struct {
 	confirm   bool   // asking whether to delete the selected vehicle
 	err       string // why a vehicle was not saved
 	lookupErr string // why the model lookup failed (vehiclelookup.go)
+	epaNote   string // what the EPA mpg lookup found, or why not
+	epaFuel   string // the grade the EPA lists for it, once found
 }
 
 // openVehicles shows the screen with the active vehicle selected.
@@ -83,12 +94,28 @@ func weightInput(lb float64, u UnitSystem) string {
 	return trimNum(lb, 1)
 }
 
+// numInput is a number as typed: blank for 0 (not set).
+func numInput(f float64) string {
+	if f <= 0 {
+		return ""
+	}
+	return trimNum(f, 1)
+}
+
+// wearInput is the wear per mile as typed: blank when it was never set (0 set by hand shows as 0).
+func wearInput(v Vehicle) string {
+	if v.WearPerMile <= 0 && v.WearSetAt.IsZero() {
+		return ""
+	}
+	return strconv.FormatFloat(v.WearPerMile, 'f', -1, 64)
+}
+
 // vehicleInputs is the form's inputs, filled from v.
 func vehicleInputs(v Vehicle, u UnitSystem) []textinput.Model {
 	vals := [numVehicleFields]string{
 		"", v.Make, v.Model, v.Name,
 		lengthInput(v.CargoH, u), lengthInput(v.CargoW, u), lengthInput(v.CargoD, u),
-		weightInput(v.PayloadLb, u), weightInput(v.DriverLb, u), v.Note,
+		weightInput(v.PayloadLb, u), weightInput(v.DriverLb, u), numInput(v.MPG), numInput(v.EPAMPG), v.Fuel, wearInput(v), v.Note,
 	}
 	if v.Year > 0 {
 		vals[vfYear] = strconv.Itoa(v.Year)
@@ -106,6 +133,10 @@ func vehicleInputs(v Vehicle, u UnitSystem) []textinput.Model {
 		t.Prompt = fmt.Sprintf("%-18s", vehicleFieldLabels[i]+unit)
 		t.Placeholder = vehicleHints[i]
 		t.CharLimit, t.Width = 40, 30
+		if i == vfFuel { // typing "r" offers "regular", "p" "premium"; Tab takes it
+			t.ShowSuggestions = true
+			t.SetSuggestions([]string{FuelRegular, FuelPremium})
+		}
 		if i == vfYear {
 			t.CharLimit, t.Width = 4, 4
 		}
@@ -120,9 +151,9 @@ func vehicleInputs(v Vehicle, u UnitSystem) []textinput.Model {
 }
 
 // vehicleFromInputs reads the form; editing keeps the vehicle's Active flag.
-func (m model) vehicleFromInputs(in []textinput.Model, active bool) (Vehicle, error) {
+func (m model) vehicleFromInputs(in []textinput.Model, active bool, old Vehicle) (Vehicle, error) {
 	val := func(i int) string { return strings.TrimSpace(in[i].Value()) }
-	v := Vehicle{Make: val(vfMake), Model: val(vfModel), Name: val(vfName), Note: val(vfNote), Active: active}
+	v := Vehicle{Make: val(vfMake), Model: val(vfModel), Name: val(vfName), Note: val(vfNote), Fuel: strings.ToLower(val(vfFuel)), Active: active}
 	if y := val(vfYear); y != "" {
 		n, err := strconv.Atoi(y)
 		if err != nil || n < 1900 || n > 2100 {
@@ -147,6 +178,33 @@ func (m model) vehicleFromInputs(in []textinput.Model, active bool) (Vehicle, er
 			return v, err
 		}
 	}
+	// What it costs to run: a number typed is the user's own, stamped today when it differs from what the vehicle had.
+	v.MPGSetAt, v.EPAAt, v.WearSetAt = old.MPGSetAt, old.EPAAt, old.WearSetAt
+	for _, f := range []struct {
+		field int
+		dst   *float64
+		at    *time.Time
+		was   float64
+	}{{vfMPG, &v.MPG, &v.MPGSetAt, old.MPG}, {vfEPA, &v.EPAMPG, &v.EPAAt, old.EPAMPG}, {vfWear, &v.WearPerMile, &v.WearSetAt, old.WearPerMile}} {
+		if val(f.field) == "" {
+			*f.at = time.Time{}
+			continue
+		}
+		n, err := ParseNumber(val(f.field), strings.ToLower(vehicleFieldLabels[f.field]))
+		if err != nil {
+			return v, err
+		}
+		*f.dst = n
+		if n != f.was || f.at.IsZero() {
+			*f.at = m.now()
+		}
+	}
+	if v.MPG < 0 || v.EPAMPG < 0 || v.WearPerMile < 0 {
+		return v, errors.New("mpg and wear must be 0 or more")
+	}
+	if !v.MPGKnown() {
+		return v, errors.New("mpg is required: type your own average, or the EPA rating if the lookup found none")
+	}
 	return v, v.Validate()
 }
 
@@ -157,7 +215,7 @@ func (m *model) setVehicles(list []Vehicle) error {
 		return err
 	}
 	m.vehicles = list
-	m.settings.Vehicle = ActiveVehicle(list)
+	m.settings.UseVehicle(ActiveVehicle(list))
 	return nil
 }
 
@@ -247,6 +305,9 @@ func (m model) updateVehicleForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if left == vfYear || left == vfMake { // a year and a make are enough to ask which models there were
 			cmd = tea.Batch(cmd, m.lookupModels())
 		}
+		if left == vfModel || left == vfMake || left == vfYear { // with the model too, what the EPA rates it
+			cmd = tea.Batch(cmd, m.lookupEPA())
+		}
 		return m, cmd
 	}
 	switch key.String() {
@@ -254,6 +315,19 @@ func (m model) updateVehicleForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		v.editing, v.err = false, ""
 		return m, nil
 	case "tab", "down":
+		if key.String() == "tab" && v.focus == vfFuel { // Tab takes the suggestion first
+			in := &v.inputs[vfFuel]
+			if typed := in.Value(); strings.TrimSpace(typed) == "" {
+				grade, _ := m.fuelSuggestion()
+				in.SetValue(grade)
+				in.CursorEnd()
+				return m, nil
+			} else if s := in.CurrentSuggestion(); s != "" && s != typed && strings.HasPrefix(s, strings.ToLower(typed)) {
+				in.SetValue(s)
+				in.CursorEnd()
+				return m, nil
+			}
+		}
 		return move(v.focus + 1)
 	case "shift+tab", "up":
 		return move(v.focus - 1)
@@ -262,7 +336,7 @@ func (m model) updateVehicleForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return move(v.focus + 1)
 		}
 		active := !v.adding && m.vehicles[v.sel].Active
-		nv, err := m.vehicleFromInputs(v.inputs, active)
+		nv, err := m.vehicleFromInputs(v.inputs, active, m.editedVehicle())
 		if err != nil {
 			v.err = err.Error()
 			return m, nil
@@ -287,6 +361,25 @@ func (m model) updateVehicleForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// fuelSuggestion is the grade the empty Fuel field offers, and where it comes from: what fueleconomy.gov lists for the typed
+// year, make and model, else the one picr knows for the model (premium for a Miata, else regular).
+func (m model) fuelSuggestion() (grade, source string) {
+	v := m.vehView
+	if v.epaFuel != "" {
+		return v.epaFuel, "fueleconomy.gov"
+	}
+	cur := Vehicle{Make: strings.TrimSpace(v.inputs[vfMake].Value()), Model: strings.TrimSpace(v.inputs[vfModel].Value())}
+	return cur.FuelGrade(), "by model"
+}
+
+// editedVehicle is the vehicle the form is editing as it was saved, or none for a new one.
+func (m model) editedVehicle() Vehicle {
+	if m.vehView.adding || m.vehView.sel < 0 || m.vehView.sel >= len(m.vehicles) {
+		return Vehicle{}
+	}
+	return m.vehicles[m.vehView.sel]
+}
+
 // vehicleLimits is what a vehicle takes, as a line: the longest item, the cargo weight and the items, in both units.
 func vehicleLimits(v Vehicle, u UnitSystem) string {
 	var parts []string
@@ -295,6 +388,14 @@ func vehicleLimits(v Vehicle, u UnitSystem) string {
 	}
 	if v.PayloadLb > 0 {
 		parts = append(parts, "cargo "+WeightText(v.CargoLb(), u, false))
+	}
+	switch {
+	case v.MPG > 0:
+		parts = append(parts, trimNum(v.MPG, 1)+" mpg")
+	case v.EPAMPG > 0:
+		parts = append(parts, trimNum(v.EPAMPG, 1)+" mpg (EPA)")
+	default:
+		parts = append(parts, fmt.Sprintf("mpg not set (%s used)", trimNum(DefaultMPG, 0)))
 	}
 	if v.BoxVolume() > 0 {
 		parts = append(parts, fmt.Sprintf("about %d boxed items", v.MaxItems()))
@@ -315,8 +416,14 @@ func (m model) vehiclesScreen() string {
 			title = "Add a vehicle"
 		}
 		b.WriteString(valueStyle.Render(title) + "\n")
-		for _, in := range v.inputs {
-			b.WriteString("  " + in.View() + "\n")
+		for i, in := range v.inputs {
+			cue := ""
+			if i == vfFuel && v.focus == vfFuel && strings.TrimSpace(in.Value()) == "" { // a gray suggestion; Tab takes it
+				grade, source := m.fuelSuggestion()
+				in.Placeholder, in.PlaceholderStyle = grade, suggestStyle
+				cue = "  " + hintStyle.Render(TabCue+" "+source)
+			}
+			b.WriteString("  " + in.View() + cue + "\n")
 		}
 		if hint, warn := m.modelHint(); hint != "" {
 			style := dimStyle
@@ -325,7 +432,15 @@ func (m model) vehiclesScreen() string {
 			}
 			b.WriteString("\n" + style.Render("  "+hint) + "\n")
 		}
-		if nv, err := m.vehicleFromInputs(v.inputs, false); err == nil {
+		if v.epaNote != "" {
+			b.WriteString("\n" + dimStyle.Render("  "+v.epaNote) + "\n")
+		}
+		if wear := strings.TrimSpace(v.inputs[vfWear].Value()); wear == "" {
+			cur := Vehicle{Make: strings.TrimSpace(v.inputs[vfMake].Value()), Model: strings.TrimSpace(v.inputs[vfModel].Value())}
+			per, source := cur.WearDefault()
+			b.WriteString(dimStyle.Render(fmt.Sprintf("  wear blank: $%s/mile, the %s", trimNum(per, 3), source)) + "\n")
+		}
+		if nv, err := m.vehicleFromInputs(v.inputs, false, m.editedVehicle()); err == nil {
 			b.WriteString("\n" + dimStyle.Render("  "+nv.DisplayName()+": "+vehicleLimits(nv, m.settings.Units)) + "\n")
 			if nv.PayloadLb > 0 {
 				driver := "the default driver"
