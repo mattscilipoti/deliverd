@@ -43,7 +43,7 @@ func call(t *testing.T, method, url string) (int, obj) {
 const importable = `{"date":"2026-10-29","session":{"started_at":"09:00","start_odometer":100,"ended_at":"12:00","end_odometer":130},
 "tax":{"status":"verified","start_place":"home","end_place":"home","auto":["to_work"]},
 "rows":[{"id":"r1","time":"09:30","odometer":105,"action":"pickup","carrier":"roadie","confidence":50},
-        {"id":"r2","time":"10:00","odometer":110,"action":"deliver","carrier":"roadie","pay_cents":800}]}`
+        {"id":"r2","time":"10:00","odometer":110,"action":"delivery","carrier":"roadie","pay_cents":800}]}`
 
 func TestImportDoesNotWaitForTaxAndStoresTheRestWithItsQuestions(t *testing.T) {
 	srv, s := importServer(t, strings.Replace(importable, `"status":"verified"`, `"status":"open"`, 1))
@@ -161,7 +161,7 @@ func TestDevServesThePageFromDiskSoEditsShowWithoutARestart(t *testing.T) {
 func TestThePageListCountsOnlyDoubtsAboutReadingTheHandwriting(t *testing.T) {
 	srv, s := importServer(t, `{"date":"2026-10-29","session":{"started_at":"09:00"},"rows":[
 	 {"id":"r1","time":"09:30","action":"pickup","flags":["toll"]},
-	 {"id":"r2","time":"10:00","action":"deliver","doubt":["time"],"doubt_note":"smudged"}]}`)
+	 {"id":"r2","time":"10:00","action":"delivery","doubt":["time"],"doubt_note":"smudged"}]}`)
 	os.MkdirAll(s.Pages, 0o755)
 	os.WriteFile(filepath.Join(s.Pages, "p1.json"), []byte(`{}`), 0o644)
 	resp, err := http.Get(srv.URL + "/api/pages")

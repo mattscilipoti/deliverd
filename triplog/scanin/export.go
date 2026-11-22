@@ -56,6 +56,7 @@ type exportSession struct {
 	Tax           *core.SessionTax `json:"tax"`
 	StartFrom     *string          `json:"start_from"`
 	EndFrom       *string          `json:"end_from"`
+	Vehicle       *string          `json:"vehicle"`
 	Entries       []exportEntry    `json:"entries"`
 }
 
@@ -128,6 +129,7 @@ func BuildExport(dir string, loc *time.Location) (exportFile, []Skipped, error) 
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			return out, nil, fmt.Errorf("%s: %w", page, err)
 		}
+		renameActions(doc)
 		s, _, err := exportPage(page, doc, loc)
 		switch {
 		case err != nil:
@@ -154,7 +156,7 @@ func exportSessionOf(page string, doc obj, loc *time.Location, check PageCheck) 
 	date := str(doc, "date")
 	sess, _ := doc["session"].(obj)
 	s := exportSession{ID: stableID(page + "#session"), SourceRef: page,
-		StartOdometer: numPtr(sess, "start_odometer"), EndOdometer: numPtr(sess, "end_odometer"), Entries: []exportEntry{}}
+		StartOdometer: numPtr(sess, "start_odometer"), EndOdometer: numPtr(sess, "end_odometer"), Vehicle: strp(str(sess, "vehicle")), Entries: []exportEntry{}}
 	var err error
 	if s.Tax, err = taxRecord(page, doc, loc); err != nil {
 		return s, err

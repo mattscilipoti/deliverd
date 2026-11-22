@@ -34,9 +34,9 @@ func TestABlankTimeOrActionIsAQuestionToVerifyNotAnError(t *testing.T) {
 
 func TestATripTooFastOrTooFarIsAQuestionAboutTheReading(t *testing.T) {
 	doc := obj{"date": "2026-10-29", "session": obj{"started_at": "09:00", "start_odometer": 100.0, "ended_at": "23:00"}, "rows": []any{
-		obj{"id": "r1", "time": "09:30", "odometer": 110.0, "action": "pickup"},  // 10 mi in 30 min: fine
-		obj{"id": "r2", "time": "09:40", "odometer": 160.0, "action": "deliver"}, // 50 mi in 10 min: 300 mph
-		obj{"id": "r3", "time": "12:00", "odometer": 230.0, "action": "pickup"},  // 70 mi in 140 min: 30 mph, but a long hop
+		obj{"id": "r1", "time": "09:30", "odometer": 110.0, "action": "pickup"},   // 10 mi in 30 min: fine
+		obj{"id": "r2", "time": "09:40", "odometer": 160.0, "action": "delivery"}, // 50 mi in 10 min: 300 mph
+		obj{"id": "r3", "time": "12:00", "odometer": 230.0, "action": "pickup"},   // 70 mi in 140 min: 30 mph, but a long hop
 	}}
 	c := CheckPage(doc)
 	got := map[string]string{}

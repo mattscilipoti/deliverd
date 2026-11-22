@@ -16,7 +16,7 @@ func mustDoc(t *testing.T, s string) obj {
 }
 
 const base = `{"date":"2026-10-29","session":{"started_at":"09:00"},"tax":{"status":"open"},
-"rows":[{"id":"r1","time":"09:30","odometer":105,"action":"pickup","note":null,"verified":false},{"id":"r2","time":"10:00","action":"deliver"}],
+"rows":[{"id":"r1","time":"09:30","odometer":105,"action":"pickup","note":null,"verified":false},{"id":"r2","time":"10:00","action":"delivery"}],
 "checks":[{"id":"c1","row":"r1","text":"7 or 2?","resolved":false,"answer":""},{"id":"c2","row":"r2","text":"no odometer","resolved":false,"auto":true}]}`
 
 func TestDiffRecordsCorrectionsAndVerificationsButNotWhatTheAppDid(t *testing.T) {

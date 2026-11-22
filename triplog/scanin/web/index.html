@@ -184,7 +184,7 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
 </main>
 <script>
 "use strict";
-const ACTIONS = ["", "pickup", "deliver", "break", "gas", "home", "cancel", "return", "offer"];
+const ACTIONS = ["", "pickup", "delivery", "break", "gas", "home", "cancel", "return", "accepted", "staging_zone", "office"];
 const REASONS = ["", "customer", "no-show", "unavailable", "closed", "address", "other"]; // why a cancel was canceled
 const CARRIERS = ["", "roadie", "doordash", "other"];
 let doc = null, name = null, selected = null, saveTimer = null, natH = 3510;
@@ -385,7 +385,7 @@ function overviewModel() {
 
   // What stops a line from being verified, and what is left to do for the day.
   const why = (l) => {
-    return !T[l.placeKey] ? "say where (home or work area)" : l.needsArrival ? "the arrival-home reading is missing: add it below" : "";
+    return ""; // the place and the arrival-home reading may be blank: analysis asks for them later
   };
   const todo = [];
   for (const l of lines) {
@@ -715,12 +715,24 @@ function renderOverview() {
     h("button", { class: "btn-ver" + (T.ok.date ? " on" : ""), disabled: !T.ok.date && !/^\d{4}-\d{2}-\d{2}$/.test(doc.date || ""), textContent: T.ok.date ? "✓ Date verified" : "Verify date",
       title: T.ok.date ? "Click to reopen" : "Mark the date as checked against the scan", onclick() { T.ok.date = !T.ok.date; changed(); } }),
     h("span", { class: "where", textContent: "The date has no entry of its own, so it is edited here. Edit the start and end in the first and last entries." })));
+  // The vehicle named in the page header. (The start and end, time odometer and place, are edited on their cards below.)
+  const sess = (doc.session ||= {});
+  top.append(h("div", { class: "line" }, h("label", {}, "vehicle", h("input", { value: sess.vehicle ?? "", size: 10, placeholder: "default", title: "the vehicle's short name, as written on the log; blank is your default vehicle",
+    onchange(e) { sess.vehicle = e.target.value.trim() || null; changed(); } })),
+    h("span", { class: "where", textContent: "As written on the log; blank means the default vehicle." })));
   box.append(top);
   box.append(h("p", { class: "where", textContent: "Check these against the scan (click a line to see its rows): the facts of the day that only the page can give." }));
   const set = (fn) => (e) => { fn(e.target); changed(); };
   const select = (cur, opts, onch, blank) => h("select", { onchange: set((el) => onch(el.value || null)) },
     ...[blank, ...opts].map((o) => h("option", { value: o === blank ? "" : o, textContent: o, selected: (cur || "") === (o === blank ? "" : o) })));
   const place = (p) => `${p.time || "—"}  ${p.odo != null ? p.odo : "—"} mi`;
+  // Edit the day's start or end here: the page's value, and the start or end entry too if there is one.
+  const setPoint = (id, key, v) => {
+    const ses = (doc.session ||= {}), row = id === "start" ? startRow() : endRow();
+    if (id === "start") ses[key === "time" ? "started_at" : "start_odometer"] = v; else ses[key === "time" ? "ended_at" : "end_odometer"] = v;
+    if (row) row[key] = v;
+    T.ok[id] = false;
+  };
   // an optional note: the drive between home and the work area, outside the log (nothing here needs it)
   const readingNote = (key, label, unk) => {
     const cur = T[key] || {};
@@ -735,7 +747,11 @@ function renderOverview() {
     const verify = h("button", { class: "btn-ver" + (ok ? " on" : ""), disabled: !ok && !!w, textContent: ok ? "✓ Verified" : "Verify",
       title: ok ? "Click to reopen" : (w || "Mark this as checked"), onclick(e) { e.stopPropagation(); T.ok[l.id] = !ok; changed(); } });
     card.append(h("div", { class: "head" }, h("span", {}, h("b", { textContent: l.title }), "  " + place(l.p)), verify),
-      h("div", { class: "line" }, h("label", {}, "where", select(T[l.placeKey], PLACES, (v) => { T[l.placeKey] = v; }, "—"))));
+      h("div", { class: "line" },
+        h("label", {}, "time", h("input", { size: 6, value: l.p.time ?? "", placeholder: "HH:MM", onchange: set((el) => setPoint(l.id, "time", el.value.trim() || null)) })),
+        h("label", {}, "odometer", h("input", { size: 9, value: l.p.odo ?? "", placeholder: "full digits", onchange: set((el) => { const v = el.value.trim(); setPoint(l.id, "odometer", v === "" ? null : Number(v)); }) })),
+        h("label", {}, "where", select(T[l.placeKey], PLACES, (v) => { T[l.placeKey] = v; }, "—")),
+        h("span", { class: "where", textContent: "any of these may be blank" })));
     if (l.id === "start" && T.start_place === "work area") card.append(readingNote("left_home", "left home", "left_home_unknown"));
     if (l.id === "end" && T.end_place === "work area") card.append(readingNote("home_again", "got home", "home_again_unknown"));
     if (l.needsArrival) card.append(arrivalForm(T));

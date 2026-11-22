@@ -91,6 +91,7 @@ func (s *Server) readDraft(name string) (obj, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("%s: %w", s.draftPath(name), err)
 	}
+	renameActions(doc)
 	return doc, nil
 }
 
