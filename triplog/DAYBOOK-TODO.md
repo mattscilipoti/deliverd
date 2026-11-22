@@ -1,8 +1,13 @@
 # Daybook: to-do
 
-Updated 2026-11-11. **daybook** (`triplog/daybook`) is a **Go TUI** that reviews and
-interprets trip data that is already in the database. It takes over what was prototyped in
-`triplog/scanin/web/index.html` apart from reading handwriting. `[x]` marks what already exists.
+Updated 2026-11-22. **daybook** is the job of reviewing and interpreting trip data that is already in the
+database. It takes over what was prototyped in `triplog/scanin/web/index.html` apart from reading handwriting.
+`[x]` marks what already exists.
+
+**Where daybook lives now (2026-11-22).** There is no separate `triplog/daybook` program. The job is being done by
+the **Analysis tab of the triplog TUI**, over `triplog/core/analysis.go`: gaps, checks, blank entries with suggestions
+a person accepts, the confidence line. The open items below belong to that tab unless a separate daybook is planned
+later (a planning session may still decide that); until then, "daybook" in this file means the Analysis tab.
 
 ## The boundary
 
@@ -102,7 +107,7 @@ Keep the evidence trail as scans are imported and as updates are made.
 
 ## Tax (a short, separate check: a few readings per day)
 
-- [ ] Day start and end, with where (home or work area).
+- [ ] Day start and end (time, odometer, place), each possibly blank. The import and lab only correct them; **Analysis asks for what is missing** (a finding and a count on the tab). Place is the first or last entry's action: home, office, staging zone (decided 2026-11-22).
 - [ ] Home → work area, relocations, not-worked stretches, work area → home, each with a category
   (commute, business, personal) and each verified.
 - [ ] Dash started at the work area: the leaving-home reading, or mark it not logged.
@@ -127,6 +132,18 @@ Keep the evidence trail as scans are imported and as updates are made.
 - [ ] Table-driven tests for each rule; CI jobs for core, daybook and scanin.
 - [ ] Update the api and mobile copies of the rate math when sync is built.
 - [ ] Decide whether daybook also edits live-logged days.
+
+## Decided 2026-11-22 (import, lab, analysis)
+
+- [x] The import is a transcription: start and end are corrected in the Overview (time, odometer, place), any may be blank; nothing blocks on them.
+- [x] The field is the **Action**. New values: `staging_zone` (shown Staging, paper S), `office` (O), `accepted` (Accepted Bid, A; was `offer`), `delivery` (was `deliver`); old names are migrated and still read. See GLOSSARY.md.
+- [x] A session has an optional **vehicle** name (a plain list; the user keeps names unique).
+- [ ] Per-vehicle odometer checks and mileage rollups, with a total beside them.
+- [ ] The setting "home is my office from this date" (decided with the tax preparer), and the trip rules that read it: home to pickup/delivery is commute, questionable, until it is set; office to anything is business.
+- [ ] The trip-category table for the pairs not yet settled (see GLOSSARY.md, Action section).
+- [ ] Analysis findings for a missing start, end or place, with a count on the tab.
+- [ ] The Overview's place list (home / work area) becomes the action values above; migrate "work area".
+- [ ] The reader's S letter currently maps to home; decide whether S means staging zone for new logs.
 
 ## Open decisions
 

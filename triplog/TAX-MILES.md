@@ -81,7 +81,7 @@ evidence log with who gave it and when.
   readings before and after it (`core.Estimates`), and marks it as derived with the readings it came from.
   The raw entry is never changed, and a trip that uses an estimate says so. The reverse (a time worked out
   from an odometer reading) is wanted too, but core cannot store an entry with no time; that waits for a case.
-- **Offer.** An optional entry for an accepted offer: just a time. It is business-purpose, and business
+- **Offer.** An optional entry for an Accepted Bid (A on paper): just a time. It is business-purpose, and business
   starts there. It is expected to be rare unless it can be automated.
 - **App records.** The Roadie app's Gig Details and Gig History screens (seen 2026-11-19 as screenshots) give:
   - per gig: the vendor as the title (such as a CVS checkout or an airline at BWI), the number of deliveries,
