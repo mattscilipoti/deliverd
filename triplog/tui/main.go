@@ -30,6 +30,7 @@ func main() {
 	obdxDB := flag.String("obdx-db", "", "obdx recorder database directory to read the odometer from (default ~/.local/share/obdx/db; \"off\" reads live only)")
 	odoAge := flag.Duration("odo-age", 2*time.Minute, "oldest recorded odometer reading to use before reading live")
 	obdx := flag.String("obdx", "", "obdx executable that reads the car's odometer (default: obdx on PATH or beside triplog; \"off\" disables)")
+	suggestions := flag.Bool("suggestions", false, "print the hit rate of each blank-filling suggestion rule (from what you accepted or changed) and exit")
 	importPath := flag.String("import", "", "import a file of reviewed sessions (from scanin) and print what it would do; add -apply to write it")
 	apply := flag.Bool("apply", false, "with -import or -import-gigs: write the import (without it, only a dry run is shown)")
 	gigs := flag.String("gigs", "", "the exchange file picr writes accepted gigs to (default: <user config dir>/deliverd/exchange/gigs.jsonl, but off with development data; \"off\" disables)")
@@ -94,6 +95,15 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+		return
+	}
+	if *suggestions {
+		log, err := store.Evidence()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Print(core.SuggestionReport(log))
 		return
 	}
 	if *importPath != "" {

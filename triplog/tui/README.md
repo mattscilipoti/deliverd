@@ -61,7 +61,11 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   no type) is listed under "Blank on the scan" with a suggested value, how sure analysis is and why; `n`/`p`
   choose one and `a` accepts it, which stores the value as verified. Nothing is filled in until you do. A
   session with such entries shows a **confidence** (the share of entries that have both time and type): the
-  rollup counts what it can (pay, expense, odometer) and leaves out what needs the missing value. The logic is
+  rollup counts what it can (pay, expense, odometer) and leaves out what needs the missing value. Every time a blank is filled (here
+  or in the entry form) the suggestion is logged next to the value you chose, in the chain of evidence. **Review
+  the suggestion confidences periodically**: `triplog -suggestions` prints each rule's hit rate against the
+  confidence it states, and the median miss for times. The stated numbers are first guesses; change them in
+  `core/suggest.go` when the hit rates say so (a rule with under about 10 decisions is only a hint). The logic is
   `triplog/core/analysis.go` and `suggest.go`.
 - Expenses: `tab` from History opens the expenses screen (`tab` goes on to Analysis). Almost every
   expense can be paid back (tolls, parking and other trip expenses are; gas is not, so it only shows with `a`), so each one is tracked: **to request**, **requested** (waiting),

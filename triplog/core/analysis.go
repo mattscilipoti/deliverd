@@ -63,6 +63,7 @@ type Suggestion struct {
 	Value   string // "15:04" (local) for a time, an action for an action
 	Conf    int
 	Why     string
+	Rule    string // which rule made it (see suggest.go), so its hit rate can be reviewed
 }
 
 // Analyze analyzes one session. entries must be ordered by time. now stands in for the end of an open session.

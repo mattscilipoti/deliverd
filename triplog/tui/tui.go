@@ -519,6 +519,9 @@ func (m *model) openEdit(e Entry) {
 	m.editing = &e
 	m.entryID = e.ID
 	m.whenAt, m.whenText = e.OccurredAt, fmtWhen(e.OccurredAt.In(time.Local), m.opened)
+	if !e.TimeKnown() {
+		m.whenText = "" // blank on the scan: leave it empty, or type the time
+	}
 	m.when.SetValue(m.whenText)
 	m.when.CursorEnd()
 	m.action = e.Action
@@ -764,6 +767,9 @@ func (m *model) acceptVendorSuggestion() bool {
 // It must fall within the session and not be in the future.
 func (m model) entryTime() (time.Time, error) {
 	text := strings.TrimSpace(m.when.Value())
+	if m.editing != nil && !m.editing.TimeKnown() && text == "" {
+		return time.Time{}, nil // the scan was blank and it stays blank
+	}
 	if text == m.whenText {
 		return m.whenAt, nil
 	}
@@ -809,8 +815,16 @@ func (m model) saveEntry() (tea.Model, tea.Cmd) {
 			e.NotReimbursable, e.RequestedAt, e.ReimbursedAt, e.ReimbursedCents = false, m.editing.RequestedAt, m.editing.ReimbursedAt, m.editing.ReimbursedCents
 		}
 	}
+	if err == nil && m.editing != nil && m.action != ActionExpense {
+		// What the form does not show stays: where the entry came from, its place in the scanned log, and what
+		// the scan left blank (kept as the record that it was not written).
+		e.Source, e.SourceRef, e.ReadConfidence, e.Seq, e.Blank = m.editing.Source, m.editing.SourceRef, m.editing.ReadConfidence, m.editing.Seq, m.editing.Blank
+	}
 	if err == nil {
 		err = m.store.PutEntry(e)
+		if err == nil && m.editing != nil && m.action != ActionExpense {
+			err = core.RecordFilled(m.store, m.entries, *m.editing, e) // a blank filled by hand: log it next to the suggestion
+		}
 	}
 	if err == nil && exp != nil {
 		err = m.store.PutEntry(*exp)

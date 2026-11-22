@@ -118,3 +118,34 @@ func TestAnalysisSuggestsABlankTimeAndAcceptingItVerifiesIt(t *testing.T) {
 		t.Errorf("a complete session has no confidence warning:\n%s", v)
 	}
 }
+
+func TestAcceptingASuggestionIsLoggedAndEditingAScannedEntryKeepsItsScanFields(t *testing.T) {
+	ss := newSession(t)
+	d := analysisSession(t, ss)
+	es, _ := ss.s.Entries(d.SessionID)
+	for i, pos := range []int{1, 3} {
+		es[i].Seq = pos
+		ss.s.PutEntry(es[i])
+	}
+	src, ref := "scan", "20261102_log#r2"
+	blank := Entry{ID: NewID(), SessionID: d.SessionID, Action: ActionDeliver, Odometer: f(103), Seq: 2, Blank: []string{core.BlankTime}, Source: &src, SourceRef: &ref}
+	ss.s.PutEntry(blank)
+	ss.press("tab")
+	ss.press("tab")
+	ss.press("tab")
+	ss.press("a")
+	log, _ := ss.s.Evidence()
+	n := 0
+	for _, e := range log {
+		if e.Kind == core.EvSuggestionDecided && e.Subject == blank.ID && strings.Contains(e.Detail, `"outcome":"accepted"`) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("decisions logged: %d (%+v)", n, log)
+	}
+	got, _ := ss.s.Entry(blank.ID)
+	if got.Seq != 2 || got.Source == nil {
+		t.Errorf("accepting kept the entry's fields: %+v", got)
+	}
+}

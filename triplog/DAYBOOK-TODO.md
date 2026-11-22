@@ -87,6 +87,7 @@ Keep the evidence trail as scans are imported and as updates are made.
   delivery for the same vendor when pickups are stacked, else leave it with `follow_up`. Gray-area rule for
   old logs: a toll between a delivery and the next pickup belongs to the pickup below. (`tollTarget`)
 - [ ] **Cancels and X rows**: flag every X; a delayed pickup is not a cancel; link the rows.
+- [ ] **Review the suggestion confidences** (`triplog -suggestions`) every month or two while blanks are being filled: compare each rule's accepted rate with its stated confidence in `core/suggest.go`.
 - [x] **Blank time or type**: stored as blank (not guessed); Analysis suggests a value, a person accepts it (2026-11-22). Replaces "time approximated by user".
 - [ ] Pickup–delivery link (`pickup_id`) so rules stop guessing by vendor and order.
 

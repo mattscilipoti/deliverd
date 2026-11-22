@@ -68,6 +68,7 @@ func (m *model) acceptSuggestion() {
 	if e == nil {
 		return
 	}
+	before := *e
 	switch sg.Field {
 	case core.BlankAction:
 		e.Action = sg.Value
@@ -85,6 +86,10 @@ func (m *model) acceptSuggestion() {
 		e.OccurredAt = at
 	}
 	if err := m.store.PutEntry(*e); err != nil {
+		m.fail(err)
+		return
+	}
+	if err := core.RecordFilled(m.store, m.ana.Entries, before, *e); err != nil { // what was suggested, next to what you chose
 		m.fail(err)
 		return
 	}

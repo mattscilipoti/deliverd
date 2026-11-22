@@ -144,3 +144,40 @@ func TestTheImportFileCarriesTheBlanksAndTheLogPosition(t *testing.T) {
 		t.Errorf("report: %s", plan.Report())
 	}
 }
+
+func TestFillingABlankLogsWhatWasSuggestedNextToWhatWasChosenAndTheReportTalliesIt(t *testing.T) {
+	st, err := OpenSQLite(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, es := blankDay() // the blank time is suggested as 09:38 by miles
+	blank := es[1]
+	accepted := blank
+	accepted.OccurredAt = clock(9, 38)
+	if err := RecordFilled(st, es, blank, accepted); err != nil {
+		t.Fatal(err)
+	}
+	changed := blank
+	changed.OccurredAt = clock(9, 48) // typed by hand, ten minutes later
+	if err := RecordFilled(st, es, blank, changed); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := st.Evidence()
+	var got []EvidenceEntry
+	for _, e := range log {
+		if e.Kind == EvSuggestionDecided {
+			got = append(got, e)
+		}
+	}
+	if len(got) != 2 || !strings.Contains(got[0].Detail, `"outcome":"accepted"`) || !strings.Contains(got[1].Detail, `"outcome":"changed"`) ||
+		!strings.Contains(got[1].Detail, `"suggested":"09:38"`) || !strings.Contains(got[1].Detail, `"chosen":"09:48"`) || !strings.Contains(got[1].Detail, `"off_minutes":10`) {
+		t.Fatalf("logged %+v", got)
+	}
+	r := SuggestionReport(log)
+	if !strings.Contains(r, "time.miles") || !strings.Contains(r, "50%") || !strings.Contains(r, "70%") || !strings.Contains(r, "10 min") {
+		t.Errorf("report:\n%s", r)
+	}
+	if _, err := st.VerifyEvidence(); err != nil {
+		t.Errorf("chain: %v", err)
+	}
+}
