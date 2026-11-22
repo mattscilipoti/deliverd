@@ -144,6 +144,7 @@ type model struct {
 	anaSessions []Session // open sessions, then finished, newest first
 	anaIdx      int       // the session shown
 	anaCursor   int       // the selected gap
+	anaBlank    int       // the selected blank entry (what the scan left empty), in ana.Suggestions
 
 	// Expenses screen.
 	exp        core.ExpenseReport
@@ -1038,7 +1039,7 @@ func entryLine(e Entry) string {
 		vendor = string(r[:15]) + "…"
 	}
 	return fmt.Sprintf("%-8s %-8s %-9s %-16s %9s %9s  %s",
-		e.OccurredAt.In(time.Local).Format("15:04"), e.Action, carrier, vendor, odo, money, note)
+		e.ClockText(), e.ActionText(), carrier, vendor, odo, money, note)
 }
 
 // odoView is the odometer input, with where its default came from while that default is untouched.
@@ -1180,11 +1181,11 @@ func reimbursedNote(s Summary) string {
 func (m model) entryName(id string) string {
 	for _, e := range m.entries {
 		if e.ID == id {
-			name := e.Action
+			name := e.ActionText()
 			if e.Vendor != nil {
 				name += " " + *e.Vendor
 			}
-			return name + " at " + e.OccurredAt.In(time.Local).Format("15:04")
+			return name + " at " + e.ClockText()
 		}
 	}
 	return "this entry"

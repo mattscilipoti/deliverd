@@ -25,6 +25,23 @@ type Summary struct {
 	NetPerHour   *float64
 	GrossPerMile *float64
 	NetPerMile   *float64
+
+	// How much of the session the rollup could use. An entry the scan left without a time or a type still counts
+	// for what it has (its pay and expense, its odometer reading), but not for what needs the missing value (a break
+	// that has no time, a gap before it). Confidence is the share of entries with both, 0-100 (100 when none).
+	Entries, Incomplete int
+	Confidence          int
+}
+
+// timedEntries are the entries that have a time, in order: what the time arithmetic can use.
+func timedEntries(es []Entry) []Entry {
+	out := make([]Entry, 0, len(es))
+	for _, e := range es {
+		if e.TimeKnown() {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // Summarize rolls up a session. now stands in for the end of an open session.
@@ -41,7 +58,8 @@ type Summary struct {
 // also totalled so they can be reported. A gap after a break starts where the break ends, and one after
 // a break with no end adds nothing, since the break already ran to it.
 // Entries with neither field behave as they always did.
-func Summarize(s Session, entries []Entry, now time.Time) Summary {
+func Summarize(s Session, all []Entry, now time.Time) Summary {
+	entries := timedEntries(all) // the time arithmetic uses only these; money and odometer readings use all
 	end := now
 	if s.EndedAt != nil {
 		end = *s.EndedAt
@@ -83,11 +101,21 @@ func Summarize(s Session, entries []Entry, now time.Time) Summary {
 			maxOdo = &v
 		}
 	}
-	for i, e := range entries {
+	out.Entries = len(all)
+	for _, e := range all {
 		out.GrossCents += int64(e.PayCents)
 		out.ExpenseCents += int64(e.ExpenseCents)
 		out.ReimbursedCents += int64(e.ReimbursedCents)
 		widen(e.Odometer)
+		if !e.Complete() {
+			out.Incomplete++
+		}
+	}
+	out.Confidence = 100
+	if out.Entries > 0 {
+		out.Confidence = 100 * (out.Entries - out.Incomplete) / out.Entries
+	}
+	for i, e := range entries {
 		if e.Action == ActionBreak {
 			if d := spanEnd(i).Sub(e.OccurredAt); d > 0 {
 				out.BreakSec += int64(d.Seconds())

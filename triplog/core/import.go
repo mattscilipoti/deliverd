@@ -30,6 +30,8 @@ type ImportSession struct {
 	EndOdometer   *float64      `json:"end_odometer"`
 	SourceRef     string        `json:"source_ref"` // the scanned page, for the report
 	Tax           *SessionTax   `json:"tax"`        // what was verified for tax, if anything
+	StartFrom     *string       `json:"start_from"` // where the start came from when the page had none (see FromFirstEntry)
+	EndFrom       *string       `json:"end_from"`   // the same for the end
 	Entries       []ImportEntry `json:"entries"`
 }
 
@@ -51,6 +53,8 @@ type ImportEntry struct {
 	Source         *string    `json:"source"`
 	SourceRef      *string    `json:"source_ref"`
 	ReadConfidence *int       `json:"read_confidence"`
+	Seq            int        `json:"seq,omitempty"`   // position in the scanned log
+	Blank          []string   `json:"blank,omitempty"` // what the scan left blank: "time" and/or "action" (the value is then empty)
 }
 
 // ReadImport decodes an import file, refusing unknown fields (a sign the two sides have drifted apart).
@@ -71,7 +75,7 @@ func (e ImportEntry) entry(sessionID string) Entry {
 	return Entry{ID: e.ID, SessionID: sessionID, OccurredAt: e.OccurredAt, Odometer: e.Odometer, Action: e.Action,
 		Carrier: e.Carrier, Vendor: e.Vendor, PayCents: e.PayCents, ExpenseCents: e.ExpenseCents, Reason: e.Reason, Note: e.Note,
 		EndedAt: e.EndedAt, GapKind: e.GapKind, ExpenseKind: e.ExpenseKind, FollowUp: e.FollowUp,
-		Source: e.Source, SourceRef: e.SourceRef, ReadConfidence: e.ReadConfidence}
+		Source: e.Source, SourceRef: e.SourceRef, ReadConfidence: e.ReadConfidence, Seq: e.Seq, Blank: e.Blank}
 }
 
 // Change says what importing one entry does.
@@ -110,6 +114,10 @@ func PlanImport(st Store, f ImportFile) (ImportPlan, error) {
 		p.Sessions++
 		if !uuidRe.MatchString(s.ID) || s.StartedAt.IsZero() {
 			p.Errors = append(p.Errors, fmt.Sprintf("session %s: needs a uuid id and started_at", s.SourceRef))
+			continue
+		}
+		if (s.StartFrom != nil && !contains(SessionFroms, *s.StartFrom)) || (s.EndFrom != nil && !contains(SessionFroms, *s.EndFrom)) {
+			p.Errors = append(p.Errors, fmt.Sprintf("session %s: start_from and end_from must be \"first entry\" or \"last entry\" when set", s.SourceRef))
 			continue
 		}
 		if s.Tax != nil {
@@ -169,7 +177,7 @@ func ApplyImport(st Store, f ImportFile, p ImportPlan) error {
 	}
 	for _, s := range f.Sessions {
 		if err := st.PutSession(Session{ID: s.ID, StartedAt: s.StartedAt, EndedAt: s.EndedAt,
-			StartOdometer: s.StartOdometer, EndOdometer: s.EndOdometer, Tax: s.Tax}); err != nil {
+			StartOdometer: s.StartOdometer, EndOdometer: s.EndOdometer, Tax: s.Tax, StartFrom: s.StartFrom, EndFrom: s.EndFrom}); err != nil {
 			return err
 		}
 	}
@@ -195,7 +203,9 @@ func diffEntry(a, b Entry) []string {
 	str := func(x, y *string) bool { return (x == nil) != (y == nil) || x != nil && *x != *y }
 	flt := func(x, y *float64) bool { return (x == nil) != (y == nil) || x != nil && *x != *y }
 	tm := func(x, y *time.Time) bool { return (x == nil) != (y == nil) || x != nil && fmtTime(*x) != fmtTime(*y) }
-	add("occurred_at", fmtTime(a.OccurredAt) != fmtTime(b.OccurredAt))
+	add("occurred_at", fmtEntryTime(a.OccurredAt) != fmtEntryTime(b.OccurredAt))
+	add("seq", a.Seq != b.Seq)
+	add("blank", strings.Join(a.Blank, ",") != strings.Join(b.Blank, ","))
 	add("ended_at", tm(a.EndedAt, b.EndedAt))
 	add("odometer", flt(a.Odometer, b.Odometer))
 	add("action", a.Action != b.Action)
@@ -227,7 +237,7 @@ func (p ImportPlan) Report() string {
 			last = c.Session
 		}
 		e := c.Entry
-		fmt.Fprintf(&b, "  %-7s %s %-8s", c.Kind, e.OccurredAt.Local().Format("15:04"), e.Action)
+		fmt.Fprintf(&b, "  %-7s %s %-8s", c.Kind, e.ClockText(), e.ActionText())
 		if e.Vendor != nil {
 			fmt.Fprintf(&b, " %s", *e.Vendor)
 		}
@@ -250,7 +260,7 @@ func (p ImportPlan) Report() string {
 		b.WriteString("\n")
 	}
 	for _, e := range p.Missing {
-		fmt.Fprintf(&b, "  kept    %s %s: stored, but not in the file\n", e.OccurredAt.Local().Format("15:04"), e.Action)
+		fmt.Fprintf(&b, "  kept    %s %s: stored, but not in the file\n", e.ClockText(), e.ActionText())
 	}
 	for _, msg := range p.Errors {
 		fmt.Fprintf(&b, "  ERROR   %s\n", msg)

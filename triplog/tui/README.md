@@ -6,7 +6,7 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 ## Run
 
     triplog/tui/build.sh          # ../../dist/triplog-linux-amd64
-    triplog -db ~/some.db         # default: <user config dir>/triplog/triplog.db
+    triplog -db ~/some.db         # default: <user config dir>/deliverd/triplog/triplog.db
 
 ## Keys
 
@@ -57,7 +57,12 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
   first, then newest first): the time split (duration, break, off, waiting, relocating, delay), money and
   rates, the **gaps** of 90 minutes or more between entries with a guessed kind and its reason, and the
   **checks** (order, odometer, carrier, tolls). `↑↓` select a gap, `enter` takes the guess, `1-6` set it
-  (worked, waiting, relocating, delay, off, unknown), `u` clears it. The logic is `triplog/core/analysis.go`.
+  (worked, waiting, relocating, delay, off, unknown), `u` clears it. An entry the scan left **blank** (no time or
+  no type) is listed under "Blank on the scan" with a suggested value, how sure analysis is and why; `n`/`p`
+  choose one and `a` accepts it, which stores the value as verified. Nothing is filled in until you do. A
+  session with such entries shows a **confidence** (the share of entries that have both time and type): the
+  rollup counts what it can (pay, expense, odometer) and leaves out what needs the missing value. The logic is
+  `triplog/core/analysis.go` and `suggest.go`.
 - Expenses: `tab` from History opens the expenses screen (`tab` goes on to Analysis). Almost every
   expense can be paid back (tolls, parking and other trip expenses are; gas is not, so it only shows with `a`), so each one is tracked: **to request**, **requested** (waiting),
   **received**, or **not reimbursable**. The summary shows expenses, reimbursed and unreimbursed, and the
@@ -85,8 +90,8 @@ called `vendor` in `api/` and `mobile/`, and they have no store field, `cancel` 
 
 ## Where the data lives
 
-The database is `triplog.db` in the **data directory**, which also holds the scanned pages in `scans/`. The
-directory is chosen by `-dir`, else the `TRIPLOG_DIR` environment variable, else `<user config dir>/triplog`;
+The database is `triplog.db` in the **data directory**, which also holds the scanned pages in `scanin/scans/`. The
+directory is chosen by `-dir`, else the `TRIPLOG_DIR` environment variable, else `<user config dir>/deliverd/triplog`;
 `-db` overrides just the database file. Built with `triplog/build.sh` it uses your real data; run with `go run .` it uses development data (`triplog/devdata/`), and `-dev` / `-prod` switch. `triplog -where` prints what it resolved and what is there. The
 data directory is outside the code repository and is backed up separately.
 

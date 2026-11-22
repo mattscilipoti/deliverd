@@ -50,6 +50,19 @@ type Analysis struct {
 	Findings  []Finding
 	Undecided int // gaps with no kind yet
 	FollowUps int // entries with follow-up text
+	// Suggestions are values analysis proposes for what the scan left blank. Nothing here is stored until a person
+	// verifies it.
+	Suggestions []Suggestion
+}
+
+// Suggestion is a proposed value for a blank field of an entry, with how sure analysis is (0-100) and why.
+type Suggestion struct {
+	EntryID string
+	Row     int    // 1-based, as in Finding
+	Field   string // BlankTime or BlankAction
+	Value   string // "15:04" (local) for a time, an action for an action
+	Conf    int
+	Why     string
 }
 
 // Analyze analyzes one session. entries must be ordered by time. now stands in for the end of an open session.
@@ -62,6 +75,7 @@ func Analyze(s Session, entries []Entry, now time.Time) Analysis {
 		}
 	}
 	a.Findings = Check(s, entries)
+	a.Suggestions = Suggest(entries)
 	for _, e := range entries {
 		if e.FollowUp != nil && *e.FollowUp != "" {
 			a.FollowUps++
@@ -77,9 +91,10 @@ func FindGaps(s Session, entries []Entry) []Gap {
 	var out []Gap
 	lastOdo := s.StartOdometer
 	undelivered := 0
+	prevAt := -1 // the last entry that has a time
 	for i, e := range entries {
-		if i > 0 {
-			prev := entries[i-1]
+		if e.TimeKnown() && prevAt >= 0 {
+			prev := entries[prevAt]
 			from := prev.OccurredAt
 			if prev.EndedAt != nil {
 				from = *prev.EndedAt
@@ -94,6 +109,9 @@ func FindGaps(s Session, entries []Entry) []Gap {
 				g.Guess = GuessGap(g)
 				out = append(out, g)
 			}
+		}
+		if e.TimeKnown() {
+			prevAt = i
 		}
 		if e.Odometer != nil {
 			lastOdo = e.Odometer
@@ -230,10 +248,23 @@ func Check(s Session, entries []Entry) []Finding {
 		out = append(out, f)
 	}
 	hm := func(t time.Time) string { return t.In(time.Local).Format("15:04") }
+	if s.StartFrom != nil && *s.StartFrom == FromFirstEntry {
+		out = append(out, Finding{Warning: true, Text: "the page had no start: the shift starts at its first entry. Confirm it, or extend it from the page before"})
+	}
+	if s.EndFrom != nil && *s.EndFrom == FromLastEntry {
+		out = append(out, Finding{Warning: true, Text: "the page had no end: the shift ends at its last entry. Confirm it, or extend it from the next page"})
+	}
 	last := s.StartedAt
 	lastOdo := s.StartOdometer
 	inHand := 0 // pickups not yet delivered or canceled
 	for i, e := range entries {
+		// What the scan left blank is not an error of the scan: it is a finding for analysis to suggest a value for.
+		if !e.TimeKnown() {
+			add(i, true, "the scan has no time here: "+suggestionText(entries, i, BlankTime))
+		}
+		if e.Action == "" {
+			add(i, true, "the scan has no type here: "+suggestionText(entries, i, BlankAction))
+		}
 		carrier := e.Carrier
 		if carrier == nil || *carrier == "" {
 			carrier = s.Carrier
@@ -267,16 +298,18 @@ func Check(s Session, entries []Entry) []Finding {
 			}
 			inHand = max(inHand-1, 0)
 		}
-		if e.OccurredAt.Before(last) && i > 0 {
-			add(i, false, fmt.Sprintf("time %s is before the row above", hm(e.OccurredAt)))
+		if e.TimeKnown() {
+			if e.OccurredAt.Before(last) && i > 0 {
+				add(i, false, fmt.Sprintf("time %s is before the row above", hm(e.OccurredAt)))
+			}
+			if e.OccurredAt.Before(s.StartedAt) {
+				add(i, false, "before session start")
+			}
+			if s.EndedAt != nil && e.OccurredAt.After(*s.EndedAt) {
+				add(i, false, "after session end")
+			}
+			last = e.OccurredAt
 		}
-		if e.OccurredAt.Before(s.StartedAt) {
-			add(i, false, "before session start")
-		}
-		if s.EndedAt != nil && e.OccurredAt.After(*s.EndedAt) {
-			add(i, false, "after session end")
-		}
-		last = e.OccurredAt
 		if e.Odometer == nil {
 			if e.Action != ActionExpense {
 				add(i, true, "no odometer")
@@ -298,9 +331,10 @@ func Check(s Session, entries []Entry) []Finding {
 func SuspectGaps(entries []Entry) []int {
 	var out []int
 	inHand := 0
+	prevAt := -1
 	for i, e := range entries {
-		if i > 0 && e.Action != ActionExpense {
-			prev := entries[i-1]
+		if e.TimeKnown() && prevAt >= 0 && e.Action != ActionExpense {
+			prev := entries[prevAt]
 			from := prev.OccurredAt
 			if prev.EndedAt != nil {
 				from = *prev.EndedAt
@@ -309,6 +343,9 @@ func SuspectGaps(entries []Entry) []int {
 			if !openBreak && inHand == 0 && int(e.OccurredAt.Sub(from).Minutes()) >= GapMinMinutes {
 				out = append(out, i)
 			}
+		}
+		if e.TimeKnown() {
+			prevAt = i
 		}
 		switch e.Action {
 		case ActionPickup:

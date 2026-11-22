@@ -57,8 +57,20 @@ one: the user stopping, an entry whose purpose does not fit (home, a lunch break
 least 90 minutes with no entries, no pickup in hand, and not an open break (`core.SuspectGaps`). Analysis can
 add more rules. A drive to a break is personal.
 
+## Blank (an entry's time or type)
+
+The import is a transcription: what the scan has is what is stored. A time or a type that is not written on the scan is
+**blank** (`Entry.Blank`), not an error and not a guess: the entry is stored without it and keeps its place in the log
+(`Seq`). Analysis gives a **suggestion** (a proposed value, with a confidence and a reason) and a person accepts it in
+the Analysis tab, which stores the value as verified and keeps the blank mark. A session's **confidence** is the share of
+its entries that have both a time and a type; the rollups count what they can from the rest. (Settled 2026-11-22.)
+
 ## Words still to settle
 
 - **Detour**: the legs through a personal stop (lunch), compared with the direct drive they replace. See [TAX-MILES.md](TAX-MILES.md).
 - **What marks a lunch break** in the log, so import or analysis can end the session there.
 - **Shift** in the import file and the evidence: it has no id yet. The tax facts (left home, home again) belong to the shift, but sit on the first session today.
+- **Log** (proposed 2026-11-21): one scanned PDF, of one or more pages, read and imported as a unit. scanin's code,
+  draft files and the page list still call this unit a "page" (`doc.page`, `/api/pages/…`, `20261029_log`). A
+  one-sheet log is the same thing as before; for a log of several sheets, "page" and "log" differ. Settle whether
+  to rename the unit in scanin to "log" (and keep "page" for the sheet).

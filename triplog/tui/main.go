@@ -21,7 +21,7 @@ import (
 )
 
 func main() {
-	dir := flag.String("dir", "", "data directory holding triplog.db and scans/ (default: $TRIPLOG_DIR, else <user config dir>/triplog)")
+	dir := flag.String("dir", "", "data directory holding triplog.db and scanin/scans/ (default: $TRIPLOG_DIR, else <user config dir>/deliverd/triplog)")
 	dbPath := flag.String("db", "", "path to the database file, overriding the data directory's triplog.db")
 	yes := flag.Bool("yes", false, "create the data directory and database without asking when they do not exist yet")
 	devFlag := flag.Bool("dev", false, "use development data (the default when run with go run; see -prod)")

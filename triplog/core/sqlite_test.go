@@ -460,3 +460,36 @@ func TestAnOldDatabaseKeepsItsExpenseLinksWhenTripIDBecomesEntryID(t *testing.T)
 		t.Errorf("entry_id columns = %d, want 1", n)
 	}
 }
+
+// Two programs share one file (the TUI and scanin): a write that finds the other one mid-write waits for it
+// instead of failing with "database is locked".
+func TestAWriteWaitsForAnotherProgramsWriteInsteadOfFailing(t *testing.T) {
+	a, path := testStore(t)
+	b, err := OpenSQLiteAs(path, "scanin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	tx, err := a.db.Begin() // takes the write lock at once
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- b.PutSession(Session{ID: NewID(), StartedAt: t0, StartOdometer: f(1)}) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the write did not wait for the lock (err = %v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("after the lock was released: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the waiting write never finished")
+	}
+}

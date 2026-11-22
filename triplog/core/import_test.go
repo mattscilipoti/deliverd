@@ -3,8 +3,10 @@
 package core
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -148,5 +150,32 @@ func TestImportCarriesTheTaxRecordAndRejectsABadOne(t *testing.T) {
 	bad := readImportString(t, strings.Replace(body, `"to_work":"commute"`, `"to_work":"fun"`, 1))
 	if p, _ := PlanImport(st, bad); len(p.Errors) != 1 {
 		t.Errorf("a class outside commute/business/personal should be an error: %+v", p.Errors)
+	}
+}
+
+func TestAnImportedShiftKeepsWhereItsStartAndEndCameFromAndRefusesOtherValues(t *testing.T) {
+	st, err := OpenSQLite(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	id := NewID()
+	end := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
+	f := ImportFile{Format: ImportFormat, Sessions: []ImportSession{{ID: id, StartedAt: time.Date(2026, 10, 29, 9, 0, 0, 0, time.UTC), EndedAt: &end, SourceRef: "p",
+		StartFrom: aS(FromFirstEntry), EndFrom: aS(FromLastEntry)}}}
+	plan, err := PlanImport(st, f)
+	if err != nil || len(plan.Errors) != 0 {
+		t.Fatalf("%v %v", err, plan.Errors)
+	}
+	if err := ApplyImport(st, f, plan); err != nil {
+		t.Fatal(err)
+	}
+	ended, _ := st.EndedSessions()
+	if len(ended) != 1 || ended[0].StartFrom == nil || *ended[0].StartFrom != FromFirstEntry || ended[0].EndFrom == nil || *ended[0].EndFrom != FromLastEntry {
+		t.Errorf("stored = %+v", ended)
+	}
+	f.Sessions[0].EndFrom = aS("somewhere")
+	if plan, _ := PlanImport(st, f); len(plan.Errors) == 0 {
+		t.Error("an unknown end_from should be refused")
 	}
 }

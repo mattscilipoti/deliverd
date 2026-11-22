@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"time"
 )
 
@@ -37,7 +38,7 @@ var (
 	// expenseKinds say what an entry's expense was for.
 	ExpenseKinds = []string{"gas", "toll", "parking", "other"} // most likely first
 	// sources say where an entry came from; an entry logged live has none.
-	Sources = []string{"scan"}
+	Sources = []string{"scan", "user"}
 )
 
 // GapOff is the gap kind for time that was not worked. GapUnknown says the use of the stretch is unknown and
@@ -47,6 +48,17 @@ const (
 	GapUnknown = "unknown"
 )
 
+// Where a session's start or end came from, when it was not written on the page or logged live. The import fills a
+// start or end that the page lacks from the page's own entries, so a scanned page is never left open; analysis may
+// extend it (from the neighbouring pages, say). nil means as written.
+const (
+	FromFirstEntry = "first entry" // the start was taken from the page's first entry
+	FromLastEntry  = "last entry"  // the end was taken from the page's last entry, even a pickup
+)
+
+// SessionFroms are the values StartFrom and EndFrom may hold.
+var SessionFroms = []string{FromFirstEntry, FromLastEntry}
+
 // Session is one stretch of work, from StartedAt to EndedAt (nil while open).
 type Session struct {
 	ID            string
@@ -54,6 +66,9 @@ type Session struct {
 	EndedAt       *time.Time
 	StartOdometer *float64
 	EndOdometer   *float64
+	// StartFrom and EndFrom say where the start and end came from when the page had none (see FromFirstEntry);
+	// nil: as written. Analysis shows each as a finding until a person or a later page confirms it.
+	StartFrom, EndFrom *string
 	// Carrier is the session's default delivery company (nearly every session has one). An entry's own
 	// carrier overrides it, for the rare stretch of work for two at once. nil: not chosen.
 	Carrier *string
@@ -108,13 +123,84 @@ func (t SessionTax) Validate() error {
 	return nil
 }
 
+// The fields a scanned entry can have blank (see Entry.Blank).
+const (
+	BlankTime   = "time"
+	BlankAction = "action"
+)
+
+func validBlank(b []string) bool {
+	for _, v := range b {
+		if v != BlankTime && v != BlankAction {
+			return false
+		}
+	}
+	return true
+}
+
+// TimeKnown says whether the entry has a time. An entry the scan left blank has none until one is verified.
+func (e Entry) TimeKnown() bool { return !e.OccurredAt.IsZero() }
+
+// Complete says whether the entry has both a time and a type: what a rollup needs from it.
+func (e Entry) Complete() bool { return e.TimeKnown() && e.Action != "" }
+
+// ClockText is the entry's time of day (local) as shown on screen, "--:--" while it has none.
+func (e Entry) ClockText() string {
+	if !e.TimeKnown() {
+		return "--:--"
+	}
+	return e.OccurredAt.Local().Format("15:04")
+}
+
+// ActionText is the entry's action as shown on screen, "?" while it has none.
+func (e Entry) ActionText() string {
+	if e.Action == "" {
+		return "?"
+	}
+	return e.Action
+}
+
+// OrderEntries puts a session's entries in order. Entries with a time go by time (as given: the store sorts them);
+// an entry with no time goes after the nearest earlier entry of the scanned log (by Seq), at the start if none
+// comes before it, and at the end if it has no Seq.
+func OrderEntries(es []Entry) []Entry {
+	var known, unknown []Entry
+	for _, e := range es {
+		if e.TimeKnown() {
+			known = append(known, e)
+		} else {
+			unknown = append(unknown, e)
+		}
+	}
+	if len(unknown) == 0 {
+		return es
+	}
+	sort.SliceStable(unknown, func(i, j int) bool { return unknown[i].Seq < unknown[j].Seq })
+	out := known
+	for _, u := range unknown {
+		at := len(out)
+		if u.Seq > 0 {
+			at = 0
+			for i, e := range out {
+				if e.Seq > 0 && e.Seq < u.Seq {
+					at = i + 1
+				}
+			}
+		}
+		out = append(out, Entry{})
+		copy(out[at+1:], out[at:])
+		out[at] = u
+	}
+	return out
+}
+
 // Entry is one logged event within a session. Money is integer cents, never negative.
 type Entry struct {
 	ID           string
 	SessionID    string
-	OccurredAt   time.Time
+	OccurredAt   time.Time // zero when the scan was blank there (Blank says so): the entry has no time yet
 	Odometer     *float64
-	Action       string
+	Action       string  // "" when the scan was blank there (Blank says so)
 	Carrier      *string // the delivery company: roadie, doordash or other
 	Vendor       *string // the store or place, free text (api and mobile have no such field yet)
 	Latitude     *float64
@@ -124,6 +210,14 @@ type Entry struct {
 	ExpenseCents int
 	Reason       *string // why a cancel was canceled (optional); only on a cancel
 	Note         *string
+
+	// What the scan left blank. An entry is stored as read, even when the handwriting had no time or no type: Blank
+	// lists those fields (BlankTime, BlankAction) and the value stays empty until someone verifies a value (analysis
+	// suggests one, never fills it in). Blank is kept after the value is filled, as the record that it was not on the
+	// scan. Seq is the entry's position in the scanned log (1, 2, 3...), which orders an entry that has no time; 0 for
+	// an entry logged live.
+	Blank []string
+	Seq   int
 
 	// Optional, additive fields (none changes the meaning of the rest; all are nil on an entry logged live
 	// unless noted).
@@ -173,9 +267,13 @@ func ValidateEntry(e Entry) error {
 		return errors.New("id must be a uuid")
 	case !uuidRe.MatchString(e.SessionID):
 		return errors.New("session_id must be a uuid")
-	case e.OccurredAt.IsZero():
-		return errors.New("occurred_at is required")
-	case !contains(Actions, e.Action) && e.Action != ActionExpense:
+	case e.OccurredAt.IsZero() && !contains(e.Blank, BlankTime):
+		return errors.New("occurred_at is required (unless the scan was blank there: blank must say time)")
+	case e.Action == "" && !contains(e.Blank, BlankAction):
+		return errors.New("action is required (unless the scan was blank there: blank must say action)")
+	case !validBlank(e.Blank):
+		return errors.New("blank may only hold time and action")
+	case e.Action != "" && !contains(Actions, e.Action) && e.Action != ActionExpense:
 		return errors.New("action must be one of pickup, deliver, break, gas, home, cancel")
 	case e.Carrier != nil && !contains(Carriers, *e.Carrier):
 		return errors.New("carrier must be one of roadie, doordash, other")
@@ -188,10 +286,10 @@ func ValidateEntry(e Entry) error {
 	case e.ExpenseKind != nil && !contains(ExpenseKinds, *e.ExpenseKind):
 		return errors.New("expense_kind must be one of gas, toll, parking, other")
 	case e.Source != nil && !contains(Sources, *e.Source):
-		return errors.New("source must be scan")
+		return errors.New("source must be scan or user")
 	case e.ReadConfidence != nil && (*e.ReadConfidence < 0 || *e.ReadConfidence > 100):
 		return errors.New("read_confidence must be 0 to 100")
-	case e.EndedAt != nil && e.EndedAt.Before(e.OccurredAt):
+	case e.EndedAt != nil && !e.OccurredAt.IsZero() && e.EndedAt.Before(e.OccurredAt):
 		return errors.New("ended_at must not be before occurred_at")
 	case e.ReimbursedCents < 0 || e.ReimbursedCents > e.ExpenseCents:
 		return errors.New("reimbursed_cents must be between 0 and the expense")

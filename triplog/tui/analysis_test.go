@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"triplog/core"
 )
 
 // analysisSession stores a finished session with a pickup and a delivery 3 hours apart (a gap with a job in hand).
@@ -79,5 +80,41 @@ func TestAnalysisTabShowsRuleBreaks(t *testing.T) {
 	ss.press("tab")
 	if v := ss.m.View(); !strings.Contains(v, "row 1: a pickup needs a carrier") {
 		t.Errorf("missing finding:\n%s", v)
+	}
+}
+
+func TestAnalysisSuggestsABlankTimeAndAcceptingItVerifiesIt(t *testing.T) {
+	ss := newSession(t)
+	d := analysisSession(t, ss)
+	es, _ := ss.s.Entries(d.SessionID) // the two entries of the scanned log, in order: positions 1 and 3
+	for i, pos := range []int{1, 3} {
+		es[i].Seq = pos
+		if err := ss.s.PutEntry(es[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blank := Entry{ID: NewID(), SessionID: d.SessionID, Action: ActionDeliver, Odometer: f(103), Seq: 2, Blank: []string{core.BlankTime}}
+	if err := ss.s.PutEntry(blank); err != nil {
+		t.Fatal(err)
+	}
+	ss.press("tab")
+	ss.press("tab")
+	ss.press("tab")
+	v := ss.m.View()
+	for _, want := range []string{"Confidence 66%", "1 of 3 entries have no time", "Blank on the scan (1 suggestions", "row 2  time →"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("analysis lacks %q:\n%s", want, v)
+		}
+	}
+	if got, _ := ss.s.Entry(blank.ID); got.TimeKnown() {
+		t.Fatal("showing a suggestion must not fill the time in")
+	}
+	ss.press("a")
+	got, _ := ss.s.Entry(blank.ID)
+	if !got.TimeKnown() || len(got.Blank) != 1 || got.Blank[0] != core.BlankTime {
+		t.Errorf("accepted entry %+v: it has its time now and still records that the scan was blank", got)
+	}
+	if v := ss.m.View(); strings.Contains(v, "Confidence") {
+		t.Errorf("a complete session has no confidence warning:\n%s", v)
 	}
 }

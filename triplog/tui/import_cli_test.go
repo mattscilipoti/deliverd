@@ -40,11 +40,11 @@ func TestRunImportIsADryRunUntilApplied(t *testing.T) {
 
 func TestWhereSaysWhatIsInTheDataDirectory(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(dir+"/scans", 0o755); err != nil {
+	if err := os.MkdirAll(dir+"/scanin/scans", 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"a.pdf", "b.pdf", "notes.txt"} {
-		if err := os.WriteFile(dir+"/scans/"+n, []byte("x"), 0o644); err != nil {
+		if err := os.WriteFile(dir+"/scanin/scans/"+n, []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,7 +61,7 @@ func TestWhereSaysWhatIsInTheDataDirectory(t *testing.T) {
 func TestWhereMarksADevDatabase(t *testing.T) {
 	var out bytes.Buffer
 	printWhere(&out, "/dev/data", "/dev/data/triplog.db", true)
-	if !strings.Contains(out.String(), "DEV") || !strings.Contains(out.String(), "/dev/data/triplog.db") || !strings.Contains(out.String(), "/dev/data/scans") {
+	if !strings.Contains(out.String(), "DEV") || !strings.Contains(out.String(), "/dev/data/triplog.db") || !strings.Contains(out.String(), "/dev/data/scanin/scans") {
 		t.Errorf("-where in dev mode:\n%s", out.String())
 	}
 }

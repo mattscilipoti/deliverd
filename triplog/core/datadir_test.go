@@ -5,6 +5,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -15,6 +16,9 @@ func TestDataDirPrefersTheFlagThenTheEnvironmentThenTheConfigDir(t *testing.T) {
 	got, err := DataDir("", false)
 	if err != nil || filepath.Base(got) != "triplog" || !filepath.IsAbs(got) {
 		t.Fatalf("default = %q, %v; want an absolute .../triplog", got, err)
+	}
+	if want := filepath.Join("/cfg", "deliverd", "triplog"); got != want {
+		t.Errorf("default = %q, want %q: with the other deliverd apps", got, want)
 	}
 	t.Setenv("TRIPLOG_DIR", "/from/env")
 	if got, _ := DataDir("", false); got != "/from/env" {
@@ -32,7 +36,7 @@ func TestDataDirPrefersTheFlagThenTheEnvironmentThenTheConfigDir(t *testing.T) {
 }
 
 func TestPathsInsideTheDataDirectory(t *testing.T) {
-	if DBPath("/d") != "/d/triplog.db" || ScansDir("/d") != "/d/scans" {
+	if DBPath("/d") != "/d/triplog.db" || ScansDir("/d") != "/d/scanin/scans" {
 		t.Errorf("paths: %q %q", DBPath("/d"), ScansDir("/d"))
 	}
 }
@@ -71,5 +75,36 @@ func TestDevModeDefaultsFromTheBuildAndTheFlagsOverrideIt(t *testing.T) {
 		if got := DevMode(c.dev, c.prod); got != c.want {
 			t.Errorf("release=%q -dev=%v -prod=%v: dev mode = %v, want %v", c.release, c.dev, c.prod, got, c.want)
 		}
+	}
+}
+
+func TestOldLayoutsAreRefusedWithTheMoveCommandAndNeverMovedByThePrograms(t *testing.T) {
+	t.Setenv("TRIPLOG_DIR", "")
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("HOME", cfg)
+	old := filepath.Join(cfg, "triplog")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := DataDir("", false)
+	if err == nil || !strings.Contains(err.Error(), "mv "+old) {
+		t.Fatalf("old data dir: err = %v, want the move command", err)
+	}
+	if _, e := os.Stat(old); e != nil {
+		t.Error("the old directory must be left where it is")
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "scans"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DataDir(dir, false); err == nil || !strings.Contains(err.Error(), "scanin/scans") {
+		t.Fatalf("old scans: err = %v", err)
+	}
+	if err := os.MkdirAll(ScansDir(dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DataDir(dir, false); err != nil {
+		t.Errorf("new layout present: %v", err)
 	}
 }

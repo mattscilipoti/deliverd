@@ -174,7 +174,7 @@ func (m model) historyDetail(r core.SessionRow) string {
 	b.WriteString("  " + kv("Gross", fmtMoney(s.GrossCents)) + " · " + kv("expenses", fmtMoney(s.ExpenseCents)) + " · " +
 		kv("net", fmtMoney(s.NetCents)) + " · " + kv("net/h", fmtRate(s.NetPerHour, "h")) + " · " + kv("net/mi", fmtRate(s.NetPerMile, "mi")) + reimbursedNote(s) + "\n")
 	for _, c := range r.Cancels {
-		line := "  " + errStyle.Render("✗ Canceled") + " " + c.OccurredAt.In(time.Local).Format("15:04")
+		line := "  " + errStyle.Render("✗ Canceled") + " " + c.ClockText()
 		if c.Vendor != nil {
 			line += " " + *c.Vendor
 		}

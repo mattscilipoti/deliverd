@@ -36,7 +36,7 @@ func Estimates(s Session, entries []Entry) []Estimate {
 		end = &anchor{*s.EndedAt, *s.EndOdometer, "session end"}
 	}
 	for _, e := range entries {
-		if e.Odometer != nil {
+		if e.Odometer != nil && e.TimeKnown() {
 			anchors = append(anchors, &anchor{e.OccurredAt, *e.Odometer, e.OccurredAt.Local().Format("15:04") + " " + e.Action})
 		} else {
 			anchors = append(anchors, nil)
@@ -44,7 +44,7 @@ func Estimates(s Session, entries []Entry) []Estimate {
 	}
 	var out []Estimate
 	for i, e := range entries {
-		if e.Odometer != nil || e.Action == ActionExpense {
+		if e.Odometer != nil || e.Action == ActionExpense || !e.TimeKnown() {
 			continue
 		}
 		prev, next := start, end

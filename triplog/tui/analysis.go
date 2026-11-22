@@ -34,7 +34,7 @@ func (m *model) openAnalysis() {
 
 // loadAnalysis analyzes the chosen session again and keeps the cursor on the gap of entry id (or in range).
 func (m *model) loadAnalysis(id string) {
-	m.ana, m.anaCursor = core.Analysis{}, 0
+	m.ana, m.anaCursor, m.anaBlank = core.Analysis{}, 0, 0
 	if len(m.anaSessions) == 0 {
 		return
 	}
@@ -50,6 +50,46 @@ func (m *model) loadAnalysis(id string) {
 			m.anaCursor = i
 		}
 	}
+}
+
+// acceptSuggestion puts the suggested value for the selected blank into its entry, as the verified value. The
+// entry keeps its blank mark: that it was not on the scan stays on record, and the value is the person's.
+func (m *model) acceptSuggestion() {
+	if m.anaBlank < 0 || m.anaBlank >= len(m.ana.Suggestions) {
+		return
+	}
+	sg := m.ana.Suggestions[m.anaBlank]
+	var e *Entry
+	for i := range m.ana.Entries {
+		if m.ana.Entries[i].ID == sg.EntryID {
+			e = &m.ana.Entries[i]
+		}
+	}
+	if e == nil {
+		return
+	}
+	switch sg.Field {
+	case core.BlankAction:
+		e.Action = sg.Value
+	case core.BlankTime:
+		t, err := time.ParseInLocation("15:04", sg.Value, time.Local)
+		if err != nil {
+			m.fail(err)
+			return
+		}
+		start := m.ana.Session.StartedAt.In(time.Local)
+		at := time.Date(start.Year(), start.Month(), start.Day(), t.Hour(), t.Minute(), 0, 0, time.Local)
+		if at.Before(start) {
+			at = at.Add(24 * time.Hour) // the shift ran past midnight
+		}
+		e.OccurredAt = at
+	}
+	if err := m.store.PutEntry(*e); err != nil {
+		m.fail(err)
+		return
+	}
+	m.loadAnalysis("")
+	m.say("Saved " + sg.Field + " " + sg.Value + " (verified).")
 }
 
 // setGapKind records what the selected gap was; nil clears the decision.
@@ -96,6 +136,12 @@ func (m model) updateAnalysis(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "u":
 		m.setGapKind(nil)
+	case "n": // the next blank entry
+		m.anaBlank = max(min(m.anaBlank+1, len(m.ana.Suggestions)-1), 0)
+	case "p":
+		m.anaBlank = max(m.anaBlank-1, 0)
+	case "a": // accept the suggestion for the selected blank entry
+		m.acceptSuggestion()
 	case "1", "2", "3", "4", "5", "6":
 		k := core.GapKinds[int(key[0]-'1')]
 		m.setGapKind(&k)
@@ -127,6 +173,22 @@ func (m model) analysisView() string {
 		kv("net", fmtMoney(sm.NetCents)) + " · " + kv("miles", fmtMiles(sm.Miles)) + " · " + kv("net/h", fmtRate(sm.NetPerHour, "h")) +
 		" · " + kv("net/mi", fmtRate(sm.NetPerMile, "mi")) + "\n")
 
+	if sm.Incomplete > 0 {
+		b.WriteString("  " + noticeStyle.Render(fmt.Sprintf("Confidence %d%%: %d of %d entries have no time or no type, so rollups leave out what they would need from them",
+			sm.Confidence, sm.Incomplete, sm.Entries)) + "\n")
+	}
+	if len(a.Suggestions) > 0 {
+		b.WriteString("\n  " + titleStyle.Render(fmt.Sprintf("Blank on the scan (%d suggestions: n/p choose, a accepts and verifies)", len(a.Suggestions))) + "\n")
+		for i, sg := range a.Suggestions {
+			line := fmt.Sprintf("row %d  %s → %s  (%d%% sure: %s)", sg.Row, sg.Field, sg.Value, sg.Conf, sg.Why)
+			if i == m.anaBlank {
+				b.WriteString("> " + titleStyle.Render(line) + "\n")
+			} else {
+				b.WriteString("  " + line + "\n")
+			}
+		}
+	}
+
 	b.WriteString("\n  " + titleStyle.Render(fmt.Sprintf("Gaps (%d, %d undecided)", len(a.Gaps), a.Undecided)) + "\n")
 	if len(a.Gaps) == 0 {
 		b.WriteString("  " + dimStyle.Render("none: no stretch between entries of 90 minutes or more") + "\n")
@@ -140,7 +202,7 @@ func (m model) analysisView() string {
 			}
 		}
 		line := fmt.Sprintf("G%d  %dh%02d, %.1f mi, %s → %s: %s", i+1, g.Minutes/60, g.Minutes%60, g.Miles,
-			g.Prev.OccurredAt.In(time.Local).Format("15:04"), g.Entry.OccurredAt.In(time.Local).Format("15:04"), decision)
+			g.Prev.ClockText(), g.Entry.ClockText(), decision)
 		switch {
 		case i == m.anaCursor:
 			b.WriteString("> " + titleStyle.Render(line) + "\n")

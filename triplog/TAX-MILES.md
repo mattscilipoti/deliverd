@@ -5,6 +5,13 @@ scanned log into data and keeps the first link of the chain of evidence; it deci
 in [GLOSSARY.md](GLOSSARY.md). This is a record of how the app treats miles, not tax advice: confirm the
 treatment with a tax preparer.
 
+## The simple answer first
+
+The easy case: a business session's miles are its stop odometer reading minus its start reading. That is the
+first answer, and it needs a clear, verified definition of a session (see GLOSSARY.md). Trip-level work is
+only for the exceptions inside or between sessions, such as a detour. Decided 2026-11-20: get this answer
+before analysing gigs, vendors and routes.
+
 ## The principle
 
 The IRS cares about business miles and the evidence for them. It does not care about gigs, routes or trips.
@@ -94,8 +101,8 @@ Decided: a drive to a break is personal, whatever its length. The suspect-gap ru
 Built: `core.Estimates`, the Offer action (TUI key `o`), `core.TripsOf` (trips with their miles, incomplete ones kept) and `core.GuessSessionCategory`
 (business when the first and last entries are clearly business and nothing in the middle clearly is not).
 
-Prototype: scanin's Trips tab (decided 2026-11-19) shows each trip's category and the colour strip on the scan, using
-these rules in JavaScript until they are ported to core, as the earlier analysis was.
+scanin shows trips only as a plausibility check on the translation (decided 2026-11-20); it does not categorise them or
+save them. The rules above are for analysis.
 
 Not built:
 - trips between sessions, with category and reason;

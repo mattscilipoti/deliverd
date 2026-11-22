@@ -180,3 +180,23 @@ func TestSuspectGapsNeedALongStretchWithNothingInHand(t *testing.T) {
 		t.Errorf("suspect gaps = %v, want [2]", got)
 	}
 }
+
+func TestAStartOrEndTakenFromTheEntriesIsAFindingUntilConfirmed(t *testing.T) {
+	s := aSession()
+	es := []Entry{aEntry(10, ActionPickup, 105)}
+	has := func(sub string) bool {
+		for _, f := range Check(s, es) {
+			if strings.Contains(f.Text, sub) && f.Warning {
+				return true
+			}
+		}
+		return false
+	}
+	if has("no start") || has("no end") {
+		t.Error("a start and end as written are not findings")
+	}
+	s.StartFrom, s.EndFrom = aS(FromFirstEntry), aS(FromLastEntry)
+	if !has("no start") || !has("no end") {
+		t.Error("a start or end set from the entries should be a finding")
+	}
+}
