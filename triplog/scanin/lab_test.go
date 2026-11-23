@@ -77,7 +77,7 @@ func TestScoreCountsFieldsMissedInventedAndFlaggedDoubts(t *testing.T) {
 	ref := []obj{
 		labRow("09:00", 100, "home", nil),
 		labRow("09:40", 112, "pickup", obj{"vendor": "Corner Deli", "pay_cents": 1840.0}),
-		labRow("10:05", 118, "deliver", nil),
+		labRow("10:05", 118, "delivery", nil),
 		labRow("10:30", 125, "pickup", obj{"pay_cents": 925.0}),
 	}
 	got := []obj{
@@ -107,8 +107,8 @@ func TestScoreCountsFieldsMissedInventedAndFlaggedDoubts(t *testing.T) {
 }
 
 func TestAMissedRowDoesNotShiftTheRowsAfterIt(t *testing.T) {
-	ref := []obj{labRow("09:00", 100, "home", nil), labRow("09:10", 101, "pickup", nil), labRow("09:20", 102, "deliver", nil), labRow("09:30", 103, "deliver", nil)}
-	got := []obj{labRow("09:00", 100, "home", nil), labRow("09:30", 103, "deliver", nil)}
+	ref := []obj{labRow("09:00", 100, "home", nil), labRow("09:10", 101, "pickup", nil), labRow("09:20", 102, "delivery", nil), labRow("09:30", 103, "delivery", nil)}
+	got := []obj{labRow("09:00", 100, "home", nil), labRow("09:30", 103, "delivery", nil)}
 	sc := newScore()
 	sc.add(ref, got)
 	if sc.matched != 2 || sc.missed != 2 || sc.exactRows != 2 || sc.invented != 0 {

@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // readerConfig is readers/NAME/reader.json.
@@ -38,6 +39,7 @@ type readerConfig struct {
 	OverlapPx  int            `json:"overlap_px,omitempty"`  // how much a band repeats of the one above (default 150)
 	TimeoutSec int            `json:"timeout_sec,omitempty"` // per band (default 900: CPU-only models are slow)
 	Options    map[string]any `json:"options,omitempty"`     // passed to the model (num_ctx, ...)
+	Segment    string         `json:"segment,omitempty"`     // "bands" (default) or "lines": one call per line of writing, found by the gaps between them
 }
 
 func (c *readerConfig) fill() error {
@@ -65,18 +67,37 @@ func (c *readerConfig) fill() error {
 	if c.OverlapPx < 0 || c.OverlapPx >= c.BandPx {
 		c.OverlapPx = 150
 	}
+	if c.Segment == "" {
+		c.Segment = "bands"
+	}
+	if c.Segment != "bands" && c.Segment != "lines" {
+		return fmt.Errorf("segment %q: bands or lines", c.Segment)
+	}
 	if c.TimeoutSec <= 0 {
 		c.TimeoutSec = 900
 	}
 	return nil
 }
 
-// prompts are versioned: a score is only comparable between readers when the prompt is named.
-var prompts = map[string]string{
-	"v1": `This image is part of a handwritten delivery driver's log. Each line is one entry, usually: a time, an odometer reading, a type letter (P pickup, D deliver, S start, H home, Stop), a carrier (R or DD), a place, and sometimes an amount of money.
+// prompt is what a reader asks the model. text means the model is an OCR model that is given its own short
+// instruction and answers with the lines as plain text, which parseLines then takes apart; otherwise the model is
+// asked for JSON. Prompts are versioned: a score is only comparable between readers when the prompt is named.
+type prompt struct {
+	text string
+	ocr  bool
+}
+
+var prompts = map[string]prompt{
+	"ocr-glm":    {"Text Recognition:", true}, // GLM-OCR's own instruction
+	"ocr-paddle": {"OCR:", true},              // PaddleOCR-VL's
+	"v1": {`This image is part of a handwritten delivery driver's log. Each line is one entry, usually: a time, an odometer reading, a type letter (P pickup, D deliver, S start, H home, Stop), a carrier (R or DD), a place, and sometimes an amount of money.
 Transcribe every line EXACTLY as written, top to bottom. Never correct, complete or interpret: if a time or number looks wrong, copy it as it looks. If something is not written, use "" for it. Do not invent lines. A number written over another is the one that looks written last.
 Reply with only JSON: {"rows":[{"time":"","odo":"","type":"","carrier":"","vendor":"","pay":"","note":"","y":0.0,"unsure":[]}]}
-"y" is the line's vertical position in this image, from 0 (top) to 1 (bottom). "unsure" lists the fields ("time","odo","type","carrier","vendor","pay") you could not read with confidence. Put anything else written on the line in "note".`,
+"y" is the line's vertical position in this image, from 0 (top) to 1 (bottom). "unsure" lists the fields ("time","odo","type","carrier","vendor","pay") you could not read with confidence. Put anything else written on the line in "note".`, false},
+	"v2": {`This image is part of a handwritten delivery driver's log. Each line is one entry, usually: a time, an odometer reading, a type letter (P pickup, D deliver, S start, H home, Stop), a carrier (R or DD), a place, and sometimes an amount of money.
+Transcribe every line EXACTLY as written, top to bottom. Never correct, complete or interpret: if a time or number looks wrong, copy it as it looks. If something is not written, use "" for it. Do not invent lines. A number written over another is the one that looks written last.
+If the image shows no handwritten entry (a title, a heading, a blank stripe, or only the page header with the date), reply {"rows":[]}: never make a row up. A page header line (a date, a full odometer and a vehicle name such as Miata) is one row with the date in "time", the number in "odo" and the name in "type". Reply with only JSON: {"rows":[{"time":"","odo":"","type":"","carrier":"","vendor":"","pay":"","note":"","y":0.0,"unsure":[]}]}
+"y" is the line's vertical position in this image, from 0 (top) to 1 (bottom). "unsure" lists the fields ("time","odo","type","carrier","vendor","pay") you could not read with confidence. Put anything else written on the line in "note".`, false},
 }
 
 func loadReader(l labPaths, name string) (readerConfig, error) {
@@ -220,11 +241,15 @@ func actionOf(t string) string {
 	case "p", "pickup", "pick up":
 		return "pickup"
 	case "d", "del", "deliver", "delivery":
-		return "deliver"
+		return "delivery"
 	case "s", "h", "start", "home", "stop", "end":
 		return "home"
 	case "b", "break":
 		return "break"
+	case "o", "office":
+		return "office"
+	case "a", "accepted", "accepted bid", "offer", "offer accepted":
+		return "accepted"
 	case "g", "gas":
 		return "gas"
 	case "x", "c", "cancel", "cancelled", "canceled":
@@ -256,7 +281,10 @@ func payCents(s string) (int, bool) {
 // expandOdometer turns what was written (the last 3 or 4 digits, or all 6) into the full reading, taking the front
 // digits from prev, the last full reading on the page (0 when there is none yet). Without a prev a short reading
 // cannot be expanded, and false says so.
-func expandOdometer(s string, prev float64) (float64, bool) {
+func expandOdometer(s string, prev float64) (float64, bool) { return expandOdometerLen(s, prev, 6) }
+
+// expandOdometerLen is expandOdometer for an odometer of fullLen digits (a 5-digit car writes 5 for a full reading).
+func expandOdometerLen(s string, prev float64, fullLen int) (float64, bool) {
 	d := strings.Map(func(r rune) rune {
 		if r >= '0' && r <= '9' {
 			return r
@@ -267,7 +295,7 @@ func expandOdometer(s string, prev float64) (float64, bool) {
 		return 0, false
 	}
 	n, _ := strconv.ParseFloat(d, 64)
-	if len(d) >= 6 {
+	if len(d) >= fullLen {
 		return n, true
 	}
 	if prev == 0 {
@@ -279,6 +307,29 @@ func expandOdometer(s string, prev float64) (float64, bool) {
 		v += unit
 	}
 	return v, true
+}
+
+// plausibleOdometer expands a written odometer, and when the result is far from the last reading (the lined page's tick
+// marks are read as an extra leading digit, so 479 comes back as 1479) tries again without the leading digits. fixed
+// says the first digits were dropped, so the reading is a doubt.
+func plausibleOdometer(s string, prev float64, fullLen int) (v float64, fixed, ok bool) {
+	v, ok = expandOdometerLen(s, prev, fullLen)
+	if !ok || prev == 0 || (v >= prev-5 && v <= prev+400) {
+		return v, false, ok
+	}
+	d := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, s)
+	for len(d) > 2 {
+		d = d[1:]
+		if w, ok2 := expandOdometerLen(d, prev, fullLen); ok2 && w >= prev-5 && w <= prev+400 {
+			return w, true, true
+		}
+	}
+	return v, false, true
 }
 
 // pageRow is a row with its place in the page, before bands are merged.
@@ -314,9 +365,61 @@ func absInt(a int) int {
 }
 
 // draftRows turns merged rows into the draft's rows. Odometers are expanded in order from the last full reading.
-func draftRows(rows []pageRow) []obj {
+func draftRows(rows []pageRow) []obj { return draftRowsFrom(rows, 0) }
+
+// pageHeader is what a lined page writes above the table: the date, the full start odometer and the vehicle.
+type pageHeader struct {
+	startOdo float64
+	vehicle  string
+}
+
+// splitHeader takes the page's header out of the rows (a row read from the header line has no time and no action but a
+// long number) and joins a row that holds only an amount to the row above it, which the line crop cut off. It
+// returns the header, if any, and the rows that are entries.
+func splitHeader(rows []pageRow) (*pageHeader, []pageRow) {
+	var hdr *pageHeader
+	var out []pageRow
+	for _, r := range rows {
+		digits := strings.Map(func(c rune) rune {
+			if c >= '0' && c <= '9' {
+				return c
+			}
+			return -1
+		}, r.Odo)
+		if hdr == nil && normTime(r.Time) == "" && actionOf(r.Type) == "" && len(digits) >= 5 {
+			n, _ := strconv.ParseFloat(digits, 64)
+			hdr = &pageHeader{startOdo: n}
+			for _, t := range []string{r.Type, r.Vendor, r.Note} {
+				if t != "" && strings.IndexFunc(t, func(c rune) bool { return c >= '0' && c <= '9' }) < 0 {
+					hdr.vehicle = t
+					break
+				}
+			}
+			continue
+		}
+		if r.Time == "" && r.Odo == "" && r.Type == "" && r.Vendor == "" && r.Pay == "" && r.Note == "" {
+			continue // an empty row: nothing was written there
+		}
+		if _, ok := payCents(r.Pay); !ok && r.Pay != "" && strings.IndexFunc(r.Pay, unicode.IsLetter) >= 0 {
+			r.Vendor = strings.TrimSpace(r.Vendor + " " + r.Pay) // the second word of the place, read into the amount's column
+			r.Pay = ""
+		}
+		if r.Time == "" && r.Odo == "" && r.Type == "" && r.Pay != "" && len(out) > 0 && out[len(out)-1].Pay == "" {
+			out[len(out)-1].Pay = r.Pay
+			continue
+		}
+		out = append(out, r)
+	}
+	return hdr, out
+}
+
+func draftRowsFrom(rows []pageRow, start float64) []obj {
 	var out []obj
-	prev := 0.0
+	prev := start
+	fullLen := 6
+	if start > 0 {
+		fullLen = len(strconv.Itoa(int(start)))
+	}
 	for i, r := range rows {
 		unsure := map[string]bool{}
 		for _, u := range r.Unsure {
@@ -337,9 +440,12 @@ func draftRows(rows []pageRow) []obj {
 		}
 		mark("time", "time")
 		if r.Odo != "" {
-			if v, ok := expandOdometer(r.Odo, prev); ok {
+			if v, fixed, ok := plausibleOdometer(r.Odo, prev, fullLen); ok {
 				row["odometer"] = v
 				prev = v
+				if fixed { // the comb's tick mark in front of the digits was read as a 1: the digits are kept in "raw", and a person looks
+					doubt = append(doubt, "odometer")
+				}
 			} else {
 				doubt = append(doubt, "odometer")
 			}
@@ -400,7 +506,11 @@ func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error
 	b := img.Bounds()
 	var all []pageRow
 	asked := 0
-	for i, bd := range bandsOf(b.Dy(), c.BandPx, c.OverlapPx) {
+	cuts := bandsOf(b.Dy(), c.BandPx, c.OverlapPx)
+	if c.Segment == "lines" {
+		cuts = lineSegments(img)
+	}
+	for i, bd := range cuts {
 		part := sub.SubImage(image.Rect(b.Min.X, b.Min.Y+bd.top, b.Max.X, b.Min.Y+bd.bottom))
 		if inkFraction(part) < minInk {
 			say(fmt.Sprintf("band %d (y %d-%d): blank, not sent", i+1, bd.top, bd.bottom))
@@ -411,11 +521,24 @@ func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error
 			return nil, asked, err
 		}
 		asked++
-		reply, err := ollamaChat(c.Host, c.Model, prompts[c.Prompt], buf.Bytes(), time.Duration(c.TimeoutSec)*time.Second, c.Options)
+		pr := prompts[c.Prompt]
+		reply, err := ollamaChat(c.Host, c.Model, pr.text, buf.Bytes(), time.Duration(c.TimeoutSec)*time.Second, c.Options, !pr.ocr)
 		if err != nil {
 			return nil, asked, err
 		}
-		rows, err := parseReply(reply)
+		if c.Segment == "lines" {
+			reply = strings.ReplaceAll(reply, "\n", " ") // one line of writing is one entry, however the model broke it up
+		}
+		var rows []bandRow
+		if pr.ocr {
+			rows, err = parseLines(reply)
+		} else {
+			rows, err = parseReply(reply)
+		}
+		if err != nil && c.Segment == "lines" {
+			say(fmt.Sprintf("line %d (y %d-%d): not an entry (%v)", i+1, bd.top, bd.bottom, err))
+			continue // a heading or a note is not an entry: that is not a failure when each call is one line
+		}
 		if err != nil {
 			return nil, asked, fmt.Errorf("band %d (y %d-%d): %w", i+1, bd.top, bd.bottom, err)
 		}
@@ -424,7 +547,24 @@ func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error
 			all = append(all, pageRow{r, bd.top + int(r.Y*float64(bd.bottom-bd.top))})
 		}
 	}
-	return obj{"rows": draftRows(mergeBands(all))}, asked, nil
+	rows := []any{} // []any, as a draft read back from disk has them
+	hdr, entries := splitHeader(mergeBands(all))
+	start := 0.0
+	if hdr != nil {
+		start = hdr.startOdo
+	}
+	for _, r := range draftRowsFrom(entries, start) {
+		rows = append(rows, r)
+	}
+	doc := obj{"rows": rows}
+	if hdr != nil {
+		sess := obj{"start_odometer": hdr.startOdo}
+		if hdr.vehicle != "" {
+			sess["vehicle"] = hdr.vehicle
+		}
+		doc["session"] = sess
+	}
+	return doc, asked, nil
 }
 
 // runReader reads every lab scan (or just only) with the named reader and writes its drafts. A page that fails
@@ -452,6 +592,10 @@ func runReader(l labPaths, name, only string, out io.Writer) error {
 		fmt.Fprintln(out, line)
 		fmt.Fprintln(logf, line)
 	}
+	book, err := loadVendorBook(vendorBookPath(l))
+	if err != nil {
+		return err
+	}
 	failed := 0
 	for _, p := range pages {
 		page := strings.TrimSuffix(filepath.Base(p), ".png")
@@ -460,6 +604,9 @@ func runReader(l labPaths, name, only string, out io.Writer) error {
 		}
 		start := time.Now()
 		doc, bands, err := readPage(c, p, func(s string) { note(page + " " + s) })
+		if err == nil {
+			refineDraft(doc, book)
+		}
 		if err != nil {
 			note(page + " FAILED: " + err.Error())
 			failed++
@@ -476,4 +623,127 @@ func runReader(l labPaths, name, only string, out io.Writer) error {
 		return fmt.Errorf("%d page(s) failed; see %s", failed, filepath.Join(l.readers, name, "run.log"))
 	}
 	return nil
+}
+
+var (
+	odoRe   = regexp.MustCompile(`^\d{3,6}$`)
+	amtRe   = regexp.MustCompile(`^\$?\d+[.,]\d{2}$`)
+	spanRe  = regexp.MustCompile(`^(\d{1,2}[:.]\d{2})\s*[-–]\s*\d{1,2}[:.]\d{2}$`)
+	cutRe   = regexp.MustCompile("[|*`#]")
+	typeSet = map[string]bool{"p": true, "d": true, "s": true, "h": true, "b": true, "g": true, "x": true, "start": true, "stop": true, "home": true, "del": true, "cancel": true, "cancelled": true}
+)
+
+// parseLines takes apart an OCR model's plain-text reply, one entry per line: time, odometer, type letter,
+// carrier, place and amount in that order, each optional. It does not repair anything: a line with no time, no
+// odometer and no type letter is not an entry (a model writes sentences on blank paper) and is left out, and the
+// y of a row is only its line's share of the band, since a text reply has no positions.
+func parseLines(reply string) ([]bandRow, error) {
+	var rows []bandRow
+	lines := strings.Split(reply, "\n")
+	for _, line := range lines {
+		toks := strings.Fields(cutRe.ReplaceAllString(line, " "))
+		if len(toks) == 0 {
+			continue
+		}
+		var r bandRow
+		i := 0
+		if m := spanRe.FindStringSubmatch(toks[0]); m != nil {
+			r.Time, i = m[1], 1
+		} else if normTime(toks[0]) != "" || timeRe.MatchString(toks[0]) {
+			r.Time, i = toks[0], 1
+		}
+		if i < len(toks) && odoRe.MatchString(toks[i]) {
+			r.Odo, i = toks[i], i+1
+		}
+		if i < len(toks) && typeSet[strings.ToLower(strings.Trim(toks[i], ".,"))] {
+			r.Type, i = toks[i], i+1
+		}
+		if i < len(toks) && carrierOf(toks[i]) != "" {
+			r.Carrier, i = toks[i], i+1
+		}
+		rest := toks[i:]
+		if n := len(rest); n > 0 && amtRe.MatchString(rest[n-1]) {
+			r.Pay, rest = strings.ReplaceAll(strings.TrimPrefix(rest[n-1], "$"), ",", "."), rest[:n-1]
+		}
+		r.Vendor = strings.Join(rest, " ")
+		if r.Time == "" && r.Odo == "" && r.Type == "" {
+			continue
+		}
+		rows = append(rows, r)
+	}
+	if len(rows) == 0 {
+		short := strings.TrimSpace(reply)
+		if len(short) > 80 {
+			short = short[:80] + "..."
+		}
+		return nil, fmt.Errorf("no entries in the reply: %q", short)
+	}
+	for i := range rows {
+		rows[i].Y = (float64(i) + 0.5) / float64(len(rows))
+	}
+	return rows, nil
+}
+
+// lineSegments finds the lines of writing on a page by the empty stripes between them: a row of pixels with hardly
+// any ink is a gap. Each segment is padded a little, and one that is too tall to be a single line (two entries that
+// touch) is cut at its emptiest row. A segment is a band whose top and bottom are page pixels.
+func lineSegments(img image.Image) []band {
+	b := img.Bounds()
+	ink := make([]int, b.Dy())
+	for y := 0; y < b.Dy(); y++ {
+		for x := b.Min.X; x < b.Max.X; x += 2 {
+			if g := color.GrayModel.Convert(img.At(x, b.Min.Y+y)).(color.Gray); g.Y < 140 {
+				ink[y]++
+			}
+		}
+	}
+	const (
+		minInkPx = 3   // a row with fewer dark samples than this is empty
+		maxGap   = 9   // empty rows inside a line (the white of an i or a o) that do not end it
+		minLine  = 20  // shorter than this is a speck, not writing
+		maxLine  = 130 // taller than this is two lines
+		pad      = 12
+	)
+	var segs []band
+	start, gap := -1, 0
+	flush := func(end int) {
+		if start >= 0 && end-start >= minLine {
+			segs = append(segs, splitTall(ink, band{start, end}, maxLine)...)
+		}
+		start, gap = -1, 0
+	}
+	for y, n := range ink {
+		switch {
+		case n >= minInkPx:
+			if start < 0 {
+				start = y
+			}
+			gap = 0
+		case start >= 0:
+			gap++
+			if gap > maxGap {
+				flush(y - gap + 1)
+			}
+		}
+	}
+	flush(len(ink) - gap)
+	for i := range segs {
+		segs[i].top, segs[i].bottom = max(segs[i].top-pad, 0), min(segs[i].bottom+pad, len(ink))
+	}
+	return segs
+}
+
+// splitTall cuts a segment taller than max at the emptiest row near its middle, recursively.
+func splitTall(ink []int, s band, max int) []band {
+	if s.bottom-s.top <= max {
+		return []band{s}
+	}
+	mid, lo, hi := (s.top+s.bottom)/2, s.top+(s.bottom-s.top)/4, s.bottom-(s.bottom-s.top)/4
+	cut := mid
+	for y := lo; y < hi; y++ {
+		if ink[y] < ink[cut] {
+			cut = y
+		}
+	}
+	return append(splitTall(ink, band{s.top, cut}, max), splitTall(ink, band{cut, s.bottom}, max)...)
 }

@@ -1,0 +1,144 @@
+// Vendor memory for the reader lab: the names the driver has confirmed (and the abbreviations they write), kept in
+// <data dir>/scanin/vendors.json. A written vendor is split into the known name and the rest, which is a note for
+// review ("CVS Annap" is CVS with the note "Annap"). A name that is not known keeps its first word as the vendor, the
+// rest as a note, and is marked as new for review. The text as written stays in the row's raw values.
+
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+type vendorBook struct {
+	Names   []string          `json:"names"`   // vendors, as they should be stored
+	Aliases map[string]string `json:"aliases"` // what the driver writes for one ("HD" is Home Depot)
+}
+
+func vendorBookPath(l labPaths) string { return filepath.Join(filepath.Dir(l.dir), "vendors.json") }
+
+// loadVendorBook reads the book; a missing file is an empty book.
+func loadVendorBook(path string) (*vendorBook, error) {
+	b := &vendorBook{}
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return b, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(raw, b); err != nil {
+		return nil, err
+	}
+	sort.Slice(b.Names, func(i, j int) bool { return len(b.Names[i]) > len(b.Names[j]) }) // longest first
+	return b, nil
+}
+
+func words(s string) []string {
+	var out []string
+	for _, w := range strings.Fields(s) {
+		if w = strings.Trim(w, ",.;:"); w != "" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// within1 says two words are equal ignoring case, or (when long enough) one letter apart.
+func within1(a, b string) bool {
+	a, b = strings.ToLower(a), strings.ToLower(b)
+	if a == b {
+		return true
+	}
+	if len(a) < 4 || len(b) < 4 || len(a)-len(b) > 1 || len(b)-len(a) > 1 {
+		return false
+	}
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	switch {
+	case len(a) == len(b):
+		return a[i+1:] == b[i+1:]
+	case len(a) > len(b):
+		return a[i+1:] == b[i:]
+	}
+	return a[i:] == b[i+1:]
+}
+
+// split returns the vendor, the rest of what was written (a note), and whether the vendor is one the book knows.
+func (b *vendorBook) split(written string) (vendor, note string, known bool) {
+	ws := words(written)
+	if len(ws) == 0 {
+		return "", "", true
+	}
+	rest := func(n int) string { return strings.Join(ws[n:], " ") }
+	for abbr, full := range b.Aliases {
+		if strings.EqualFold(abbr, ws[0]) {
+			return full, rest(1), true
+		}
+	}
+	for _, name := range b.Names {
+		nw := words(name)
+		if len(nw) > len(ws) {
+			continue
+		}
+		ok := true
+		for i, w := range nw {
+			if !within1(w, ws[i]) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return name, rest(len(nw)), true
+		}
+	}
+	return ws[0], rest(1), false
+}
+
+// refineDraft sets each row's vendor and note from the vendor as written (raw.vendor), so it can be run again on an
+// old draft. A vendor the book does not know is a doubt, for review.
+func refineDraft(doc obj, b *vendorBook) {
+	defer tidyDraft(doc)
+	rows, _ := doc["rows"].([]any)
+	for _, r := range rows {
+		row, ok := r.(obj)
+		if !ok {
+			continue
+		}
+		raw, _ := row["raw"].(obj)
+		w, _ := raw["vendor"].(string)
+		if w == "" {
+			continue
+		}
+		v, n, known := b.split(w)
+		row["vendor"] = v
+		if n != "" {
+			if cur, _ := row["note"].(string); !strings.Contains(cur, n) {
+				row["note"] = strings.TrimSpace(n + " " + cur)
+			}
+		}
+		if !known {
+			ds, _ := row["doubt"].([]string)
+			if da, ok := row["doubt"].([]any); ok {
+				for _, d := range da {
+					if s, _ := d.(string); s != "" {
+						ds = append(ds, s)
+					}
+				}
+			}
+			has := false
+			for _, d := range ds {
+				has = has || d == "vendor"
+			}
+			if !has {
+				ds = append(ds, "vendor")
+			}
+			row["doubt"] = ds
+		}
+	}
+}

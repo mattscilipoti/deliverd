@@ -6,6 +6,7 @@
 //	scanin lab init [-ref DIR] FILE.pdf...   copy scans (and the drafts that read them) into the lab
 //	scanin lab serve [-open] [addr]          review and correct the reference drafts (nothing imports)
 //	scanin lab run -reader NAME [-page P]    have a reader (readers/NAME/reader.json) read the lab's scans
+//	scanin lab refine [-reader NAME]         apply the vendor book (scanin/vendors.json) to a reader's drafts again
 //	scanin lab score [-reader NAME]          compare each reader's drafts with the reference
 
 package main
@@ -45,7 +46,7 @@ func labPathsOf(p paths) labPaths {
 func runLab(p paths, args []string, out io.Writer) error {
 	l := labPathsOf(p)
 	if len(args) == 0 {
-		return errors.New("usage: scanin lab init [-ref DIR] FILE.pdf... | serve [-open] [addr] | run -reader NAME [-page P] | score [-reader NAME]")
+		return errors.New("usage: scanin lab init [-ref DIR] FILE.pdf... | serve [-open] [addr] | run -reader NAME [-page P] | refine [-reader NAME] | score [-reader NAME]")
 	}
 	switch args[0] {
 	case "init":
@@ -68,6 +69,13 @@ func runLab(p paths, args []string, out io.Writer) error {
 			return errors.New("lab run needs -reader NAME")
 		}
 		return runReader(l, *reader, *page, out)
+	case "refine":
+		fs := flag.NewFlagSet("lab refine", flag.ContinueOnError)
+		reader := fs.String("reader", "", "the reader whose drafts get the vendor book applied again (default: every reader)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		return labRefine(l, *reader, out)
 	case "score":
 		fs := flag.NewFlagSet("lab score", flag.ContinueOnError)
 		reader := fs.String("reader", "", "score only this reader (default: every reader)")
@@ -250,6 +258,7 @@ func readJSONObj(path string) (obj, error) {
 	if err := json.Unmarshal(raw, &o); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	renameActions(o)
 	return o, nil
 }
 
@@ -262,4 +271,32 @@ func rowsOf(doc obj) []obj {
 		}
 	}
 	return out
+}
+
+// labRefine applies the vendor book again to the drafts a reader already made (no model is run: the vendor as written
+// is kept in each row's raw values).
+func labRefine(l labPaths, only string, out io.Writer) error {
+	book, err := loadVendorBook(vendorBookPath(l))
+	if err != nil {
+		return err
+	}
+	names := readerNames(l)
+	if only != "" {
+		names = []string{only}
+	}
+	for _, name := range names {
+		drafts, _ := filepath.Glob(filepath.Join(l.readers, name, "drafts", "*.json"))
+		for _, f := range drafts {
+			doc, err := readJSONObj(f)
+			if err != nil {
+				return err
+			}
+			refineDraft(doc, book)
+			if err := writeJSON(f, doc); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintf(out, "%s: %d draft(s) refined\n", name, len(drafts))
+	}
+	return nil
 }

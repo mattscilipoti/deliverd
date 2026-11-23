@@ -14,19 +14,22 @@ import (
 	"time"
 )
 
-// ollamaChat asks one model about one PNG and returns its reply. The temperature is 0 so a run can be repeated.
-func ollamaChat(host, model, prompt string, png []byte, timeout time.Duration, options map[string]any) (string, error) {
+// ollamaChat asks one model about one PNG and returns its reply (as JSON when asJSON, else free text). The temperature is 0 so a run can be repeated.
+func ollamaChat(host, model, prompt string, png []byte, timeout time.Duration, options map[string]any, asJSON bool) (string, error) {
 	opts := map[string]any{"temperature": 0}
 	for k, v := range options {
 		opts[k] = v
 	}
-	body, err := json.Marshal(map[string]any{
+	req := map[string]any{
 		"model":    model,
 		"stream":   false,
-		"format":   "json",
 		"options":  opts,
 		"messages": []map[string]any{{"role": "user", "content": prompt, "images": []string{base64.StdEncoding.EncodeToString(png)}}},
-	})
+	}
+	if asJSON { // text readers (OCR models that do not follow instructions) are asked for plain text
+		req["format"] = "json"
+	}
+	body, err := json.Marshal(req)
 	if err != nil {
 		return "", err
 	}

@@ -55,7 +55,7 @@ func TestWhatIsWrittenBecomesValuesAndNothingIsGuessed(t *testing.T) {
 	if normTime("9:25") != "09:25" || normTime("14.45") != "14:45" || normTime("25:00") != "" || normTime("noon") != "" {
 		t.Error("times")
 	}
-	if actionOf("P") != "pickup" || actionOf("D") != "deliver" || actionOf("Start") != "home" || actionOf("???") != "" {
+	if actionOf("P") != "pickup" || actionOf("D") != "delivery" || actionOf("Start") != "home" || actionOf("???") != "" {
 		t.Error("actions")
 	}
 	if carrierOf("R") != "roadie" || carrierOf("DD") != "doordash" || carrierOf("") != "" {
@@ -167,7 +167,7 @@ func TestARunReadsOnlyBandsWithInkAndWritesTheDraftInTheReadersOwnDirectory(t *t
 		}
 	}
 	// and it scores against a reference
-	ref := `{"rows":[{"time":"09:25","odometer":259541,"action":"pickup","carrier":"roadie","vendor":"Lowes","pay_cents":911},{"time":"09:58","odometer":259548,"action":"deliver","carrier":"roadie"}],"reference":{"reviewed":true}}`
+	ref := `{"rows":[{"time":"09:25","odometer":259541,"action":"pickup","carrier":"roadie","vendor":"Lowes","pay_cents":911},{"time":"09:58","odometer":259548,"action":"delivery"}],"reference":{"reviewed":true}}`
 	os.MkdirAll(l.reference, 0o755)
 	os.WriteFile(filepath.Join(l.reference, "20261029_log.json"), []byte(ref), 0o644)
 	var sc bytes.Buffer
@@ -212,5 +212,179 @@ func TestAReaderNeedsAModelAndAKnownPrompt(t *testing.T) {
 	c := readerConfig{Model: "m"}
 	if err := c.fill(); err != nil || c.Host != "http://localhost:11434" || c.BandPx != 1200 {
 		t.Errorf("%+v %v", c, err)
+	}
+}
+
+func TestAPlainTextReplyIsTakenApartOneLineAtATimeWithoutRepairingIt(t *testing.T) {
+	reply := "12:40 259191 Start Home\n| 13:10 | 9200 | P | R | Pet Smart |\n11:06-11:15 561 P R Tire Hub 15.80\nMake sure the next one is missed.\n\n15:25 239 D DD Stop"
+	rows, err := parseLines(reply)
+	if err != nil || len(rows) != 4 {
+		t.Fatalf("%+v, %v", rows, err)
+	}
+	if r := rows[0]; r.Time != "12:40" || r.Odo != "259191" || r.Type != "Start" || r.Vendor != "Home" {
+		t.Errorf("row 1 %+v", r)
+	}
+	if r := rows[1]; r.Time != "13:10" || r.Odo != "9200" || r.Type != "P" || r.Carrier != "R" || r.Vendor != "Pet Smart" {
+		t.Errorf("a table row %+v", r)
+	}
+	if r := rows[2]; r.Time != "11:06" || r.Pay != "15.80" || r.Vendor != "Tire Hub" {
+		t.Errorf("a time span and an amount %+v", r)
+	}
+	if rows[3].Carrier != "DD" || rows[3].Vendor != "Stop" {
+		t.Errorf("row 4 %+v", rows[3])
+	}
+	if _, err := parseLines("Nothing to read here."); err == nil {
+		t.Error("a reply with no entry in it is an error")
+	}
+}
+
+func TestAnOcrReaderIsAskedForPlainTextWithItsOwnInstruction(t *testing.T) {
+	l := labPathsOf(paths{dir: t.TempDir()})
+	os.MkdirAll(l.pages, 0o755)
+	os.MkdirAll(filepath.Join(l.readers, "ocr"), 0o755)
+	pageWithInk(t, filepath.Join(l.pages, "20261029_log.png"), 200)
+	srv, seen := fakeOllama(t, func(int) string { return "09:25 259541 P R Lowes 9.11\n09:58 548 D R" })
+	cfg, _ := json.Marshal(readerConfig{Model: "m", Host: srv.URL, Prompt: "ocr-glm"})
+	os.WriteFile(filepath.Join(l.readers, "ocr", "reader.json"), cfg, 0o644)
+	var out bytes.Buffer
+	if err := runReader(l, "ocr", "", &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	req := (*seen)[0]
+	if _, has := req["format"]; has || req["messages"].([]any)[0].(map[string]any)["content"] != "Text Recognition:" {
+		t.Errorf("request %+v", req)
+	}
+	doc, _ := readJSONObj(filepath.Join(l.readers, "ocr", "drafts", "20261029_log.json"))
+	if rows := rowsOf(doc); len(rows) != 2 || rows[1]["odometer"] != 259548.0 || rows[0]["pay_cents"] != 911.0 {
+		t.Errorf("rows %+v", rowsOf(doc))
+	}
+}
+
+func TestLinesOfWritingAreFoundByTheGapsBetweenThem(t *testing.T) {
+	img := image.NewGray(image.Rect(0, 0, 300, 700))
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	ink := func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			for x := 20; x < 200; x++ {
+				img.SetGray(x, y, color.Gray{0})
+			}
+		}
+	}
+	ink(50, 90)   // a line
+	ink(150, 190) // a line
+	ink(250, 252) // a speck
+	ink(300, 360) // two lines that touch ...
+	ink(360, 420) // ... 120 tall, under the limit: one segment
+	ink(500, 700) // 200 tall: cut in two
+	segs := lineSegments(img)
+	if len(segs) != 5 {
+		t.Fatalf("%d segments: %v", len(segs), segs)
+	}
+	if segs[0].top > 50 || segs[0].bottom < 90 || segs[1].top > 150 || segs[1].bottom < 190 {
+		t.Errorf("a segment must hold its line: %v", segs[:2])
+	}
+	if segs[3].bottom-segs[3].top > 140 || segs[4].top >= segs[3].bottom+13 {
+		t.Errorf("the tall block is cut in two: %v", segs[3:])
+	}
+}
+
+func TestActionOfOfficeAndOffer(t *testing.T) {
+	for in, want := range map[string]string{"O": "office", "office": "office", "A": "accepted", "H": "home", "P": "pickup"} {
+		if got := actionOf(in); got != want {
+			t.Errorf("actionOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRenameActionsMapsOldNames(t *testing.T) {
+	doc := obj{"rows": []any{obj{"action": "deliver"}, obj{"action": "offer"}, obj{"action": "pickup", "raw": obj{"type": "D"}}},
+		"orig": obj{"rows": []any{obj{"action": "deliver"}}}}
+	renameActions(doc)
+	rows := doc["rows"].([]any)
+	if rows[0].(obj)["action"] != "delivery" || rows[1].(obj)["action"] != "accepted" || rows[2].(obj)["action"] != "pickup" ||
+		doc["orig"].(obj)["rows"].([]any)[0].(obj)["action"] != "delivery" {
+		t.Errorf("not renamed: %v", doc)
+	}
+}
+
+func TestHeaderAndFragmentsAreSplitOut(t *testing.T) {
+	rows := []pageRow{
+		{bandRow: bandRow{Time: "1/21/26", Odo: "26447", Type: "Miata"}, y: 100},
+		{bandRow: bandRow{Time: "15:37", Odo: "457", Type: "P", Carrier: "R", Vendor: "BB"}, y: 300},
+		{bandRow: bandRow{Pay: "16.47"}, y: 310},
+		{bandRow: bandRow{Time: "16:12", Odo: "475", Type: "D"}, y: 380},
+	}
+	hdr, entries := splitHeader(rows)
+	if hdr == nil || hdr.startOdo != 26447 || hdr.vehicle != "Miata" {
+		t.Fatalf("header: %+v", hdr)
+	}
+	if len(entries) != 2 || entries[0].Pay != "16.47" {
+		t.Fatalf("entries: %+v", entries)
+	}
+	out := draftRowsFrom(entries, hdr.startOdo)
+	if out[0]["odometer"] != 26457.0 || out[1]["odometer"] != 26475.0 || out[0]["pay_cents"] != 1647 {
+		t.Errorf("rows: %v", out)
+	}
+}
+
+func TestPlausibleOdometerDropsATickMarkDigit(t *testing.T) {
+	v, fixed, ok := plausibleOdometer("1479", 26475, 5)
+	if !ok || !fixed || v != 26479 {
+		t.Errorf("1479 after 26475: %v %v %v", v, fixed, ok)
+	}
+	if v, fixed, _ := plausibleOdometer("479", 26475, 5); v != 26479 || fixed {
+		t.Errorf("479 after 26475: %v %v", v, fixed)
+	}
+	if v, fixed, _ := plausibleOdometer("26500", 26475, 5); v != 26500 || fixed {
+		t.Errorf("a full reading is kept: %v %v", v, fixed)
+	}
+}
+
+func TestVendorSplit(t *testing.T) {
+	b := &vendorBook{Names: []string{"Home Depot", "CVS", "Best Buy"}, Aliases: map[string]string{"HD": "Home Depot", "BB": "Best Buy"}}
+	for _, c := range []struct {
+		in, vendor, note string
+		known            bool
+	}{
+		{"CVS Annap", "CVS", "Annap", true},
+		{"Cvs", "CVS", "", true},
+		{"HD Annap", "Home Depot", "Annap", true},
+		{"BB", "Best Buy", "", true},
+		{"Home Depot, Shrewsbury PA", "Home Depot", "Shrewsbury PA", true},
+		{"Giant Eagle Annap", "Giant", "Eagle Annap", false},
+		{"", "", "", true},
+	} {
+		v, n, k := b.split(c.in)
+		if v != c.vendor || n != c.note || k != c.known {
+			t.Errorf("split(%q) = %q, %q, %v; want %q, %q, %v", c.in, v, n, k, c.vendor, c.note, c.known)
+		}
+	}
+}
+
+func TestTidyMovesPayToThePickupAndQuestionsIt(t *testing.T) {
+	doc := obj{"rows": []any{
+		obj{"id": "r1", "action": "pickup", "carrier": "roadie"},
+		obj{"id": "r2", "action": "delivery", "carrier": "roadie", "pay_cents": 1647},
+		obj{"id": "r3", "action": "delivery", "carrier": "doordash", "pay_cents": 500},
+	}}
+	tidyDraft(doc)
+	rows := rowsOf(doc)
+	if rows[0]["pay_cents"] != 1647 || rows[1]["pay_cents"] != nil {
+		t.Errorf("pay not moved: %v %v", rows[0], rows[1])
+	}
+	if n, _ := rows[0]["note"].(string); !strings.Contains(n, "$16.47 was written on line r2") {
+		t.Errorf("pickup note: %q", n)
+	}
+	if n, _ := rows[2]["note"].(string); !strings.Contains(n, "no pickup to give it to") || rows[2]["pay_cents"] != nil {
+		t.Errorf("no pickup left: %v", rows[2])
+	}
+	if rows[1]["carrier"] != nil || rows[2]["carrier"] != "doordash" {
+		t.Errorf("carriers: %v %v", rows[1]["carrier"], rows[2]["carrier"])
+	}
+	tidyDraft(doc) // again: nothing changes
+	if rows[0]["pay_cents"] != 1647 {
+		t.Errorf("second run: %v", rows[0])
 	}
 }
