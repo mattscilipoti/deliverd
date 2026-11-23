@@ -108,6 +108,7 @@ func align(ref, got []obj) []int {
 
 // add scores one log: the reference rows against the reader's rows.
 func (sc *score) add(ref, got []obj) {
+	ref, got = withoutNoteEntries(ref), withoutNoteEntries(got)
 	pair := align(ref, got)
 	used := map[int]bool{}
 	for i, r := range ref {
@@ -190,4 +191,17 @@ func (sc *score) write(w io.Writer, title string) {
 		}
 	}
 	fmt.Fprintf(w, "    wrong values the reader had flagged as a doubt: %d of %d\n", sc.flagged, sc.wrong)
+}
+
+// withoutNoteEntries leaves out the rows that are only a note (no time, odometer or action): they keep a written note
+// at its place, and are not entries to find, miss or invent.
+func withoutNoteEntries(rows []obj) []obj {
+	var out []obj
+	for _, r := range rows {
+		if r["time"] == nil && r["odometer"] == nil && r["action"] == nil {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }

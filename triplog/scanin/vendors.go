@@ -105,6 +105,7 @@ func (b *vendorBook) split(written string) (vendor, note string, known bool) {
 func refineDraft(doc obj, b *vendorBook) {
 	defer tidyDraft(doc)
 	dropInvented(doc)
+	rebuildFromRaw(doc)
 	rows, _ := doc["rows"].([]any)
 	for _, r := range rows {
 		row, ok := r.(obj)
@@ -113,8 +114,8 @@ func refineDraft(doc obj, b *vendorBook) {
 		}
 		raw, _ := row["raw"].(obj)
 		w, _ := raw["vendor"].(string)
-		if w == "" {
-			continue
+		if w == "" || (row["time"] == nil && row["odometer"] == nil && row["action"] == nil) {
+			continue // a note entry keeps all its text in the note
 		}
 		v, n, known := b.split(w)
 		row["vendor"] = v
@@ -174,4 +175,64 @@ func dropInvented(doc obj) {
 		keep = append(keep, r)
 	}
 	doc["rows"] = keep
+}
+
+// rebuildFromRaw reads the draft's rows again from the values as written (raw), so a fix to the reading rules (columns
+// that slipped, 12-hour times, odometers, note entries) reaches a draft that is already made. A doubt the reader marked
+// is kept by row place; the model is not run.
+func rebuildFromRaw(doc obj) {
+	rows, _ := doc["rows"].([]any)
+	var in []pageRow
+	oldDoubt := map[int][]string{}
+	for _, r := range rows {
+		row, ok := r.(obj)
+		if !ok {
+			continue
+		}
+		raw, _ := row["raw"].(obj)
+		s := func(k string) string { v, _ := raw[k].(string); return v }
+		y, _ := row["y"].(float64)
+		note, _ := row["note"].(string)
+		if row["time"] == nil && row["odometer"] == nil && row["action"] == nil {
+			note = "" // a note entry is rebuilt from what was written, so its note is not added to itself
+		}
+		in = append(in, pageRow{bandRow{Time: s("time"), Odo: s("odo"), Type: s("type"), Carrier: s("carrier"), Vendor: s("vendor"), Pay: s("pay"), Note: note}, int(y)})
+		if da, ok := row["doubt"].([]any); ok {
+			for _, d := range da {
+				if t, _ := d.(string); t != "" {
+					oldDoubt[int(y)] = append(oldDoubt[int(y)], t)
+				}
+			}
+		}
+	}
+	start := 0.0
+	if sess, ok := doc["session"].(obj); ok {
+		start, _ = sess["start_odometer"].(float64)
+	}
+	for i := range in {
+		in[i] = realign(in[i])
+	}
+	out := []any{}
+	for _, r := range draftRowsFrom(in, start) {
+		y, _ := r["y"].(int)
+		ds, _ := r["doubt"].([]string)
+		for _, d := range oldDoubt[y] {
+			isNote := r["time"] == nil && r["odometer"] == nil && r["action"] == nil
+			if !isNote && !hasString(ds, d) {
+				ds = append(ds, d)
+			}
+		}
+		r["doubt"] = ds
+		out = append(out, r)
+	}
+	doc["rows"] = out
+}
+
+func hasString(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

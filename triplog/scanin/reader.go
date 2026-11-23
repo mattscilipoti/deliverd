@@ -380,6 +380,7 @@ func splitHeader(rows []pageRow) (*pageHeader, []pageRow) {
 	var hdr *pageHeader
 	var out []pageRow
 	for _, r := range rows {
+		r = realign(r)
 		digits := strings.Map(func(c rune) rune {
 			if c >= '0' && c <= '9' {
 				return c
@@ -413,6 +414,44 @@ func splitHeader(rows []pageRow) (*pageHeader, []pageRow) {
 	return hdr, out
 }
 
+// realign puts back a row whose columns slipped one place to the left (the date read into the time column, the time
+// into the odometer's, the odometer into the type's): a start line such as "Home 9:23 258477". The values are only
+// moved, never changed.
+func realign(r pageRow) pageRow {
+	digits := 0
+	for _, c := range r.Type {
+		if c >= '0' && c <= '9' {
+			digits++
+		}
+	}
+	if normTime(r.Time) == "" && normTime(r.Odo) != "" && digits >= 5 && !strings.ContainsAny(r.Type, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+		r.Time, r.Odo = r.Odo, r.Type
+		r.Type = ""
+		if actionOf(r.Carrier) != "" {
+			r.Type, r.Carrier = r.Carrier, ""
+		}
+	}
+	return r
+}
+
+// minutesOf is the minutes since midnight of an "HH:MM" time.
+func minutesOf(t string) int {
+	h, _ := strconv.Atoi(t[:2])
+	m, _ := strconv.Atoi(t[3:])
+	return h*60 + m
+}
+
+// noteText is everything written on a row that has no time, odometer or action, in the order of the columns.
+func noteText(r pageRow) string {
+	var parts []string
+	for _, p := range []string{r.Time, r.Odo, r.Type, r.Carrier, r.Vendor, r.Pay, r.Note} {
+		if p = strings.TrimSpace(p); p != "" && !strings.Contains(strings.Join(parts, " "), p) {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
 func draftRowsFrom(rows []pageRow, start float64) []obj {
 	var out []obj
 	prev := start
@@ -420,6 +459,7 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 	if start > 0 {
 		fullLen = len(strconv.Itoa(int(start)))
 	}
+	prevTime := ""
 	for i, r := range rows {
 		unsure := map[string]bool{}
 		for _, u := range r.Unsure {
@@ -434,7 +474,15 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 			}
 		}
 		if t := normTime(r.Time); t != "" {
+			if prevTime != "" && t < prevTime {
+				pm := func(t string) string { h, _ := strconv.Atoi(t[:2]); return fmt.Sprintf("%02d%s", h+12, t[2:]) }
+				if h, _ := strconv.Atoi(t[:2]); h < 12 && pm(t) >= prevTime && minutesOf(pm(t))-minutesOf(prevTime) <= 360 {
+					t = pm(t) // written on a 12-hour clock: the day only goes forward, and not by more than a few hours between lines
+					doubt = append(doubt, "time")
+				}
+			}
 			row["time"] = t
+			prevTime = t
 		} else if r.Time != "" {
 			doubt = append(doubt, "time")
 		}
@@ -479,6 +527,15 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 		conf := 85
 		if len(doubt) > 0 {
 			conf = 55
+		}
+		if row["time"] == nil && row["odometer"] == nil && row["action"] == nil {
+			// Nothing here is an entry (a date, a heading, a margin note), but it was written at this place in the log:
+			// it stays as a note entry at its place, with everything that was read on it.
+			for _, k := range []string{"vendor", "carrier", "pay_cents", "note"} {
+				delete(row, k)
+			}
+			row["note"] = noteText(r)
+			doubt, conf = []string{"note"}, 60
 		}
 		row["confidence"], row["doubt"] = conf, doubt
 		out = append(out, row)

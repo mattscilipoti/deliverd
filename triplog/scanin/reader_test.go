@@ -405,3 +405,53 @@ func TestWithoutInventedRowsDropsMadeUpTables(t *testing.T) {
 		t.Errorf("each drop is reported, got %v", said)
 	}
 }
+
+func TestSlippedStartRowIsPutBack(t *testing.T) {
+	r := realign(pageRow{bandRow: bandRow{Time: "10/25", Odo: "9:23", Type: "258477", Carrier: "Home"}})
+	if r.Time != "9:23" || r.Odo != "258477" || r.Type != "Home" {
+		t.Errorf("got %+v", r.bandRow)
+	}
+	same := realign(pageRow{bandRow: bandRow{Time: "10:20", Odo: "497", Type: "P"}})
+	if same.Time != "10:20" || same.Odo != "497" {
+		t.Errorf("a good row must not move: %+v", same.bandRow)
+	}
+}
+
+func TestTwelveHourTimesAreReadAs24Hour(t *testing.T) {
+	rows := []pageRow{
+		{bandRow: bandRow{Time: "12:17", Odo: "258550", Type: "D"}},
+		{bandRow: bandRow{Time: "2:14", Odo: "258599", Type: "P"}},
+		{bandRow: bandRow{Time: "3:36", Odo: "258634", Type: "D"}},
+	}
+	got := draftRowsFrom(rows, 258477)
+	if got[1]["time"] != "14:14" || got[2]["time"] != "15:36" {
+		t.Errorf("times %v %v", got[1]["time"], got[2]["time"])
+	}
+	if ds, _ := got[1]["doubt"].([]string); !hasString(ds, "time") {
+		t.Errorf("a time changed to 24-hour is a doubt, got %v", ds)
+	}
+}
+
+func TestSevenDigitOdometerIsPulledBackToTheNeighbours(t *testing.T) {
+	rows := []pageRow{
+		{bandRow: bandRow{Time: "9:23", Odo: "258477", Type: "H"}},
+		{bandRow: bandRow{Time: "10:20", Odo: "2580497", Type: "D"}},
+		{bandRow: bandRow{Time: "10:45", Odo: "507", Type: "P"}},
+	}
+	got := draftRowsFrom(rows, 0)
+	if got[1]["odometer"] != 258497.0 || got[2]["odometer"] != 258507.0 {
+		t.Errorf("odometers %v %v", got[1]["odometer"], got[2]["odometer"])
+	}
+}
+
+func TestARowWithNoTimeOdometerOrActionIsANoteEntryAtItsPlace(t *testing.T) {
+	rows := []pageRow{
+		{bandRow: bandRow{Time: "10:20", Odo: "258497", Type: "D"}, y: 100},
+		{bandRow: bandRow{Time: "Toll", Vendor: "Bay Bridge"}, y: 200},
+		{bandRow: bandRow{Time: "10:45", Odo: "258507", Type: "P"}, y: 300},
+	}
+	got := draftRowsFrom(rows, 0)
+	if len(got) != 3 || got[1]["note"] != "Toll Bay Bridge" || got[1]["time"] != nil || got[1]["vendor"] != nil {
+		t.Errorf("the middle row should be a note entry, got %+v", got[1])
+	}
+}
