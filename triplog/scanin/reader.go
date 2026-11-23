@@ -487,6 +487,29 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 }
 
 // readPage reads one page image with a reader and returns the draft. say reports progress.
+// placeholderNames are the sample names a model writes when a crop has nothing readable and it makes up a table.
+var placeholderNames = map[string]bool{"john doe": true, "jane doe": true, "mike smith": true, "lisa johnson": true, "store a": true, "store b": true, "john smith": true, "jane smith": true}
+
+// withoutInvented drops what a one-line crop cannot hold. A line of writing is one entry, so a reply with more than
+// two rows is a made-up table (the model had nothing to read); and a row whose vendor is a sample name or whose
+// odometer is a counting sequence (12345, 123456) is made up too. Each drop is reported, never silent.
+func withoutInvented(rows []bandRow, say func(string)) []bandRow {
+	if len(rows) > 2 {
+		say(fmt.Sprintf("%d rows from one line: made up, dropped", len(rows)))
+		return nil
+	}
+	var keep []bandRow
+	for _, r := range rows {
+		o := strings.TrimSpace(r.Odo)
+		if placeholderNames[strings.ToLower(strings.TrimSpace(r.Vendor))] || len(o) >= 5 && strings.HasPrefix("1234567890", o) {
+			say(fmt.Sprintf("a sample row (%q, odometer %q): made up, dropped", r.Vendor, r.Odo))
+			continue
+		}
+		keep = append(keep, r)
+	}
+	return keep
+}
+
 func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error) {
 	f, err := os.Open(pngPath)
 	if err != nil {
@@ -541,6 +564,9 @@ func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error
 		}
 		if err != nil {
 			return nil, asked, fmt.Errorf("band %d (y %d-%d): %w", i+1, bd.top, bd.bottom, err)
+		}
+		if c.Segment == "lines" {
+			rows = withoutInvented(rows, func(m string) { say(fmt.Sprintf("line %d (y %d-%d): %s", i+1, bd.top, bd.bottom, m)) })
 		}
 		say(fmt.Sprintf("band %d (y %d-%d): %d rows", i+1, bd.top, bd.bottom, len(rows)))
 		for _, r := range rows {

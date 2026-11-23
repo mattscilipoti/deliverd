@@ -104,6 +104,7 @@ func (b *vendorBook) split(written string) (vendor, note string, known bool) {
 // old draft. A vendor the book does not know is a doubt, for review.
 func refineDraft(doc obj, b *vendorBook) {
 	defer tidyDraft(doc)
+	dropInvented(doc)
 	rows, _ := doc["rows"].([]any)
 	for _, r := range rows {
 		row, ok := r.(obj)
@@ -141,4 +142,36 @@ func refineDraft(doc obj, b *vendorBook) {
 			row["doubt"] = ds
 		}
 	}
+}
+
+// dropInvented is withoutInvented for a draft already written: more than two rows at one y (they came from one line's
+// crop) or a sample name or counting-sequence odometer in the raw reading. The same rule, so an old draft can be tidied
+// without reading the page again.
+func dropInvented(doc obj) {
+	rows, _ := doc["rows"].([]any)
+	perY := map[float64]int{}
+	for _, r := range rows {
+		if row, ok := r.(obj); ok {
+			y, _ := row["y"].(float64)
+			perY[y]++
+		}
+	}
+	keep := []any{}
+	for _, r := range rows {
+		row, ok := r.(obj)
+		if !ok {
+			keep = append(keep, r)
+			continue
+		}
+		y, _ := row["y"].(float64)
+		raw, _ := row["raw"].(obj)
+		v, _ := raw["vendor"].(string)
+		o, _ := raw["odo"].(string)
+		o = strings.TrimSpace(o)
+		if perY[y] > 2 || placeholderNames[strings.ToLower(strings.TrimSpace(v))] || len(o) >= 5 && strings.HasPrefix("1234567890", o) {
+			continue
+		}
+		keep = append(keep, r)
+	}
+	doc["rows"] = keep
 }

@@ -388,3 +388,20 @@ func TestTidyMovesPayToThePickupAndQuestionsIt(t *testing.T) {
 		t.Errorf("second run: %v", rows[0])
 	}
 }
+
+func TestWithoutInventedRowsDropsMadeUpTables(t *testing.T) {
+	var said []string
+	say := func(m string) { said = append(said, m) }
+	table := []bandRow{{Odo: "12345"}, {Odo: "12345"}, {Odo: "12345"}}
+	if got := withoutInvented(table, say); len(got) != 0 {
+		t.Errorf("a table from one line should be dropped, got %d rows", len(got))
+	}
+	rows := []bandRow{{Odo: "12345", Vendor: "John Doe"}, {Odo: "26512", Vendor: "CVS"}}
+	got := withoutInvented(rows, say)
+	if len(got) != 1 || got[0].Vendor != "CVS" {
+		t.Errorf("only the real row should stay, got %+v", got)
+	}
+	if len(said) != 2 {
+		t.Errorf("each drop is reported, got %v", said)
+	}
+}
