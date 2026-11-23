@@ -20,9 +20,12 @@
   // phone on the same network or hotspot can open http://<laptop-ip>:8090. Needs a container rebuild.
   "appPort": ["0.0.0.0:8090:8080"],
   "remoteUser": "vscode",
+  // Runs on the HOST before the container starts: creates the Claude state folder (a bind mount
+  // fails if its source is missing) and seeds its README. The folder is outside the repo on purpose.
+  "initializeCommand": "d=\"$HOME/.claude-devcontainers/deliverd\"; mkdir -p \"$d\" && { [ -f \"$d/README.md\" ] || cp .devcontainer/claude-config-README.md \"$d/README.md\"; }",
   "containerEnv": {
     "GOFLAGS": "-buildvcs=false",
-    // Keep all Claude Code state (including ~/.claude.json) inside the persisted volume below.
+    // Keep all Claude Code state (including ~/.claude.json) inside the host folder bind-mounted below.
     "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
   },
   "mounts": [
@@ -31,8 +34,9 @@
     "source=deliverd-go-cache,target=/home/vscode/.cache/go-build,type=volume",
     // Persist the npm cache across container rebuilds.
     "source=deliverd-npm-cache,target=/home/vscode/.npm,type=volume",
-    // Persist Claude Code login and settings across container rebuilds.
-    "source=deliverd-claude-config,target=/home/vscode/.claude,type=volume",
+    // Claude Code sign-in, history and memory live in a plain host folder (a bind mount, not a
+    // volume), so rebuilds, volume prunes and a changed devcontainerId cannot lose them.
+    "source=${localEnv:HOME}/.claude-devcontainers/deliverd,target=/home/vscode/.claude,type=bind",
     // Persist deliverd's saved loads (~/.config/deliverd/loads) across container rebuilds.
     "source=deliverd-saved-loads,target=/home/vscode/.config/deliverd,type=volume"
   ],
