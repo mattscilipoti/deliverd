@@ -69,6 +69,8 @@ for app in "${apps[@]}"; do
     continue
   fi
   hash="$(source_hash "$app")"
+  # picr and loadcheck are built with common/ (the shared vehicles), so a change there rebuilds them too
+  case "$app" in picr|loadcheck) hash="$(printf '%s %s' "$hash" "$(source_hash common)" | sha | cut -d' ' -f1)" ;; esac
   stamp="$stamps/${app//\//-}-$arch"
   binary="dist/$(basename "$app")-linux-$arch"
 

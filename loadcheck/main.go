@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"deliverd/common/vehicle"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -103,6 +104,17 @@ func main() {
 	}
 	if o.dev {
 		fmt.Fprintln(os.Stderr, "loadcheck: DEV DATA in", o.storeDir)
+	}
+	// The vehicles are shared with picr and the other apps: the dev or real folder, whatever -dir says about saved loads.
+	if vdir, err := vehicle.Dir(o.dev); err != nil {
+		fmt.Fprintln(os.Stderr, "loadcheck: no vehicles file:", err)
+	} else {
+		if o.dev {
+			fmt.Fprintln(os.Stderr, "loadcheck: DEV DATA vehicles in", vdir)
+		}
+		if err := UseSharedVehicles(vdir); err != nil {
+			fmt.Fprintln(os.Stderr, "loadcheck: vehicles file:", err)
+		}
 	}
 
 	if _, err := tea.NewProgram(startModel(o)).Run(); err != nil {

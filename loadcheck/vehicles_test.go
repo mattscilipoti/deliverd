@@ -2,8 +2,11 @@ package main
 
 import (
 	"math"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"deliverd/common/vehicle"
 )
 
 // The estimated seats-down box should land close to the listed volume, so the
@@ -65,5 +68,28 @@ func TestViewNamesVehicleAndListedVolume(t *testing.T) {
 		if !strings.Contains(v, want) {
 			t.Errorf("view missing %q", want)
 		}
+	}
+}
+
+func TestSharedVehiclesFileFeedsTheList(t *testing.T) {
+	saved := Vehicles
+	t.Cleanup(func() { Vehicles = saved })
+	dir := t.TempDir()
+	van := vehicle.Vehicle{Make: "Ford", Model: "Transit", SeatsDown: vehicle.Cargo{L: 120, W: 60, H: 50}, PayloadLb: 1500, Active: true}
+	nobox := vehicle.Vehicle{Make: "Bike"}
+	if err := vehicle.Save(filepath.Join(dir, vehicle.FileName), []vehicle.Vehicle{van, vehicle.Default(), nobox}); err != nil {
+		t.Fatal(err)
+	}
+	if err := UseSharedVehicles(dir); err != nil {
+		t.Fatal(err)
+	}
+	if len(Vehicles) != 2 || Vehicles[0].Name != "Ford Transit" || Vehicles[1].SeatsUp.L != 38 {
+		t.Fatalf("active first, the boxless one left out: %+v", Vehicles)
+	}
+	if v := Vehicles[0]; v.SeatsUp.Dims != v.SeatsDown.Dims || !v.SeatsUp.Estimated {
+		t.Errorf("no seats-up box recorded: the seats-down box stands in, marked as such: %+v", v.SeatsUp)
+	}
+	if got := Vehicles[0].describe(true); strings.Contains(got, "lists") {
+		t.Errorf("no listed volume, so none is claimed: %q", got)
 	}
 }

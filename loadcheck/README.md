@@ -69,7 +69,7 @@ On the layout screen: `s` searches longer for a better layout (any key stops it 
 
 ## Assumptions and limits
 
-- **Vehicle data** (`vehicles.go`, 2013 Toyota Prius v):
+- **Vehicle data** (`vehicles.go`): read at start from the shared vehicles file (`~/.config/deliverd/vehicles.json`, development data `common/devdata/vehicles.json`; see `common/README.md`), active vehicle first; with no file, the 2013 Toyota Prius v from `common/vehicle`. A vehicle with no seats-up box uses its seats-down box and says so. Prius v:
   - Rear seats up: 38 × 42 × 31 in, from owner measurements on a 2016 Prius v (same generation) reported on PriusChat.
   - Rear seats down: width and height from the same source; **the 89 in length is an estimate**, solved so the box matches Toyota's listed 67.3 ft³. Replace it with a measured floor length if you have one.
   - Weight limit: 915 lb for occupants plus cargo, from the driver's door plaque. Occupants default to 175 lb and come out of that limit. The dolly's weight is not counted separately; add it to the occupant weight.
@@ -89,6 +89,6 @@ go test -race ./...      # the layout search runs in a goroutine
 | `cargo.go` | volume, weight and merge logic |
 | `pack.go`, `pack_search.go` | the packing heuristic and the longer annealing search |
 | `layout.go`, `svg.go` | terminal layout views and the SVG export |
-| `vehicles.go` | vehicle presets and their sources |
+| `vehicles.go` | the vehicle list, read from the shared vehicles file |
 | `store.go` | saved loads |
 | `tui*.go`, `main.go` | the Bubble Tea interface and flags |

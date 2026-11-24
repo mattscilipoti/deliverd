@@ -1,6 +1,11 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"path/filepath"
+
+	"deliverd/common/vehicle"
+)
 
 // Cargo is a usable cargo box for one seat configuration.
 type Cargo struct {
@@ -21,7 +26,7 @@ type Vehicle struct {
 }
 
 // DefaultOccupantsLb is the starting occupant weight: one driver.
-const DefaultOccupantsLb = 175
+const DefaultOccupantsLb = vehicle.DefaultDriverLb
 
 func (v Vehicle) Cargo(seatsDown bool) Cargo {
 	if seatsDown {
@@ -37,28 +42,50 @@ func (v Vehicle) Listed(seatsDown bool) float64 {
 	return v.ListedUpFt3
 }
 
-const priusVMeasured = "width and height owner-measured on a 2016 Prius v (same generation), PriusChat"
+// Vehicles is the selectable list; the first entry is the default. It starts as the 2013 Prius v and is replaced by the
+// shared vehicles file (common/vehicle) when the program starts: see UseSharedVehicles.
+var Vehicles = []Vehicle{fromShared(vehicle.Default())}
 
-// Vehicles is the selectable list; the first entry is the default.
-var Vehicles = []Vehicle{
-	{
-		Name: "2013 Toyota Prius v",
-		SeatsUp: Cargo{
-			Dims: Dims{L: 38, W: 42, H: 31},
-			Note: "owner-measured on a 2016 Prius v (same generation), PriusChat; rear seats slid fully back",
-		},
-		// Toyota lists 67.3 ft³ but no dimensions. Width and height are measured; the length is
-		// solved so the box matches the listed volume: 67.3 * 1728 / (42 * 31) = 89.3, rounded down.
-		SeatsDown: Cargo{
-			Dims:      Dims{L: 89, W: 42, H: 31},
-			Estimated: true,
-			Note:      priusVMeasured + "; length estimated from the listed volume",
-		},
-		ListedUpFt3:   34.3,
-		ListedDownFt3: 67.3,
-		PayloadLb:     915,
-		PayloadNote:   "from the driver's door plaque",
-	},
+// fromShared is a shared vehicle as loadcheck shows it. A vehicle whose seats-up box was not recorded uses its seats-down
+// box for both, and says so in the note.
+func fromShared(v vehicle.Vehicle) Vehicle {
+	box := func(c vehicle.Cargo) Cargo {
+		return Cargo{Dims: Dims{L: c.L, W: c.W, H: c.H}, Estimated: c.Estimated, Note: c.Note}
+	}
+	out := Vehicle{
+		Name: v.DisplayName(), SeatsUp: box(v.SeatsUp), SeatsDown: box(v.SeatsDown),
+		ListedUpFt3: v.ListedUpFt3, ListedDownFt3: v.ListedDownFt3, PayloadLb: v.PayloadLb, PayloadNote: v.PayloadNote,
+	}
+	if v.SeatsUp.IsZero() {
+		out.SeatsUp = out.SeatsDown
+		out.SeatsUp.Estimated = true
+		out.SeatsUp.Note = "no seats-up box is recorded for this vehicle; the seats-down box is used"
+	}
+	if out.PayloadNote == "" {
+		out.PayloadNote = "from the vehicles file"
+	}
+	return out
+}
+
+// UseSharedVehicles replaces Vehicles with the shared vehicles file's (the active vehicle first, then the others; a vehicle
+// with no cargo box, or one that was deleted, is left out). dir is the file's folder (vehicle.Dir). With no file the list is
+// the default vehicle.
+func UseSharedVehicles(dir string) error {
+	list, err := vehicle.Load(filepath.Join(dir, vehicle.FileName))
+	var out []Vehicle
+	if len(list) > 0 {
+		first := vehicle.Current(list)
+		for _, v := range append([]vehicle.Vehicle{first}, list...) {
+			if v.Deleted || v.SeatsDown.IsZero() || (len(out) > 0 && v.ID == first.ID) {
+				continue
+			}
+			out = append(out, fromShared(v))
+		}
+	}
+	if len(out) > 0 {
+		Vehicles = out
+	}
+	return err
 }
 
 func seatsLabel(down bool) string {
@@ -74,6 +101,9 @@ func (v Vehicle) describe(seatsDown bool) string {
 	if c.Estimated {
 		kind = "estimated"
 	}
-	return fmt.Sprintf("Toyota lists %.1f ft³ for this car (%s). Box is %s: %s.",
+	if v.Listed(seatsDown) <= 0 {
+		return fmt.Sprintf("Box (%s) is %s: %s.", seatsLabel(seatsDown), kind, c.Note)
+	}
+	return fmt.Sprintf("The maker lists %.1f ft³ for this car (%s). Box is %s: %s.",
 		v.Listed(seatsDown), seatsLabel(seatsDown), kind, c.Note)
 }
