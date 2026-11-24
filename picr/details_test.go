@@ -3,6 +3,7 @@
 package main
 
 import (
+	"deliverd/common/vehicle"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -332,7 +333,7 @@ func TestTheFitContradictionUsesItemsAndTheVehicleTakesWeightAndLength(t *testin
 	}
 
 	// Another vehicle has other limits: a van with a 120 x 60 x 50 in box and 1500 lb payload takes what the Prius v does not.
-	van := Settings{Vehicle: Vehicle{Make: "Ford", Model: "Transit", CargoH: 120, CargoW: 60, CargoD: 50, PayloadLb: 1500}}
+	van := Settings{Vehicle: Vehicle{Make: "Ford", Model: "Transit", SeatsDown: vehicle.Cargo{L: 120, W: 60, H: 50}, PayloadLb: 1500}}
 	r = base
 	r.TotalLb, r.MaxDimIn = 800, 100
 	for _, w := range Warnings([]Route{r}, []int{0}, van) {
@@ -586,7 +587,7 @@ func TestTheUnseenCountIsASuperscriptPlusAndDigit(t *testing.T) {
 
 func TestACutRowEndsInACountOfWhatIsLeftOutAndNeverAnEllipsis(t *testing.T) {
 	all := []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertLowNet, AlertPace, AlertMany, AlertFit, AlertLoop}
-	r := Route{HeaviestLb: 60}
+	r := Route{HeaviestLb: 80}
 	for n := 1; n <= len(all); n++ {
 		bs := RowBadges(r, all[:n], routeOnlySettings())
 		if BadgesWidth(bs) > MaxAlertCells {
@@ -663,7 +664,7 @@ func TestTheUnseenCountIsPlainTextInTheSelectedRow(t *testing.T) {
 func TestTheWeightsThatCannotBeTrueAreARedBarbellNextToTheHeavyOne(t *testing.T) {
 	s := routeOnlySettings()
 	r := netRoute(40)
-	r.HeaviestLb, r.TotalLb = 60, 40 // a 60 lb item in a 40 lb load
+	r.HeaviestLb, r.TotalLb = 80, 40 // an 80 lb item in a 40 lb load
 	var ks []AlertKind
 	for _, w := range Warnings([]Route{r}, []int{0}, s) {
 		ks = append(ks, w.Kind)
@@ -677,7 +678,7 @@ func TestTheWeightsThatCannotBeTrueAreARedBarbellNextToTheHeavyOne(t *testing.T)
 		t.Errorf("the impossible weights are red and come first, got %v", bs[0].Level)
 	}
 	if bs[1].Level != LevelReview {
-		t.Errorf("the 60 lb heavy flag is yellow and comes second, got %v", bs[1].Level)
+		t.Errorf("the 80 lb heavy flag is yellow and comes second, got %v", bs[1].Level)
 	}
 	if !contains(ks, AlertHeavy) || !contains(ks, AlertInconsistent) {
 		t.Errorf("warnings = %v, want the heavy flag and the inconsistency", ks)
@@ -697,7 +698,7 @@ func TestTheWeightsThatCannotBeTrueAreARedBarbellNextToTheHeavyOne(t *testing.T)
 	if row := tableLines(table)[3]; !strings.Contains(row, red+yellow) {
 		t.Errorf("the row should show a red barbell then a yellow one: %q", row)
 	}
-	if !strings.Contains(table, red+" #1 has a heaviest item of 60 lb but only 40 lb in all") {
+	if !strings.Contains(table, red+" #1 has a heaviest item of 80 lb but only 40 lb in all") {
 		t.Errorf("the explaining line should start with a red barbell:\n%s", table)
 	}
 }

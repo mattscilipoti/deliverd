@@ -270,3 +270,85 @@ func tableTop(table string) []string {
 	}
 	return lines
 }
+
+// Deliveries are judged against the route's own vendor, not all vendors: a pharmacy's 12 stops are normal even
+// where every other vendor has 1 or 2; a vendor with too few routes shown, or none, is not judged.
+func TestDeliveriesAreJudgedAgainstTheirOwnVendor(t *testing.T) {
+	mk := func(vendor string, n int) Route {
+		r := dup(40, 10, time.Hour, n)
+		r.Vendor = vendor
+		return r
+	}
+	shown := []Route{mk("CVS", 12), mk("CVS", 11), mk("CVS", 12), mk("CVS", 13), mk("Omaha Steaks", 1), mk("Omaha Steaks", 2), mk("Omaha Steaks", 1), mk("Omaha Steaks", 1), mk("Omaha Steaks", 9), mk("Solo", 30), mk("", 50)}
+	del := func(r Route) bool {
+		for _, c := range tableColumns(Settings{}) {
+			if c.name == "Del" {
+				return vendorStats(shown, r, c.num).sideMin(c.num(r), 1) != 0
+			}
+		}
+		t.Fatal("no Del column")
+		return false
+	}
+	if del(shown[0]) {
+		t.Error("12 deliveries is normal for CVS")
+	}
+	if !del(shown[8]) {
+		t.Error("9 deliveries is far from Omaha Steaks' usual 1 or 2")
+	}
+	if del(shown[3]) || del(shown[9]) || del(shown[10]) {
+		t.Error("13 for CVS, a lone vendor and no vendor are not judged")
+	}
+}
+
+// Miles are judged against the vendor's own routes once it has enough of them, and the line says whose norm it is and
+// what all routes say; with too few, against all routes as before.
+func TestMilesAreJudgedAgainstTheirOwnVendorWhenItHasEnough(t *testing.T) {
+	mk := func(vendor string, miles float64) Route {
+		r := dup(40, miles, time.Hour, 2)
+		r.Vendor = vendor
+		return clean(r)
+	}
+	routes := []Route{mk("RoadieXD", 70), mk("RoadieXD", 72), mk("RoadieXD", 68), mk("RoadieXD", 71), mk("RoadieXD", 200), mk("Other", 10), mk("Other", 11), mk("Other", 12), mk("Other", 9), mk("Rare", 200)}
+	order := make([]int, len(routes))
+	for i := range order {
+		order[i] = i
+	}
+	texts := map[int]string{}
+	for _, w := range Warnings(routes, order, Settings{}) {
+		if w.Kind == AlertDeviation {
+			texts[w.Ranks[0]] = w.Text
+		}
+	}
+	if texts[1] != "" {
+		t.Errorf("70 mi is normal for RoadieXD: %q", texts[1])
+	}
+	if !strings.Contains(texts[5], "Miles 200 (typical 71 for RoadieXD, all: ") {
+		t.Errorf("200 mi is far from RoadieXD's usual, and the line names the vendor and the all-routes median: %q", texts[5])
+	}
+	if texts[10] == "" || strings.Contains(texts[10], "for Rare") {
+		t.Errorf("a vendor with one route is judged against all routes, without a vendor name: %q", texts[10])
+	}
+}
+
+// A route whose items differ from its deliveries is outside the norm when the vendor's other routes (4 or more, both
+// counts given) nearly always have them equal; a blank count, too few routes or a vendor that mixes is never flagged.
+func TestItemsThatDifferFromDeliveriesAreOffTheVendorsNorm(t *testing.T) {
+	at := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
+	mk := func(vendor string, items, deliveries, i int) Route {
+		r := clean(dup(60+float64(i)*7, 20+float64(i)*3, time.Duration(2+i)*time.Hour, deliveries))
+		r.Vendor, r.Items, r.PostedAt = vendor, items, at.Add(time.Duration(i)*time.Hour)
+		return r
+	}
+	shown := []Route{mk("RoadieXD", 10, 10, 1), mk("RoadieXD", 12, 12, 2), mk("RoadieXD", 8, 8, 3), mk("RoadieXD", 20, 20, 4), mk("RoadieXD", 5, 5, 5),
+		mk("RoadieXD", 12, 14, 6), mk("RoadieXD", 0, 9, 7),
+		mk("Omaha Steaks", 6, 3, 8), mk("Omaha Steaks", 4, 2, 9), mk("Omaha Steaks", 5, 5, 10), mk("Omaha Steaks", 9, 3, 11), mk("Omaha Steaks", 8, 4, 12), mk("Omaha Steaks", 6, 6, 13),
+		mk("Rare", 3, 4, 14)}
+	if text, _ := itemsOffNorm(shown, shown[5]); !strings.Contains(text, "Items 12 for 14 deliveries (RoadieXD's other routes match: 5 of 5)") {
+		t.Errorf("12 items for 14 deliveries on RoadieXD: %q", text)
+	}
+	for name, r := range map[string]Route{"equal": shown[0], "a blank items": shown[6], "a vendor that mixes": shown[7], "too few routes": shown[13]} {
+		if text, _ := itemsOffNorm(shown, r); text != "" {
+			t.Errorf("%s: %q", name, text)
+		}
+	}
+}

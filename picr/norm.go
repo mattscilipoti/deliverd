@@ -37,6 +37,10 @@ var (
 	DeviationFence = 1.5
 	// DeviationMinRoutes is how many routes a column needs before its quartiles mean anything.
 	DeviationMinRoutes = 4
+	// ItemsMatchShare is the share of a vendor's other routes (with both counts given) whose items equal their
+	// deliveries for that to be the vendor's norm, so a route whose items differ is outside it. 0.9 allows a rare
+	// exception (a route with two items for one stop) without dropping the check.
+	ItemsMatchShare = 0.9
 )
 
 // colStats summarises one column over the routes shown.
@@ -76,11 +80,15 @@ func statsOf(vals []float64) colStats {
 
 // side says whether v is far above the column's middle half (+1), far below it (-1) or
 // not far from it (0). A column with fewer than DeviationMinRoutes routes marks nothing.
-func (s colStats) side(v float64) int {
+func (s colStats) side(v float64) int { return s.sideMin(v, 0) }
+
+// sideMin is side with the middle half counted as at least minWidth wide, for a column (a count) where a difference
+// of one is never remarkable.
+func (s colStats) sideMin(v, minWidth float64) int {
 	if s.n < DeviationMinRoutes {
 		return 0
 	}
-	width := s.q3 - s.q1
+	width := math.Max(s.q3-s.q1, minWidth)
 	switch {
 	case v > s.q3+DeviationFence*width:
 		return 1
@@ -121,4 +129,19 @@ func spaces(n int) string {
 		b[i] = ' '
 	}
 	return string(b)
+}
+
+// vendorStats is a column's values over the shown routes of r's vendor (the same brand, r included). A route with no
+// vendor gets no stats.
+func vendorStats(shown []Route, r Route, num func(Route) float64) colStats {
+	if vendorBrand(r.Vendor) == "" {
+		return colStats{}
+	}
+	var vals []float64
+	for _, x := range shown {
+		if sameBrand(x.Vendor, r.Vendor) {
+			vals = append(vals, num(x))
+		}
+	}
+	return statsOf(vals)
 }

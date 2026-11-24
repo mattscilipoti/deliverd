@@ -154,7 +154,7 @@ func TestAVehicleFormRejectsWhatCannotBeRead(t *testing.T) {
 	m.vehView.inputs[vfMPG].SetValue("25")
 	m.vehView.inputs[vfHeight].SetValue("2200mm")
 	m = press(m, tea.KeyCtrlS)
-	if m.vehView.editing || len(m.vehicles) != 2 || near2(m.vehicles[1].CargoH, 2200/25.4) {
+	if m.vehView.editing || len(m.vehicles) != 2 || near2(m.vehicles[1].SeatsDown.L, 2200/25.4) {
 		t.Errorf("2200mm is read as inches: %+v", m.vehicles)
 	}
 }

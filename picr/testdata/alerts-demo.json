@@ -42,7 +42,7 @@
       "start": "Columbia, MD",
       "bidOfferedAt": "2026-11-02T20:45:00Z",
       "end": "Ellicott City",
-      "heaviestLb": 60
+      "heaviestLb": 80
     },
     {
       "pay": 30,
@@ -222,7 +222,7 @@
       "fit": 1,
       "start": "Severn, MD",
       "end": "Glen Burnie Mall",
-      "heaviestLb": 60,
+      "heaviestLb": 80,
       "totalLb": 40
     }
   ]

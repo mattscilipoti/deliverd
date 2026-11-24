@@ -147,6 +147,34 @@ func savedOffers(store Store) ([]Route, error) {
 	return kept, nil
 }
 
+// savedOffersFrom is savedOffers with the set each offer was first seen in (a set's file name, without .json).
+func savedOffersFrom(store Store) ([]Route, []string, error) {
+	names, err := allSets(store)
+	if err != nil {
+		return nil, nil, err
+	}
+	var all []Route
+	var from []string
+	for _, name := range names {
+		if routes, err := store.Load(name); err == nil {
+			for _, r := range routes {
+				all, from = append(all, r), append(from, name)
+			}
+		}
+	}
+	kept, _ := Dedupe(all)
+	sets := make([]string, len(kept))
+	for i, k := range kept {
+		for j, r := range all {
+			if sameOffer(k, r) {
+				sets[i] = from[j]
+				break
+			}
+		}
+	}
+	return kept, sets, nil
+}
+
 // RefreshPayLimits works the limits out from the saved sets. With write it saves and applies them.
 func RefreshPayLimits(store Store, now time.Time, write bool) (old, next PayLimits, err error) {
 	old = CurrentPayLimits()

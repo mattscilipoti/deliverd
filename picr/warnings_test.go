@@ -3,6 +3,7 @@
 package main
 
 import (
+	"deliverd/common/vehicle"
 	"fmt"
 	"strings"
 	"testing"
@@ -341,16 +342,16 @@ func TestAlertsColumnIsCappedAtFiveCells(t *testing.T) {
 	}{
 		{"nothing", Route{}, nil, Settings{}, ""},
 		{"one", Route{}, []AlertKind{AlertDuplicate}, Settings{}, "⧉"},
-		{"four cells", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace}, Settings{}, "☍⧉↯⧖"},
-		{"five cells fit exactly", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace, AlertLoop}, Settings{}, "☍⧉↯⧖↻"},
-		{"six cells: three symbols and a count of the 3 left out", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace, AlertMany, AlertLoop}, Settings{}, "☍⧉↯⁺³"},
+		{"four cells", Route{HeaviestLb: 80}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace}, Settings{}, "☍⧉↯⧖"},
+		{"five cells fit exactly", Route{HeaviestLb: 80}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace, AlertLoop}, Settings{}, "☍⧉↯⧖↻"},
+		{"six cells: three symbols and a count of the 3 left out", Route{HeaviestLb: 80}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertPace, AlertMany, AlertLoop}, Settings{}, "☍⧉↯⁺³"},
 		{"heavy plus lots: 4 left out", Route{HeaviestLb: 120}, []AlertKind{AlertHeavy, AlertDuplicate, AlertSpeed, AlertLowNet, AlertPace, AlertFit, AlertLoop}, Settings{}, "☍⧉↯⁺⁴"},
 		{"both money alerts fit", Route{}, []AlertKind{AlertLowNet, AlertOutlier}, Settings{}, "$$"},
 		{"money plus one", Route{}, []AlertKind{AlertLowNet, AlertPace}, Settings{}, "$⧖"},
 		{"money plus three fits in five", Route{}, []AlertKind{AlertLowNet, AlertPace, AlertFit, AlertLoop}, Settings{}, "$⧖☈↻"},
 		{"money plus four still fits in five", Route{}, []AlertKind{AlertLowNet, AlertPace, AlertFit, AlertLoop, AlertMany}, Settings{}, "$⧖☈↻⋮"},
 		{"money plus five is cut to three symbols and a count", Route{}, []AlertKind{AlertLowNet, AlertPace, AlertFit, AlertLoop, AlertMany, AlertDuplicate}, Settings{}, "$⧖☈⁺³"},
-		{"heavy, both money alerts fit in five", Route{HeaviestLb: 60}, []AlertKind{AlertHeavy, AlertLowNet, AlertOutlier}, Settings{}, "☍$$"},
+		{"heavy, both money alerts fit in five", Route{HeaviestLb: 80}, []AlertKind{AlertHeavy, AlertLowNet, AlertOutlier}, Settings{}, "☍$$"},
 		{"the money $ is one cell like the rest", Route{}, []AlertKind{AlertDuplicate, AlertSpeed, AlertLowNet, AlertPace, AlertLoop}, Settings{}, "⧉↯$⧖↻"},
 		{"a kind is not repeated", Route{}, []AlertKind{AlertFit, AlertFit}, Settings{}, "☈"},
 		// Red goes first, so a red alert is shown however far down the kind order it is.
@@ -369,8 +370,8 @@ func TestAlertsColumnIsCappedAtFiveCells(t *testing.T) {
 	if bs := RowBadges(Route{HeaviestLb: 120}, []AlertKind{AlertHeavy}, Settings{}); bs[0].Level != LevelBad {
 		t.Error("a 120 lb barbell should be red")
 	}
-	if bs := RowBadges(Route{HeaviestLb: 60}, []AlertKind{AlertHeavy}, Settings{}); bs[0].Level != LevelReview {
-		t.Error("a 60 lb barbell should be yellow")
+	if bs := RowBadges(Route{HeaviestLb: 80}, []AlertKind{AlertHeavy}, Settings{}); bs[0].Level != LevelReview {
+		t.Error("an 80 lb barbell should be yellow")
 	}
 	// The count is not an alert: it is gray (Dim), and counts the alerts left out.
 	if bs := RowBadges(Route{}, []AlertKind{AlertDuplicate, AlertSpeed, AlertPace, AlertMany, AlertFit, AlertLoop}, Settings{}); !bs[len(bs)-1].Dim || bs[len(bs)-1].Text != "⁺³" {
@@ -431,12 +432,12 @@ func TestAlertsDemoSet(t *testing.T) {
 		"Bowie, MD > Camp Springs":                  {AlertTravel},                            // travel keeps 41% of the pay per mile: red
 		"Laurel, MD > Savage Mill":                  {AlertTravel},                            // 64%: yellow
 		"Waldorf, MD > Charlotte Hall":              {AlertLowNet, AlertDeviation},            // about $13.50 an hour: under the $14 minimum, over the $10 red line; and 2.5 hours is long
-		"Severn, MD > Glen Burnie Mall":             {AlertHeavy, AlertInconsistent},          // a 60 lb item but 40 lb in all
+		"Severn, MD > Glen Burnie Mall":             {AlertHeavy, AlertInconsistent},          // an 80 lb item but 40 lb in all
 		"Annapolis, MD > Wholesale Club":            {AlertHeavy, AlertDeviation, AlertNoFit}, // 70 items, 800 lb (over 740) and a 100 in item (over 89): cannot fit the Prius v, so its Fit is No and the fit contradictions go; and 3 hours is far from the typical route
 		"Glen Burnie, MD > Annapolis Mall":          nil,                                      // the ordinary routes draw nothing
 		"Silver Spring, MD > Rockville Town Center": {AlertTight, AlertBidAccepted},           // and a bid accepted, marked by hand
 		"Bowie, MD > Largo Town Center":             nil,
-		"Columbia, MD > Ellicott City":              {AlertHeavy, AlertTight, AlertBidOffered}, // a bid offered; 60 lb: flagged, nothing to review
+		"Columbia, MD > Ellicott City":              {AlertHeavy, AlertTight, AlertBidOffered}, // a bid offered; 80 lb: flagged, nothing to review
 		"Laurel, MD > College Park":                 {AlertSpeed, AlertNoFit},                  // marked not to fit; and one delivery under 10 mph
 		"Towson, MD > Baltimore Inner Harbor":       {AlertTight, AlertBidDenied},              // a bid denied, marked by hand
 	}
@@ -562,7 +563,7 @@ func TestLevelForIsYellowUnlessThereIsAReasonToBeRed(t *testing.T) {
 	}
 	routes := map[string]Route{
 		"plain": pays(40), "light": func() Route { r := pays(40); r.HeaviestLb = 20; return r }(),
-		"heavy": func() Route { r := pays(40); r.HeaviestLb = 60; return r }(), "very heavy": func() Route { r := pays(40); r.HeaviestLb = 140; return r }(),
+		"heavy": func() Route { r := pays(40); r.HeaviestLb = 80; return r }(), "very heavy": func() Route { r := pays(40); r.HeaviestLb = 140; return r }(),
 		"poor ($12/hr)": pays(12), "bad ($5/hr)": pays(5), "losing": pays(-20),
 		"travel fine":   func() Route { r := pays(40); r.TravelDuration = 10 * time.Minute; return r }(),
 		"travel yellow": func() Route { r := pays(40); r.TravelDuration = 40 * time.Minute; return r }(),
@@ -599,7 +600,7 @@ func TestLevelForIsYellowUnlessThereIsAReasonToBeRed(t *testing.T) {
 		}
 	}
 	// The red cases, spelled out: under $10 an hour (so losing money too), a heaviest item over
-	// 100 lb, and travel that leaves under half the pay. A $12 hour and a 60 lb item are yellow.
+	// 100 lb, and travel that leaves under half the pay. A $12 hour and an 80 lb item are yellow.
 	for name, c := range map[string]struct {
 		k    AlertKind
 		r    string
@@ -609,7 +610,7 @@ func TestLevelForIsYellowUnlessThereIsAReasonToBeRed(t *testing.T) {
 		"$5 an hour is red":                   {AlertLowNet, "bad ($5/hr)", LevelBad},
 		"$12 an hour is yellow":               {AlertLowNet, "poor ($12/hr)", LevelReview},
 		"a 140 lb item is red":                {AlertHeavy, "very heavy", LevelBad},
-		"a 60 lb item is yellow":              {AlertHeavy, "heavy", LevelReview},
+		"an 80 lb item is yellow":             {AlertHeavy, "heavy", LevelReview},
 		"travel under half is red":            {AlertTravel, "travel red", LevelBad},
 		"travel under 70% is yellow":          {AlertTravel, "travel yellow", LevelReview},
 		"weights that cannot be true are red": {AlertInconsistent, "plain", LevelBad},
@@ -676,9 +677,9 @@ func TestTooManyItemsIsAFitContradiction(t *testing.T) {
 		t.Error("the limit is a variable: 40 is over 30")
 	}
 	MaxItemsInCar = old
-	s.Vehicle = Vehicle{Make: "Ford", Model: "Transit", CargoH: 100, CargoW: 60, CargoD: 48} // a box about 2.5 times the Prius v's
+	s.Vehicle = Vehicle{Make: "Ford", Model: "Transit", SeatsDown: vehicle.Cargo{L: 100, W: 60, H: 48}} // a box about 2.5 times the Prius v's
 	if has(many(75, FitEasy)) || !has(many(MaxItemsInCar*3, FitEasy)) {
-		t.Errorf("the limit scales with the box: %d items for this van", s.Vehicle.MaxItems())
+		t.Errorf("the limit scales with the box: %d items for this van", MaxItems(s.Vehicle))
 	}
 }
 
@@ -858,7 +859,7 @@ func TestSpeedAndPaceAlertsSayWhatTheNetPerHourWouldBeWithinTheNorm(t *testing.T
 			pace = w.Text
 		}
 	}
-	if !strings.Contains(pace, "At 4 min each (1h:20m) it would be net $") {
+	if !strings.Contains(pace, "At 5 min each (1h:40m) it would be net $") {
 		t.Errorf("20 deliveries in 10 min: %q", pace)
 	}
 }

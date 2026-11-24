@@ -798,7 +798,7 @@ func (m model) parseForm() (Route, error) {
 	if r.HomeMiles, r.HomeDuration, err = ParseLeg(v(fToHome), "to home"); err != nil {
 		return r, err
 	}
-	if m.settings.Vehicle.CannotFit(r) { // the longest item or the total is over the vehicle's: the Fit is No, and saved as such for this vehicle
+	if CannotFit(m.settings.Vehicle, r) { // the longest item or the total is over the vehicle's: the Fit is No, and saved as such for this vehicle
 		r.Fit, r.FitConfirmedAt, r.FitVehicle = FitNo, time.Time{}, m.settings.Vehicle.FitKey()
 	}
 	return r, nil

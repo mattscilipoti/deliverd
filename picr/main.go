@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"deliverd/common/vehicle"
 	tea "github.com/charmbracelet/bubbletea"
 	_ "time/tzdata" // zone names work where the system has none (a container)
 )
@@ -25,6 +26,7 @@ func main() {
 	gigsPath := flag.String("gigs", "", `gig exchange file for triplog (default: <config dir>/deliverd/exchange/gigs.jsonl); "off" turns it off`)
 	exportGigs := flag.Bool("export-gigs", false, "give routes already marked Accepted an id and write their gig records, then exit (reports only without -write)")
 	payLimits := flag.Bool("pay-limits", false, "work out the realistic pay limits from the saved sets and report them, then exit (add -write to save them)")
+	pace := flag.Bool("pace", false, "report the minutes per delivery in the saved sets against the pace floor, then exit (changes nothing)")
 	seedDev := flag.Bool("seed-dev", false, "put demo sets and a second vehicle into the development data, then exit (reports only without -write; never overwrites)")
 	flag.Parse()
 
@@ -38,16 +40,23 @@ func main() {
 			storeDir, _ = DefaultStoreDir()
 		}
 	}
+	// The vehicles are shared with the other apps (common/vehicle), in the shared dev or real folder; with -dir they stay in
+	// that directory, as given.
+	vehiclesDir := ""
+	if *dir == "" {
+		vehiclesDir, _ = vehicle.Dir(dev)
+	}
+	store := Store{Dir: storeDir, VehiclesDir: vehiclesDir}
 	if dev {
 		fmt.Fprintln(os.Stderr, "picr: DEV DATA in", storeDir)
 	}
-	if l, ok, err := (Store{Dir: storeDir}).LoadPayLimits(); err != nil {
+	if l, ok, err := (store).LoadPayLimits(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	} else if ok {
 		l.Apply()
 	}
 	if *seedDev {
-		report, err := SeedDev(Store{Dir: storeDir}, dev, time.Now(), *write)
+		report, err := SeedDev(store, dev, time.Now(), *write)
 		for _, l := range report {
 			fmt.Println(l)
 		}
@@ -61,15 +70,23 @@ func main() {
 		return
 	}
 	if *payLimits {
-		old, next, err := RefreshPayLimits(Store{Dir: storeDir}, time.Now(), *write)
+		old, next, err := RefreshPayLimits(store, time.Now(), *write)
 		reportPayLimits(os.Stdout, old, next, err, *write)
 		if err != nil {
 			os.Exit(1)
 		}
 		return
 	}
+	if *pace {
+		offers, sets, err := savedOffersFrom(store)
+		reportPace(os.Stdout, ComputePace(offers, sets, MinMinutesPerDelivery), MinMinutesPerDelivery, err)
+		if err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if *fill {
-		fills, err := FillPosted(Store{Dir: storeDir}, time.Now(), *write)
+		fills, err := FillPosted(store, time.Now(), *write)
 		reportFill(os.Stdout, fills, *write)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -97,7 +114,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "-export-gigs needs the gig file: leave -gigs unset or give a path")
 			os.Exit(2)
 		}
-		exports, err := ExportGigs(Store{Dir: storeDir}, gigs, time.Now(), *write)
+		exports, err := ExportGigs(store, gigs, time.Now(), *write)
 		reportExport(os.Stdout, exports, gigs.Path, *write)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -105,7 +122,7 @@ func main() {
 		}
 		return
 	}
-	m := newModel(Store{Dir: storeDir})
+	m := newModel(store)
 	m.gigs = gigs
 	m.dev = dev
 	if err := ApplyTimezone(m.settings.Timezone); err != nil {

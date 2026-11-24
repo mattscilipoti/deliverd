@@ -14,6 +14,9 @@ import (
 )
 
 // Thresholds for the checks. Warnings are things to review, not errors.
+// MinMinutesPerDeliveryDate is when MinMinutesPerDelivery was last set from the saved offers (the periodic table's row).
+var MinMinutesPerDeliveryDate = time.Date(2026, time.November, 22, 0, 0, 0, 0, time.UTC)
+
 var (
 	// DuplicateMatches is how many of a pair's pay, miles, time and deliveries
 	// must match for the pair to be flagged as possible duplicates. Three, not
@@ -31,8 +34,10 @@ var (
 	// 17 mile, 1 delivery gig that took 3h32m was 4.8 mph and only just tripped the 5 mph floor).
 	FewStops       = 2
 	FewStopsMinMph = 10.0
-	// MinMinutesPerDelivery is the least time one delivery is expected to take.
-	MinMinutesPerDelivery = 4.0
+	// MinMinutesPerDelivery is the least time one delivery is expected to take, for every vendor. Judgment, not a
+	// measurement (2026-11-22): the fastest of 130 saved offers is 5.2 min per delivery, the 1st percentile 5.3, the median
+	// 20; it is a typo check on the duration or the count. (It was 4, a guess from the first alerts commit.)
+	MinMinutesPerDelivery = 5.0
 	// OutlierFactor is how many times the median $/hr or $/mile a route can pay before it looks like a typo.
 	OutlierFactor = 2.0
 	// OutlierMinRoutes is how many routes there must be for a median to mean anything.
@@ -377,7 +382,12 @@ func travelText(r Route, s Settings) string {
 // deviations names the columns where route r is far above or below the rest, most extreme
 // first (the money columns are left out: the two $ alerts speak for them), each with its value and
 // the typical (median) one: "Miles 45.0 (typical 15.5)". That leaves miles, time and deliveries.
-func deviations(cols []column, stats []colStats, r Route, s Settings) []string {
+//
+// Miles, time and deliveries are judged against the route's own vendor (vendorStats, over the routes shown of the same
+// brand), not all vendors: a pharmacy's 12 stops are normal, a steakhouse's are 1 or 2. With fewer than DeviationMinRoutes
+// of the vendor's routes shown, or none named, miles and time are judged against all routes, and deliveries are not
+// judged here (the flat ManyDeliveries alert covers them).
+func deviations(cols []column, stats []colStats, r Route, s Settings, shown []Route) []string {
 	type hit struct {
 		text  string
 		score float64
@@ -385,22 +395,37 @@ func deviations(cols []column, stats []colStats, r Route, s Settings) []string {
 	var hits []hit
 	for ci, c := range cols {
 		v := c.num(r)
-		if c.money || stats[ci].side(v) == 0 {
+		st, minWidth, own := stats[ci], 1e-9, false
+		if vs := vendorStats(shown, r, c.num); vs.n >= DeviationMinRoutes {
+			st, own = vs, true
+		} else if c.name == "Del" {
+			continue
+		}
+		if c.name == "Del" {
+			minWidth = 1 // one stop more than the vendor's usual is not odd
+		}
+		if c.money || st.sideMin(v, minWidth) == 0 {
 			continue
 		}
 		// How many middle-half widths from the median; a column with no spread counts by the value alone.
-		width := math.Max(stats[ci].q3-stats[ci].q1, 1e-9)
-		typical := c.format(stats[ci].median)
+		width := math.Max(st.q3-st.q1, minWidth)
+		typical := c.format(st.median)
+		if own { // against the vendor's own routes: say whose, and what all routes say
+			typical += " for " + strings.TrimSpace(r.Vendor) + ", all: " + c.format(stats[ci].median)
+		}
 		switch c.name { // what the pay would come to at the typical miles or time
 		case "Miles":
-			typical += "; " + netIfText(s, r, stats[ci].median, r.Duration)
+			typical += "; " + netIfText(s, r, st.median, r.Duration)
 		case "Dur":
-			typical += "; " + netIfText(s, r, r.Miles, time.Duration(stats[ci].median*float64(time.Hour)))
+			typical += "; " + netIfText(s, r, r.Miles, time.Duration(st.median*float64(time.Hour)))
 		}
 		hits = append(hits, hit{
 			text:  fmt.Sprintf("%s %s (typical %s)", c.name, c.format(v), typical),
-			score: math.Abs(v-stats[ci].median) / width,
+			score: math.Abs(v-st.median) / width,
 		})
+	}
+	if text, score := itemsOffNorm(shown, r); text != "" {
+		hits = append(hits, hit{text, score})
 	}
 	sort.SliceStable(hits, func(a, b int) bool { return hits[a].score > hits[b].score })
 	out := make([]string, len(hits))
@@ -408,6 +433,32 @@ func deviations(cols []column, stats []colStats, r Route, s Settings) []string {
 		out[i] = h.text
 	}
 	return out
+}
+
+// itemsOffNorm says that route r's item count differs from its delivery count when that vendor's other routes shown
+// nearly always have the two equal (RoadieXD: one item per delivery), as "Items 12 for 14 deliveries (RoadieXD's other
+// routes match: 21 of 21)", with how far off it is as a score. Both counts must be given (more than 0) on r and on at
+// least DeviationMinRoutes of the vendor's other routes, so a blank is never a mismatch, and a vendor whose items are
+// often not the deliveries (several items to a stop) is never asked to match.
+func itemsOffNorm(shown []Route, r Route) (string, float64) {
+	if r.Items <= 0 || r.Deliveries <= 0 || r.Items == r.Deliveries || vendorBrand(r.Vendor) == "" {
+		return "", 0
+	}
+	n, match := 0, 0
+	for _, x := range shown {
+		if x.Items <= 0 || x.Deliveries <= 0 || !sameBrand(x.Vendor, r.Vendor) || sameOffer(x, r) {
+			continue
+		}
+		n++
+		if x.Items == x.Deliveries {
+			match++
+		}
+	}
+	if n < DeviationMinRoutes || float64(match) < ItemsMatchShare*float64(n) {
+		return "", 0
+	}
+	return fmt.Sprintf("Items %d for %d deliveries (%s's other routes match: %d of %d)", r.Items, r.Deliveries, strings.TrimSpace(r.Vendor), match, n),
+		math.Abs(float64(r.Items-r.Deliveries)) / float64(max(r.Deliveries, 1))
 }
 
 // netIfText says what the route's net $/hr would be with other miles and time (the value that is outside the norm brought back
@@ -491,7 +542,7 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 				add(AlertTight, p, "is a tight fit: it will be a squeeze.")
 			}
 		case FitNo:
-			if tooLong, tooHeavy := s.Vehicle.Fits(r, s.Units); tooLong == "" && tooHeavy == "" { // else the reasons below say why
+			if tooLong, tooHeavy := Fits(s.Vehicle, r, s.Units); tooLong == "" && tooHeavy == "" { // else the reasons below say why
 				add(AlertNoFit, p, "does not fit in the car.")
 			}
 		}
@@ -523,7 +574,7 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if r.Deliveries > ManyDeliveries {
 			add(AlertMany, p, fmt.Sprintf("has %d deliveries, more than %d: a lot of stops to get through.", r.Deliveries, ManyDeliveries))
 		}
-		if maxItems := s.Vehicle.MaxItems(); r.ItemCount() > maxItems && r.Fit != FitNo {
+		if maxItems := MaxItems(s.Vehicle); r.ItemCount() > maxItems && r.Fit != FitNo {
 			if r.Items > 0 {
 				add(AlertFit, p, fmt.Sprintf("has %d items, more than the roughly %d boxed items the %s holds.", r.Items, maxItems, s.Vehicle.DisplayName()))
 			} else {
@@ -531,7 +582,7 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 			}
 		}
 		{ // an item longer than the cargo box, or more weight than the vehicle carries, does not fit: whatever the fit says
-			tooLong, tooHeavy := s.Vehicle.Fits(r, s.Units)
+			tooLong, tooHeavy := Fits(s.Vehicle, r, s.Units)
 			for _, why := range []string{tooLong, tooHeavy} {
 				if why != "" {
 					add(AlertNoFit, p, "does not fit: it has "+why+".")
@@ -562,7 +613,7 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if len(why) > 0 {
 			add(AlertOutlier, p, "pays far above the others ("+strings.Join(why, ", ")+"): check the pay, miles or time.")
 		}
-		if parts := deviations(cols, stats, r, s); len(parts) > 0 {
+		if parts := deviations(cols, stats, r, s, shown); len(parts) > 0 {
 			add(AlertDeviation, p, "is outside the norm: "+strings.Join(parts, ", ")+".")
 		}
 		if missing := r.Missing(); len(missing) > 0 {

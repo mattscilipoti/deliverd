@@ -48,7 +48,7 @@ var ManyDeliveries = 8
 func (r Route) Many() bool { return r.Deliveries > ManyDeliveries }
 
 // HeavyLb is the heaviest-item weight from which a route is flagged as heavy.
-const HeavyLb = 50
+const HeavyLb = 70
 
 // RedHeavyLb is the heaviest-item weight above which the heavy note and
 // indicator are shown in red.
@@ -258,7 +258,7 @@ func (r Route) ForVehicle(v Vehicle) Route {
 	if r.Fit != FitUnknown && r.FitStale(v) {
 		r.Fit, r.FitConfirmedAt = FitUnchecked, time.Time{}
 	}
-	if v.CannotFit(r) { // the longest item or the total weight is over the vehicle's: no, whatever was typed or confirmed
+	if CannotFit(v, r) { // the longest item or the total weight is over the vehicle's: no, whatever was typed or confirmed
 		r.Fit, r.FitConfirmedAt = FitNo, time.Time{}
 	}
 	return r

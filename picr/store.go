@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-// Store keeps named sets of routes as one JSON file each in Dir.
-type Store struct{ Dir string }
+// Store keeps named sets of routes as one JSON file each in Dir. VehiclesDir is where the shared vehicles file is ("": Dir).
+type Store struct{ Dir, VehiclesDir string }
 
 const storeExt = ".json"
 

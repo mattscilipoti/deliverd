@@ -109,7 +109,7 @@ func (m model) costNotes() []costNote {
 	if veh.Make == "Toyota" && veh.Model == "Prius v" {
 		manualDefault = MPGReported.Format(shortDate) // the average the user reported for it on 2026-10-31
 	}
-	wearRef, _ := veh.WearDefault()
+	wearRef, _ := WearDefault(veh)
 	gasForVehicle := func(n costNote) costNote { // the typed price is regular; a vehicle that takes premium pays the spread more
 		if veh.FuelGrade() == FuelPremium {
 			n.text += fmt.Sprintf(" · %s takes premium: +$%.2f = $%.2f/gal", veh.DisplayName(), s.Spread(), s.PricePerGal())
@@ -176,7 +176,7 @@ func markSetByHand(old, next *Settings, now time.Time) {
 	}
 	stamp(old.GasPerGal, next.GasPerGal, gasRef, &next.GasSetAt)
 	stamp(old.IRSPerMile, next.IRSPerMile, DefaultIRSPerMile, &next.IRSSetAt)
-	wearRef, _ := next.Vehicle.WearDefault()
+	wearRef, _ := WearDefault(next.Vehicle)
 	stamp(old.WearPerMile, next.WearPerMile, wearRef, &next.WearSetAt)
 	stamp(old.FedRate, next.FedRate, DefaultFedRate, &next.FedSetAt)
 	stamp(old.StateRate, next.StateRate, DefaultStateRate, &next.StateSetAt)

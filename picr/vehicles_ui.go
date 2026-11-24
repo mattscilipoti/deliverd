@@ -114,7 +114,7 @@ func wearInput(v Vehicle) string {
 func vehicleInputs(v Vehicle, u UnitSystem) []textinput.Model {
 	vals := [numVehicleFields]string{
 		"", v.Make, v.Model, v.Name,
-		lengthInput(v.CargoH, u), lengthInput(v.CargoW, u), lengthInput(v.CargoD, u),
+		lengthInput(v.SeatsDown.L, u), lengthInput(v.SeatsDown.W, u), lengthInput(v.SeatsDown.H, u),
 		weightInput(v.PayloadLb, u), weightInput(v.DriverLb, u), numInput(v.MPG), numInput(v.EPAMPG), v.Fuel, wearInput(v), v.Note,
 	}
 	if v.Year > 0 {
@@ -167,7 +167,7 @@ func (m model) vehicleFromInputs(in []textinput.Model, active bool, old Vehicle)
 		dst   *float64
 		parse func(s, what string, u UnitSystem) (float64, error)
 	}{
-		{vfHeight, &v.CargoH, ParseLength}, {vfWidth, &v.CargoW, ParseLength}, {vfDepth, &v.CargoD, ParseLength},
+		{vfHeight, &v.SeatsDown.L, ParseLength}, {vfWidth, &v.SeatsDown.W, ParseLength}, {vfDepth, &v.SeatsDown.H, ParseLength},
 		{vfPayload, &v.PayloadLb, ParseWeight}, {vfDriver, &v.DriverLb, ParseWeight},
 	} {
 		if val(f.field) == "" {
@@ -398,7 +398,7 @@ func vehicleLimits(v Vehicle, u UnitSystem) string {
 		parts = append(parts, fmt.Sprintf("mpg not set (%s used)", trimNum(DefaultMPG, 0)))
 	}
 	if v.BoxVolume() > 0 {
-		parts = append(parts, fmt.Sprintf("about %d boxed items", v.MaxItems()))
+		parts = append(parts, fmt.Sprintf("about %d boxed items", MaxItems(v)))
 	}
 	if len(parts) == 0 {
 		return "no cargo box or payload given: lengths and weights are not checked"
@@ -437,7 +437,7 @@ func (m model) vehiclesScreen() string {
 		}
 		if wear := strings.TrimSpace(v.inputs[vfWear].Value()); wear == "" {
 			cur := Vehicle{Make: strings.TrimSpace(v.inputs[vfMake].Value()), Model: strings.TrimSpace(v.inputs[vfModel].Value())}
-			per, source := cur.WearDefault()
+			per, source := WearDefault(cur)
 			b.WriteString(dimStyle.Render(fmt.Sprintf("  wear blank: $%s/mile, the %s", trimNum(per, 3), source)) + "\n")
 		}
 		if nv, err := m.vehicleFromInputs(v.inputs, false, m.editedVehicle()); err == nil {

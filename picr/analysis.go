@@ -314,7 +314,7 @@ func lengthLabels(cuts []float64, unit string) []string {
 // WeightCuts are where the heaviest-item bands break, in lb: the alerts already treat HeavyLb as heavy and RedHeavyLb as very heavy.
 func WeightCuts() []float64 { return []float64{25, HeavyLb, RedHeavyLb} }
 
-// weightLabels names the heaviest-item bands: "<25 lb", "25-50 lb", "50-100 lb", "100+ lb".
+// weightLabels names the heaviest-item bands: "<25 lb", "25-70 lb", "70-100 lb", "100+ lb".
 func weightLabels() []string { return lengthLabels(WeightCuts(), "lb") }
 
 // WithWeight counts the offers that say how heavy their heaviest item is: the weight analysis can only use those.

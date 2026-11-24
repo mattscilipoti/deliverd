@@ -1,6 +1,7 @@
 package main
 
 import (
+	"deliverd/common/vehicle"
 	"math"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ func TestTheCargoWeightIsThePayloadLessTheDriver(t *testing.T) {
 }
 
 func TestTheLongestItemIsTheLongestSideOfTheBoxInAnyOrder(t *testing.T) {
-	for _, v := range []Vehicle{{CargoH: 89, CargoW: 42, CargoD: 31}, {CargoH: 31, CargoW: 89, CargoD: 42}, {CargoH: 42, CargoW: 31, CargoD: 89}} {
+	for _, v := range []Vehicle{{SeatsDown: vehicle.Cargo{L: 89, W: 42, H: 31}}, {SeatsDown: vehicle.Cargo{L: 31, W: 89, H: 42}}, {SeatsDown: vehicle.Cargo{L: 42, W: 31, H: 89}}} {
 		if v.LongestIn() != 89 {
 			t.Errorf("%+v: %g", v, v.LongestIn())
 		}
@@ -46,22 +47,22 @@ func TestTheLongestItemIsTheLongestSideOfTheBoxInAnyOrder(t *testing.T) {
 }
 
 func TestTheItemCountScalesWithTheBox(t *testing.T) {
-	if got := DefaultVehicle().MaxItems(); got != MaxItemsInCar {
+	if got := MaxItems(DefaultVehicle()); got != MaxItemsInCar {
 		t.Errorf("the Prius v box is the one 60 was packed for: %d", got)
 	}
-	if got := (Vehicle{}).MaxItems(); got != MaxItemsInCar {
+	if got := MaxItems(Vehicle{}); got != MaxItemsInCar {
 		t.Errorf("no box given: %d", got)
 	}
-	twice := Vehicle{CargoH: 89 * 2, CargoW: 42, CargoD: 31}
-	if twice.MaxItems() != 2*MaxItemsInCar {
-		t.Errorf("twice the volume, twice the items: %d", twice.MaxItems())
+	twice := Vehicle{SeatsDown: vehicle.Cargo{L: 89 * 2, W: 42, H: 31}}
+	if MaxItems(twice) != 2*MaxItemsInCar {
+		t.Errorf("twice the volume, twice the items: %d", MaxItems(twice))
 	}
 }
 
 func TestVehicleValidation(t *testing.T) {
 	for name, v := range map[string]Vehicle{
 		"nothing to call it":   {},
-		"negative size":        {Make: "Ford", CargoH: -1},
+		"negative size":        {Make: "Ford", SeatsDown: vehicle.Cargo{L: -1}},
 		"payload under driver": {Make: "Ford", PayloadLb: 150},
 		"a year of 3000":       {Make: "Ford", Year: 3000},
 	} {
@@ -159,7 +160,7 @@ func TestVehiclesAreSavedAndReadBack(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].DisplayName() != "2013 Toyota Prius v" {
 		t.Fatalf("no file: the default vehicle: %+v, %v", list, err)
 	}
-	van := Vehicle{Year: 2020, Make: "Ford", Model: "Transit", CargoH: 120, CargoW: 60, CargoD: 50, PayloadLb: 3000, DriverLb: 200, Active: true}
+	van := Vehicle{ID: "van", Year: 2020, Make: "Ford", Model: "Transit", SeatsDown: vehicle.Cargo{L: 120, W: 60, H: 50}, PayloadLb: 3000, DriverLb: 200, Active: true}
 	list = append([]Vehicle{van}, list...)
 	if err := s.SaveVehicles(list); err != nil {
 		t.Fatal(err)
@@ -175,13 +176,13 @@ func TestVehiclesAreSavedAndReadBack(t *testing.T) {
 	if names, _ := s.List(); len(names) != 0 {
 		t.Errorf("the vehicles file is not a saved set: %v", names)
 	}
-	if err := os.WriteFile(filepath.Join(s.Dir, vehiclesFile), []byte("{not json"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(s.Dir, legacyVehiclesFile), []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.LoadVehicles(); err == nil || len(got) != 1 || got[0].DisplayName() != "2013 Toyota Prius v" {
 		t.Errorf("a bad file says so and the default vehicle stands in: %+v, %v", got, err)
 	}
-	if err := os.WriteFile(filepath.Join(s.Dir, vehiclesFile), []byte(`{"vehicles":[{"make":"Ford","cargoH":-3}]}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(s.Dir, legacyVehiclesFile), []byte(`{"vehicles":[{"make":"Ford","cargoH":-3}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.LoadVehicles(); err == nil {
@@ -192,7 +193,7 @@ func TestVehiclesAreSavedAndReadBack(t *testing.T) {
 func TestAVehicleThatCannotTakeTheLoadStopsTheVerdict(t *testing.T) {
 	r := clean(dup(60, 12, 3*time.Hour, 5))
 	r.TotalLb = 800
-	for name, s := range map[string]Settings{"Prius v": {Vehicle: DefaultVehicle()}, "van": {Vehicle: Vehicle{Make: "Ford", Model: "Transit", CargoH: 120, CargoW: 60, CargoD: 50, PayloadLb: 3000}}} {
+	for name, s := range map[string]Settings{"Prius v": {Vehicle: DefaultVehicle()}, "van": {Vehicle: Vehicle{Make: "Ford", Model: "Transit", SeatsDown: vehicle.Cargo{L: 120, W: 60, H: 50}, PayloadLb: 3000}}} {
 		kinds := RowAlerts(Warnings([]Route{r}, []int{0}, s))[1]
 		adv, ok := RouteAdvice(r, []Route{r}, nil, s, kinds)
 		stopped := ok && adv.V == verdictSkip && len(adv.Stops) > 0
@@ -207,10 +208,10 @@ func TestAVehicleThatCannotTakeTheLoadStopsTheVerdict(t *testing.T) {
 
 func TestAFitOnlyCountsForTheCargoSpaceItWasJudgedFor(t *testing.T) {
 	prius := DefaultVehicle()
-	van := Vehicle{Make: "Ford", Model: "Transit", CargoH: 100, CargoW: 60, CargoD: 48, PayloadLb: 1500}
+	van := Vehicle{Make: "Ford", Model: "Transit", SeatsDown: vehicle.Cargo{L: 100, W: 60, H: 48}, PayloadLb: 1500}
 	twin := prius
-	twin.Name, twin.CargoH, twin.CargoW, twin.CargoD = "Other badge", 31, 89, 42 // the same box in another order
-	old := Route{Fit: FitNo}                                                     // saved before vehicles: judged for the Prius v
+	twin.Name, twin.SeatsDown.L, twin.SeatsDown.W, twin.SeatsDown.H = "Other badge", 31, 89, 42 // the same box in another order
+	old := Route{Fit: FitNo}                                                                    // saved before vehicles: judged for the Prius v
 	if old.FitStale(prius) || old.FitStale(twin) || !old.FitStale(van) {
 		t.Error("an old route's Fit is the Prius v's, and holds for a vehicle with the same box and weight")
 	}
@@ -235,7 +236,7 @@ func TestSwitchingVehicleMakesAStaleNoFitUnknownAndRaisesTheFitNotKnownAlert(t *
 	if !hasWarning(ws, AlertNoFit) {
 		t.Fatal("a no for the Prius v does not fit it")
 	}
-	s.Vehicle = Vehicle{Make: "Ford", Model: "Transit", CargoH: 100, CargoW: 60, CargoD: 48, PayloadLb: 1500}
+	s.Vehicle = Vehicle{Make: "Ford", Model: "Transit", SeatsDown: vehicle.Cargo{L: 100, W: 60, H: 48}, PayloadLb: 1500}
 	ws = Warnings([]Route{r}, []int{0}, s)
 	if hasWarning(ws, AlertNoFit) || !hasWarning(ws, AlertFitUnsure) {
 		t.Errorf("for the van the Fit is not known: %+v", ws)
@@ -256,7 +257,7 @@ func hasWarning(ws []Warning, k AlertKind) bool {
 
 func TestEditingARouteKeepsItsFitVehicleUnlessTheFitChanges(t *testing.T) {
 	m := newModel(Store{})
-	m.settings.Vehicle = Vehicle{Make: "Ford", Model: "Transit", CargoH: 100, CargoW: 60, CargoD: 48, PayloadLb: 1500}
+	m.settings.Vehicle = Vehicle{Make: "Ford", Model: "Transit", SeatsDown: vehicle.Cargo{L: 100, W: 60, H: 48}, PayloadLb: 1500}
 	m.routes = []Route{{Pay: 50, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitNo}} // saved before vehicles
 	m.editing = 0
 	m.loadForm(m.routes[0])
@@ -289,7 +290,7 @@ func TestALoadOverTheMaxDimOrTotalIsANoWhateverFitWasTyped(t *testing.T) {
 	if rankTier(long, prius) != 2 {
 		t.Error("it sinks with the ones that do not fit")
 	}
-	s.Vehicle = Vehicle{CargoH: 120, CargoW: 60, CargoD: 50, PayloadLb: 1500}
+	s.Vehicle = Vehicle{SeatsDown: vehicle.Cargo{L: 120, W: 60, H: 50}, PayloadLb: 1500}
 	if got := long.ForVehicle(s.Vehicle); got.Fit == FitNo {
 		t.Error("a bigger vehicle takes it (its Fit is for another vehicle, so ?)")
 	}
@@ -389,5 +390,33 @@ func TestAVehicleThatTakesPremiumPaysTheSpreadForGas(t *testing.T) {
 	s.PremiumSpread = 0
 	if math.Abs(s.PricePerGal()-(4+DefaultPremiumSpread)) > 1e-9 {
 		t.Errorf("the default spread: %v", s.PricePerGal())
+	}
+}
+
+func TestTheOldVehiclesFileIsImportedIntoTheSharedOneAndLeftAlone(t *testing.T) {
+	own, shared := t.TempDir(), t.TempDir()
+	old := `{"vehicles":[{"make":"Ford","model":"Transit","cargoH":100,"cargoW":60,"cargoD":48,"payloadLb":1500,"active":true}]}`
+	oldPath := filepath.Join(own, legacyVehiclesFile)
+	if err := os.WriteFile(oldPath, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := Store{Dir: own, VehiclesDir: shared}
+	list, err := s.LoadVehicles()
+	if err != nil || len(list) != 1 || list[0].Model != "Transit" || list[0].SeatsDown.L != 100 || list[0].ID == "" {
+		t.Fatalf("imported: %+v, %v", list, err)
+	}
+	if _, err := os.Stat(filepath.Join(shared, vehicle.FileName)); err != nil {
+		t.Errorf("the shared file is written at once, so the other apps see it: %v", err)
+	}
+	if got, _ := os.ReadFile(oldPath); string(got) != old {
+		t.Error("the old file is left as it was")
+	}
+	// A second load reads the shared file, not the old one.
+	list[0].PayloadLb = 1600
+	if err := s.SaveVehicles(list); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.LoadVehicles(); again[0].PayloadLb != 1600 {
+		t.Errorf("the shared file wins: %+v", again)
 	}
 }

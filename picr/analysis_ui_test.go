@@ -147,7 +147,7 @@ func TestTheAnalysisTableMarksItsSortedColumnWithTheRoutesArrows(t *testing.T) {
 
 func TestTheWeightTabBandsTheHeaviestItemAndCountsWhoSaysIt(t *testing.T) {
 	var routes []Route
-	for _, lb := range []float64{10, 10, 10, 60, 60, 60, 120, 0} {
+	for _, lb := range []float64{10, 10, 10, 80, 80, 80, 120, 0} {
 		r := offer("Delta", 20, 1, 45)
 		r.HeaviestLb = lb
 		routes = append(routes, r)
@@ -161,7 +161,7 @@ func TestTheWeightTabBandsTheHeaviestItemAndCountsWhoSaysIt(t *testing.T) {
 	for _, g := range groups {
 		names = append(names, g.Name)
 	}
-	if strings.Join(names, ",") != "<25 lb,50-100 lb,100+ lb" {
+	if strings.Join(names, ",") != "<25 lb,70-100 lb,100+ lb" {
 		t.Errorf("bands in order, the offer with no weight left out: %v", names)
 	}
 	m := typeInto(analysisModel(t), "A")

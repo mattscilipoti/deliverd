@@ -57,7 +57,7 @@ column between ascending and descending is open. Skipped for now (2026-11-19); o
 ## Analysis by weight (asked 2026-11-18; first tab built 2026-11-20)
 
 Are routes with heavier items better pay? And is that so for some carriers and not others? The **Heaviest item** tab (`8` on
-the analysis screen) now bands the offers by heaviest item (under 25, 25-50, 50-100, 100+ lb) with the usual columns, leaves out
+the analysis screen) now bands the offers by heaviest item (under 25, 25-70, 70-100, 100+ lb (cut 50 until 2026-11-22)) with the usual columns, leaves out
 the offers with no weight and says how many have one. Still to do:
 - a **carrier by weight matrix**, like vendor by length (`VendorLength` in `analysis.go`), with the best band marked and an advice
   line ("Roadie pays more for heavy items: ... over ...") only when both bands have `MinGroupN` offers;

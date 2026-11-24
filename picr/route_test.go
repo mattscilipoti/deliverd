@@ -85,8 +85,8 @@ func TestSortKeysDiffer(t *testing.T) {
 }
 
 func TestFlags(t *testing.T) {
-	got := flags(Route{Fit: FitTight, MultiPickup: true, HeaviestLb: 60}) // the fit is an alert, not a note
-	if got != "multi-pickup, heavy 60lb" {
+	got := flags(Route{Fit: FitTight, MultiPickup: true, HeaviestLb: 80}) // the fit is an alert, not a note
+	if got != "multi-pickup, heavy 80lb" {
 		t.Errorf("flags = %q", got)
 	}
 }

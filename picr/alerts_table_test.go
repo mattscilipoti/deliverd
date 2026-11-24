@@ -424,7 +424,7 @@ func TestHeavyJoinsTheAlertsAndIsRedOverTheLimit(t *testing.T) {
 	m := newModel(Store{})
 	m.settings = Settings{}
 	light, mid, heavy := clean(dup(48, 14, 90*time.Minute, 4)), clean(dup(36, 11, 60*time.Minute, 3)), clean(dup(30, 8, 55*time.Minute, 2))
-	light.HeaviestLb, mid.HeaviestLb, heavy.HeaviestLb = 20, 60, 120
+	light.HeaviestLb, mid.HeaviestLb, heavy.HeaviestLb = 20, 80, 120
 	heavy.Fit = FitUnknown // not "easy", so a 120 lb item draws no fit-contradiction alert of its own
 	m.routes = []Route{light, mid, heavy}
 	rows := tableLines(m.table())
@@ -438,7 +438,7 @@ func TestHeavyJoinsTheAlertsAndIsRedOverTheLimit(t *testing.T) {
 		}
 	}
 	if count != 2 {
-		t.Errorf("%d rows show the barbell, want the 60 lb and 120 lb routes:\n%s", count, strings.Join(rows[3:6], "\n"))
+		t.Errorf("%d rows show the barbell, want the 80 lb and 120 lb routes:\n%s", count, strings.Join(rows[3:6], "\n"))
 	}
 
 	old := lipgloss.ColorProfile()
@@ -561,11 +561,11 @@ func TestTheCappedListShowsTheTopRowsFirst(t *testing.T) {
 }
 
 func TestHeavyIsYellowUntilOverTheLimitAndTheFitContradictionIsYellow(t *testing.T) {
-	plain := RowBadges(Route{HeaviestLb: 60}, []AlertKind{AlertHeavy}, Settings{})[0]
+	plain := RowBadges(Route{HeaviestLb: 80}, []AlertKind{AlertHeavy}, Settings{})[0]
 	red := RowBadges(Route{HeaviestLb: 120}, []AlertKind{AlertHeavy}, Settings{})[0]
 	fit := RowBadges(Route{HeaviestLb: 20}, []AlertKind{AlertFit}, Settings{})[0]
 	if plain.Text != HeavyMark || plain.Level != LevelReview {
-		t.Errorf("a 60 lb heavy flag should be a yellow barbell: %+v", plain)
+		t.Errorf("an 80 lb heavy flag should be a yellow barbell: %+v", plain)
 	}
 	if red.Text != HeavyMark || red.Level != LevelBad {
 		t.Errorf("a 120 lb heavy flag should be a red barbell: %+v", red)
@@ -665,7 +665,7 @@ func TestListingSymbolsAreColouredAndTheTextIsDefault(t *testing.T) {
 	heavy := clean(dup(48, 14, 90*time.Minute, 4))
 	heavy.HeaviestLb = 140 // very heavy: a red barbell
 	mid := clean(dup(36, 11, 60*time.Minute, 3))
-	mid.HeaviestLb = 60 // heavy: a yellow barbell
+	mid.HeaviestLb = 80 // heavy: a yellow barbell
 	m.routes = []Route{
 		heavy, mid,
 		clean(dup(42, 9, 75*time.Minute, 5)),
@@ -694,7 +694,7 @@ func TestListingSymbolsAreColouredAndTheTextIsDefault(t *testing.T) {
 		"losing money is red":               {red + "$", "loses money"},
 		"too-good pay is gold":              {gold + "$", "pays far above"},
 		"a very heavy item is red":          {red + HeavyMark, "140 lb heaviest item"},
-		"a heavy item is yellow, not plain": {yellow + HeavyMark, "60 lb heaviest item"},
+		"a heavy item is yellow, not plain": {yellow + HeavyMark, "80 lb heaviest item"},
 	} {
 		l := line(c.sym, c.text)
 		if !strings.HasPrefix(l, c.sym+reset) {
