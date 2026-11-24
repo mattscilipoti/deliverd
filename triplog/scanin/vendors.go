@@ -153,8 +153,7 @@ func dropInvented(doc obj) {
 	perY := map[float64]int{}
 	for _, r := range rows {
 		if row, ok := r.(obj); ok {
-			y, _ := row["y"].(float64)
-			perY[y]++
+			perY[yOf(row)]++
 		}
 	}
 	keep := []any{}
@@ -164,7 +163,7 @@ func dropInvented(doc obj) {
 			keep = append(keep, r)
 			continue
 		}
-		y, _ := row["y"].(float64)
+		y := yOf(row)
 		raw, _ := row["raw"].(obj)
 		v, _ := raw["vendor"].(string)
 		o, _ := raw["odo"].(string)
@@ -191,7 +190,7 @@ func rebuildFromRaw(doc obj) {
 		}
 		raw, _ := row["raw"].(obj)
 		s := func(k string) string { v, _ := raw[k].(string); return v }
-		y, _ := row["y"].(float64)
+		y := yOf(row)
 		note, _ := row["note"].(string)
 		if row["time"] == nil && row["odometer"] == nil && row["action"] == nil {
 			note = "" // a note entry is rebuilt from what was written, so its note is not added to itself

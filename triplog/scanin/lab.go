@@ -46,7 +46,7 @@ func labPathsOf(p paths) labPaths {
 func runLab(p paths, args []string, out io.Writer) error {
 	l := labPathsOf(p)
 	if len(args) == 0 {
-		return errors.New("usage: scanin lab init [-ref DIR] FILE.pdf... | serve [-open] [addr] | run -reader NAME [-page P] | refine [-reader NAME] | score [-reader NAME]")
+		return errors.New("usage: scanin lab init [-ref DIR] FILE.pdf... | serve [-open] [addr] | run -reader NAME [-page P] | reread -reader NAME -page P -y TOP-BOTTOM,... | refine [-reader NAME] | score [-reader NAME]")
 	}
 	switch args[0] {
 	case "init":
@@ -69,6 +69,22 @@ func runLab(p paths, args []string, out io.Writer) error {
 			return errors.New("lab run needs -reader NAME")
 		}
 		return runReader(l, *reader, *page, out)
+	case "reread":
+		fs := flag.NewFlagSet("lab reread", flag.ContinueOnError)
+		reader := fs.String("reader", "", "the reader to use (its model and prompt)")
+		page := fs.String("page", "", "the log whose draft is patched")
+		ys := fs.String("y", "", "stretches of the page to read again, as TOP-BOTTOM pixels, comma separated")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *reader == "" || *page == "" || *ys == "" {
+			return errors.New("lab reread needs -reader NAME -page LOG -y TOP-BOTTOM[,TOP-BOTTOM...]")
+		}
+		ranges, err := parseRanges(*ys)
+		if err != nil {
+			return err
+		}
+		return labReread(l, *reader, *page, ranges, out)
 	case "refine":
 		fs := flag.NewFlagSet("lab refine", flag.ContinueOnError)
 		reader := fs.String("reader", "", "the reader whose drafts get the vendor book applied again (default: every reader)")

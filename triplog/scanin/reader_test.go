@@ -455,3 +455,15 @@ func TestARowWithNoTimeOdometerOrActionIsANoteEntryAtItsPlace(t *testing.T) {
 		t.Errorf("the middle row should be a note entry, got %+v", got[1])
 	}
 }
+
+func TestRebuildKeepsRowsWhoseYIsAnIntAndDoesNotTakeThemForAMadeUpTable(t *testing.T) {
+	doc := obj{"rows": []any{
+		obj{"y": 100, "raw": obj{"time": "9:00", "odo": "258872", "type": "Home"}},
+		obj{"y": 200, "raw": obj{"time": "9:10", "odo": "258880", "type": "P", "vendor": "CVS"}},
+		obj{"y": 300, "raw": obj{"time": "9:20", "odo": "258890", "type": "D"}},
+	}}
+	refineDraft(doc, &vendorBook{})
+	if n := len(rowsOf(doc)); n != 3 {
+		t.Errorf("3 rows should stay, got %d", n)
+	}
+}
