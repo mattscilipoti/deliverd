@@ -303,7 +303,8 @@ type model struct {
 	checked    map[string]time.Time // periodic items you marked checked, by ID (.periodic.json)
 	taxChecks  map[string]TaxCheck  // what the last look at each tax source found (.taxcheck.json)
 	vcache     *verdictCache        // the verdicts and the verdict order, kept until what they depend on changes (verdictcache.go)
-	frame      *frameMemo           // the ranking and alerts worked out for the screen being drawn, only while View runs (framememo.go)
+	frame      *frameMemo           // the ranking and alerts the screen being drawn uses, only while View runs (framememo.go)
+	vview      *viewCache           // that memo, kept for the next screen until what it depends on changes (framememo.go)
 	analysis   analysisView         // the analysis screen's state
 	vehView    vehiclesView         // the Vehicles screen
 	dev        bool                 // development data is in use (devmode.go): the header says so
@@ -333,7 +334,7 @@ func routesKey(routes []Route) string { return fmt.Sprint(routes) }
 func (m model) dirty() bool { return routesKey(m.routes) != m.savedKey }
 
 func newModel(store Store) model {
-	m := model{vcache: &verdictCache{}, panelTab: DefaultTab, store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}, travelTries: map[string]int{}}
+	m := model{vcache: &verdictCache{}, vview: &viewCache{}, panelTab: DefaultTab, store: store, sort: DefaultSort, now: time.Now, editing: -1, savedKey: routesKey(nil), inputs: make([]textinput.Model, numFields), asked: map[string]bool{}, travelTries: map[string]int{}}
 	m.nameInput = textinput.New()
 	m.nameInput.Prompt = "Name: "
 	m.nameInput.CharLimit = 60
@@ -2304,7 +2305,7 @@ func (m model) notesHidden() bool {
 }
 
 func (m model) View() string {
-	m.frame = &frameMemo{} // this screen's ranking and alerts, worked out once (framememo.go)
+	m.frame = m.viewMemo() // the ranking and alerts, from the last screen when nothing they depend on changed (framememo.go)
 	var b strings.Builder
 	title := m.titleLine(false)
 	b.WriteString(title + "\n")
