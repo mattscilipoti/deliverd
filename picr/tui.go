@@ -2786,11 +2786,15 @@ func (m model) tableIn(room int) string {
 		}
 		segs := routeSegmentsN(r, i+1, m.routeMode, m.settings.HomeState, dups[i])
 		route := ""
+		routeBase := base
+		if gone { // a closed route's name is struck through
+			routeBase = base.Strikethrough(true)
+		}
 		for _, sg := range segs {
 			if sg.dim {
-				route += routeAs(base.Faint(true), sg.text, sg.vendor)
+				route += routeAs(routeBase.Faint(true), sg.text, sg.vendor)
 			} else {
-				route += routeAs(base, sg.text, sg.vendor)
+				route += routeAs(routeBase, sg.text, sg.vendor)
 			}
 		}
 		route += routeAs(base, strings.Repeat(" ", routeW-segmentsWidth(segs)), false)
@@ -2820,12 +2824,17 @@ func (m model) tableIn(room int) string {
 		if m.markedA(i) {
 			cmpMark = "A"
 		}
-		rankCell := render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)+cmpMark+" ", false)
+		gap := render(" ", false)
+		rankCell := render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)+cmpMark, false) + gap
 		if selected || pointed {
-			rankCell = lipgloss.NewStyle().Reverse(true).Render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)) + render(cmpMark+" ", false)
+			rankCell = lipgloss.NewStyle().Reverse(true).Render(fmt.Sprintf("%-*d%s", rankDigits(len(order)), rank+1, tie)) + render(cmpMark, false) + gap
 		}
 		adviceCell := verdicts[rank+1] // the advice column: the icon in the colour of Take, Fair or Skip
-		rankCell += adviceIconCell(adviceCell.v, adviceCell.ok, renderAs)
+		if gone && adviceCell.ok {     // a closed route's verdict is hollow
+			rankCell += closedAdviceIconCell(adviceCell.v, renderAs)
+		} else {
+			rankCell += adviceIconCell(adviceCell.v, adviceCell.ok, renderAs)
+		}
 		line := rankCell + route + render(strings.Repeat(" ", routeGap), false)
 		line += renderAs(dimStyle, padLeft(entryText(r), entryW)) + render(" ", false) // the order entered
 		if fpW > 0 {
@@ -3038,7 +3047,7 @@ Esc switches to command mode (a or Enter goes back to the form):
          an easy fit has no alert, and one that is no stays one. In the form it is the flag after Fit (Space sets now)
   u      close the highlighted route (taken, or no longer on offer) and say when:
          Enter takes now, or type a time (3:45pm, 15:45; on the day it was posted) or a
-         date and time (11/2 3:45pm). It sinks to the bottom, dim apart from its alerts
+         date and time (11/2 3:45pm). It sinks to the bottom, struck through and dim apart from its alerts
          and Net/hr, and u again reopens it. Every route closes by itself at 23:59:59 on
          the day it was posted (noted auto-closed), unless it was reopened
   O      open every saved set together in the table, each route noting its set,

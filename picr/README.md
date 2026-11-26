@@ -55,7 +55,7 @@ A route is **closed** when it is no longer available (`closedAt`). Two things cl
 
 A closed route:
 
-- sinks to the bottom whatever the sort, and every column but the alerts and Net/hr is dim, so what made it good or bad is still visible;
+- sinks to the bottom whatever the sort; its name in the Route column is struck through, its verdict icon in the A column is hollow (△ ▷ ▽, in the verdict's colour), and every column but the alerts and Net/hr is dim, so what made it good or bad is still visible;
 - is left out of the typical values and the top-three marks;
 - and the working under the form says when it was posted and closed.
 

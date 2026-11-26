@@ -46,3 +46,12 @@ func adviceIconCell(v verdict, ok bool, style func(lipgloss.Style, string) strin
 	}
 	return style(adviceStyle(v.String()).Bold(true), adviceIcon(v)) + spaces(1)
 }
+
+// closedAdviceIcons are the icons of a closed route, in verdict order: the same shapes, hollow, in the advice's colour, so the
+// verdict still shows but the route looks no longer on offer.
+var closedAdviceIcons = [3]string{"▽", "▷", "△"}
+
+// closedAdviceIconCell is a closed route's hollow icon, with its space.
+func closedAdviceIconCell(v verdict, style func(lipgloss.Style, string) string) string {
+	return style(adviceStyle(v.String()), closedAdviceIcons[v]) + spaces(1)
+}

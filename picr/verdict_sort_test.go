@@ -178,3 +178,32 @@ func TestTheCarrierLineHasTheVerdictIconBeforeTheBidFlagsAndNoEllipsisForAShortC
 		t.Errorf("an empty form has no verdict: %q", l)
 	}
 }
+
+func TestAClosedRouteHasAHollowVerdictIconAndItsNameStruckThrough(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	defer lipgloss.SetColorProfile(profile)
+	m := newModel(Store{})
+	m.settings = simpleSettings()
+	m.routes = verdictRoutes()
+	m.routes[1].ClosedAt = time.Now() // the 47 route: a Take, closed
+	m = press(m, tea.KeyEsc)
+	var closed, open string
+	for _, l := range strings.Split(m.table(), "\n") {
+		switch p := plainText(l); {
+		case strings.Contains(p, "→V #2"):
+			closed = l
+		case strings.Contains(p, "→V #1"):
+			open = l
+		}
+	}
+	if p := plainText(closed); !strings.Contains(p, "△") || strings.Contains(p, "▲") {
+		t.Errorf("the closed Take is not hollow: %q", p)
+	}
+	if !strings.Contains(closed, "\x1b[9m") && !strings.Contains(closed, ";9m") {
+		t.Errorf("the closed route's name is not struck through: %q", closed)
+	}
+	if p := plainText(open); strings.Contains(p, "△") || strings.Contains(open, "\x1b[9m") || strings.Contains(open, ";9m") {
+		t.Errorf("an open route is marked closed: %q", open)
+	}
+}
