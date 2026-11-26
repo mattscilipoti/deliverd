@@ -296,6 +296,10 @@ checked every entry.
                                              read them (from -ref, default the import's drafts) as reference drafts
     scanin lab serve [-open] [addr]          the review page on the reference drafts, on 127.0.0.1:8098, with a purple bar
     scanin lab run -reader NAME [-page P]    have the reader in readers/NAME/ read the lab's scans (all, or one log)
+    scanin lab refine [-reader NAME]         apply the reading rules again to drafts already made (vendor book, tidy, note
+                                             entries, 24-hour times, odometers), from the values as written; no model runs
+    scanin lab reread -reader NAME -page P -y TOP-BOTTOM[,...]
+                                             read only those stretches of a page again and replace the rows there
     scanin lab score [-reader NAME]          compare each reader's drafts with the reference; a table, also kept in reports/
 
     scanin/lab/scans/           copies of the logs under test
@@ -322,3 +326,20 @@ A reference draft says who read it (`reference: {by, reviewed}`). Scores for unr
 marked as not independent evidence: an answer key Claude wrote is not proof, least of all for a Claude reader. The score
 lines up rows in order (a missed row does not shift the rest), compares each field exactly, counts rows missed and
 invented, and counts how many wrong values the reader had flagged as doubts: that is how many a reviewer would catch.
+
+**Vendor and note.** In a future log, write the vendor, a slash, then the note: `Casa Della Nonna / Annap`. The part
+before the `/` is the vendor, the part after is the note. Without a slash, a name in the vendor book (`vendors.json`
+in the scanin data directory, with abbreviations such as HD) is split from what follows it; a name the book does not
+know stays whole as the vendor and is a doubt, for the reviewer to correct. A known vendor in the carrier's column is
+swapped into the vendor; a carrier code (R, DD) at the end of the vendor's words becomes the carrier when the carrier
+column is blank; both are doubts.
+
+### Reader lab: to do
+
+- [ ] Read a few more logs, in preparation for training and scoring. Only 5 logs (84 rows) are reviewed, one of them
+  lined, so every score above is a small sample: aim for 10 or more, with lined and unlined pages, then correct and
+  review each reference in `lab serve`. Candidates: 10/28, 10/30, 10/31 (references unreviewed), 10/27 and 11/03 to
+  11/13 (not yet read).
+- [ ] Let `lab score` score one page (`-page`), so a page can be compared before and after a change.
+- [ ] Teach the reader prompt the S / O / A letters (staging zone, office, accepted bid) and the `/` delimiter; S still reads as home.
+- [ ] Copy `vendors.json` and the real logs and drafts to the host, and score there.

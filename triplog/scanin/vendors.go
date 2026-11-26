@@ -1,7 +1,9 @@
 // Vendor memory for the reader lab: the names the driver has confirmed (and the abbreviations they write), kept in
 // <data dir>/scanin/vendors.json. A written vendor is split into the known name and the rest, which is a note for
-// review ("CVS Annap" is CVS with the note "Annap"). A name that is not known keeps its first word as the vendor, the
-// rest as a note, and is marked as new for review. The text as written stays in the row's raw values.
+// review ("CVS Annap" is CVS with the note "Annap"). Written with a "/", the part before it is the vendor and the
+// part after is the note ("Casa Della Nonna / Annap"). A name that is not known and has no "/" stays whole as the
+// vendor and is marked as new for review (the reviewer corrects it; the book learns it). The text as written stays in
+// the row's raw values.
 
 package main
 
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 type vendorBook struct {
@@ -70,7 +73,12 @@ func within1(a, b string) bool {
 }
 
 // split returns the vendor, the rest of what was written (a note), and whether the vendor is one the book knows.
+// A "/" separates the vendor from the note, when there are letters before it ("2/2" is not one).
 func (b *vendorBook) split(written string) (vendor, note string, known bool) {
+	if i := strings.Index(written, "/"); i > 0 && strings.IndexFunc(written[:i], unicode.IsLetter) >= 0 {
+		v, _, _ := b.split(written[:i])
+		return v, strings.TrimSpace(written[i+1:]), true
+	}
 	ws := words(written)
 	if len(ws) == 0 {
 		return "", "", true
@@ -97,7 +105,7 @@ func (b *vendorBook) split(written string) (vendor, note string, known bool) {
 			return name, rest(len(nw)), true
 		}
 	}
-	return ws[0], rest(1), false
+	return strings.Join(ws, " "), "", false // not a name the book knows: all of it is the vendor, for a person to correct
 }
 
 // refineDraft sets each row's vendor and note from the vendor as written (raw.vendor), so it can be run again on an
@@ -114,8 +122,30 @@ func refineDraft(doc obj, b *vendorBook) {
 		}
 		raw, _ := row["raw"].(obj)
 		w, _ := raw["vendor"].(string)
-		if w == "" || (row["time"] == nil && row["odometer"] == nil && row["action"] == nil) {
+		cw, _ := raw["carrier"].(string)
+		if row["time"] == nil && row["odometer"] == nil && row["action"] == nil {
 			continue // a note entry keeps all its text in the note
+		}
+		// A known vendor written in the carrier's column is swapped into the vendor; what was in the vendor's column
+		// becomes a note. A carrier is then not known, so it is a doubt.
+		if cw = strings.TrimSpace(cw); cw != "" && carrierOf(cw) == "" {
+			if cv, cn, ok := b.split(cw); ok && cv != "" && cn == "" {
+				if w != "" {
+					addNote(row, w)
+				}
+				w = cv
+				addDoubt(row, "vendor")
+				addDoubt(row, "carrier")
+			}
+		}
+		// A carrier code at the end of the vendor's words is the carrier, when the carrier's column was blank.
+		if ws := words(w); len(ws) > 1 && strings.TrimSpace(cw) == "" && carrierOf(ws[len(ws)-1]) != "" {
+			row["carrier"] = carrierOf(ws[len(ws)-1])
+			addDoubt(row, "carrier")
+			w = strings.Join(ws[:len(ws)-1], " ")
+		}
+		if w == "" {
+			continue
 		}
 		v, n, known := b.split(w)
 		row["vendor"] = v
@@ -125,22 +155,7 @@ func refineDraft(doc obj, b *vendorBook) {
 			}
 		}
 		if !known {
-			ds, _ := row["doubt"].([]string)
-			if da, ok := row["doubt"].([]any); ok {
-				for _, d := range da {
-					if s, _ := d.(string); s != "" {
-						ds = append(ds, s)
-					}
-				}
-			}
-			has := false
-			for _, d := range ds {
-				has = has || d == "vendor"
-			}
-			if !has {
-				ds = append(ds, "vendor")
-			}
-			row["doubt"] = ds
+			addDoubt(row, "vendor")
 		}
 	}
 }

@@ -353,7 +353,10 @@ func TestVendorSplit(t *testing.T) {
 		{"HD Annap", "Home Depot", "Annap", true},
 		{"BB", "Best Buy", "", true},
 		{"Home Depot, Shrewsbury PA", "Home Depot", "Shrewsbury PA", true},
-		{"Giant Eagle Annap", "Giant", "Eagle Annap", false},
+		{"Giant Eagle Annap", "Giant Eagle Annap", "", false},
+		{"Casa Della Nonna / Annap", "Casa Della Nonna", "Annap", true},
+		{"hd / Annap", "Home Depot", "Annap", true},
+		{"2/2", "2/2", "", false},
 		{"", "", "", true},
 	} {
 		v, n, k := b.split(c.in)
@@ -533,5 +536,39 @@ func TestRebuildDropsOldTidySentencesAndNeverWritesNil(t *testing.T) {
 	n, _ := rowsOf(doc)[1]["note"].(string)
 	if strings.Count(n, "was written") != 1 || strings.Contains(n, "nil") || !strings.Contains(n, "DD") || !strings.Contains(n, "(delivery)") {
 		t.Errorf("note %q", n)
+	}
+}
+
+func TestKnownVendorInTheCarrierColumnIsSwappedIn(t *testing.T) {
+	doc := obj{"rows": []any{
+		obj{"y": 100, "time": "07:55", "action": "pickup", "raw": obj{"time": "7:55", "odo": "258372", "type": "P", "carrier": "Home Depot", "vendor": "Shrew"}},
+	}}
+	refineDraft(doc, &vendorBook{Names: []string{"Home Depot"}})
+	r := rowsOf(doc)[0]
+	if r["vendor"] != "Home Depot" || !strings.Contains(r["note"].(string), "Shrew") || r["carrier"] != nil {
+		t.Errorf("got %v", r)
+	}
+	if ds, _ := r["doubt"].([]string); !hasString(ds, "carrier") || !hasString(ds, "vendor") {
+		t.Errorf("doubts %v", ds)
+	}
+}
+
+func TestCarrierCodeAfterTheVendorMovesToABlankCarrierOnly(t *testing.T) {
+	mk := func(carrier string) obj {
+		return obj{"rows": []any{obj{"y": 100, "time": "11:35", "action": "pickup", "raw": obj{"time": "11:35", "odo": "258885", "type": "P", "carrier": carrier, "vendor": "Univ Flow DD"}}}}
+	}
+	blank := mk("")
+	refineDraft(blank, &vendorBook{})
+	r := rowsOf(blank)[0]
+	if r["carrier"] != "doordash" || r["vendor"] != "Univ Flow" {
+		t.Errorf("got %v", r)
+	}
+	if ds, _ := r["doubt"].([]string); !hasString(ds, "carrier") {
+		t.Errorf("doubts %v", ds)
+	}
+	set := mk("R")
+	refineDraft(set, &vendorBook{})
+	if r := rowsOf(set)[0]; r["carrier"] != "roadie" || r["vendor"] != "Univ Flow DD" {
+		t.Errorf("a written carrier is not overruled: %v", r)
 	}
 }
