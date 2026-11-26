@@ -192,6 +192,7 @@ func rebuildFromRaw(doc obj) {
 		s := func(k string) string { v, _ := raw[k].(string); return v }
 		y := yOf(row)
 		note, _ := row["note"].(string)
+		note = stripTidyNotes(note)
 		if row["time"] == nil && row["odometer"] == nil && row["action"] == nil {
 			note = "" // a note entry is rebuilt from what was written, so its note is not added to itself
 		}

@@ -244,7 +244,7 @@ func actionOf(t string) string {
 		return "delivery"
 	case "s", "h", "start", "home", "stop", "end":
 		return "home"
-	case "b", "break":
+	case "b", "break", "dinner", "lunch", "breakfast", "meal", "food":
 		return "break"
 	case "o", "office":
 		return "office"
@@ -452,6 +452,17 @@ func noteText(r pageRow) string {
 	return strings.Join(parts, " ")
 }
 
+// namesAMeal says the written words are a meal break.
+func namesAMeal(s string) bool {
+	for _, w := range strings.Fields(strings.ToLower(s)) {
+		switch strings.Trim(w, ".,:;") {
+		case "dinner", "lunch", "breakfast", "meal", "food":
+			return true
+		}
+	}
+	return false
+}
+
 // maxOdometerStep is the most miles between two entries in a row that is believed. Longer is a misreading until a
 // person says otherwise.
 const maxOdometerStep = 100
@@ -525,6 +536,10 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 		mark("odometer", "odo")
 		if a := actionOf(r.Type); a != "" {
 			row["action"] = a
+			if a == "delivery" && r.Odo == "" && namesAMeal(r.Note+" "+r.Vendor+" "+r.Carrier) {
+				row["action"] = "break" // "7:30 Dinner" was read as a D: a delivery has an odometer reading, a meal does not
+				doubt = append(doubt, "action")
+			}
 		} else if r.Type != "" {
 			doubt = append(doubt, "action")
 		}

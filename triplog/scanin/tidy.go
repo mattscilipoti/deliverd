@@ -8,6 +8,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -29,6 +30,14 @@ func addDoubt(row obj, field string) {
 		}
 	}
 	row["doubt"] = append(ds, field)
+}
+
+// tidyNoteRe matches the sentences tidyDraft writes, so a draft rebuilt from its raw values does not keep the old ones
+// (their line numbers may have changed) and then write them again.
+var tidyNoteRe = regexp.MustCompile(`\$\d+\.\d{2} (was written on line r\d+ \([^)]*\)|read here moved to the pickup on line r\d+|read here, with no pickup to give it to)\.?`)
+
+func stripTidyNotes(s string) string {
+	return strings.Join(strings.Fields(tidyNoteRe.ReplaceAllString(s, "")), " ")
 }
 
 func addNote(row obj, text string) {
@@ -75,7 +84,11 @@ func tidyDraft(doc obj) {
 		}
 		if target >= 0 {
 			rows[target]["pay_cents"] = r["pay_cents"]
-			addNote(rows[target], fmt.Sprintf("%s was written on line %v (%v)", amount, r["id"], r["action"]))
+			what, _ := r["action"].(string)
+			if what == "" {
+				what = "no action"
+			}
+			addNote(rows[target], fmt.Sprintf("%s was written on line %v (%s)", amount, r["id"], what))
 			addDoubt(rows[target], "pay")
 			delete(r, "pay_cents")
 			addNote(r, amount+" read here moved to the pickup on line "+fmt.Sprint(rows[target]["id"]))

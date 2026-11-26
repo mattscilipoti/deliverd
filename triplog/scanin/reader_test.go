@@ -503,3 +503,35 @@ func TestTwoJumpsThatAgreeMeanTheStartWasMisread(t *testing.T) {
 		t.Errorf("the first jump stays a doubt, got %v", ds)
 	}
 }
+
+func TestDinnerIsABreak(t *testing.T) {
+	if actionOf("Dinner") != "break" {
+		t.Error("Dinner as the type is a break")
+	}
+	got := draftRowsFrom([]pageRow{{bandRow: bandRow{Time: "7:30", Type: "D", Note: "Dinner"}}}, 258000)
+	if got[0]["action"] != "break" {
+		t.Errorf("a D with no odometer and the word Dinner is a break, got %v", got[0]["action"])
+	}
+	if ds, _ := got[0]["doubt"].([]string); !hasString(ds, "action") {
+		t.Errorf("the changed action is a doubt, got %v", ds)
+	}
+	del := draftRowsFrom([]pageRow{{bandRow: bandRow{Time: "7:30", Odo: "258010", Type: "D", Note: "Dinner"}}}, 258000)
+	if del[0]["action"] != "delivery" {
+		t.Errorf("with an odometer it stays a delivery, got %v", del[0]["action"])
+	}
+}
+
+func TestRebuildDropsOldTidySentencesAndNeverWritesNil(t *testing.T) {
+	doc := obj{"rows": []any{
+		obj{"y": 100, "raw": obj{"time": "9:00", "odo": "258872", "type": "H"}},
+		obj{"y": 200, "time": "09:10", "raw": obj{"time": "9:10", "odo": "258880", "type": "P", "vendor": "CVS"}, "note": "$3.00 was written on line r9 (<nil>) DD"},
+		obj{"y": 300, "raw": obj{"time": "9:20", "odo": "258890", "type": "D", "pay": "3.00"}},
+	}}
+	for i := 0; i < 2; i++ {
+		refineDraft(doc, &vendorBook{})
+	}
+	n, _ := rowsOf(doc)[1]["note"].(string)
+	if strings.Count(n, "was written") != 1 || strings.Contains(n, "nil") || !strings.Contains(n, "DD") || !strings.Contains(n, "(delivery)") {
+		t.Errorf("note %q", n)
+	}
+}
