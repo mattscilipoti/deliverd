@@ -210,6 +210,8 @@ type model struct {
 	entered                Route           // the route the form just added or updated, for saying what an autosave saved
 	enteredAt              int             // its number in the set (from 1)
 	flash                  int             // frames of the autosave indicator's flash left
+	flashTicking           bool            // the flash clock is running: a new flash rides on it, not on a clock of its own
+	flashTickAt            time.Time       // when the flash clock last ticked or was started, to restart one that was lost
 	flashAsk               bool            // a flash was just started: the clock for it is not yet
 	alertsInPanel          bool            // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
 	added                  addedAlerts     // the alerts about the route just added, after the Alerts count
@@ -301,6 +303,7 @@ type model struct {
 	checked    map[string]time.Time // periodic items you marked checked, by ID (.periodic.json)
 	taxChecks  map[string]TaxCheck  // what the last look at each tax source found (.taxcheck.json)
 	vcache     *verdictCache        // the verdicts and the verdict order, kept until what they depend on changes (verdictcache.go)
+	frame      *frameMemo           // the ranking and alerts worked out for the screen being drawn, only while View runs (framememo.go)
 	analysis   analysisView         // the analysis screen's state
 	vehView    vehiclesView         // the Vehicles screen
 	dev        bool                 // development data is in use (devmode.go): the header says so
@@ -1076,7 +1079,8 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.estimateHomeLegs()
 	}
 	if _, ok := msg.(flashMsg); ok {
-		return m, m.stepFlash()
+		cmd := m.stepFlash() // before m is returned: Go does not say whether "return m, m.stepFlash()" copies m first
+		return m, cmd
 	}
 	next, cmd := m.update(msg)
 	if nm, ok := next.(model); ok {
@@ -2300,6 +2304,7 @@ func (m model) notesHidden() bool {
 }
 
 func (m model) View() string {
+	m.frame = &frameMemo{} // this screen's ranking and alerts, worked out once (framememo.go)
 	var b strings.Builder
 	title := m.titleLine(false)
 	b.WriteString(title + "\n")
@@ -2604,7 +2609,7 @@ func (m model) tableIn(room int) string {
 		return warnStyle.Render(fmt.Sprintf("All %d routes are hidden by the filter (%s). Press f to change it.",
 			len(m.routes), m.filter)) + "\n"
 	}
-	ws := Warnings(m.routes, order, m.settings)
+	ws := m.warnings()
 	rowKinds := RowAlerts(ws) // displayed position (from 1) to that row's alert kinds
 	verdicts := m.rowVerdicts(order)
 	// Two columns sit between Route and Net/hr, each as wide as its busiest row (and gone if empty):

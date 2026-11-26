@@ -134,14 +134,33 @@ func spaces(n int) string {
 // vendorStats is a column's values over the shown routes of r's vendor (the same brand, r included). A route with no
 // vendor gets no stats.
 func vendorStats(shown []Route, r Route, num func(Route) float64) colStats {
-	if vendorBrand(r.Vendor) == "" {
+	return statsOver(sameBrandRoutes(shown, r), num)
+}
+
+// sameBrandRoutes are the shown routes of r's vendor (the same brand, r included); none when r has no vendor. It is
+// worked out once per route, not once per column: matching brands lowercases every vendor, and that adds up.
+func sameBrandRoutes(shown []Route, r Route) []Route {
+	b := vendorBrand(r.Vendor)
+	if b == "" {
+		return nil
+	}
+	var out []Route
+	for _, x := range shown {
+		if vendorBrand(x.Vendor) == b {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// statsOver is a column's values over some routes.
+func statsOver(routes []Route, num func(Route) float64) colStats {
+	if len(routes) == 0 {
 		return colStats{}
 	}
-	var vals []float64
-	for _, x := range shown {
-		if sameBrand(x.Vendor, r.Vendor) {
-			vals = append(vals, num(x))
-		}
+	vals := make([]float64, len(routes))
+	for i, x := range routes {
+		vals[i] = num(x)
 	}
 	return statsOf(vals)
 }

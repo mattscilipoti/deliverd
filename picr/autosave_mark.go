@@ -65,17 +65,24 @@ func flashTick() tea.Cmd {
 // startFlash makes the indicator flash; the next Update starts the clock that steps it.
 func (m *model) startFlash() { m.flash, m.flashAsk = flashFrames, true }
 
-// flashCmd starts the flash clock if a flash was asked for.
+// flashCmd starts the flash clock if a flash was asked for and the clock is not already running. One clock steps every
+// flash: a clock per flash would step them faster and redraw the screen once per clock per frame, which, with a message
+// for every travel lookup, kept the screen redrawing and the keys waiting.
 func (m *model) flashCmd() tea.Cmd {
 	if !m.flashAsk {
 		return nil
 	}
 	m.flashAsk = false
+	if m.flashTicking && time.Since(m.flashTickAt) < 4*flashEvery { // running (a clock silent this long was lost)
+		return nil
+	}
+	m.flashTicking, m.flashTickAt = true, time.Now()
 	return flashTick()
 }
 
 // stepFlash is one frame of the flash; the clock goes on until it is over.
 func (m *model) stepFlash() tea.Cmd {
+	m.flashTickAt = time.Now()
 	if m.flash > 0 {
 		m.flash--
 	}
@@ -88,6 +95,7 @@ func (m *model) stepFlash() tea.Cmd {
 	if m.flash > 0 || m.tabFlash > 0 || m.askFlash > 0 {
 		return flashTick()
 	}
+	m.flashTicking = false
 	return nil
 }
 

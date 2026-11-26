@@ -272,6 +272,9 @@ func Duplicates(routes []Route, order []int) []Warning {
 	var out []Warning
 	for p := 0; p < len(order); p++ {
 		for q := p + 1; q < len(order); q++ {
+			if duplicateMatches(routes[order[p]], routes[order[q]]) < DuplicateMatches {
+				continue // most pairs: no need to word what differs
+			}
 			matched, differ := duplicateFields(routes[order[p]], routes[order[q]])
 			if len(matched) < DuplicateMatches {
 				continue
@@ -387,7 +390,9 @@ func travelText(r Route, s Settings) string {
 // brand), not all vendors: a pharmacy's 12 stops are normal, a steakhouse's are 1 or 2. With fewer than DeviationMinRoutes
 // of the vendor's routes shown, or none named, miles and time are judged against all routes, and deliveries are not
 // judged here (the flat ManyDeliveries alert covers them).
-func deviations(cols []column, stats []colStats, r Route, s Settings, shown []Route) []string {
+//
+// vendor is each column's stats over the shown routes of r's vendor (vendorColStats), nil when r has no vendor.
+func deviations(cols []column, stats []colStats, r Route, s Settings, shown []Route, vendor []colStats) []string {
 	type hit struct {
 		text  string
 		score float64
@@ -396,7 +401,8 @@ func deviations(cols []column, stats []colStats, r Route, s Settings, shown []Ro
 	for ci, c := range cols {
 		v := c.num(r)
 		st, minWidth, own := stats[ci], 1e-9, false
-		if vs := vendorStats(shown, r, c.num); vs.n >= DeviationMinRoutes {
+		if vendor != nil && vendor[ci].n >= DeviationMinRoutes {
+			vs := vendor[ci]
 			st, own = vs, true
 		} else if c.name == "Del" {
 			continue
@@ -513,6 +519,25 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		}
 	}
 
+	// Each vendor's column stats, worked out once per vendor brand: every route of a vendor is judged against the same ones.
+	byBrand := map[string][]colStats{}
+	vendorStatsFor := func(r Route) []colStats {
+		b := vendorBrand(r.Vendor)
+		if b == "" {
+			return nil
+		}
+		if vs, ok := byBrand[b]; ok {
+			return vs
+		}
+		mine := sameBrandRoutes(shown, r)
+		vs := make([]colStats, len(cols))
+		for ci, c := range cols {
+			vs[ci] = statsOver(mine, c.num)
+		}
+		byBrand[b] = vs
+		return vs
+	}
+
 	for p, i := range order {
 		r := routes[i].ForVehicle(s.Vehicle)
 		stale := routes[i].Fit != FitUnknown && routes[i].FitStale(s.Vehicle)
@@ -613,7 +638,7 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if len(why) > 0 {
 			add(AlertOutlier, p, "pays far above the others ("+strings.Join(why, ", ")+"): check the pay, miles or time.")
 		}
-		if parts := deviations(cols, stats, r, s, shown); len(parts) > 0 {
+		if parts := deviations(cols, stats, r, s, shown, vendorStatsFor(r)); len(parts) > 0 {
 			add(AlertDeviation, p, "is outside the norm: "+strings.Join(parts, ", ")+".")
 		}
 		if missing := r.Missing(); len(missing) > 0 {

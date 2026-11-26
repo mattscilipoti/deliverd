@@ -87,8 +87,8 @@ func TestSavingStartsTheFlashAndItsClockRunsUntilItEnds(t *testing.T) {
 	m.nameInput.SetValue("today")
 	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = next.(model)
-	if m.flash != flashFrames || cmd == nil {
-		t.Fatalf("a save flashes the indicator and starts the clock: flash %d", m.flash)
+	if m.flash != flashFrames || !m.flashTicking {
+		t.Fatalf("a save flashes the indicator and the clock runs (started by the name prompt's blink): flash %d", m.flash)
 	}
 	for i := 0; i < flashFrames; i++ {
 		next, cmd = m.Update(flashMsg{})
@@ -127,5 +127,36 @@ func TestAutosaveIsToggledByCtrlAOrAltANotByThePlainLetter(t *testing.T) {
 	m = next.(model)
 	if m.autosaveOff {
 		t.Error("Alt+A turns it on again")
+	}
+}
+
+func TestASecondFlashRidesOnTheClockAlreadyRunning(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	m.startFlash()
+	if m.flashCmd() == nil {
+		t.Fatal("the first flash starts the clock")
+	}
+	m.tabFlash, m.flashAsk = flashFrames, true // a message arrives while it runs
+	if m.flashCmd() != nil {
+		t.Error("a second flash started a second clock: the frames would step twice as fast and redraw twice as often")
+	}
+	for i := 0; i < flashFrames; i++ {
+		m.stepFlash()
+	}
+	if m.flashTicking || m.flash != 0 || m.tabFlash != 0 {
+		t.Errorf("the one clock stops when every flash is over: ticking %v, flash %d, tab %d", m.flashTicking, m.flash, m.tabFlash)
+	}
+	m.startFlash()
+	if m.flashCmd() == nil {
+		t.Error("a flash after the clock stopped starts it again")
+	}
+}
+
+func TestALostFlashClockIsStartedAgain(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	m.flashTicking, m.flashTickAt = true, time.Now().Add(-time.Minute) // its tick never came back
+	m.startFlash()
+	if m.flashCmd() == nil {
+		t.Error("a clock silent for a minute is taken as lost and started again")
 	}
 }

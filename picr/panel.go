@@ -94,7 +94,7 @@ func (m model) panelCount(t panelTab) int {
 
 // warnings are the alerts for the routes shown, in row order.
 func (m model) warnings() []Warning {
-	return Warnings(m.routes, m.ranked(), m.settings)
+	return m.memoWarnings()
 }
 
 // selectedRow is the highlighted row's position from 1, or 0 when no row is selected (typing a route).
@@ -258,7 +258,7 @@ func styleDeltas(line string, base lipgloss.Style) string {
 // the ones it has by itself (those that compare it with the others need it to be in the table).
 func (m model) panelKinds() []AlertKind {
 	if m.mode == modeCommand {
-		return RowAlerts(Warnings(m.routes, m.ranked(), m.settings))[m.sel+1]
+		return RowAlerts(m.warnings())[m.sel+1]
 	}
 	if r, err := m.parseForm(); err == nil {
 		return RowAlerts(Warnings([]Route{r}, []int{0}, m.settings))[1]
@@ -651,10 +651,12 @@ func adviceIconFor(word string) string {
 // sort is a plain Ranked except the verdict, which needs the other offers and the alerts: the routes are put Take, Fair,
 // Skip with net $/hr deciding within a verdict (verdictcache.go), closed routes and ones that do not fit still sinking.
 func (m model) ranked() []int {
-	if m.sort != SortVerdict {
-		return Ranked(m.routes, m.sort, m.filter, m.settings)
-	}
-	return append([]int(nil), m.verdictState().order...) // a copy: callers sort and cut what they get
+	return m.memoRanked(func() []int {
+		if m.sort != SortVerdict {
+			return Ranked(m.routes, m.sort, m.filter, m.settings)
+		}
+		return append([]int(nil), m.verdictState().order...) // a copy: callers sort and cut what they get
+	})
 }
 
 // formVerdict is the verdict of the route the form shows: the highlighted row's, from the cache the advice column uses, or, in

@@ -682,24 +682,29 @@ func Ranked(routes []Route, k SortKey, f Filter, s Settings) []int {
 		}
 		idx = kept
 	}
-	better := func(a, b Route) bool {
-		va, vb := k.value(a, s), k.value(b, s)
+	// Each route's value and tier are worked out once: net pay is not cheap, and the sort compares a route many times.
+	val, tier := make([]float64, len(routes)), make([]int, len(routes)) // by index into routes
+	for _, i := range idx {
+		val[i], tier[i] = k.value(routes[i], s), rankTier(routes[i], s.Vehicle)
+	}
+	better := func(a, b int) bool {
+		va, vb := val[a], val[b]
 		if !k.money() {
 			return va > vb
 		}
 		if math.Abs(va-vb) > TieTolerance {
 			return va > vb
 		}
-		return a.Duration < b.Duration
+		return routes[a].Duration < routes[b].Duration
 	}
 	// Insertion sort keeps equal routes in the order they were entered.
 	for i := 1; i < len(idx); i++ {
-		for j := i; j > 0 && better(routes[idx[j]], routes[idx[j-1]]); j-- {
+		for j := i; j > 0 && better(idx[j], idx[j-1]); j-- {
 			idx[j], idx[j-1] = idx[j-1], idx[j]
 		}
 	}
 	// Closed routes sink to the bottom, and below them the ones that do not fit; each group keeps its order.
-	sort.SliceStable(idx, func(a, b int) bool { return rankTier(routes[idx[a]], s.Vehicle) < rankTier(routes[idx[b]], s.Vehicle) })
+	sort.SliceStable(idx, func(a, b int) bool { return tier[idx[a]] < tier[idx[b]] })
 	return idx
 }
 
@@ -711,13 +716,16 @@ func TiebreakAffected(routes []Route, order []int, k SortKey, s Settings) map[in
 	if !k.money() {
 		return out
 	}
+	val, tier := make([]float64, len(routes)), make([]int, len(routes)) // by index into routes, worked out once
+	for _, i := range order {
+		val[i], tier[i] = k.value(routes[i], s), rankTier(routes[i], s.Vehicle)
+	}
 	for p, i := range order {
 		for _, j := range order[p+1:] {
-			a, b := routes[i], routes[j]
-			if rankTier(a, s.Vehicle) != rankTier(b, s.Vehicle) {
+			if tier[i] != tier[j] {
 				continue
 			}
-			va, vb := k.value(a, s), k.value(b, s)
+			va, vb := val[i], val[j]
 			// i is ahead of j; plain ranking would put j first if it is worth
 			// more, or, when equal, if it was entered earlier.
 			if vb > va || (vb == va && j < i) {
