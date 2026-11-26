@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -246,9 +247,31 @@ func (r Route) FitStale(v Vehicle) bool {
 	}
 	key := r.FitVehicle
 	if key == "" {
-		key = DefaultVehicle().FitKey()
+		key = fitKeyOf(DefaultVehicle())
 	}
-	return key != v.FitKey()
+	return key != fitKeyOf(v)
+}
+
+// fitKeys keeps each vehicle's FitKey: it is formatted text, and the screen asks it of every route, many times over.
+// Typing on the Vehicles screen makes a new vehicle at each key, so it is emptied when it grows.
+var fitKeys = struct {
+	sync.Mutex
+	m map[Vehicle]string
+}{m: map[Vehicle]string{}}
+
+// fitKeyOf is v.FitKey(), worked out once per vehicle.
+func fitKeyOf(v Vehicle) string {
+	fitKeys.Lock()
+	defer fitKeys.Unlock()
+	if k, ok := fitKeys.m[v]; ok {
+		return k
+	}
+	if len(fitKeys.m) >= 64 {
+		clear(fitKeys.m)
+	}
+	k := v.FitKey()
+	fitKeys.m[v] = k
+	return k
 }
 
 // ForVehicle is the route as the checks see it with this vehicle: a load over its limits is a No; a stale Fit is "?" and unconfirmed (the "fit not known" alert,

@@ -328,7 +328,11 @@ type model struct {
 	warmed     map[string]bool      // lookups started early for the route being typed, same keys; only the geo cache keeps their answer
 }
 
-func routesKey(routes []Route) string { return fmt.Sprint(routes) }
+func routesKey(routes []Route) string {
+	// Every field of every route, hashed (routesHash, framememo.go): a quarter of the time printing them all took, which the
+	// set line's unsaved mark did on every screen.
+	return fmt.Sprintf("%d:%x", len(routes), routesHash(routes))
+}
 
 // dirty reports whether the routes differ from what was last saved or opened.
 func (m model) dirty() bool { return routesKey(m.routes) != m.savedKey }
@@ -2623,15 +2627,8 @@ func (m model) tableIn(room int) string {
 	}
 	fpW := b2i(anyPickup)
 	entryW := entryWidth(m.routes, order)
-	affected := TiebreakAffected(m.routes, order, m.sort, m.settings)
-	// Every column ranks its own top routes, best in that column first.
-	tops := make([]map[int]int, numSortKeys+1) // the last, for columns with no sort, stays nil
-	for k := SortKey(0); k < numSortKeys; k++ {
-		if k == SortVerdict {
-			continue // no column of its own
-		}
-		tops[k] = TopBy(m.routes, k, m.filter, m.settings)
-	}
+	// Every column ranks its own top routes, best in that column first; and the tie rule's marks. Kept with the ranking.
+	tops, affected := m.tableMarks(order)
 	cols := tableColumnsAt(m.settings, m.now())
 	fitPostedColumn(cols, m.routes, order, m.now())
 	var b strings.Builder
@@ -2743,8 +2740,10 @@ func (m model) tableIn(room int) string {
 	}
 	headStr := b.String()
 	b.Reset()
-	var rows []string
-	for rank, i := range order {
+	// One row of the table, styled. Only the rows that fit on the screen are drawn (assembleTable): styling every cell of
+	// every route took more than half of drawing a screen with a hundred routes.
+	row := func(rank int) string {
+		i := order[rank]
 		r := m.routes[i]
 		tie := " "
 		if affected[i] {
@@ -2883,7 +2882,7 @@ func (m model) tableIn(room int) string {
 			}
 			line += render(n.text, n.red)
 		}
-		rows = append(rows, line)
+		return line
 	}
 	if len(affected) > 0 {
 		b.WriteString(dimStyle.Render(fmt.Sprintf("* within $%.2f of another route, so the shorter duration ranks first", TieTolerance)) + "\n")
@@ -2895,26 +2894,31 @@ func (m model) tableIn(room int) string {
 		}
 		b.WriteString(alertLines(ws, m.alertsAll, sel))
 	}
-	return assembleTable(headStr, rows, b.String(), sel-1, room)
+	return assembleTable(headStr, len(order), row, b.String(), sel-1, room)
 }
 
 // assembleTable joins the head, the rows and the tail in room lines (0 for no
 // limit), cutting the tail and then scrolling the rows around the selected one
 // (sel, from 0; -1 for none) if they don't fit. The head's \x00 takes a note of
-// which rows are shown.
-func assembleTable(head string, rows []string, tail string, sel, room int) string {
+// which rows are shown. There are count rows, and row draws one (from 0): only
+// the ones shown are drawn.
+func assembleTable(head string, count int, row func(int) string, tail string, sel, room int) string {
 	note := ""
+	start, n := 0, count
 	headLines, tailLines := strings.Count(head, "\n"), strings.Count(tail, "\n")
-	if room > 0 && headLines+len(rows)+tailLines > room {
-		minRows := min(3, len(rows))
+	if room > 0 && headLines+count+tailLines > room {
+		minRows := min(3, count)
 		if keep := max(room-headLines-minRows, 0); tailLines > keep {
 			tail = strings.Join(strings.SplitAfter(tail, "\n")[:keep], "")
 			tailLines = keep
 		}
-		n := min(max(room-headLines-tailLines, 1), len(rows))
-		start := min(max(sel-n/2, 0), len(rows)-n)
-		note = dimStyle.Render(fmt.Sprintf(" · (rows %d-%d of %d)", start+1, start+n, len(rows)))
-		rows = rows[start : start+n]
+		n = min(max(room-headLines-tailLines, 1), count)
+		start = min(max(sel-n/2, 0), count-n)
+		note = dimStyle.Render(fmt.Sprintf(" · (rows %d-%d of %d)", start+1, start+n, count))
+	}
+	rows := make([]string, n)
+	for p := range rows {
+		rows[p] = row(start + p)
 	}
 	return strings.Replace(head, "\x00", note, 1) + strings.Join(rows, "\n") + "\n" + tail
 }

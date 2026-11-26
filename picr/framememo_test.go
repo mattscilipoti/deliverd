@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -104,5 +105,13 @@ func TestTheScreenFromTheMemoIsTheScreenWorkedOutFresh(t *testing.T) {
 		if got, want := m.View(), fresh(m); got != want {
 			t.Fatalf("step %d: the screen from the memo differs from a fresh one", i)
 		}
+	}
+}
+
+func TestARouteWithANaNStillChangesTheKey(t *testing.T) {
+	a := []Route{{Pay: math.NaN(), Miles: 1}}
+	b := []Route{{Pay: math.NaN(), Miles: 2}}
+	if routesKey(a) == routesKey(b) {
+		t.Error("routes JSON cannot encode still differ: otherwise an edit would look saved")
 	}
 }

@@ -13,6 +13,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"hash/fnv"
 )
 
@@ -20,6 +21,7 @@ import (
 type frameMemo struct {
 	ranked   *frameRanked
 	warnings *frameWarnings
+	marks    *frameMarks
 }
 
 // viewCache is the memo kept between screens and the key it was made for. It is a pointer shared by every copy of the model.
@@ -59,6 +61,38 @@ type frameWarnings struct {
 	ws  []Warning
 }
 
+// frameMarks are the table's rank marks: each column's top routes (¹ ² ³) and the routes the tie rule moved (*).
+type frameMarks struct {
+	key      frameKey
+	tops     []map[int]int // by sort key; nil for the verdict, which has no column
+	affected map[int]bool
+}
+
+// tableMarks works out the rank marks, or takes them from the memo. The maps are shared: read them, do not change them.
+func (m model) tableMarks(order []int) (tops []map[int]int, affected map[int]bool) {
+	work := func() *frameMarks {
+		fm := &frameMarks{tops: make([]map[int]int, numSortKeys+1)} // the last, for columns with no sort, stays nil
+		for k := SortKey(0); k < numSortKeys; k++ {
+			if k == SortVerdict {
+				continue // no column of its own
+			}
+			fm.tops[k] = TopBy(m.routes, k, m.filter, m.settings)
+		}
+		fm.affected = TiebreakAffected(m.routes, order, m.sort, m.settings)
+		return fm
+	}
+	if m.frame == nil {
+		fm := work()
+		return fm.tops, fm.affected
+	}
+	k := m.frameKey()
+	if mk := m.frame.marks; mk == nil || mk.key != k {
+		m.frame.marks = work()
+		m.frame.marks.key = k
+	}
+	return m.frame.marks.tops, m.frame.marks.affected
+}
+
 // routesHash hashes every field of every route: the saved ones as JSON, and the two that are not saved (Set, Here).
 // TestTheViewKeyCoversEveryRouteField fails if a route gets another field that JSON leaves out.
 func routesHash(routes []Route) uint64 {
@@ -72,8 +106,9 @@ func routesHash(routes []Route) uint64 {
 		rows[i] = row{r, r.Set, r.Here}
 	}
 	h := fnv.New64a()
-	if err := json.NewEncoder(h).Encode(rows); err != nil {
-		return 0 // never reused: see viewMemo
+	if err := json.NewEncoder(h).Encode(rows); err != nil { // a NaN or infinite number, which JSON cannot hold: print them instead
+		h.Reset()
+		fmt.Fprint(h, rows)
 	}
 	return h.Sum64()
 }
@@ -94,7 +129,7 @@ func (m model) viewMemo() *frameMemo {
 		return &frameMemo{}
 	}
 	k := m.viewKey()
-	if m.vview.memo != nil && m.vview.key == k && k.routes != 0 {
+	if m.vview.memo != nil && m.vview.key == k {
 		return m.vview.memo
 	}
 	*m.vview = viewCache{key: k, memo: &frameMemo{}}
