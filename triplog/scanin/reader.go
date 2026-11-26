@@ -452,6 +452,10 @@ func noteText(r pageRow) string {
 	return strings.Join(parts, " ")
 }
 
+// maxOdometerStep is the most miles between two entries in a row that is believed. Longer is a misreading until a
+// person says otherwise.
+const maxOdometerStep = 100
+
 func draftRowsFrom(rows []pageRow, start float64) []obj {
 	var out []obj
 	prev := start
@@ -460,6 +464,8 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 		fullLen = len(strconv.Itoa(int(start)))
 	}
 	prevTime := ""
+	var lastJump obj // the last row whose odometer was too far from the one before it, and what it would have been
+	var lastJumpV float64
 	for i, r := range rows {
 		unsure := map[string]bool{}
 		for _, u := range r.Unsure {
@@ -488,13 +494,31 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 		}
 		mark("time", "time")
 		if r.Odo != "" {
-			if v, fixed, ok := plausibleOdometer(r.Odo, prev, fullLen); ok {
+			v, fixed, ok := plausibleOdometer(r.Odo, prev, fullLen)
+			switch {
+			case ok && prev > 0 && v-prev > maxOdometerStep:
+				// No entry is this far from the one before it. A misread digit (or a made-up row before it) pushed the
+				// thousands up, and every later short reading would be expanded from it: so it is not stored, it does
+				// not move the running odometer, and a person looks at what was written (raw). But two readings in a
+				// row that agree with each other and not with the running odometer mean the running odometer is the
+				// one that was misread (the start): the page is then counted from them, and both stay doubts.
+				if lastJump != nil && v >= lastJumpV-5 && v-lastJumpV <= maxOdometerStep {
+					lastJump["odometer"] = lastJumpV
+					row["odometer"] = v
+					prev = v
+					lastJump = nil
+				} else {
+					lastJump, lastJumpV = row, v
+				}
+				doubt = append(doubt, "odometer")
+			case ok:
+				lastJump = nil
 				row["odometer"] = v
 				prev = v
 				if fixed { // the comb's tick mark in front of the digits was read as a 1: the digits are kept in "raw", and a person looks
 					doubt = append(doubt, "odometer")
 				}
-			} else {
+			default:
 				doubt = append(doubt, "odometer")
 			}
 		}

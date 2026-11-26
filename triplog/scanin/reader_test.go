@@ -467,3 +467,39 @@ func TestRebuildKeepsRowsWhoseYIsAnIntAndDoesNotTakeThemForAMadeUpTable(t *testi
 		t.Errorf("3 rows should stay, got %d", n)
 	}
 }
+
+func TestOdometerJumpDoesNotMoveTheRunningOdometer(t *testing.T) {
+	rows := []pageRow{
+		{bandRow: bandRow{Time: "9:00", Odo: "258872", Type: "H"}},
+		{bandRow: bandRow{Time: "10:00", Odo: "000", Type: "P"}}, // would be 259000: 128 miles on
+		{bandRow: bandRow{Time: "10:20", Odo: "882", Type: "D"}}, // still counted from 258872
+	}
+	got := draftRowsFrom(rows, 0)
+	if got[1]["odometer"] != nil {
+		t.Errorf("a 128-mile step should not be stored, got %v", got[1]["odometer"])
+	}
+	if ds, _ := got[1]["doubt"].([]string); !hasString(ds, "odometer") {
+		t.Errorf("it should be a doubt, got %v", ds)
+	}
+	if got[2]["odometer"] != 258882.0 {
+		t.Errorf("the next reading should expand from the last good one, got %v", got[2]["odometer"])
+	}
+}
+
+func TestTwoJumpsThatAgreeMeanTheStartWasMisread(t *testing.T) {
+	rows := []pageRow{
+		{bandRow: bandRow{Time: "9:00", Odo: "259559", Type: "H"}}, // really 259859
+		{bandRow: bandRow{Time: "9:15", Odo: "869", Type: "P"}},
+		{bandRow: bandRow{Time: "9:47", Odo: "871", Type: "D"}},
+		{bandRow: bandRow{Time: "10:07", Odo: "874", Type: "P"}},
+	}
+	got := draftRowsFrom(rows, 0)
+	for i, want := range []float64{259559, 259869, 259871, 259874} {
+		if got[i]["odometer"] != want {
+			t.Errorf("row %d odometer %v, want %v", i, got[i]["odometer"], want)
+		}
+	}
+	if ds, _ := got[1]["doubt"].([]string); !hasString(ds, "odometer") {
+		t.Errorf("the first jump stays a doubt, got %v", ds)
+	}
+}
