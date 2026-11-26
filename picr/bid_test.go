@@ -674,6 +674,7 @@ func TestShiftFConfirmsATightFitAndItTurnsTheAlertGreenAndTheFormFlagSetsAndClea
 	f := newModel(Store{})
 	clockAt(&f, 16, 10)
 	f.inputs[fPosted].SetValue("2026-11-02 14:10")
+	f.inputs[fFit].SetValue("easy")
 	f.setFocus(fFit)
 	f = press(f, tea.KeyTab)
 	if f.focus != fFitConfirmed {

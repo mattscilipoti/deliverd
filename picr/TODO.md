@@ -14,7 +14,7 @@ Open questions for when it is built:
   tolerance, or the most common one)? The `MinGroupN` of 3 is a starting point.
 - **Which vendors are the same:** the exact name, or the first-word match used to mark rows (`vendormatch.go`)? "CVS AB"
   and "CVS GB" may well carry the same things, but a loose match could suggest wrong weights.
-- **Suggested, not filled in:** it must look like a suggestion, and a value you type must always win. Since the verdict's
+- **Suggested, not filled in:** it must look like a suggestion, and a value you type must always win. (The `ghosts` table in `ghost.go` is the mechanism: gray while the empty field has the cursor, Tab takes it. Each field is one entry.) Since the verdict's
   alerts read these fields (heavy item, fit contradiction), a wrong guess that was accepted without a look would change
   a verdict, so say where the value came from (the source rule for numbers).
 

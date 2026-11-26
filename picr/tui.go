@@ -406,8 +406,6 @@ func newModel(store Store) model {
 	for _, f := range []int{fCarrier, fVendor, fOrigin, fDestination, fFit} {
 		m.inputs[f].ShowSuggestions = true
 	}
-	m.inputs[fFit].SetValue(DefaultFit)
-	m.prefilled[fFit] = true
 	m.focus = fVendor // a new route starts on Vendor
 	m.inputs[fVendor].Focus()
 	m.loadSuggestions()
@@ -674,8 +672,6 @@ func (m *model) clearForm() {
 	m.inputs[fHere].SetValue(m.herePlace) // where you are does not go with the route
 	m.editing = -1
 	m.prefilled = [numFields]bool{}
-	m.inputs[fFit].SetValue(DefaultFit)
-	m.prefilled[fFit] = DefaultFit != "" // typing replaces it
 	m.prefill()
 	m.originSuggest = m.lastOrigin // the same vendor as the last route: its origin is suggested, not filled in
 	m.focusVendor()
@@ -1474,8 +1470,8 @@ func (m model) formViewAt(level int) string {
 		if m.mode != modeForm || i != m.focus {
 			ins[i].SetSuggestions(nil)
 		}
-		if i == fOrigin && m.originGhostShown() && strings.TrimSpace(ins[i].Value()) == "" {
-			ins[i].Placeholder = m.originSuggest   // with the cursor on its first character
+		if g := m.ghostFor(i); g != "" { // the expected value, gray, with the cursor on its first character: Tab takes it
+			ins[i].Placeholder = g
 			ins[i].PlaceholderStyle = suggestStyle // a suggestion, not a hint
 		}
 		if m.needsHome(i) {

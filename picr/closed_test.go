@@ -272,16 +272,38 @@ func TestThePostedFieldShowsAndChangesWhenARouteWasAdded(t *testing.T) {
 	}
 }
 
-func TestFitStartsAsEasyForANewRouteAndIsRequired(t *testing.T) {
+func TestFitSuggestsEasyInGrayForANewRouteAndIsRequired(t *testing.T) {
 	m := newModel(Store{})
-	if m.inputs[fFit].Value() != "easy" {
-		t.Errorf("a new form's fit = %q", m.inputs[fFit].Value())
+	if m.inputs[fFit].Value() != "" {
+		t.Errorf("a new form's fit = %q: it is suggested, not filled in", m.inputs[fFit].Value())
 	}
+	m.setFocus(fFit)
+	if m.ghostFor(fFit) != "easy" || !strings.Contains(plainText(m.formView()), "Fit˚ ········easy") {
+		t.Errorf("the empty Fit with the cursor does not suggest easy: %q\n%s", m.ghostFor(fFit), plainText(m.formView()))
+	}
+	if m.ghostFor(fVendor) != "" {
+		t.Error("another field has a suggestion")
+	}
+	m = press(m, tea.KeyTab) // takes it
+	if m.inputs[fFit].Value() != "easy" || m.focus != fFit {
+		t.Errorf("Tab on an empty Fit: %q, focus %d", m.inputs[fFit].Value(), m.focus)
+	}
+	// Any other key types over it: the suggestion was never text.
+	m = newModel(Store{})
+	m.setFocus(fFit)
+	m = typeInto(m, "t")
+	if got := m.inputs[fFit].Value(); got != "t" {
+		t.Errorf("typing t gave %q", got)
+	}
+	if m.ghostFor(fFit) != "" {
+		t.Error("a field with a value still suggests")
+	}
+	m = newModel(Store{})
 	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.inputs[fFit].SetValue("tight")
 	m.submit()
-	if m.inputs[fFit].Value() != "easy" {
-		t.Errorf("after adding, the form starts over with easy: %q", m.inputs[fFit].Value())
+	if m.inputs[fFit].Value() != "" {
+		t.Errorf("after adding, the form starts over with Fit empty: %q", m.inputs[fFit].Value())
 	}
 	m.loadForm(Route{Fit: FitEasy, Pay: 41, Miles: 10, Duration: time.Hour, Deliveries: 2})
 	m.inputs[fFit].SetValue("")

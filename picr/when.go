@@ -94,5 +94,5 @@ func whenInput(t time.Time) string {
 	return t.Local().Format("2006-01-02 " + clockLayout() + " MST")
 }
 
-// DefaultFit is what the Fit field starts as for a new route; clear it to leave the fit unknown.
+// DefaultFit is the fit an empty Fit field suggests, gray, while it has the cursor: Tab takes it (ghost.go). Clear it for no suggestion.
 const DefaultFit = "easy"

@@ -54,7 +54,7 @@ func fill(m model, values map[int]string) model {
 }
 
 func required() map[int]string {
-	return map[int]string{fPay: "60", fMiles: "14", fDuration: "75m", fDeliveries: "4"}
+	return map[int]string{fPay: "60", fMiles: "14", fDuration: "75m", fDeliveries: "4", fFit: "easy"}
 }
 
 func TestTheOptionalFieldsAreParsed(t *testing.T) {
@@ -365,7 +365,7 @@ func TestNotesShowTheOptionalDetails(t *testing.T) {
 
 func TestTheFormTakesTheNewFieldsAndAddsTheRoute(t *testing.T) {
 	m := newModel(Store{})
-	m = fill(m, map[int]string{fPay: "60", fMiles: "14", fDuration: "1h:15m", fDeliveries: "4",
+	m = fill(m, map[int]string{fPay: "60", fMiles: "14", fDuration: "1h:15m", fDeliveries: "4", fFit: "easy",
 		fItems: "9", fHeaviest: "40", fFromHome: "6 20m"})
 	m.focus = fFit
 	m = press(m, tea.KeyEnter) // past Deliveries, Enter adds the route

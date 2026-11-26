@@ -199,18 +199,12 @@ func (m *model) acceptSuggestion() bool {
 		return false
 	}
 	in := &m.inputs[m.focus]
-	if m.focus == fPickups {
-		if strings.TrimSpace(in.Value()) != "" {
-			return false
+	if g := m.ghostFor(m.focus); g != "" { // shown gray in the empty field: Tab takes it (ghost.go)
+		in.SetValue(g)
+		in.CursorEnd()
+		if m.focus == fOrigin {
+			m.originSuggest = ""
 		}
-		in.SetValue(PickupSuggestion)
-		in.CursorEnd()
-		return true
-	}
-	if m.focus == fOrigin && strings.TrimSpace(in.Value()) == "" && m.originSuggest != "" {
-		in.SetValue(m.originSuggest) // shown gray in the empty field: Tab takes it
-		in.CursorEnd()
-		m.originSuggest = ""
 		return true
 	}
 	s := in.CurrentSuggestion()
@@ -236,11 +230,8 @@ func (m model) cueFor(field int, in textinput.Model) (width int, ok bool) {
 	if m.mode != modeForm || m.focus != field {
 		return 0, false
 	}
-	if field == fOrigin && m.originGhostShown() && strings.TrimSpace(in.Value()) == "" {
-		return lipgloss.Width(in.Prompt) + runewidth.StringWidth(m.originSuggest), true
-	}
-	if field == fPickups && strings.TrimSpace(in.Value()) == "" {
-		return lipgloss.Width(in.Prompt) + runewidth.StringWidth(PickupSuggestion), true
+	if g := m.ghostFor(field); g != "" {
+		return lipgloss.Width(in.Prompt) + runewidth.StringWidth(g), true
 	}
 	if in.Value() == "" {
 		return 0, false

@@ -198,6 +198,7 @@ func TestFormFlow(t *testing.T) {
 	m = press(m, tea.KeyEnter)
 	m = typeInto(m, "4")
 	m = press(m, tea.KeyEnter) // on Deliveries: on to Fit
+	m = press(m, tea.KeyTab)   // the gray easy
 	m = press(m, tea.KeyEnter) // on Fit, the last required field: adds
 	if m.err != nil || len(m.routes) != 1 {
 		t.Fatalf("err=%v routes=%d", m.err, len(m.routes))
