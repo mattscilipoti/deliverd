@@ -263,6 +263,8 @@ type model struct {
 	now                    func() time.Time  // the clock; tests replace it
 	costInputs             []textinput.Model // mpg, gas $/gal, IRS $/mile, wear $/mile, home state
 	costFocus              int
+	inTable                bool // the cursor is in the periodic table (below the cost fields), on row tableSel of the table as drawn
+	tableSel               int
 	mode                   mode
 	inputs                 []textinput.Model
 	focus                  int
@@ -1673,7 +1675,7 @@ func (m *model) beginCosts() {
 	m.err = nil
 	m.keyChecking, m.keyFailed, m.keyLine = 0, false, ""
 	m.fillCosts(m.settings)
-	m.costFocus = 0
+	m.costFocus, m.inTable, m.tableSel = 0, false, 0
 }
 
 func (m *model) fillCosts(s Settings) {
@@ -1716,21 +1718,21 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+r":
 		m.fillCosts(DefaultSettings())
 		return m, nil
-	case "ctrl+g": // update the focused field's periodic item now, or say where to check
-		cmd, msg := m.runPeriodic(m.costFocus)
+	case "ctrl+g": // update the shown periodic item now, or say where to check
+		cmd, msg := m.runPeriodicRows(m.shownItems())
 		m.status = info(msg)
 		return m, cmd
-	case "ctrl+t": // mark the focused field's periodic items checked today
-		if msg := m.markChecked(m.costFocus); msg != "" {
+	case "ctrl+t": // mark the shown periodic items checked today
+		if msg := m.markCheckedRows(m.shownItems()); msg != "" {
 			m.status = info(msg)
 		}
 		return m, nil
 	case "tab", "down":
-		return m, m.focusCost(m.costFocus + 1)
+		return m, m.stepCosts(1)
 	case "shift+tab", "up":
-		return m, m.focusCost(m.costFocus - 1)
+		return m, m.stepCosts(-1)
 	case "enter":
-		if m.costFocus < len(m.costInputs)-1 {
+		if !m.inTable && m.costFocus < len(m.costInputs)-1 {
 			return m, m.focusCost(m.costFocus + 1)
 		}
 		if proceed, cmd := m.homeGate(); !proceed {
@@ -1842,9 +1844,40 @@ func (m model) updateCosts(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.reportHome() // at once, if this home was already looked up
 		return m, tea.Batch(cmd, keyCmd)
 	}
+	if m.inTable {
+		return m, nil // typing goes nowhere in the table
+	}
 	var cmd tea.Cmd
 	m.costInputs[m.costFocus], cmd = m.costInputs[m.costFocus].Update(key)
 	return m, cmd
+}
+
+// stepCosts moves the cursor one place round the costs screen: down the cost fields, then down the periodic table's
+// rows, then back to the first field (and the reverse going up).
+func (m *model) stepCosts(dir int) tea.Cmd {
+	rows := len(m.periodicRows())
+	last := len(m.costInputs) - 1
+	switch {
+	case m.inTable && dir > 0 && m.tableSel < rows-1:
+		m.tableSel++
+	case m.inTable && dir > 0: // past the last row: round to the first field
+		m.inTable = false
+		return m.focusCost(0)
+	case m.inTable && m.tableSel > 0:
+		m.tableSel--
+	case m.inTable: // above the first row: back to the last field
+		m.inTable = false
+		return m.focusCost(last)
+	case dir > 0 && m.costFocus == last: // below the last field: into the table
+		m.costInputs[m.costFocus].Blur()
+		m.inTable, m.tableSel = true, 0
+	case dir < 0 && m.costFocus == 0: // above the first field: round to the table's last row
+		m.costInputs[m.costFocus].Blur()
+		m.inTable, m.tableSel = true, rows-1
+	default:
+		return m.focusCost(m.costFocus + dir)
+	}
+	return nil
 }
 
 func (m model) costsView() string {
@@ -1897,9 +1930,11 @@ func (m model) costsView() string {
 	} else {
 		b.WriteString("\n")
 	}
-	b.WriteString(m.costDetail(m.costFocus))
-	b.WriteString(m.periodicCheck(m.costFocus))
+	if !m.inTable {
+		b.WriteString(m.costDetail(m.costFocus))
+	}
 	b.WriteString("\n" + m.periodicTable())
+	b.WriteString(m.periodicDetails(m.shownItems()))
 	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("x switches the basis (now: %s).", m.settings.Basis)) + "\n")
 	return b.String()
 }
@@ -2527,6 +2562,9 @@ func (m model) footer() string {
 	case modeCosts:
 		if m.costsAsk {
 			return two("y keep the address  n remove it and save", "Esc go back to editing")
+		}
+		if m.inTable {
+			return two("Tab/↓ next  Shift+Tab/↑ back  Enter save", "Ctrl+G run  Ctrl+T checked  Esc cancel")
 		}
 		return two("Tab/↓ next  Shift+Tab/↑ back  Enter next, then save", "Ctrl+G update  Ctrl+T checked  Ctrl+R defaults  Esc cancel")
 	case modeVehicles:

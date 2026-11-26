@@ -28,6 +28,8 @@ type Periodic struct {
 	Auto     bool   // runs itself when it can (the gas price, with a key)
 	Runnable bool   // Ctrl+G can do it; otherwise Ctrl+G says where to check
 	Where    string // where to check, for one you do by hand
+	Do       string // what to do, in a sentence or two: the reminder shown with the item
+	Example  string // an example command or key press that does it (a worked example for the ones you do by hand)
 	// Dates are the dates the program already knows it was done (a saved price, a default's date).
 	Dates func(s Settings) []time.Time
 	// Next is when it is next due after it was last done.
@@ -51,38 +53,51 @@ func nextJanJul(last time.Time) time.Time {
 }
 
 var PeriodicItems = []Periodic{
-	{ID: "gas", Label: "Gas price", Period: "weekly", Field: 1, Auto: true, Runnable: true,
+	{ID: "gas", Label: "Gas price", Period: "weekly", Field: 1, Do: "Runs itself at startup, weekly, once an EIA key is set (the EIA key field). Without one, read the week's price and type it into Gas $/gal.",
+		Example: "Ctrl+G on the Gas $/gal field fetches it now (or p in the table)", Auto: true, Runnable: true,
 		Dates: func(s Settings) []time.Time { return []time.Time{s.GasFetched} },
 		Next:  func(last time.Time) time.Time { return last.Add(gasRefresh) }},
-	{ID: "aaa", Label: "AAA default", Period: "yearly", Field: 1, Where: "gasprices.aaa.com/?state=DC",
+	{ID: "aaa", Label: "AAA default", Period: "yearly", Field: 1, Do: "Read the \"Washington (entire metro area)\" regular price on AAA's page. If it moved, change DefaultGasPerGal and DefaultsUpdated in settings.go (and the row in COSTS.md), then Ctrl+T.",
+		Example: "curl -s 'https://gasprices.aaa.com/?state=DC' \\\n  | grep -i -A2 washington", Where: "gasprices.aaa.com/?state=DC",
 		Dates: func(Settings) []time.Time { return []time.Time{DefaultsUpdated} }, Next: yearly},
-	{ID: "irs", Label: "IRS rate", Period: "Jan/Jul", Field: 2, Where: "irs.gov/tax-professionals/standard-mileage-rates",
+	{ID: "irs", Label: "IRS rate", Period: "Jan/Jul", Field: 2, Do: "Read the IRS business rate for the new half-year, type it into IRS $/mile, save, then Ctrl+T.",
+		Example: "curl -s https://www.irs.gov/tax-professionals/standard-mileage-rates \\\n  | grep -i -m3 'cents per mile'", Where: "irs.gov/tax-professionals/standard-mileage-rates",
 		Dates: func(s Settings) []time.Time { return []time.Time{DefaultsUpdated, s.IRSSetAt} }, Next: nextJanJul},
-	{ID: "mpg", Label: "Your mpg", Period: "yearly", Field: 0, Where: "your own fuel log and odometer",
+	{ID: "mpg", Label: "Your mpg", Period: "yearly", Field: 0, Do: "Work out your own average from your fuel log: miles since the last fill divided by gallons. Type it into the vehicle's Your mpg (the costs screen or V), then Ctrl+T.",
+		Example: "echo \"scale=1; 412 / 9.9\" | bc    # 412 miles on 9.9 gal: 41.6 mpg", Where: "your own fuel log and odometer",
 		Dates: func(s Settings) []time.Time { return []time.Time{s.MPGSetAt, mpgReported(s.Vehicle)} }, Next: yearly},
-	{ID: "epa", Label: "EPA rating", Period: "yearly", Field: 0, Where: "fueleconomy.gov",
+	{ID: "epa", Label: "EPA rating", Period: "yearly", Field: 0, Do: "Look the rating up again for the active vehicle (the Vehicles screen, V, finds it from the year, make and model), or read it on the site, then Ctrl+T.",
+		Example: "open https://www.fueleconomy.gov and search 2013 Toyota Prius v", Where: "fueleconomy.gov",
 		Dates: func(s Settings) []time.Time { return []time.Time{s.Vehicle.EPAAt} }, Next: yearly},
-	{ID: "maint", Label: "Maintenance", Period: "yearly", Field: 3, Where: "your service records",
+	{ID: "maint", Label: "Maintenance", Period: "yearly", Field: 3, Do: "Add up what you spent on maintenance, repairs and tires over the year and divide by the miles driven; type it into Wear $/mile, then Ctrl+T.",
+		Example: "echo \"scale=3; 1240 / 9800\" | bc    # $1,240 over 9,800 miles: 0.126", Where: "your service records",
 		Dates:    func(s Settings) []time.Time { return []time.Time{s.WearSetAt} },
 		Next:     yearly,
 		FirstDue: time.Date(2027, time.August, 6, 0, 0, 0, 0, time.UTC)},
-	{ID: "zip", Label: "ZIP table", Period: "yearly", Field: 6, Where: "census.gov Gazetteer, then data/build_zcta.py (README)",
+	{ID: "zip", Label: "ZIP table", Period: "yearly", Field: 6, Do: "Download the newest Census Gazetteer ZCTA file and rebuild the ZIP table; commit data/zcta.csv.gz and set ZCTARetrieved in periodic.go, then Ctrl+T.",
+		Example: "python3 -I data/build_zcta.py 2026_Gaz_zcta_national.txt \\\n  data/zcta.csv.gz", Where: "census.gov Gazetteer, then data/build_zcta.py (README)",
 		Dates: func(Settings) []time.Time { return []time.Time{ZCTARetrieved} }, Next: yearly},
-	{ID: fedTaxID, Label: "Fed tax", Period: "yearly", Field: firstTaxField, Auto: true, Runnable: true, Where: "irs.gov/filing/federal-income-tax-rates-and-brackets",
+	{ID: fedTaxID, Label: "Fed tax", Period: "yearly", Field: firstTaxField, Do: "Runs itself at startup when due (every January 1). If it says CHANGED, read the page, update Fed tax %, State tax % and County tax % if the rates moved, save, then Ctrl+T.",
+		Example: "Ctrl+G on the Fed tax % field looks now", Auto: true, Runnable: true, Where: "irs.gov/filing/federal-income-tax-rates-and-brackets",
 		Dates: func(Settings) []time.Time { return []time.Time{TaxRulesDate} }, Next: nextNewYear},
-	{ID: mdTaxID, Label: "MD tax", Period: "yearly", Field: firstTaxField + 1, Auto: true, Runnable: true, Where: "marylandcomptroller.gov (withholding information memo, rate Tax Alert)",
+	{ID: mdTaxID, Label: "MD tax", Period: "yearly", Field: firstTaxField + 1, Do: "Runs itself at startup when due (every January 1). If it says CHANGED, read the memo, update the state and county rates if they moved, save, then Ctrl+T.",
+		Example: "Ctrl+G on the State tax % field looks now", Auto: true, Runnable: true, Where: "marylandcomptroller.gov (withholding information memo, rate Tax Alert)",
 		Dates: func(Settings) []time.Time { return []time.Time{TaxRulesDate} }, Next: nextNewYear},
-	{ID: payLimitsID, Label: "Pay limits", Period: "6 months", Field: -1, Auto: true, Where: "picr -pay-limits (add -write to save)",
+	{ID: payLimitsID, Label: "Pay limits", Period: "6 months", Field: -1, Do: "Runs itself at startup when due. To look first or run it by hand: the first command reports what the saved sets give against the limits in force, the second saves them.",
+		Example: "picr --pay-limits     then     picr --pay-limits --write", Auto: true, Where: "picr --pay-limits (add --write to save)",
 		Dates: func(Settings) []time.Time { return []time.Time{PayLimitsDate} },
 		Next:  func(last time.Time) time.Time { return last.AddDate(0, PayLimitsMonths, 0) }},
-	{ID: "pace", Label: "Pace floor", Period: "yearly", Field: -1, Where: "picr -pace (fastest minutes per delivery in your saved offers; the floor is MinMinutesPerDelivery in warnings.go)",
+	{ID: "pace", Label: "Pace floor", Period: "yearly", Field: -1, Do: "Look at the fastest minutes per delivery among your saved offers. If many are under the floor (the pace alert fires on them), fix the typos or lower MinMinutesPerDelivery in warnings.go and set MinMinutesPerDeliveryDate to today.",
+		Example: "picr --pace", Where: "picr --pace (fastest minutes per delivery in your saved offers; the floor is MinMinutesPerDelivery in warnings.go)",
 		Dates: func(Settings) []time.Time { return []time.Time{MinMinutesPerDeliveryDate} }, Next: yearly},
-	{ID: "vendors", Label: "Vendor names", Period: "3 months", Field: -1, Where: "picr -vendors (reports; add -write to make case variants one spelling; it lists names that may be the same vendor, for you to fix by hand)",
+	{ID: "vendors", Label: "Vendor names", Period: "3 months", Field: -1, Do: "Report the count of each version of each vendor name, then the suspects: names saved in more than one case, and names that may be one vendor (same first word), with their file and route (--verbose lists every vendor). Make the case variants one spelling with --write; fix the lookalikes by hand in the files shown. Running it marks the item checked.",
+		Example: "picr --vendors     then     picr --vendors --write     (--verbose: all vendors)", Where: "picr --vendors (reports; add --write to make case variants one spelling; it lists names that may be the same vendor, for you to fix by hand)",
 		Dates: func(Settings) []time.Time { return nil },
 		Next:  func(last time.Time) time.Time { return last.AddDate(0, 3, 0) }},
-	{ID: "costs", Label: "Costs check", Period: "3 months", Field: -1,
-		Dates: func(s Settings) []time.Time { return []time.Time{s.UpdatedAt} },
-		Next:  func(last time.Time) time.Time { return last.AddDate(0, CostsStaleMonths, 0) }},
+	{ID: "costs", Label: "Costs check", Period: "3 months", Field: -1, Do: "Look over each cost on the costs screen; saving them (Enter through the fields) resets this.",
+		Example: "g, then Enter through each cost",
+		Dates:   func(s Settings) []time.Time { return []time.Time{s.UpdatedAt} },
+		Next:    func(last time.Time) time.Time { return last.AddDate(0, CostsStaleMonths, 0) }},
 }
 
 // LastDone is the latest of the dates the program knows and the date you marked it checked
@@ -193,6 +208,25 @@ func (m model) periodicRows() []periodicRow {
 	return rows
 }
 
+// sortedPeriodic is the rows in the order the table shows them: soonest due first.
+func (m model) sortedPeriodic() []periodicRow {
+	rows := m.periodicRows()
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Next.Before(rows[j].Next) })
+	return rows
+}
+
+// shownItems are the rows the costs screen is about now: the one the cursor is on in the table, or, in the form, the
+// ones that belong to the cost the cursor is on.
+func (m model) shownItems() []periodicRow {
+	if m.inTable {
+		if rows := m.sortedPeriodic(); m.tableSel >= 0 && m.tableSel < len(rows) {
+			return rows[m.tableSel : m.tableSel+1]
+		}
+		return nil
+	}
+	return m.itemsFor(m.costFocus)
+}
+
 // itemsFor are the rows for a costs-screen field.
 func (m model) itemsFor(field int) []periodicRow {
 	var out []periodicRow
@@ -208,8 +242,7 @@ func (m model) itemsFor(field int) []periodicRow {
 // dim line, a blank line, headings as a reversed band, a rank column, and the rows for the cost you
 // are on underlined with a reversed rank. Soonest due first; yellow means due or late.
 func (m model) periodicTable() string {
-	rows := m.periodicRows()
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Next.Before(rows[j].Next) })
+	rows := m.sortedPeriodic()
 	due := 0
 	for _, r := range rows {
 		if r.State >= dueNow {
@@ -247,7 +280,7 @@ func (m model) periodicTable() string {
 		if r.State >= dueNow {
 			style = warnStyle
 		}
-		focused := r.Item.Field == m.costFocus
+		focused := !m.inTable && r.Item.Field == m.costFocus || m.inTable && rank == m.tableSel
 		if focused {
 			style = style.Underline(true)
 		}
@@ -273,9 +306,30 @@ func (m model) periodicTable() string {
 	return b.String()
 }
 
+// howLines is the reminder for an item: what to do, then an example, wrapped and dim.
+func howLines(p Periodic, indent string) string {
+	var b strings.Builder
+	for _, l := range wrapWords(p.Label+" ("+p.Period+"): "+p.Do, 76) {
+		b.WriteString(dimStyle.Render(indent+l) + "\n")
+	}
+	for i, l := range strings.Split(p.Example, "\n") {
+		if p.Example == "" {
+			break
+		}
+		lead := "  e.g. "
+		if i > 0 {
+			lead = "       "
+		}
+		b.WriteString(dimStyle.Render(indent+lead+l) + "\n")
+	}
+	return b.String()
+}
+
 // periodicCheck is, for the focused cost, where to check each of its items and the keys that act on them.
-func (m model) periodicCheck(field int) string {
-	rows := m.itemsFor(field)
+func (m model) periodicCheck(field int) string { return m.periodicDetails(m.itemsFor(field)) }
+
+// periodicDetails is, for the rows the screen is about, where to check each, what to do and an example, and the keys.
+func (m model) periodicDetails(rows []periodicRow) string {
 	if len(rows) == 0 {
 		return ""
 	}
@@ -304,6 +358,9 @@ func (m model) periodicCheck(field int) string {
 		}
 		runnable = runnable || r.Item.Runnable
 	}
+	for _, r := range rows {
+		b.WriteString(howLines(r.Item, "  "))
+	}
 	keys := "Ctrl+T checked today"
 	if runnable {
 		keys = "Ctrl+G update now · " + keys
@@ -328,8 +385,10 @@ func (m model) periodicWarning() string {
 }
 
 // markChecked records today as the day the items of a field were checked.
-func (m *model) markChecked(field int) string {
-	rows := m.itemsFor(field)
+func (m *model) markChecked(field int) string { return m.markCheckedRows(m.itemsFor(field)) }
+
+// markCheckedRows records today as the day these items were checked.
+func (m *model) markCheckedRows(rows []periodicRow) string {
 	if len(rows) == 0 {
 		return ""
 	}
@@ -357,8 +416,10 @@ func (m *model) markChecked(field int) string {
 }
 
 // runPeriodic is Ctrl+G on a field: do what code can, or say where to check.
-func (m model) runPeriodic(field int) (tea.Cmd, string) {
-	rows := m.itemsFor(field)
+func (m model) runPeriodic(field int) (tea.Cmd, string) { return m.runPeriodicRows(m.itemsFor(field)) }
+
+// runPeriodicRows does what code can for these items, or says where to check.
+func (m model) runPeriodicRows(rows []periodicRow) (tea.Cmd, string) {
 	for _, r := range rows {
 		switch {
 		case isTaxID(r.Item.ID):
@@ -376,6 +437,16 @@ func (m model) runPeriodic(field int) (tea.Cmd, string) {
 		}
 	}
 	return nil, "Nothing periodic for this field"
+}
+
+// MarkChecked notes that the item id was checked at at, as Ctrl+T does, for the items a command does (picr --vendors).
+func MarkChecked(s Store, id string, at time.Time) error {
+	checked, err := s.LoadPeriodic()
+	if err != nil {
+		return err
+	}
+	checked[id] = at
+	return s.SavePeriodic(checked)
 }
 
 const periodicFile = ".periodic.json"

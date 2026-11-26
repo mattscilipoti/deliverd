@@ -292,3 +292,96 @@ func TestOldCheckedDatesFileIsIgnoredNotFatal(t *testing.T) {
 		t.Errorf("the periodic file shows as a saved set: %v", names)
 	}
 }
+
+func TestEveryPeriodicItemSaysWhatToDoAndTheOnesYouDoByHandGiveAnExample(t *testing.T) {
+	for _, p := range PeriodicItems {
+		if strings.TrimSpace(p.Do) == "" {
+			t.Errorf("%s has no instructions", p.ID)
+		}
+		if strings.TrimSpace(p.Example) == "" {
+			t.Errorf("%s has no example command or key", p.ID)
+		}
+	}
+}
+
+// intoTable tabs from the field the model is on down into the periodic table, and on to row n (from 0) of it.
+func intoTable(t *testing.T, m model, n int) model {
+	t.Helper()
+	for i := 0; !m.inTable; i++ {
+		if i > 40 {
+			t.Fatal("tab never reached the periodic table")
+		}
+		m = press(m, tea.KeyTab)
+	}
+	for ; n > 0; n-- {
+		m = press(m, tea.KeyTab)
+	}
+	return m
+}
+
+func TestTabbingPastTheCostFieldsEntersThePeriodicTableAndEachRowShowsItsOwnInstructions(t *testing.T) {
+	m := costsAt(t, 0)
+	// In the form: the details are the highlighted cost's, under the table; the ones tied to no cost say nothing.
+	v := squash(plainText(m.View()))
+	if strings.Contains(v, "picr --vendors") || strings.Contains(v, "picr --pace") {
+		t.Error("a cost field shows the instructions of items that belong to no cost")
+	}
+	if !strings.Contains(v, "Your mpg (yearly):") || strings.Index(v, "Periodic: soonest") > strings.Index(v, "Your mpg (yearly):") {
+		t.Errorf("the cost's instructions are not under the periodic table:\n%s", v)
+	}
+	rows := m.sortedPeriodic()
+	seen := map[string]bool{}
+	for n, r := range rows {
+		mm := intoTable(t, m, n)
+		if mm.tableSel != n || !mm.inTable {
+			t.Fatalf("row %d: cursor at %d, in table %v", n, mm.tableSel, mm.inTable)
+		}
+		v := squash(plainText(mm.View()))
+		if !strings.Contains(v, strings.Join(strings.Fields(r.Item.Label + " (" + r.Item.Period + "): " + r.Item.Do)[:6], " ")) {
+			t.Errorf("row %d (%s) does not show its instructions:\n%s", n, r.Item.ID, v)
+		}
+		for _, other := range rows {
+			if other.Item.ID != r.Item.ID && strings.Contains(v, other.Item.Label+" ("+other.Item.Period+"): ") {
+				t.Errorf("row %d (%s) also shows the instructions of %s", n, r.Item.ID, other.Item.ID)
+			}
+		}
+		seen[r.Item.ID] = true
+	}
+	if !seen["vendors"] || !seen["pace"] {
+		t.Errorf("the items tied to no cost are not reachable in the table: %v", seen)
+	}
+}
+
+func TestShiftTabLeavesTheTableForTheLastFieldAndTypingInTheTableChangesNothing(t *testing.T) {
+	m := intoTable(t, costsAt(t, 0), 0)
+	before := m.costInputs[len(m.costInputs)-1].Value() + m.costInputs[0].Value()
+	m = typeInto(m, "9")
+	if after := m.costInputs[len(m.costInputs)-1].Value() + m.costInputs[0].Value(); after != before {
+		t.Error("typing in the table changed a cost field")
+	}
+	m = press(m, tea.KeyShiftTab)
+	if m.inTable || m.costFocus != len(m.costInputs)-1 {
+		t.Errorf("shift+tab from the first row: in table %v, field %d", m.inTable, m.costFocus)
+	}
+	// Down from the last row comes round to the first field.
+	m = intoTable(t, m, len(m.periodicRows())-1)
+	m = press(m, tea.KeyTab)
+	if m.inTable || m.costFocus != 0 {
+		t.Errorf("tab from the last row: in table %v, field %d", m.inTable, m.costFocus)
+	}
+}
+
+func TestCtrlTInTheTableMarksTheRowOnTheCursorCheckedEvenOneTiedToNoCost(t *testing.T) {
+	m := costsAt(t, 0)
+	idx := -1
+	for i, r := range m.sortedPeriodic() {
+		if r.Item.ID == "vendors" {
+			idx = i
+		}
+	}
+	m = intoTable(t, m, idx)
+	m = press(m, tea.KeyCtrlT)
+	if got := m.checked["vendors"]; got.IsZero() {
+		t.Error("Ctrl+T on the Vendor names row did not mark it")
+	}
+}
