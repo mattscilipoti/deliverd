@@ -1,4 +1,4 @@
-// The pace report: picr -pace reads the saved offers and says how many minutes per delivery they show, the fastest
+// The pace report: picr --pace reads the saved offers and says how many minutes per delivery they show, the fastest
 // first, against MinMinutesPerDelivery (warnings.go), the floor under which the pace alert fires. It is the check the
 // periodic table's "Pace floor" row points at. It changes nothing: the floor is a constant, so to move it edit it and
 // its date (MinMinutesPerDeliveryDate) by hand. The durations are what an offer states, not what was driven, so the

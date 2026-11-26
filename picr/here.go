@@ -282,7 +282,7 @@ func (s Store) LoadHere() (Here, error) {
 // SaveHere writes it, through a temporary file like the settings. A blank Here removes the file.
 func (s Store) SaveHere(h Here) error {
 	if s.Dir == "" {
-		return errors.New("saving is unavailable: no config directory (use -dir)")
+		return errors.New("saving is unavailable: no config directory (use --dir)")
 	}
 	if strings.TrimSpace(h.Place) == "" {
 		if err := os.Remove(s.herePath()); err != nil && !errors.Is(err, os.ErrNotExist) {

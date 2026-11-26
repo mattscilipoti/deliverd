@@ -12,13 +12,13 @@ func TestADevelopmentBuildUsesDevelopmentDataUnlessToldOtherwise(t *testing.T) {
 	}
 	for _, c := range []struct{ dev, prod, want bool }{{false, false, true}, {true, false, true}, {false, true, false}} {
 		if got := DevMode(c.dev, c.prod); got != c.want {
-			t.Errorf("DevMode(-dev=%v, -prod=%v) = %v, want %v", c.dev, c.prod, got, c.want)
+			t.Errorf("DevMode(--dev=%v, --prod=%v) = %v, want %v", c.dev, c.prod, got, c.want)
 		}
 	}
 	release = "true"
 	defer func() { release = "" }()
 	if DevMode(false, false) || !DevMode(true, false) {
-		t.Error("a release build uses real data unless -dev")
+		t.Error("a release build uses real data unless --dev")
 	}
 }
 

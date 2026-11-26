@@ -105,7 +105,7 @@ type GigLog struct {
 	last  map[string]GigRecord // newest record per id, read from the file once and kept up to date
 }
 
-// DefaultGigsPath is where records go unless -gigs says otherwise: a spot in the user's config folder that
+// DefaultGigsPath is where records go unless --gigs says otherwise: a spot in the user's config folder that
 // both picr and triplog can reach.
 func DefaultGigsPath() (string, error) {
 	base, err := os.UserConfigDir()

@@ -1,5 +1,5 @@
-// picr -vendors: the one-time (then quarterly) cleanup of vendor names in the saved sets. Names that differ only in case or
-// spaces are made the most used spelling (with -write; the files that change are first copied into a hidden .backup-<time>
+// picr --vendors: the one-time (then quarterly) cleanup of vendor names in the saved sets. Names that differ only in case or
+// spaces are made the most used spelling (with --write; the files that change are first copied into a hidden .backup-<time>
 // folder, and the history file is dropped so it is rebuilt from the cleaned sets). Names that look like the same vendor but
 // are not just a case apart ("CVS AB", "CVS GB": the same first word) are only listed, with the file and route each is in,
 // for you to fix by hand if they are one vendor. Only case and spaces are matched here (vendorcanon.go).

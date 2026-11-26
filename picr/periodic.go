@@ -475,7 +475,7 @@ func (s Store) LoadPeriodic() (map[string]time.Time, error) {
 // SavePeriodic writes the dates whole, through a temporary file, like the settings.
 func (s Store) SavePeriodic(checked map[string]time.Time) error {
 	if s.Dir == "" {
-		return errors.New("saving is unavailable: no config directory (use -dir)")
+		return errors.New("saving is unavailable: no config directory (use --dir)")
 	}
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return err

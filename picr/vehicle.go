@@ -232,7 +232,7 @@ func shortUnit(s string) string { return strings.ReplaceAll(s, " ", "") }
 func DefaultVehicle() Vehicle { return vehicle.Default() }
 
 // The vehicles file. It is shared with the other apps (common/vehicle): Store.VehiclesDir is its folder, set by main to the
-// shared one. Left empty (a test, or -dir) it is the hidden .vehicles.json in the store's own directory, so nothing outside it is touched.
+// shared one. Left empty (a test, or --dir) it is the hidden .vehicles.json in the store's own directory, so nothing outside it is touched.
 
 func (s Store) vehiclesPath() string {
 	if s.VehiclesDir != "" {
@@ -276,7 +276,7 @@ func (s Store) LoadVehicles() ([]Vehicle, error) {
 // SaveVehicles writes the list whole, through a temporary file, like the settings.
 func (s Store) SaveVehicles(list []Vehicle) error {
 	if s.vehiclesPath() == "" {
-		return errors.New("saving is unavailable: no config directory (use -dir)")
+		return errors.New("saving is unavailable: no config directory (use --dir)")
 	}
 	return vehicle.Save(s.vehiclesPath(), list)
 }

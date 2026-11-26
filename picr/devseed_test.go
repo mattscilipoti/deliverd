@@ -43,7 +43,7 @@ func TestSeedingOnlyWritesDevelopmentDataAndNeverOverwrites(t *testing.T) {
 		t.Error("real data is refused")
 	}
 	if rep, err := SeedDev(store, true, now, false); err != nil || strings.Contains(strings.Join(rep, "\n"), "saved ") {
-		t.Errorf("without -write only a report: %v %v", rep, err)
+		t.Errorf("without --write only a report: %v %v", rep, err)
 	}
 	if names, _ := store.List(); len(names) != 0 {
 		t.Errorf("nothing written yet: %v", names)

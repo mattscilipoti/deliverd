@@ -15,7 +15,7 @@ import (
 
 func (m model) storeAvailable() error {
 	if m.store.Dir == "" {
-		return errors.New("saving is unavailable: no config directory (use -dir)")
+		return errors.New("saving is unavailable: no config directory (use --dir)")
 	}
 	return nil
 }

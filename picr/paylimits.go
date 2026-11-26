@@ -3,7 +3,7 @@
 // has been seen (route.go: PayMaxDollars, PayMinDollars, PaySeenLow, PaySeenMedian, PaySeenHigh). The
 // route.go values are the starting ones; a refresh writes the new ones to .paylimits.json beside the saved
 // sets, and they are applied at startup. A refresh happens by itself every PayLimitsMonths (the periodic
-// table's "Pay limits" row) and on demand with picr -pay-limits (reports) and -pay-limits -write (saves).
+// table's "Pay limits" row) and on demand with picr --pay-limits (reports) and --pay-limits --write (saves).
 //
 // A refresh only reads pays inside the current limits, so one mistyped pay cannot raise the ceiling: the
 // limits widen only as far as real offers reach.
@@ -107,7 +107,7 @@ func (s Store) LoadPayLimits() (l PayLimits, ok bool, err error) {
 // SavePayLimits writes the limits, through a temporary file like the settings.
 func (s Store) SavePayLimits(l PayLimits) error {
 	if s.Dir == "" {
-		return errors.New("saving is unavailable: no config directory (use -dir)")
+		return errors.New("saving is unavailable: no config directory (use --dir)")
 	}
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return err
@@ -194,7 +194,7 @@ func RefreshPayLimits(store Store, now time.Time, write bool) (old, next PayLimi
 	return old, next, nil
 }
 
-// reportPayLimits is the output of picr -pay-limits.
+// reportPayLimits is the output of picr --pay-limits.
 func reportPayLimits(w io.Writer, old, next PayLimits, err error, write bool) {
 	row := func(label string, o, n float64) {
 		mark := ""
@@ -217,7 +217,7 @@ func reportPayLimits(w io.Writer, old, next PayLimits, err error, write bool) {
 	if write {
 		fmt.Fprintln(w, "Saved to", payLimitsFile, "beside the saved sets; picr uses them from its next start.")
 	} else {
-		fmt.Fprintln(w, "Nothing saved: add -write to save these.")
+		fmt.Fprintln(w, "Nothing saved: add --write to save these.")
 	}
 }
 

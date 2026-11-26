@@ -98,7 +98,7 @@ func (s Store) Save(name string, routes []Route) error {
 		return err
 	}
 	if s.Dir == "" {
-		return errors.New("saving is unavailable: no config directory (use -dir)")
+		return errors.New("saving is unavailable: no config directory (use --dir)")
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path(name)), 0o755); err != nil {
 		return err

@@ -1,7 +1,7 @@
 // Development data: which data picr uses. A program built by build.sh (it passes -X main.release=true) uses the real
 // saved sets, settings and gig file; everything else (go run, go test, a plain go build) uses development data in
-// picr/devdata in the source tree (gitignored), so `go run .` never touches real records. -dev and -prod choose
-// either way. A -dir given on the command line is used as given in both modes. The header shows a red DEV DATA bar
+// picr/devdata in the source tree (gitignored), so `go run .` never touches real records. --dev and --prod choose
+// either way. A --dir given on the command line is used as given in both modes. The header shows a red DEV DATA bar
 // whenever development data is in use.
 
 package main
@@ -20,7 +20,7 @@ var release string
 // Release reports whether this is a release build.
 func Release() bool { return release == "true" }
 
-// DevMode says whether to use development data: -dev forces it, -prod forces real data, else a development build.
+// DevMode says whether to use development data: --dev forces it, --prod forces real data, else a development build.
 func DevMode(devFlag, prodFlag bool) bool {
 	switch {
 	case devFlag:
@@ -33,7 +33,7 @@ func DevMode(devFlag, prodFlag bool) bool {
 
 // DevStoreDir is where development sets live: picr/devdata in the source tree this was built from (found from the
 // source path, so it works from any directory), else <user config dir>/deliverd/picr-dev for a program that was not
-// built from the tree (a release binary run with -dev).
+// built from the tree (a release binary run with --dev).
 func DevStoreDir() (string, error) {
 	if _, file, _, ok := runtime.Caller(0); ok {
 		root := filepath.Dir(file) // .../picr (this file is picr/devmode.go)

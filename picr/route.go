@@ -374,7 +374,7 @@ func (r Route) VeryHeavy() bool { return r.HeaviestLb > RedHeavyLb }
 // What the pays you have entered say about a realistic pay, for reading a pay typed as cents and for warning
 // about one that is not. From the 115 offers in the saved sets on 2026-11-16 (Roadie, Oct 31 to Nov 16, 15
 // repeats left out): the lowest $7.48, the median $74.39, the highest $190.50. They are the starting values: paylimits.go refreshes them from the saved sets every six months
-// (picr -pay-limits shows what a refresh would give, with -write it saves it).
+// (picr --pay-limits shows what a refresh would give, with --write it saves it).
 var (
 	PaySeenLow, PaySeenMedian, PaySeenHigh = 7.48, 74.39, 190.50
 	// PayMaxDollars is the most a pay is taken to be in dollars: about two and a half times the highest seen.

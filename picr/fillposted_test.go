@@ -54,7 +54,7 @@ func TestFillPostedGivesTheNameDayToRoutesWithNoTimeAndNeverOverwrites(t *testin
 	before, _ := os.ReadFile(store.path("alerts-demo"))
 	now := time.Date(2026, 11, 3, 9, 0, 0, 0, time.Local)
 
-	// Without -write it only reports.
+	// Without --write it only reports.
 	fills, err := FillPosted(store, now, false)
 	if err != nil {
 		t.Fatal(err)

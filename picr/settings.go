@@ -677,7 +677,7 @@ func (s Store) SaveSettings(set Settings) error {
 		set.Miles = DefaultMiles // "route + from here" is for one row, never saved
 	}
 	if s.Dir == "" {
-		return errors.New("saving is unavailable: no config directory (use -dir)")
+		return errors.New("saving is unavailable: no config directory (use --dir)")
 	}
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return err

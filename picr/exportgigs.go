@@ -1,7 +1,7 @@
-// picr -export-gigs [-write]: the backfill for gigs accepted before the exchange file existed. It finds every
+// picr --export-gigs [--write]: the backfill for gigs accepted before the exchange file existed. It finds every
 // route already marked Accepted in every saved set, gives those without an id one (saving the set, after a
 // copy into a .backup folder, before anything is written to the exchange file, so an id is never lost) and
-// writes their gig records. Without -write it only reports. Running it twice writes nothing the second time,
+// writes their gig records. Without --write it only reports. Running it twice writes nothing the second time,
 // because a route whose record is already in the file unchanged is left alone.
 
 package main
@@ -127,6 +127,6 @@ func reportExport(w io.Writer, exports []gigExport, file string, write bool) {
 	}
 	fmt.Fprintf(w, "%d gig %s %s to %s (%d new %s).\n", written, plural(written, "record", "records"), verb, file, ids, plural(ids, "id", "ids"))
 	if !write && written > 0 {
-		fmt.Fprintln(w, "Nothing was changed. Run again with -write to do it (each changed set is copied to a .backup folder first).")
+		fmt.Fprintln(w, "Nothing was changed. Run again with --write to do it (each changed set is copied to a .backup folder first).")
 	}
 }

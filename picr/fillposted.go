@@ -144,6 +144,6 @@ func reportFill(w io.Writer, fills []postedFill, write bool) {
 	}
 	fmt.Fprintf(w, "%d %s in %d %s %s.\n", total, plural(total, "route", "routes"), files, plural(files, "file", "files"), verb)
 	if !write && total > 0 {
-		fmt.Fprintln(w, "Nothing was changed. Run again with -write to do it (each changed file is copied to a .backup folder first).")
+		fmt.Fprintln(w, "Nothing was changed. Run again with --write to do it (each changed file is copied to a .backup folder first).")
 	}
 }

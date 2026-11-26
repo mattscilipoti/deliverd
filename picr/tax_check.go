@@ -254,7 +254,7 @@ func (s Store) LoadTaxChecks() (map[string]TaxCheck, error) {
 // SaveTaxChecks writes the fingerprints whole, through a temporary file, like the settings.
 func (s Store) SaveTaxChecks(checks map[string]TaxCheck) error {
 	if s.Dir == "" {
-		return errors.New("saving is unavailable: no config directory (use -dir)")
+		return errors.New("saving is unavailable: no config directory (use --dir)")
 	}
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return err

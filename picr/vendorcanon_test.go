@@ -231,7 +231,7 @@ func TestVendorNamesIsInThePeriodicTableEveryThreeMonths(t *testing.T) {
 	for _, p := range PeriodicItems {
 		if p.ID == "vendors" {
 			next := p.NextDue(time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC))
-			if next.Format("2006-01-02") != "2027-02-26" || p.Auto || !strings.Contains(p.Where, "-vendors") {
+			if next.Format("2006-01-02") != "2027-02-26" || p.Auto || !strings.Contains(p.Where, "--vendors") {
 				t.Errorf("item: next %v, %+v", next, p)
 			}
 			return

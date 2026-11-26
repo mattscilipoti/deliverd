@@ -25,8 +25,8 @@ func main() {
 	write := new(bool)
 	flag.BoolVar(write, "write", false, "with --fill-posted, --export-gigs, --pay-limits or --vendors, change the files (otherwise only report)")
 	gigsPath := flag.String("gigs", "", `gig exchange file for triplog (default: <config dir>/deliverd/exchange/gigs.jsonl); "off" turns it off`)
-	exportGigs := flag.Bool("export-gigs", false, "give routes already marked Accepted an id and write their gig records, then exit (reports only without -write)")
-	payLimits := flag.Bool("pay-limits", false, "work out the realistic pay limits from the saved sets and report them, then exit (add -write to save them)")
+	exportGigs := flag.Bool("export-gigs", false, "give routes already marked Accepted an id and write their gig records, then exit (reports only without --write)")
+	payLimits := flag.Bool("pay-limits", false, "work out the realistic pay limits from the saved sets and report them, then exit (add --write to save them)")
 	pace := flag.Bool("pace", false, "report the minutes per delivery in the saved sets against the pace floor, then exit (changes nothing)")
 	vendors := new(bool)
 	flag.BoolVar(vendors, "vendors", false, "list vendors saved in more than one case, and names that may be one vendor, then exit (add --write to make the case variants the most used spelling)")
@@ -48,7 +48,7 @@ func main() {
 			storeDir, _ = DefaultStoreDir()
 		}
 	}
-	// The vehicles are shared with the other apps (common/vehicle), in the shared dev or real folder; with -dir they stay in
+	// The vehicles are shared with the other apps (common/vehicle), in the shared dev or real folder; with --dir they stay in
 	// that directory, as given.
 	vehiclesDir := ""
 	if *dir == "" {
@@ -73,7 +73,7 @@ func main() {
 			os.Exit(1)
 		}
 		if !*write {
-			fmt.Println("nothing written: add -write")
+			fmt.Println("nothing written: add --write")
 		}
 		return
 	}
@@ -131,7 +131,7 @@ func main() {
 	}
 	if *exportGigs {
 		if gigs == nil {
-			fmt.Fprintln(os.Stderr, "-export-gigs needs the gig file: leave -gigs unset or give a path")
+			fmt.Fprintln(os.Stderr, "--export-gigs needs the gig file: leave --gigs unset or give a path")
 			os.Exit(2)
 		}
 		exports, err := ExportGigs(store, gigs, time.Now(), *write)

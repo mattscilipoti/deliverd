@@ -1,7 +1,7 @@
 // Demo data for development: three saved sets and a second vehicle, made to show off the route management (the verdicts, the
 // alerts, the same-vendor tint, bids, closing, the fit icons) and the analysis (enough offers per vendor, hour, weekday, length
 // and weight to rank, with some patterns in them), and to put the edge cases in front of the eyes (a route that does not fit, a
-// zero, a missing time, a duplicate). -seed-dev reports what it would write; with -write it writes it, and only in development
+// zero, a missing time, a duplicate). --seed-dev reports what it would write; with --write it writes it, and only in development
 // data. The dates are counted back from today, so the 7 and 30 day filters always have something. It never overwrites a set.
 
 package main
@@ -167,7 +167,7 @@ func DevSeedVehicles() []Vehicle {
 // data. Nothing that exists is overwritten: a set that is already saved is skipped.
 func SeedDev(store Store, dev bool, now time.Time, write bool) (report []string, err error) {
 	if !dev {
-		return nil, errors.New("-seed-dev only writes development data: this is real data (use -dev, or -dir with a folder of your own)")
+		return nil, errors.New("--seed-dev only writes development data: this is real data (use --dev, or --dir with a folder of your own)")
 	}
 	existing, err := store.List()
 	if err != nil {

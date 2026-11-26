@@ -80,7 +80,7 @@ func validSecret(v string) error {
 // failed write cannot leave half a key or touch any other secret.
 func (s Store) SaveSecret(sec Secret, value string) error {
 	if s.Dir == "" {
-		return errors.New("saving is unavailable: no config directory (use -dir)")
+		return errors.New("saving is unavailable: no config directory (use --dir)")
 	}
 	path := s.secretPath(sec)
 	if value == "" {

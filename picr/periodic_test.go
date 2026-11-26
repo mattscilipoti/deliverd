@@ -104,7 +104,7 @@ func TestThePeriodicTableIsFormattedLikeTheRoutesTable(t *testing.T) {
 		"Periodic: soonest due first (2 due)",
 		"# Periodic how every last done next due",
 		"1 Gas price auto weekly never now",
-		"2 Vendor names manual 3 months never now", // never run: due until Ctrl+T or the first -vendors check
+		"2 Vendor names manual 3 months never now", // never run: due until Ctrl+T or the first --vendors check
 		"3 IRS rate manual Jan/Jul 26-10-31 (2 days ago) 27-01-01 (in 2 months)",
 		"4 Fed tax auto yearly 26-11-16 (in 2 weeks) 27-01-01 (in 2 months)",
 		"6 Costs check manual 3 months 26-10-31 (2 days ago) 27-01-31 (in 3 months)",
