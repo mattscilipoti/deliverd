@@ -5,7 +5,6 @@
 package main
 
 import (
-	"fmt"
 	"io/fs"
 	"path/filepath"
 	"sort"
@@ -224,8 +223,7 @@ func (m *model) acceptSuggestion() bool {
 	in.SetValue(s)
 	in.CursorEnd()
 	if m.focus == fVendor && !strings.HasPrefix(s, typed) { // the suggestion is the spelling in use: what was typed changed case
-		m.startVendorFlash()
-		m.status = info(fmt.Sprintf("Vendor spelled as %s (was %s)", s, strings.TrimSpace(typed)))
+		m.noteChange(fVendor, "Vendor spelled as", typed, s, true)
 	}
 	return true
 }

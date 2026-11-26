@@ -481,6 +481,25 @@ func ParseDuration(s string) (time.Duration, error) {
 	return d, nil
 }
 
+// BareHoursMax is the biggest bare number the Duration field reads as hours: 1, 2 and 3 are hours, since no delivery on record
+// is under 18 minutes, so a minute count that small is a slip for hours. 4 to 9 stay minutes, as every other bare number does.
+const BareHoursMax = 3
+
+// ParseRouteDuration is ParseDuration for the Duration field and the posted filter: a bare 1, 2 or 3 is that many hours.
+func ParseRouteDuration(s string) (time.Duration, error) {
+	if bareHours(s) {
+		n, _ := strconv.Atoi(strings.TrimSpace(s))
+		return time.Duration(n) * time.Hour, nil
+	}
+	return ParseDuration(s)
+}
+
+// bareHours says whether s is a bare 1, 2 or 3, which the Duration field reads as hours.
+func bareHours(s string) bool {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	return err == nil && n >= 1 && n <= BareHoursMax && strings.TrimSpace(s) == strconv.Itoa(n)
+}
+
 // FormatDuration is the inverse of ParseDuration: 1h:05m, or 45m under an hour.
 func FormatDuration(d time.Duration) string {
 	mins := int(d.Round(time.Minute) / time.Minute)

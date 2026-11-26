@@ -85,7 +85,7 @@ func TestAVendorTypedInAnotherCaseIsSavedAsTheOneInUseAndTheMarkFlashes(t *testi
 	if len(m.routes) != 1 || m.routes[0].Vendor != "Walmart" {
 		t.Fatalf("routes = %+v", m.routes)
 	}
-	if m.vendorFlash == 0 || !m.flashAsk {
+	if m.changeFlash == 0 || !m.flashAsk {
 		t.Error("the mark does not flash")
 	}
 	if !strings.Contains(m.status, "Vendor spelled as Walmart (was walmart)") {
@@ -94,12 +94,12 @@ func TestAVendorTypedInAnotherCaseIsSavedAsTheOneInUseAndTheMarkFlashes(t *testi
 	if got := m.history.Vendors["walmart"].Spell; got["Walmart"] != 3 || len(got) != 1 {
 		t.Errorf("spellings counted: %v", got)
 	}
-	m.vendorFlash = flashFrames - 1 // an even frame: shown
-	if v := plainText(m.formView()); !strings.Contains(v, RespelledMark) {
+	m.changeField, m.changeFlash = fVendor, flashFrames-1 // an even frame: shown
+	if v := plainText(m.formView()); !strings.Contains(v, ChangedMark) {
 		t.Errorf("the mark is not beside the Vendor:\n%s", v)
 	}
-	m.vendorFlash = 0
-	if v := plainText(m.formView()); strings.Contains(v, RespelledMark) {
+	m.changeFlash = 0
+	if v := plainText(m.formView()); strings.Contains(v, ChangedMark) {
 		t.Error("the mark stays after the flash")
 	}
 	// A vendor typed as it is kept does not flash.
@@ -107,7 +107,7 @@ func TestAVendorTypedInAnotherCaseIsSavedAsTheOneInUseAndTheMarkFlashes(t *testi
 	m.history = historyFrom([]Route{{Vendor: "Walmart"}})
 	m.loadForm(Route{Fit: FitEasy, Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, Vendor: "Walmart"})
 	m.submit()
-	if m.vendorFlash != 0 {
+	if m.changeFlash != 0 {
 		t.Error("flashed for a vendor that was not changed")
 	}
 }
@@ -118,8 +118,8 @@ func TestLeavingTheVendorFieldShowsTheSpellingInUse(t *testing.T) {
 	m.inputs[fVendor].SetValue("giant food")
 	m.focus = fVendor
 	m.setFocus(fOrigin)
-	if got := m.inputs[fVendor].Value(); got != "Giant Food" || m.vendorFlash == 0 {
-		t.Errorf("field %q, flash %d", got, m.vendorFlash)
+	if got := m.inputs[fVendor].Value(); got != "Giant Food" || m.changeFlash == 0 {
+		t.Errorf("field %q, flash %d", got, m.changeFlash)
 	}
 }
 
@@ -254,15 +254,15 @@ func TestASetThatDoesNotReadIsLeftAloneAndSaidSo(t *testing.T) {
 	}
 }
 
-func TestTheRespelledMarkSitsInTheLeaderDotsJustBeforeTheVendorName(t *testing.T) {
+func TestTheChangedMarkSitsInTheLeaderDotsJustBeforeTheVendorName(t *testing.T) {
 	m := newModel(Store{})
 	m.inputs[fVendor].SetValue("Giant Food")
-	m.vendorFlash = 2 // a frame where it shows
-	if v := plainText(m.formView()); !strings.Contains(v, "Vendor ·"+"·"+"·"+RespelledMark+"·Giant Food") && !regexp.MustCompile(`Vendor ·+`+RespelledMark+`·Giant Food`).MatchString(v) {
+	m.changeField, m.changeFlash = fVendor, 2 // a frame where it shows
+	if v := plainText(m.formView()); !strings.Contains(v, "Vendor ·"+"·"+"·"+ChangedMark+"·Giant Food") && !regexp.MustCompile(`Vendor ·+`+ChangedMark+`·Giant Food`).MatchString(v) {
 		t.Errorf("the mark is not in the dots before the name:\n%s", v)
 	}
-	m.vendorFlash = 3 // a frame where it is out: the plain dots
-	if v := plainText(m.formView()); strings.Contains(v, RespelledMark) || !strings.Contains(v, "Vendor ······Giant Food") {
+	m.changeFlash = 3 // a frame where it is out: the plain dots
+	if v := plainText(m.formView()); strings.Contains(v, ChangedMark) || !strings.Contains(v, "Vendor ······Giant Food") {
 		t.Errorf("the dots are not back when the mark blinks out:\n%s", v)
 	}
 }
@@ -304,8 +304,8 @@ func TestTabTakingASuggestionInAnotherCaseFlashesTheMarkToo(t *testing.T) {
 	if got := m.inputs[fVendor].Value(); got != "CVS" { // whether Tab took the suggestion or left the field, which corrects it
 		t.Fatalf("value %q, focus %d", got, m.focus)
 	}
-	if m.vendorFlash == 0 || !strings.Contains(m.status, "Vendor spelled as CVS (was cvs)") {
-		t.Errorf("flash %d, status %q", m.vendorFlash, m.status)
+	if m.changeFlash == 0 || !strings.Contains(m.status, "Vendor spelled as CVS (was cvs)") {
+		t.Errorf("flash %d, status %q", m.changeFlash, m.status)
 	}
 	// Typed in the case in use: nothing to say.
 	m = newModel(Store{})
@@ -315,7 +315,34 @@ func TestTabTakingASuggestionInAnotherCaseFlashesTheMarkToo(t *testing.T) {
 	m.inputs[fVendor].Focus()
 	m = typeInto(m, "CV")
 	m = press(m, tea.KeyTab)
-	if m.vendorFlash != 0 {
+	if m.changeFlash != 0 {
 		t.Error("flashed for a suggestion that only added letters")
+	}
+}
+
+func TestNoteChangeSaysWhatChangedAndFlashesOnlyWhenAskedTo(t *testing.T) {
+	m := newModel(Store{})
+	m.noteChange(fOrigin, "Origin read as", "bwi", "Baltimore, MD", false)
+	if !strings.Contains(m.status, "Origin read as Baltimore, MD (was bwi)") || m.changeFlash != 0 {
+		t.Errorf("without flash: status %q, flash %d", m.status, m.changeFlash)
+	}
+	m.noteChange(fOrigin, "Origin read as", "bwi", "Baltimore, MD", true)
+	if m.changeFlash == 0 || m.changeField != fOrigin || m.changeMark(fOrigin) != "" && m.changeFlash%2 == 1 || m.changeMark(fVendor) != "" {
+		t.Errorf("with flash: field %d, flash %d", m.changeField, m.changeFlash)
+	}
+}
+
+func TestADurationReadAsHoursIsSaidButTidyingIsNot(t *testing.T) {
+	m := newModel(Store{})
+	m.inputs[fDuration].SetValue("2")
+	m.normalizeField(fDuration)
+	if m.inputs[fDuration].Value() != "2h:00m" || !strings.Contains(m.status, "Duration read as 2h:00m (was 2)") || m.changeField != fDuration || m.changeFlash == 0 {
+		t.Errorf("value %q, status %q, flash %d on field %d", m.inputs[fDuration].Value(), m.status, m.changeFlash, m.changeField)
+	}
+	m = newModel(Store{})
+	m.inputs[fDuration].SetValue("5 39") // same meaning, tidier: recoverable from what is shown
+	m.normalizeField(fDuration)
+	if m.inputs[fDuration].Value() != "5h:39m" || m.status != "" || m.changeFlash != 0 {
+		t.Errorf("tidying was announced: status %q, flash %d", m.status, m.changeFlash)
 	}
 }

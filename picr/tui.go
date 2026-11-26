@@ -158,14 +158,14 @@ func promptWithMark(i int, icon string, u UnitSystem) string {
 // promptMarkBeforeValue is field i's prompt with an icon in the room the leader dots leave, just before the value:
 // the label, a space, dots, the icon, one more dot (as wide as setPrompts makes the prompt, 13 cells).
 func promptMarkBeforeValue(i int, icon string, u UnitSystem) string {
-	label := fieldLabel(i, u)
-	used := runewidth.StringWidth(label) + lipgloss.Width(icon) + 1 // the label, the icon and the dot after it
+	label, mark := fieldLabel(i, u), ""
+	used := runewidth.StringWidth(label) + lipgloss.Width(icon) + 2 // the label, a space, the icon and the dot after it
 	if isRequired(i) {
+		mark = dimStyle.Render(RequiredMark)
 		used += runewidth.StringWidth(RequiredMark)
-		label += RequiredMark
 	}
-	dots := max(13-used-1, 0) // one cell of space after the label
-	return dimStyle.Render(fieldLabel(i, u)) + strings.Repeat(" ", 1) + dimStyle.Render(strings.Repeat("·", dots)) + icon + dimStyle.Render("·")
+	dots := max(13-used, 0)
+	return dimStyle.Render(label) + mark + " " + dimStyle.Render(strings.Repeat("·", dots)) + icon + dimStyle.Render("·")
 }
 
 // fieldLabel is the label of field i: the weights and the size are in the Units setting's unit ("Total kg", "Max dim cm").
@@ -191,7 +191,7 @@ var fieldLabels = [numFields]string{
 
 var fieldHints = [numFields]string{
 	"Roadie, DoorDash (optional)", "", "", "", "Walmart, CVS, Omaha Steaks (optional)",
-	"45.50, $45.50 or 4550 (cents)", "", "1h:30m, 5 39 or 90m", "", "easy, tight, no or ? (unknown)", "when the fit was checked (optional)", "y or n (optional)",
+	"45.50, $45.50 or 4550 (cents)", "", "1h:30m, 1 30, 90m", "", "easy, tight, no or ? (unknown)", "when the fit was checked (optional)", "y or n (optional)",
 	"city, state (optional)", "city, state (optional)",
 	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
 	"longest side, inches (optional)", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "dist, time from home", "dist, time to home", "set on the costs screen (g)", "where you are now (kept until you change it)", "h measures it", "h measures it", "anything to remember about this gig (optional)",
@@ -254,16 +254,17 @@ type model struct {
 	history                History         // the carriers, vendors and places used before, for suggesting
 	savedCarriers          []string        // the carriers in the saved sets, for suggesting
 	savedVendors           []string        // the vendors in the saved sets, for suggesting
-	vendorFlash            int             // frames left of the mark beside Vendor, flashed when its spelling was changed to the one in use
-	savedPlaces            []string        // and the origins and destinations
-	clipboard              []Route         // routes copied or cut, for pasting here or into another set
-	herePlace              string          // where you are now (the Here field), kept in .here.json, never saved with a set
-	hereSetAt              time.Time       // when it was set
-	hereIdx                int             // the route (an index into routes) the "route + from here" miles were engaged on
-	recalcHere             bool            // a new Here was entered while the miles use it: Update measures that row again
-	markHere               bool            // a new Here was entered: Update looks up how exactly it is located
-	homeMark, hereMark     string          // the icons for how exactly Home and Here were located, once looked up (here.go)
-	hereMarkFor            string          // the Here that hereMark is for
+	changeFlash            int             // frames left of the pencil blinking in the dots before the value of changeField (change.go)
+	changeField            int
+	savedPlaces            []string  // and the origins and destinations
+	clipboard              []Route   // routes copied or cut, for pasting here or into another set
+	herePlace              string    // where you are now (the Here field), kept in .here.json, never saved with a set
+	hereSetAt              time.Time // when it was set
+	hereIdx                int       // the route (an index into routes) the "route + from here" miles were engaged on
+	recalcHere             bool      // a new Here was entered while the miles use it: Update measures that row again
+	markHere               bool      // a new Here was entered: Update looks up how exactly it is located
+	homeMark, hereMark     string    // the icons for how exactly Home and Here were located, once looked up (here.go)
+	hereMarkFor            string    // the Here that hereMark is for
 	prefilled              [numFields]bool
 	routes                 []Route
 	sort                   SortKey
@@ -389,7 +390,7 @@ func newModel(store Store) model {
 	m.closeInput.Width = 30
 	m.filterInput = textinput.New()
 	m.filterInput.Prompt = "Posted in the last: "
-	m.filterInput.Placeholder = "1h:30m, 5 39 or 90m (blank clears)"
+	m.filterInput.Placeholder = "1h:30m, 1 30, 90m (blank clears)"
 	m.filterInput.CharLimit = 20
 	m.filterInput.Width = 36
 	for i := range m.inputs {
@@ -722,7 +723,7 @@ func (m model) parseForm() (Route, error) {
 	if r.Miles <= 0 {
 		return r, errors.New("miles must be more than zero")
 	}
-	if r.Duration, err = ParseDuration(v(fDuration)); err != nil {
+	if r.Duration, err = ParseRouteDuration(v(fDuration)); err != nil {
 		return r, err
 	}
 	n, err := strconv.Atoi(v(fDeliveries))
@@ -893,9 +894,12 @@ func (m *model) submit() {
 	m.err = nil
 	if typed := r.Vendor; typed != "" { // the spelling in use, whatever case it was typed in
 		if r.Vendor = m.history.CanonVendor(typed); r.Vendor != typed {
-			m.startVendorFlash()
 			m.inputs[fVendor].SetValue(r.Vendor)
-			defer func() { m.status += info("  Vendor spelled as " + r.Vendor + " (was " + typed + ")") }()
+			defer func() { // after "added" or "updated", which sets the status last
+				done := m.status
+				m.noteChange(fVendor, "Vendor spelled as", typed, r.Vendor, true)
+				m.status = done + "  " + m.status
+			}()
 		}
 	}
 	if m.editing >= 0 {
@@ -1471,10 +1475,8 @@ func (m model) formViewAt(level int) string {
 		if m.needsHome(i) {
 			ins[i].Placeholder = NeedsHomeHint
 		}
-		if i == fVendor {
-			if mark := m.vendorMark(); mark != "" { // flashing: the mark in the leader dots, one cell before the value
-				ins[i].Prompt = promptMarkBeforeValue(i, mark, m.settings.Units)
-			}
+		if mark := m.changeMark(i); mark != "" { // flashing: the pencil in the leader dots, one cell before the value
+			ins[i].Prompt = promptMarkBeforeValue(i, mark, m.settings.Units)
 		}
 		switch i { // how exactly the place is located, just after the label, in the room the leader dots leave
 		case fOrigin:
@@ -1666,7 +1668,7 @@ func (m model) updateFilter(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		f := m.filter // keeps the duplicates-only switch
 		f.PostedWithin = 0
 		if strings.TrimSpace(m.filterInput.Value()) != "" {
-			d, err := ParseDuration(m.filterInput.Value())
+			d, err := ParseRouteDuration(m.filterInput.Value())
 			if err != nil {
 				m.err = err
 				return m, nil

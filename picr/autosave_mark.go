@@ -89,13 +89,13 @@ func (m *model) stepFlash() tea.Cmd {
 	if m.tabFlash > 0 {
 		m.tabFlash--
 	}
-	if m.vendorFlash > 0 {
-		m.vendorFlash--
+	if m.changeFlash > 0 {
+		m.changeFlash--
 	}
 	if m.askFlash > 0 {
 		m.askFlash--
 	}
-	if m.flash > 0 || m.tabFlash > 0 || m.askFlash > 0 || m.vendorFlash > 0 {
+	if m.flash > 0 || m.tabFlash > 0 || m.askFlash > 0 || m.changeFlash > 0 {
 		return flashTick()
 	}
 	m.flashTicking = false

@@ -50,8 +50,11 @@ func (m *model) normalizeField(i int) {
 		}
 	case fDuration:
 		var d time.Duration
-		if d, err = ParseDuration(v); err == nil {
+		if d, err = ParseRouteDuration(v); err == nil {
 			out = FormatDuration(d)
+			if bareHours(v) { // 2 was typed and 2h:00m is shown: not recoverable (it could have been minutes), so say so
+				m.noteChange(i, "Duration read as", v, out, true)
+			}
 		}
 	case fDeliveries, fItems:
 		if n, aerr := strconv.Atoi(v); aerr != nil || n < 1 {

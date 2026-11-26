@@ -37,6 +37,32 @@ func TestParseDuration(t *testing.T) {
 	}
 }
 
+func TestABareOneTwoOrThreeInTheDurationFieldIsHours(t *testing.T) {
+	for in, want := range map[string]time.Duration{
+		"1": time.Hour, "2": 2 * time.Hour, " 3 ": 3 * time.Hour,
+		"4": 4 * time.Minute, "9": 9 * time.Minute, "18": 18 * time.Minute, "45": 45 * time.Minute, // the rest stay minutes
+		"2m": 2 * time.Minute, "2h": 2 * time.Hour, "1:30": 90 * time.Minute, "02": 2 * time.Minute, // spelled out: as written
+	} {
+		got, err := ParseRouteDuration(in)
+		if err != nil || got != want {
+			t.Errorf("ParseRouteDuration(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	if _, err := ParseRouteDuration("0"); err == nil {
+		t.Error("0 is a duration")
+	}
+	// Leaving the field shows what it was read as, and the other places that read a time are as before.
+	m := newModel(Store{})
+	m.inputs[fDuration].SetValue("2")
+	m.normalizeField(fDuration)
+	if got := m.inputs[fDuration].Value(); got != "2h:00m" {
+		t.Errorf("the field shows %q", got)
+	}
+	if d, _ := ParseDuration("2"); d != 2*time.Minute {
+		t.Errorf("ParseDuration changed: %v", d)
+	}
+}
+
 func TestFormatDurationRoundTrip(t *testing.T) {
 	for _, d := range []time.Duration{45 * time.Minute, time.Hour, 95 * time.Minute} {
 		got, err := ParseDuration(FormatDuration(d))
