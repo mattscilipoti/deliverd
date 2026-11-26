@@ -174,7 +174,9 @@ func (s Store) LoadHistory() History {
 		h := emptyHistory()
 		var probe map[string]json.RawMessage
 		json.Unmarshal(data, &probe)
-		if json.Unmarshal(data, &h) == nil {
+		// A file with nothing in it is no history: it was written before there were sets (or by an empty start), so the
+		// sets are read for it, as if it were not there.
+		if json.Unmarshal(data, &h) == nil && (len(h.Vendors) > 0 || len(h.Carriers) > 0 || len(h.Places) > 0) {
 			if _, has := probe["vendorOrigins"]; !has { // a file from before vendors had origins: learn them from the sets once
 				h.VendorOrigins = historyFrom(s.savedRoutes()).VendorOrigins
 				defer s.SaveHistory(h)

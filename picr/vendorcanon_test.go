@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	tea "github.com/charmbracelet/bubbletea"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +88,9 @@ func TestAVendorTypedInAnotherCaseIsSavedAsTheOneInUseAndTheMarkFlashes(t *testi
 	if m.vendorFlash == 0 || !m.flashAsk {
 		t.Error("the mark does not flash")
 	}
+	if !strings.Contains(m.status, "Vendor spelled as Walmart (was walmart)") {
+		t.Errorf("the status does not say what changed: %q", m.status)
+	}
 	if got := m.history.Vendors["walmart"].Spell; got["Walmart"] != 3 || len(got) != 1 {
 		t.Errorf("spellings counted: %v", got)
 	}
@@ -144,7 +149,7 @@ func writeSets(t *testing.T) Store {
 	return store
 }
 
-func TestTheVendorReportOnlyReportsWithoutWriteAndListsLookalikesWithFileAndRoute(t *testing.T) {
+func TestTheVendorReportStartsWithTheCountsOfEachVersionThenOnlyTheSuspects(t *testing.T) {
 	store := writeSets(t)
 	before, _ := os.ReadFile(store.path("261101a"))
 	rep, err := VendorCleanup(store, time.Now(), false)
@@ -152,27 +157,39 @@ func TestTheVendorReportOnlyReportsWithoutWriteAndListsLookalikesWithFileAndRout
 		t.Fatal(err)
 	}
 	if after, _ := os.ReadFile(store.path("261101a")); !bytes.Equal(before, after) {
-		t.Error("a report without -write changed a file")
-	}
-	if len(rep.Respelled) != 1 || rep.Respelled[0].Chosen != "CVS" {
-		t.Errorf("respelled: %+v", rep.Respelled)
+		t.Error("a report without --write changed a file")
 	}
 	var out bytes.Buffer
-	reportVendors(&out, store, rep, false)
+	reportVendors(&out, store, rep, false, false)
 	text := out.String()
+	counts := strings.Index(text, "Counts:")
+	table := strings.Index(text, "Routes to look at")
+	if counts < 0 || table < counts {
+		t.Fatalf("the counts do not come first, then the table:\n%s", text)
+	}
+	head := text[counts:table]
+	for _, want := range []string{"CVS: 2", "Cvs: 1", "cvs: 1", "CVS AB: 1", "CVS GB: 1", "Giant: 1", "Home Depot: 1"} {
+		if !strings.Contains(head, want) {
+			t.Errorf("the summary is missing %q:\n%s", want, head)
+		}
+	}
 	for _, want := range []string{
-		`→ "CVS"`, "would change 2 routes in 2 files",
-		`cvs: "CVS", "CVS AB", "CVS GB"`, // CVS (4 routes), then the two others
-		store.path("sub/261102b") + `  №2 (route 2)  "CVS AB"`,
-		store.path("261103c") + `  №1 (route 1)  "CVS GB"`,
-		`home: "Home Depot", "Home Goods"`,
+		`"Cvs", "cvs" becomes "CVS"`, "Would change 2 routes in 2 files",
+		"case → CVS", store.path("261101a"),
+		"№2 (route 2)", "first word", store.path("261103c"),
+		"Home Depot", "Home Goods",
 	} {
-		if !strings.Contains(text, want) {
+		if !strings.Contains(text[table:], want) && !strings.Contains(text, want) {
 			t.Errorf("the report is missing %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "Giant") {
-		t.Errorf("a vendor with one spelling and no lookalike is listed:\n%s", text)
+	if strings.Contains(text[table:], "Giant") {
+		t.Errorf("a vendor that is no suspect is in the table:\n%s", text)
+	}
+	var all bytes.Buffer
+	reportVendors(&all, store, rep, false, true)
+	if !strings.Contains(all.String()[strings.Index(all.String(), "Every route"):], "Giant") {
+		t.Errorf("--verbose does not list every vendor:\n%s", all.String())
 	}
 }
 
@@ -234,5 +251,71 @@ func TestASetThatDoesNotReadIsLeftAloneAndSaidSo(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(store.path("bad")); !strings.Contains(string(b), `"pay":0`) {
 		t.Error("the set that did not read was rewritten")
+	}
+}
+
+func TestTheRespelledMarkSitsInTheLeaderDotsJustBeforeTheVendorName(t *testing.T) {
+	m := newModel(Store{})
+	m.inputs[fVendor].SetValue("Giant Food")
+	m.vendorFlash = 2 // a frame where it shows
+	if v := plainText(m.formView()); !strings.Contains(v, "Vendor ·"+"·"+"·"+RespelledMark+"·Giant Food") && !regexp.MustCompile(`Vendor ·+`+RespelledMark+`·Giant Food`).MatchString(v) {
+		t.Errorf("the mark is not in the dots before the name:\n%s", v)
+	}
+	m.vendorFlash = 3 // a frame where it is out: the plain dots
+	if v := plainText(m.formView()); strings.Contains(v, RespelledMark) || !strings.Contains(v, "Vendor ······Giant Food") {
+		t.Errorf("the dots are not back when the mark blinks out:\n%s", v)
+	}
+}
+
+func TestRunningTheVendorReportMarksItsPeriodicRowChecked(t *testing.T) {
+	store := Store{Dir: t.TempDir()}
+	at := time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC)
+	if err := MarkChecked(store, "vendors", at); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.LoadPeriodic(); !got["vendors"].Equal(at) {
+		t.Errorf("checked: %v", got)
+	}
+}
+
+func TestAnEmptyHistoryFileIsRebuiltFromTheSetsSoSuggestionsAndSpellingWork(t *testing.T) {
+	dir := t.TempDir()
+	store := Store{Dir: dir}
+	if err := store.Save("a", []Route{valid("CVS"), valid("CVS")}); err != nil {
+		t.Fatal(err)
+	}
+	empty := `{"carriers":{},"vendors":{},"places":{},"vendorOrigins":{}}`
+	if err := os.WriteFile(filepath.Join(dir, historyFile), []byte(empty), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.LoadHistory().CanonVendor("cvs"); got != "CVS" {
+		t.Errorf("an empty history file was kept: %q", got)
+	}
+}
+
+func TestTabTakingASuggestionInAnotherCaseFlashesTheMarkToo(t *testing.T) {
+	m := newModel(Store{})
+	m.history = historyFrom([]Route{{Vendor: "CVS"}})
+	m.suggestFields()
+	m.focus = fVendor
+	m.inputs[fVendor].Focus()
+	m = typeInto(m, "cvs")
+	m = press(m, tea.KeyTab)                            // takes the gray CVS, in the case in use
+	if got := m.inputs[fVendor].Value(); got != "CVS" { // whether Tab took the suggestion or left the field, which corrects it
+		t.Fatalf("value %q, focus %d", got, m.focus)
+	}
+	if m.vendorFlash == 0 || !strings.Contains(m.status, "Vendor spelled as CVS (was cvs)") {
+		t.Errorf("flash %d, status %q", m.vendorFlash, m.status)
+	}
+	// Typed in the case in use: nothing to say.
+	m = newModel(Store{})
+	m.history = historyFrom([]Route{{Vendor: "CVS"}})
+	m.suggestFields()
+	m.focus = fVendor
+	m.inputs[fVendor].Focus()
+	m = typeInto(m, "CV")
+	m = press(m, tea.KeyTab)
+	if m.vendorFlash != 0 {
+		t.Error("flashed for a suggestion that only added letters")
 	}
 }

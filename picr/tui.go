@@ -155,6 +155,19 @@ func promptWithMark(i int, icon string, u UnitSystem) string {
 	return dimStyle.Render(label) + mark + " " + icon + pad
 }
 
+// promptMarkBeforeValue is field i's prompt with an icon in the room the leader dots leave, just before the value:
+// the label, a space, dots, the icon, one more dot (as wide as setPrompts makes the prompt, 13 cells).
+func promptMarkBeforeValue(i int, icon string, u UnitSystem) string {
+	label := fieldLabel(i, u)
+	used := runewidth.StringWidth(label) + lipgloss.Width(icon) + 1 // the label, the icon and the dot after it
+	if isRequired(i) {
+		used += runewidth.StringWidth(RequiredMark)
+		label += RequiredMark
+	}
+	dots := max(13-used-1, 0) // one cell of space after the label
+	return dimStyle.Render(fieldLabel(i, u)) + strings.Repeat(" ", 1) + dimStyle.Render(strings.Repeat("·", dots)) + icon + dimStyle.Render("·")
+}
+
 // fieldLabel is the label of field i: the weights and the size are in the Units setting's unit ("Total kg", "Max dim cm").
 func fieldLabel(i int, u UnitSystem) string {
 	if u != UnitsMetric {
@@ -882,6 +895,7 @@ func (m *model) submit() {
 		if r.Vendor = m.history.CanonVendor(typed); r.Vendor != typed {
 			m.startVendorFlash()
 			m.inputs[fVendor].SetValue(r.Vendor)
+			defer func() { m.status += info("  Vendor spelled as " + r.Vendor + " (was " + typed + ")") }()
 		}
 	}
 	if m.editing >= 0 {
@@ -1457,6 +1471,11 @@ func (m model) formViewAt(level int) string {
 		if m.needsHome(i) {
 			ins[i].Placeholder = NeedsHomeHint
 		}
+		if i == fVendor {
+			if mark := m.vendorMark(); mark != "" { // flashing: the mark in the leader dots, one cell before the value
+				ins[i].Prompt = promptMarkBeforeValue(i, mark, m.settings.Units)
+			}
+		}
 		switch i { // how exactly the place is located, just after the label, in the room the leader dots leave
 		case fOrigin:
 			ins[i].Prompt = promptWithMark(i, m.originAccuracy(), m.settings.Units)
@@ -1532,11 +1551,6 @@ func (m model) formViewAt(level int) string {
 					cell = m.hereCell(ins, field, hereColWidth)
 				} else {
 					cell = ins[field].View()
-				}
-				if field == fVendor {
-					if mark := m.vendorMark(); mark != "" {
-						cell += " " + mark
-					}
 				}
 				if field == fCarrier { // cut to a fixed width so the flags line up, then the flags
 					cell = ansi.Truncate(cell, vendorCellWidth, "…")

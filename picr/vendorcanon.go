@@ -1,12 +1,13 @@
 // One spelling for each vendor. Vendors that differ only in case ("CVS", "cvs", "Cvs") or in spaces are one vendor; the
 // spelling kept is the most used one, in the history (the counts are in Seen.Spell). On entry a typed vendor takes the
-// spelling in use (CanonVendor, flashing the 🔤 mark beside the field); the -vendors report (vendorreport.go) does the same
+// spelling in use (CanonVendor, flashing the ✎ mark before the name); the --vendors report (vendorreport.go) does the same
 // to the saved sets once and lists names that look like the same vendor but are not only a case apart. Only case and
 // spaces are matched: "CVS AB" and "CVS GB" stay as they are.
 
 package main
 
 import (
+	"fmt"
 	"strings"
 )
 
@@ -98,11 +99,13 @@ func (m *model) canonVendorField() {
 	if c := m.history.CanonVendor(v); c != v {
 		m.inputs[fVendor].SetValue(c)
 		m.startVendorFlash()
+		m.status = info(fmt.Sprintf("Vendor spelled as %s (was %s)", c, strings.TrimSpace(v)))
 	}
 }
 
-// RespelledMark is the mark that flashes beside the Vendor field when its spelling was changed to the one in use.
-const RespelledMark = "🔤"
+// RespelledMark is the mark that flashes in the leader dots before the Vendor when its spelling was changed (to the one in
+// use, or tidied: the spelling can change in more ways than case).
+const RespelledMark = "✎"
 
 func (m *model) startVendorFlash() { m.vendorFlash, m.flashAsk = flashFrames, true }
 
@@ -114,5 +117,5 @@ func (m model) vendorMark() string {
 	case m.vendorFlash%2 == 1: // hidden on the odd frames, so it starts by going out and ends gone
 		return ""
 	}
-	return dimStyle.Render(RespelledMark)
+	return RespelledMark
 }

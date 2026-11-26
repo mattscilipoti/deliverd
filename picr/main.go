@@ -22,13 +22,20 @@ func main() {
 	devFlag := flag.Bool("dev", false, "use development data (the default for go run and any build not made by build.sh)")
 	prodFlag := flag.Bool("prod", false, "use real data (the default for a build made by build.sh)")
 	fill := flag.Bool("fill-posted", false, "give routes with no Posted time the day in their set's file name, then exit")
-	write := flag.Bool("write", false, "with -fill-posted, -export-gigs, -pay-limits or -vendors, change the files (otherwise only report)")
+	write := new(bool)
+	flag.BoolVar(write, "write", false, "with --fill-posted, --export-gigs, --pay-limits or --vendors, change the files (otherwise only report)")
 	gigsPath := flag.String("gigs", "", `gig exchange file for triplog (default: <config dir>/deliverd/exchange/gigs.jsonl); "off" turns it off`)
 	exportGigs := flag.Bool("export-gigs", false, "give routes already marked Accepted an id and write their gig records, then exit (reports only without -write)")
 	payLimits := flag.Bool("pay-limits", false, "work out the realistic pay limits from the saved sets and report them, then exit (add -write to save them)")
 	pace := flag.Bool("pace", false, "report the minutes per delivery in the saved sets against the pace floor, then exit (changes nothing)")
-	vendors := flag.Bool("vendors", false, "list vendors saved in more than one case, and names that may be one vendor, then exit (add -write to make the case variants the most used spelling)")
-	seedDev := flag.Bool("seed-dev", false, "put demo sets and a second vehicle into the development data, then exit (reports only without -write; never overwrites)")
+	vendors := new(bool)
+	flag.BoolVar(vendors, "vendors", false, "list vendors saved in more than one case, and names that may be one vendor, then exit (add --write to make the case variants the most used spelling)")
+	verbose := new(bool)
+	flag.BoolVar(verbose, "verbose", false, "with --vendors, list the routes of every vendor, not only the suspects")
+	flag.BoolVar(write, "w", false, "short for --write")
+	flag.BoolVar(vendors, "N", false, "short for --vendors (Names)")
+	flag.BoolVar(verbose, "v", false, "short for --verbose")
+	seedDev := flag.Bool("seed-dev", false, "put demo sets and a second vehicle into the development data, then exit (reports only without --write; never overwrites)")
 	flag.Parse()
 
 	dev := DevMode(*devFlag, *prodFlag)
@@ -84,7 +91,10 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		reportVendors(os.Stdout, store, rep, *write)
+		reportVendors(os.Stdout, store, rep, *write, *verbose)
+		if err := MarkChecked(store, "vendors", time.Now()); err != nil { // looking at the report is the check: the periodic table's row is done
+			fmt.Fprintln(os.Stderr, "could not note the check in the periodic table:", err)
+		}
 		return
 	}
 	if *pace {
