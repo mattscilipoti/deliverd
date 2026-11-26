@@ -19,6 +19,8 @@ type Seen struct {
 	Name  string    `json:"name"`
 	Count int       `json:"n"`
 	Last  time.Time `json:"last,omitzero"`
+	// Spell is how many routes used each spelling (they differ only in case), so the most used one can be kept.
+	Spell map[string]int `json:"spell,omitempty"`
 }
 
 // History is what the suggestions come from. Keys are the names in lower case, so spellings that
@@ -46,13 +48,16 @@ func emptyHistory() History {
 
 // noteUse adds one use of name to kind at time at.
 func noteUse(kind map[string]Seen, name string, at time.Time) {
-	name = strings.TrimSpace(name)
-	if name == "" {
+	if name = tidyName(name); name == "" {
 		return
 	}
 	key := strings.ToLower(name)
 	e := kind[key]
 	e.Count++
+	if e.Spell == nil {
+		e.Spell = map[string]int{}
+	}
+	e.Spell[name]++
 	if !at.Before(e.Last) {
 		e.Name, e.Last = name, at // the spelling and time of the latest use
 	}
@@ -90,6 +95,9 @@ func (h *History) Record(r Route, old *Route, at time.Time) {
 	}
 	if old == nil || r.Vendor != old.Vendor {
 		noteUse(h.Vendors, r.Vendor, at)
+		if old != nil {
+			dropSpelling(h.Vendors, old.Vendor) // the edit moved the route off its old spelling
+		}
 	}
 	if old == nil || r.Origin != old.Origin {
 		noteUse(h.Places, r.Origin, at)
@@ -169,6 +177,9 @@ func (s Store) LoadHistory() History {
 		if json.Unmarshal(data, &h) == nil {
 			if _, has := probe["vendorOrigins"]; !has { // a file from before vendors had origins: learn them from the sets once
 				h.VendorOrigins = historyFrom(s.savedRoutes()).VendorOrigins
+				defer s.SaveHistory(h)
+			}
+			if learnSpellings(&h, s.savedRoutes) {
 				defer s.SaveHistory(h)
 			}
 			if h.Carriers == nil || h.Vendors == nil || h.Places == nil || h.VendorOrigins == nil {

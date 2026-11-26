@@ -22,11 +22,12 @@ func main() {
 	devFlag := flag.Bool("dev", false, "use development data (the default for go run and any build not made by build.sh)")
 	prodFlag := flag.Bool("prod", false, "use real data (the default for a build made by build.sh)")
 	fill := flag.Bool("fill-posted", false, "give routes with no Posted time the day in their set's file name, then exit")
-	write := flag.Bool("write", false, "with -fill-posted, -export-gigs or -pay-limits, change the files (otherwise only report)")
+	write := flag.Bool("write", false, "with -fill-posted, -export-gigs, -pay-limits or -vendors, change the files (otherwise only report)")
 	gigsPath := flag.String("gigs", "", `gig exchange file for triplog (default: <config dir>/deliverd/exchange/gigs.jsonl); "off" turns it off`)
 	exportGigs := flag.Bool("export-gigs", false, "give routes already marked Accepted an id and write their gig records, then exit (reports only without -write)")
 	payLimits := flag.Bool("pay-limits", false, "work out the realistic pay limits from the saved sets and report them, then exit (add -write to save them)")
 	pace := flag.Bool("pace", false, "report the minutes per delivery in the saved sets against the pace floor, then exit (changes nothing)")
+	vendors := flag.Bool("vendors", false, "list vendors saved in more than one case, and names that may be one vendor, then exit (add -write to make the case variants the most used spelling)")
 	seedDev := flag.Bool("seed-dev", false, "put demo sets and a second vehicle into the development data, then exit (reports only without -write; never overwrites)")
 	flag.Parse()
 
@@ -75,6 +76,15 @@ func main() {
 		if err != nil {
 			os.Exit(1)
 		}
+		return
+	}
+	if *vendors {
+		rep, err := VendorCleanup(store, time.Now(), *write)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		reportVendors(os.Stdout, store, rep, *write)
 		return
 	}
 	if *pace {

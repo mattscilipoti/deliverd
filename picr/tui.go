@@ -241,6 +241,7 @@ type model struct {
 	history                History         // the carriers, vendors and places used before, for suggesting
 	savedCarriers          []string        // the carriers in the saved sets, for suggesting
 	savedVendors           []string        // the vendors in the saved sets, for suggesting
+	vendorFlash            int             // frames left of the mark beside Vendor, flashed when its spelling was changed to the one in use
 	savedPlaces            []string        // and the origins and destinations
 	clipboard              []Route         // routes copied or cut, for pasting here or into another set
 	herePlace              string          // where you are now (the Here field), kept in .here.json, never saved with a set
@@ -456,6 +457,7 @@ func (m *model) setFocus(i int) tea.Cmd {
 		leaving := m.focus
 		m.normalizeField(leaving) // leaving a field: show what it was read as
 		if leaving == fVendor {
+			m.canonVendorField()
 			m.defaultOriginFromVendor()
 		}
 		if isBidFlag(leaving) {
@@ -874,6 +876,12 @@ func (m *model) submit() {
 		return
 	}
 	m.err = nil
+	if typed := r.Vendor; typed != "" { // the spelling in use, whatever case it was typed in
+		if r.Vendor = m.history.CanonVendor(typed); r.Vendor != typed {
+			m.startVendorFlash()
+			m.inputs[fVendor].SetValue(r.Vendor)
+		}
+	}
 	if m.editing >= 0 {
 		old := m.routes[m.editing]
 		lookedUp := old.TravelFrom != "" && sameLeg(r.TravelMiles, r.TravelDuration, old.TravelMiles, old.TravelDuration)
@@ -1522,6 +1530,11 @@ func (m model) formViewAt(level int) string {
 					cell = m.hereCell(ins, field, hereColWidth)
 				} else {
 					cell = ins[field].View()
+				}
+				if field == fVendor {
+					if mark := m.vendorMark(); mark != "" {
+						cell += " " + mark
+					}
 				}
 				if field == fCarrier { // cut to a fixed width so the flags line up, then the flags
 					cell = ansi.Truncate(cell, vendorCellWidth, "…")

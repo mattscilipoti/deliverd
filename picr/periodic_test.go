@@ -101,14 +101,15 @@ func TestThePeriodicTableIsFormattedLikeTheRoutesTable(t *testing.T) {
 	m := costsAt(t, 2) // IRS
 	v := squash(plainText(m.View()))
 	for _, want := range []string{
-		"Periodic: soonest due first (1 due)",
+		"Periodic: soonest due first (2 due)",
 		"# Periodic how every last done next due",
 		"1 Gas price auto weekly never now",
-		"2 IRS rate manual Jan/Jul 26-10-31 (2 days ago) 27-01-01 (in 2 months)",
-		"3 Fed tax auto yearly 26-11-16 (in 2 weeks) 27-01-01 (in 2 months)",
-		"5 Costs check manual 3 months 26-10-31 (2 days ago) 27-01-31 (in 3 months)",
-		"7 Maintenance manual yearly never 27-08-06 (in 9 months)",
-		"9 Your mpg manual yearly 26-10-31 (2 days ago) 27-10-31 (in 1 year)",
+		"2 Vendor names manual 3 months never now", // never run: due until Ctrl+T or the first -vendors check
+		"3 IRS rate manual Jan/Jul 26-10-31 (2 days ago) 27-01-01 (in 2 months)",
+		"4 Fed tax auto yearly 26-11-16 (in 2 weeks) 27-01-01 (in 2 months)",
+		"6 Costs check manual 3 months 26-10-31 (2 days ago) 27-01-31 (in 3 months)",
+		"8 Maintenance manual yearly never 27-08-06 (in 9 months)",
+		"10 Your mpg manual yearly 26-10-31 (2 days ago) 27-10-31 (in 1 year)",
 	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("periodic table is missing %q:\n%s", want, v)
@@ -199,7 +200,7 @@ func TestTheTableCountsWhatIsDueAndTheMainScreenWarnsOfManualItems(t *testing.T)
 	m := costsAt(t, 0)
 	m.now = func() time.Time { return d(2027, 1, 5) }
 	v := squash(plainText(m.View()))
-	if !strings.Contains(v, "(4 due)") || !strings.Contains(v, "27-01-01 (4 days late)") {
+	if !strings.Contains(v, "(5 due)") || !strings.Contains(v, "27-01-01 (4 days late)") {
 		t.Errorf("after January 1:\n%s", v)
 	}
 	w := m.periodicWarning()

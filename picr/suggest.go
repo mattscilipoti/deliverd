@@ -15,8 +15,8 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-// savedRoutes loads every route in every saved set (all folders).
-func (s Store) savedRoutes() []Route {
+// setNames lists every saved set (all folders), as the names Load takes.
+func (s Store) setNames() []string {
 	if s.Dir == "" {
 		return nil
 	}
@@ -38,6 +38,12 @@ func (s Store) savedRoutes() []Route {
 		}
 		return nil
 	})
+	return names
+}
+
+// savedRoutes loads every route in every saved set (all folders).
+func (s Store) savedRoutes() []Route {
+	names := s.setNames()
 	var all []Route
 	for _, name := range names {
 		if routes, err := s.Load(name); err == nil {
