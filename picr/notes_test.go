@@ -105,7 +105,7 @@ func TestTheFormShowsTheNoteOnALineOfItsOwnAndAShortTerminalDropsIt(t *testing.T
 		t.Errorf("the last line of the form is the note: %q", last)
 	}
 	m.routes[0].Notes = ""
-	if l := plainText(m.formView()); !strings.Contains(l, "anything to remember about this gig") {
+	if l := plainText(m.formView()); !strings.Contains(l, "anything to remember") {
 		t.Errorf("an empty note shows its hint:\n%s", l)
 	}
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})

@@ -190,11 +190,11 @@ var fieldLabels = [numFields]string{
 }
 
 var fieldHints = [numFields]string{
-	"Roadie, DoorDash (optional)", "", "", "", "Walmart, CVS, Omaha Steaks (optional)",
-	"45.50, $45.50 or 4550 (cents)", "", "1h:30m, 1 30, 90m", "", "easy, tight, no or ? (unknown)", "when the fit was checked (optional)", "y or n (optional)",
-	"city, state (optional)", "city, state (optional)",
-	"how many (optional)", "the heaviest one (optional)", "all of them (optional)",
-	"longest side, inches (optional)", "3:45pm or 11/2 3pm", "blank = open; ctrl+x closes now", "dist, time from home", "dist, time to home", "set on the costs screen (g)", "where you are now (kept until you change it)", "h measures it", "h measures it", "anything to remember about this gig (optional)",
+	"Roadie, DoorDash", "", "", "", "Walmart, CVS, Petco",
+	"4550, 45.50, $45.50", "", "1h:30m, 1 30, 90m", "", "easy, tight, no, ?", "when checked", "y, n",
+	"city, ST", "city, ST",
+	"how many", "heaviest item", "all items",
+	"longest side", "3:45pm, 11/2 3pm", "blank=open; ctrl+x=now", "dist, time", "dist, time", "set on the costs screen (g)", "where you are now", "h measures it", "h measures it", "anything to remember",
 }
 
 type mode int
@@ -434,11 +434,11 @@ func newCostInputs() []textinput.Model {
 		t.Width = 8
 		if l == "Home city" {
 			t.CharLimit, t.Width = 40, 22 // "Glen Burnie, MD"
-			t.Placeholder = "city, state (optional)"
+			t.Placeholder = "city, state"
 		}
 		if l == "Home address" {
 			t.CharLimit, t.Width = MaxHomeAddress, 40
-			t.Placeholder = "street address (optional)"
+			t.Placeholder = "street address"
 		}
 		if l == "Home ZIP" {
 			t.CharLimit, t.Width = 5, 5

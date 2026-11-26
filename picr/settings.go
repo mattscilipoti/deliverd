@@ -715,7 +715,7 @@ const MaxHomeAddress = 80
 // postedHint is the hint in the Posted field: a clock time, or a date and a clock time, in the format shown.
 func postedHint() string {
 	if Clock24 {
-		return "15:45 or 11/2 15:00"
+		return "15:45, 11/2 15:00"
 	}
-	return "3:45pm or 11/2 3pm"
+	return "3:45pm, 11/2 3pm"
 }
