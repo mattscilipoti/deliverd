@@ -191,10 +191,10 @@ var fieldLabels = [numFields]string{
 
 var fieldHints = [numFields]string{
 	"Roadie, DoorDash", "", "", "", "Walmart, CVS, Petco",
-	"4550, 45.50, $45.50", "", "1h:30m, 1 30, 90m", "", "easy, tight, no, ?", "when checked", "y, n",
+	"4550, 45.50, $45.50", "", "1h:30m, 1 30, 90m, 90", "", "e/t/n/?", "when checked", "y, n",
 	"city, ST", "city, ST",
-	"how many", "heaviest item", "all items",
-	"longest side", "3:45pm, 11/2 3pm", "blank=open; ctrl+x=now", "dist, time", "dist, time", "set on the costs screen (g)", "where you are now", "h measures it", "h measures it", "anything to remember",
+	"how many", "45, 45lb, 20kg", "310, 310lb, 140kg",
+	"52, 52in, 132cm", "15:45, 11/2 3:45pm", "blank=open; ^x=now", "8.5 1:05, 8.5mi 65m", "8.5 1:05, 8.5mi 65m", "set on the costs screen (g)", "where you are now", "h measures it", "h measures it", "anything to remember",
 }
 
 type mode int
@@ -390,7 +390,7 @@ func newModel(store Store) model {
 	m.closeInput.Width = 30
 	m.filterInput = textinput.New()
 	m.filterInput.Prompt = "Posted in the last: "
-	m.filterInput.Placeholder = "1h:30m, 1 30, 90m (blank clears)"
+	m.filterInput.Placeholder = "1h:30m, 1 30, 90m, 90 (blank clears)"
 	m.filterInput.CharLimit = 20
 	m.filterInput.Width = 36
 	for i := range m.inputs {
@@ -1448,6 +1448,16 @@ func (m model) formViewAt(level int) string {
 		if i == fPosted {
 			ins[i].Placeholder = postedHint()
 		}
+		if m.settings.Units == UnitsMetric { // the same equivalents, with the bare number in the unit it is read in
+			switch i {
+			case fHeaviest:
+				ins[i].Placeholder = "20, 20kg, 45lb"
+			case fTotalLb:
+				ins[i].Placeholder = "140, 140kg, 310lb"
+			case fMaxDim:
+				ins[i].Placeholder = "132, 132cm, 52in"
+			}
+		}
 		if (i == fOrigin || i == fDestination) && m.settings.HomeState != "" {
 			ins[i].Placeholder = "city, ST (else " + m.settings.HomeState + ")"
 		}
@@ -1467,10 +1477,6 @@ func (m model) formViewAt(level int) string {
 		if i == fOrigin && m.originGhostShown() && strings.TrimSpace(ins[i].Value()) == "" {
 			ins[i].Placeholder = m.originSuggest   // with the cursor on its first character
 			ins[i].PlaceholderStyle = suggestStyle // a suggestion, not a hint
-		}
-		if i == fPickups && m.mode == modeForm && m.focus == fPickups && strings.TrimSpace(ins[i].Value()) == "" {
-			ins[i].Placeholder = PickupSuggestion // gray, like Origin's: Tab takes it
-			ins[i].PlaceholderStyle = suggestStyle
 		}
 		if m.needsHome(i) {
 			ins[i].Placeholder = NeedsHomeHint
@@ -2424,7 +2430,7 @@ func (m model) View() string {
 	head := b.String()
 	headShort := m.titleLine(true) + strings.TrimPrefix(head, title) // the short one flags notes the form no longer shows
 	prefix, prefixMid, prefixShort := head+m.formViewAt(0), head+m.formViewAt(1), headShort+m.formViewAt(2)
-	legend := dimStyle.Render("  Pay, Miles, Duration, Deliveries, Fit and Posted are required ("+RequiredMark+"); Posted fills itself in. The rest are optional") + "\n"
+	legend := dimStyle.Render(" ("+RequiredMark+") Pay, Miles, Duration, Deliveries, Fit and Posted are required; Posted fills itself in. The rest are optional") + "\n"
 	feedback := m.formFeedback() + "\n" // the line under the form: why a field did not read, or that a route is being edited
 	// Above the table, then the table in what room is left (0 for no limit). If the table would get
 	// too little, the panel's body shrinks, then the form's legend goes, then the panel's body.

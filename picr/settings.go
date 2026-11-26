@@ -712,10 +712,8 @@ func (s Settings) Home() Place {
 // MaxHomeAddress is the longest home address (a street address, without the city) that is saved.
 const MaxHomeAddress = 80
 
-// postedHint is the hint in the Posted field: a clock time, or a date and a clock time, in the format shown.
+// postedHint is the hint in the Posted field. The same time is shown both ways (15:45 and 3:45pm), with and without the date, so
+// both clocks and both shapes are covered, and the two forms are seen to mean one thing.
 func postedHint() string {
-	if Clock24 {
-		return "15:45, 11/2 15:00"
-	}
-	return "3:45pm, 11/2 3pm"
+	return "15:45, 11/2 3:45pm" // the same time both ways: 24-hour and 12-hour, with and without the date, all read in either setting
 }

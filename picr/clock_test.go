@@ -67,7 +67,7 @@ func TestClockTimesAreShownAs24HourWhenSetAndStillReadEitherWay(t *testing.T) {
 			t.Errorf("%q reads as %v, %v", in, back, err)
 		}
 	}
-	if postedHint() != "15:45, 11/2 15:00" {
+	if postedHint() != "15:45, 11/2 3:45pm" {
 		t.Errorf("hint = %q", postedHint())
 	}
 }
@@ -93,7 +93,7 @@ func TestTheFormAndNotesShow24HourTimes(t *testing.T) {
 	if got := n.inputs[fPosted].Value(); !strings.HasPrefix(got, "2026-11-02 15:00 ") {
 		t.Errorf("Posted = %q", got)
 	}
-	if h := plainText(newModel(Store{}).formView()); !strings.Contains(h, "15:45, 11/2 15:00") {
+	if h := plainText(newModel(Store{}).formView()); !strings.Contains(h, "15:45, 11/2 3:45pm") {
 		t.Errorf("the Posted hint:\n%s", h)
 	}
 	// The close prompt starts with the time in the format shown.
