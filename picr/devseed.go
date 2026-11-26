@@ -70,8 +70,7 @@ type vendorProfile struct {
 
 var seedVendors = []vendorProfile{
 	{"Roadie", "Walmart", "Glen Burnie, MD", 22, 38, 55, 3, 6, 18, 40, 30, []int{9, 10, 17}},
-	{"Roadie", "CVS AB", "Annapolis, MD", 14, 24, 45, 2, 3, 8, 14, 20, []int{9, 12}},
-	{"Roadie", "CVS GB", "Glen Burnie, MD", 12, 21, 40, 2, 2, 6, 10, 18, []int{12, 17}},
+	{"Roadie", "CVS", "Annapolis, MD", 13, 22, 42, 2, 3, 7, 12, 19, []int{9, 12, 17}},
 	{"Roadie", "Omaha Steaks", "Bowie, MD", 112, 152, 190, 2, 4, 55, 140, 28, []int{11, 15}},
 	{"Roadie", "Whole Foods", "Annapolis, MD", 38, 64, 80, 5, 14, 22, 70, 24, []int{10, 16}},
 	{"Roadie", "Home Depot", "Largo, MD", 26, 71, 70, 1, 1, 85, 85, 72, []int{8, 14}},
