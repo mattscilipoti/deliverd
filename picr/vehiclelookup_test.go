@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"deliverd/common/vehicle"
+
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -21,9 +23,9 @@ type fakeSpecs struct {
 	calls  []string
 }
 
-func (f *fakeSpecs) EPAMPG(_ context.Context, maker, model string, year int) (float64, string, error) {
-	f.calls = append(f.calls, "epa:"+epaKey(maker, model, year))
-	return f.mpg[epaKey(maker, model, year)], f.fuel[epaKey(maker, model, year)], f.err
+func (f *fakeSpecs) EPAMPG(_ context.Context, maker, model string, year int, powertrain string) (float64, string, error) {
+	f.calls = append(f.calls, "epa:"+epaKey(maker, model, year, powertrain))
+	return f.mpg[epaKey(maker, model, year, powertrain)], f.fuel[epaKey(maker, model, year, powertrain)], f.err
 }
 
 func (f *fakeSpecs) Models(_ context.Context, make string, year int) ([]string, error) {
@@ -167,7 +169,7 @@ func TestVPICReadsTheModelsOfAMakeAndYear(t *testing.T) {
 }
 
 func TestTheEPAMpgIsLookedUpFilledInAndMpgIsRequiredWhenNoneIsFound(t *testing.T) {
-	fake := &fakeSpecs{mpg: map[string]float64{epaKey("Mazda", "Miata", 2016): 26}}
+	fake := &fakeSpecs{mpg: map[string]float64{epaKey("Mazda", "Miata", 2016, ""): 26}}
 	m := vehiclesModel(t)
 	m.specs = fake
 	m = typeInto(m, "a")
@@ -243,11 +245,11 @@ func TestEPAMpgOverFueleconomyGovTakesTheMedianOfTheVariants(t *testing.T) {
 	old := fuelEconomyURL
 	fuelEconomyURL = srv.URL + "/ws/rest"
 	defer func() { fuelEconomyURL = old }()
-	got, fuel, err := VPIC{}.EPAMPG(context.Background(), "Mazda", "Miata", 2016)
+	got, fuel, err := VPIC{}.EPAMPG(context.Background(), "Mazda", "Miata", 2016, "")
 	if err != nil || got != 26 || fuel != FuelPremium {
 		t.Errorf("median of 25, 26 and 30: %v, %v", got, err)
 	}
-	if got, _, err := (VPIC{}).EPAMPG(context.Background(), "Mazda", "Prius", 2016); err != nil || got != 0 {
+	if got, _, err := (VPIC{}).EPAMPG(context.Background(), "Mazda", "Prius", 2016, ""); err != nil || got != 0 {
 		t.Errorf("no such model: %v, %v", got, err)
 	}
 }
@@ -263,7 +265,7 @@ func TestAMenuWithOneChoiceComesAsAnObject(t *testing.T) {
 }
 
 func TestTheFuelFieldSuggestsTheEPAGradeElseTheModelsAndTabTakesIt(t *testing.T) {
-	fake := &fakeSpecs{mpg: map[string]float64{epaKey("Mazda", "Miata", 2012): 24}, fuel: map[string]string{epaKey("Mazda", "Miata", 2012): FuelPremium}}
+	fake := &fakeSpecs{mpg: map[string]float64{epaKey("Mazda", "Miata", 2012, ""): 24}, fuel: map[string]string{epaKey("Mazda", "Miata", 2012, ""): FuelPremium}}
 	m := vehiclesModel(t)
 	m.specs = fake
 	m = typeInto(m, "a")
@@ -313,5 +315,120 @@ func TestTypingTheFirstLetterOfTheFuelSuggestsTheGradeAndTabTakesIt(t *testing.T
 	m = press(m, tea.KeyTab)
 	if m.vehView.focus == vfFuel {
 		t.Error("a second Tab moves on")
+	}
+}
+
+// A Camry-like model sold as a gas car, a hybrid and a plug-in: without the powertrain the median mixes them; with it each is its own.
+func fakeCamryServer() *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/menu/model"):
+			fmt.Fprint(w, `{"menuItem":[{"text":"Camry","value":"Camry"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/menu/options"):
+			fmt.Fprint(w, `{"menuItem":[{"text":"gas","value":"1"},{"text":"gas ffv","value":"2"},{"text":"hybrid","value":"3"},{"text":"phev","value":"4"},{"text":"diesel","value":"5"}]}`)
+		case strings.HasSuffix(r.URL.Path, "/vehicle/1"):
+			fmt.Fprint(w, `{"comb08":"28","fuelType1":"Regular Gasoline","atvType":""}`)
+		case strings.HasSuffix(r.URL.Path, "/vehicle/2"):
+			fmt.Fprint(w, `{"comb08":"26","fuelType1":"Regular Gasoline","atvType":"FFV"}`)
+		case strings.HasSuffix(r.URL.Path, "/vehicle/3"):
+			fmt.Fprint(w, `{"comb08":"52","fuelType1":"Regular Gasoline","atvType":"Hybrid"}`)
+		case strings.HasSuffix(r.URL.Path, "/vehicle/4"):
+			fmt.Fprint(w, `{"comb08":"40","fuelType1":"Regular Gasoline","atvType":"Plug-in Hybrid"}`)
+		case strings.HasSuffix(r.URL.Path, "/vehicle/5"):
+			fmt.Fprint(w, `{"comb08":"35","fuelType1":"Diesel","atvType":"Diesel"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+}
+
+func TestThePowertrainPicksWhichEPARatingsCount(t *testing.T) {
+	srv := fakeCamryServer()
+	defer srv.Close()
+	old := fuelEconomyURL
+	fuelEconomyURL = srv.URL + "/ws/rest"
+	defer func() { fuelEconomyURL = old }()
+	for power, want := range map[string]float64{"": 35, "gas": 28, "hybrid": 52, "plug-in": 40} { // any: the median of all five
+		got, _, err := VPIC{}.EPAMPG(context.Background(), "Toyota", "Camry", 2020, power)
+		if err != nil || got != want {
+			t.Errorf("%q: %v (want %v), %v", power, got, want, err)
+		}
+	}
+	if got, _, _ := (VPIC{}).EPAMPG(context.Background(), "Toyota", "Camry", 2020, "gas"); got == 35 {
+		t.Error("a diesel and a hybrid are not counted as gas")
+	}
+}
+
+func TestChangingThePowertrainReplacesTheRatingTheLookupFilledButNotOneYouTyped(t *testing.T) {
+	fake := &fakeSpecs{mpg: map[string]float64{epaKey("Toyota", "Camry", 2020, ""): 35, epaKey("Toyota", "Camry", 2020, "hybrid"): 52}}
+	m := vehiclesModel(t)
+	m.specs = fake
+	m = typeInto(m, "a")
+	for _, f := range []string{"2020", "Toyota", "Camry"} {
+		m = typeInto(m, f)
+		m = keyAndRun(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	}
+	if got := m.vehView.inputs[vfEPA].Value(); got != "35" {
+		t.Fatalf("any powertrain: %q", got)
+	}
+	m = typeInto(m, "hybrid") // now on the powertrain field
+	m = keyAndRun(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	if got := m.vehView.inputs[vfEPA].Value(); got != "52" || !strings.Contains(m.vehView.epaNote, "hybrid rating") {
+		t.Errorf("the filled rating follows the powertrain: %q, %q", got, m.vehView.epaNote)
+	}
+	m.vehView.inputs[vfEPA].SetValue("48") // typed by you
+	m.vehView.inputs[vfPowertrain].SetValue("")
+	m.fillEPA(epaResult{mpg: 35})
+	if got := m.vehView.inputs[vfEPA].Value(); got != "48" {
+		t.Errorf("a typed rating is never changed: %q", got)
+	}
+}
+
+func TestSavingAnEditKeepsWhatTheFormDoesNotShow(t *testing.T) {
+	m := vehiclesModel(t)
+	old := DefaultVehicle()
+	old.VIN, old.OdometerMi = "JTDZN3EU4D0000000", 123456
+	in := vehicleInputs(old, UnitsUS)
+	got, err := m.vehicleFromInputs(in, true, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != old.ID || got.SeatsUp != old.SeatsUp || got.ListedUpFt3 != 34.3 || got.PayloadNote == "" || got.VIN != old.VIN || got.Powertrain != "hybrid" || !got.SeatsDown.Estimated {
+		t.Errorf("fields were lost on save: %+v", got)
+	}
+}
+
+func TestTheListedVolumesAreEditedKeptAndCheckedAgainstTheBox(t *testing.T) {
+	m := vehiclesModel(t)
+	rav4 := Vehicle{Year: 2020, Make: "Toyota", Model: "RAV4", SeatsDown: vehicle.Cargo{L: 70, W: 45, H: 38}, PayloadLb: 1000}
+	in := vehicleInputs(rav4, UnitsUS)
+	in[vfMPG].SetValue("30")
+	in[vfListedUp].SetValue("37.5")
+	in[vfListedDown].SetValue("69.8")
+	in[vfListedNote].SetValue("Toyota, 2020 RAV4, 2026-11-27")
+	got, err := m.vehicleFromInputs(in, false, rav4)
+	if err != nil || got.ListedUpFt3 != 37.5 || got.ListedDownFt3 != 69.8 || got.ListedNote == "" {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	m.vehView.inputs = in
+	if h := m.volumeHint(); h != "" { // 70x45x38 in is 69.3 ft³, within 5% of the listed 69.8
+		t.Errorf("a box close to the listed volume is not flagged: %q", h)
+	}
+	in[vfDepth].SetValue("20") // a box far from 69.8 ft³
+	m.vehView.inputs = in
+	if h := m.volumeHint(); !strings.Contains(h, "check the box") {
+		t.Errorf("a box far from the listed volume is flagged: %q", h)
+	}
+	in[vfDepth].SetValue("38")
+	in[vfHeight].SetValue("70")
+	in[vfWidth].SetValue("45")
+	in[vfListedDown].SetValue("69.3") // 70*45*38/1728 = 69.27
+	m.vehView.inputs = in
+	if h := m.volumeHint(); h != "" {
+		t.Errorf("a box that agrees is not flagged: %q", h)
+	}
+	in[vfListedUp].SetValue("lots")
+	if _, err := m.vehicleFromInputs(in, false, rav4); err == nil {
+		t.Error("a volume must be a number")
 	}
 }

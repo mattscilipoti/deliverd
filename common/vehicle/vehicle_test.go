@@ -76,3 +76,20 @@ func TestDefaultMatchesWhatPicrAndLoadcheckBothHeld(t *testing.T) {
 		t.Errorf("%+v", d)
 	}
 }
+
+func TestPowertrainIsParsedAndValidated(t *testing.T) {
+	for in, want := range map[string]string{"": "", " Gas ": PowertrainGas, "HEV": PowertrainHybrid, "PHEV": PowertrainPlugIn, "plug-in hybrid": PowertrainPlugIn} {
+		if got, ok := ParsePowertrain(in); !ok || got != want {
+			t.Errorf("%q: %q %v", in, got, ok)
+		}
+	}
+	if _, ok := ParsePowertrain("diesel"); ok {
+		t.Error("diesel is not one of the three")
+	}
+	if err := (Vehicle{Make: "Ford", Powertrain: "steam"}).Validate(); err == nil {
+		t.Error("an unknown powertrain is refused")
+	}
+	if Default().Powertrain != PowertrainHybrid {
+		t.Error("the Prius v is a hybrid")
+	}
+}

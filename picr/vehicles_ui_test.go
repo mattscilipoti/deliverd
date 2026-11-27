@@ -22,7 +22,7 @@ func vehiclesModel(t *testing.T) model {
 func addVan(t *testing.T, m model) model {
 	t.Helper()
 	m = typeInto(m, "a")
-	for _, f := range []string{"2020", "Ford", "Transit", "", "120", "60", "50", "3000", "", "25", "", "regular", "", "from the door sticker"} {
+	for _, f := range []string{"2020", "Ford", "Transit", "", "", "120", "60", "50", "", "", "", "3000", "", "25", "", "regular", "", "from the door sticker"} {
 		m = typeInto(m, f)
 		m = press(m, tea.KeyTab)
 	}
@@ -290,7 +290,7 @@ func TestEachVehicleHasItsOwnMpgAndWearAndTheActiveOneIsUsed(t *testing.T) {
 		t.Fatalf("the Prius v: %v mpg, wear %v", m.settings.MPG, m.settings.WearPerMile)
 	}
 	m = typeInto(m, "a")
-	for _, f := range []string{"2020", "Ford", "Transit", "", "120", "60", "50", "3000", "", "24.5", "25", "regular", "0.22", "diesel van"} {
+	for _, f := range []string{"2020", "Ford", "Transit", "", "", "120", "60", "50", "", "", "", "3000", "", "24.5", "25", "regular", "0.22", "diesel van"} {
 		m = typeInto(m, f)
 		m = press(m, tea.KeyTab)
 	}

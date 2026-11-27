@@ -5,6 +5,7 @@
 package main
 
 import (
+	"deliverd/common/vehicle"
 	"errors"
 	"fmt"
 	"strconv"
@@ -21,10 +22,14 @@ const (
 	vfYear = iota
 	vfMake
 	vfModel
+	vfPowertrain
 	vfName
 	vfHeight
 	vfWidth
 	vfDepth
+	vfListedUp
+	vfListedDown
+	vfListedNote
 	vfPayload
 	vfDriver
 	vfMPG
@@ -35,12 +40,13 @@ const (
 	numVehicleFields
 )
 
-var vehicleFieldLabels = [numVehicleFields]string{"Year", "Make", "Model", "Name", "Cargo height", "Cargo width", "Cargo depth", "Payload", "Driver", "Your mpg", "EPA mpg", "Fuel", "Wear $/mile", "Note"}
+var vehicleFieldLabels = [numVehicleFields]string{"Year", "Make", "Model", "Powertrain", "Name", "Cargo height", "Cargo width", "Cargo depth", "Volume seats up", "Volume seats down", "Volume source", "Payload", "Driver", "Your mpg", "EPA mpg", "Fuel", "Wear $/mile", "Note"}
 
 // vehicleHints say what goes in a field, in the empty field.
 var vehicleHints = [numVehicleFields]string{
-	"2013", "Toyota", "Prius v", "blank = year make model",
+	"2013", "Toyota", "Prius v", "gas, hybrid or plug-in; blank = any (picks the right EPA rating)", "blank = year make model",
 	"the cargo box, in any order", "the longest side is the longest item", "e.g. 31 in or 80cm",
+	"ft³ the maker lists, rear seats up", "ft³ the maker lists, rear seats down", "where the volumes come from, and when",
 	"the door plaque's limit, people and cargo", "blank = 175 lb",
 	"required: your own average, or the EPA rating below", "found for you from the year, make and model", "regular or premium; blank = by model",
 	"blank = the estimate for this model",
@@ -58,6 +64,7 @@ type vehiclesView struct {
 	err       string // why a vehicle was not saved
 	lookupErr string // why the model lookup failed (vehiclelookup.go)
 	epaNote   string // what the EPA mpg lookup found, or why not
+	epaFilled string // the rating a lookup put in the EPA field, so a later lookup may replace it while it is untouched
 	epaFuel   string // the grade the EPA lists for it, once found
 }
 
@@ -113,8 +120,9 @@ func wearInput(v Vehicle) string {
 // vehicleInputs is the form's inputs, filled from v.
 func vehicleInputs(v Vehicle, u UnitSystem) []textinput.Model {
 	vals := [numVehicleFields]string{
-		"", v.Make, v.Model, v.Name,
+		"", v.Make, v.Model, v.Powertrain, v.Name,
 		lengthInput(v.SeatsDown.L, u), lengthInput(v.SeatsDown.W, u), lengthInput(v.SeatsDown.H, u),
+		numInput(v.ListedUpFt3), numInput(v.ListedDownFt3), v.ListedNote,
 		weightInput(v.PayloadLb, u), weightInput(v.DriverLb, u), numInput(v.MPG), numInput(v.EPAMPG), v.Fuel, wearInput(v), v.Note,
 	}
 	if v.Year > 0 {
@@ -129,6 +137,8 @@ func vehicleInputs(v Vehicle, u UnitSystem) []textinput.Model {
 			unit = " " + u.Length()
 		case vfPayload, vfDriver:
 			unit = " " + u.Weight()
+		case vfListedUp, vfListedDown:
+			unit = " ft³"
 		}
 		t.Prompt = fmt.Sprintf("%-18s", vehicleFieldLabels[i]+unit)
 		t.Placeholder = vehicleHints[i]
@@ -137,10 +147,14 @@ func vehicleInputs(v Vehicle, u UnitSystem) []textinput.Model {
 			t.ShowSuggestions = true
 			t.SetSuggestions([]string{FuelRegular, FuelPremium})
 		}
+		if i == vfPowertrain { // typing "h" offers "hybrid"; Tab takes it
+			t.ShowSuggestions = true
+			t.SetSuggestions([]string{vehicle.PowertrainGas, vehicle.PowertrainHybrid, vehicle.PowertrainPlugIn})
+		}
 		if i == vfYear {
 			t.CharLimit, t.Width = 4, 4
 		}
-		if i == vfNote {
+		if i == vfNote || i == vfListedNote {
 			t.CharLimit, t.Width = 120, 60
 		}
 		t.PromptStyle, t.PlaceholderStyle = dimStyle, hintStyle
@@ -154,6 +168,28 @@ func vehicleInputs(v Vehicle, u UnitSystem) []textinput.Model {
 func (m model) vehicleFromInputs(in []textinput.Model, active bool, old Vehicle) (Vehicle, error) {
 	val := func(i int) string { return strings.TrimSpace(in[i].Value()) }
 	v := Vehicle{Make: val(vfMake), Model: val(vfModel), Name: val(vfName), Note: val(vfNote), Fuel: strings.ToLower(val(vfFuel)), Active: active}
+	power, ok := vehicle.ParsePowertrain(val(vfPowertrain))
+	if !ok {
+		return v, fmt.Errorf("powertrain must be gas, hybrid or plug-in (or blank)")
+	}
+	v.Powertrain = power
+	// What the form does not show stays as it was: the shared file has more in it than picr edits (loadcheck's seats-up box, the
+	// listed volumes, the VIN, the sync stamps).
+	v.ID, v.HLC, v.Deleted, v.Short, v.VIN, v.OdometerMi = old.ID, old.HLC, old.Deleted, old.Short, old.VIN, old.OdometerMi
+	v.SeatsUp, v.PayloadNote, v.ListedNote = old.SeatsUp, old.PayloadNote, val(vfListedNote)
+	for _, f := range []struct {
+		field int
+		dst   *float64
+	}{{vfListedUp, &v.ListedUpFt3}, {vfListedDown, &v.ListedDownFt3}} {
+		if val(f.field) == "" {
+			continue
+		}
+		n, err := ParseNumber(val(f.field), strings.ToLower(vehicleFieldLabels[f.field]))
+		if err != nil {
+			return v, err
+		}
+		*f.dst = n
+	}
 	if y := val(vfYear); y != "" {
 		n, err := strconv.Atoi(y)
 		if err != nil || n < 1900 || n > 2100 {
@@ -177,6 +213,9 @@ func (m model) vehicleFromInputs(in []textinput.Model, active bool, old Vehicle)
 		if *f.dst, err = f.parse(val(f.field), strings.ToLower(vehicleFieldLabels[f.field]), u); err != nil {
 			return v, err
 		}
+	}
+	if v.SeatsDown.L == old.SeatsDown.L && v.SeatsDown.W == old.SeatsDown.W && v.SeatsDown.H == old.SeatsDown.H {
+		v.SeatsDown = old.SeatsDown // unchanged: still an estimate, with its note
 	}
 	// What it costs to run: a number typed is the user's own, stamped today when it differs from what the vehicle had.
 	v.MPGSetAt, v.EPAAt, v.WearSetAt = old.MPGSetAt, old.EPAAt, old.WearSetAt
@@ -305,7 +344,7 @@ func (m model) updateVehicleForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if left == vfYear || left == vfMake { // a year and a make are enough to ask which models there were
 			cmd = tea.Batch(cmd, m.lookupModels())
 		}
-		if left == vfModel || left == vfMake || left == vfYear { // with the model too, what the EPA rates it
+		if left == vfModel || left == vfPowertrain || left == vfMake || left == vfYear { // with the model too, what the EPA rates it
 			cmd = tea.Batch(cmd, m.lookupEPA())
 		}
 		return m, cmd
@@ -432,6 +471,9 @@ func (m model) vehiclesScreen() string {
 			}
 			b.WriteString("\n" + style.Render("  "+hint) + "\n")
 		}
+		if hint := m.volumeHint(); hint != "" {
+			b.WriteString("\n" + warnStyle.Render("  "+hint) + "\n")
+		}
 		if v.epaNote != "" {
 			b.WriteString("\n" + dimStyle.Render("  "+v.epaNote) + "\n")
 		}
@@ -476,4 +518,29 @@ func (m model) vehiclesScreen() string {
 		b.WriteString("\n" + warnStyle.Render("  "+v.err) + "\n")
 	}
 	return b.String()
+}
+
+// volumeHint compares the typed seats-down cargo box with the volume the maker lists for it: "" when either is missing or they
+// agree to within 5%. The listed volume is a hint for the box, which is always what is typed (loadcheck does the same for the
+// Prius v, whose length was solved from the listed volume).
+func (m model) volumeHint() string {
+	v := m.vehView
+	if len(v.inputs) != numVehicleFields {
+		return ""
+	}
+	listed, err := ParseNumber(strings.TrimSpace(v.inputs[vfListedDown].Value()), "volume")
+	if err != nil || listed <= 0 {
+		return ""
+	}
+	var d [3]float64
+	for i, f := range []int{vfHeight, vfWidth, vfDepth} {
+		if d[i], err = ParseLength(strings.TrimSpace(v.inputs[f].Value()), "box", m.settings.Units); err != nil || d[i] <= 0 {
+			return ""
+		}
+	}
+	box := d[0] * d[1] * d[2] / vehicle.CubicInchesPerFt3
+	if diff := (box - listed) / listed; diff > 0.05 || diff < -0.05 {
+		return fmt.Sprintf("the cargo box is %s ft³ but the listed volume (seats down) is %s ft³: check the box, or that the volume is for this vehicle", trimNum(box, 1), trimNum(listed, 1))
+	}
+	return ""
 }

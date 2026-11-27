@@ -159,7 +159,7 @@ func DevSeedSets(now time.Time) map[string][]Route {
 func DevSeedVehicles() []Vehicle {
 	prius := DefaultVehicle()
 	prius.Active = true
-	van := Vehicle{Year: 2021, Make: "Ford", Model: "Transit Connect", SeatsDown: vehicle.Cargo{L: 140, W: 56, H: 48}, PayloadLb: 1600, Note: "demo numbers, not real specs", MPG: 24, EPAMPG: 25, WearPerMile: 0.22}
+	van := Vehicle{Year: 2021, Make: "Ford", Model: "Transit Connect", Powertrain: vehicle.PowertrainGas, SeatsDown: vehicle.Cargo{L: 140, W: 56, H: 48}, PayloadLb: 1600, Note: "demo numbers, not real specs", MPG: 24, EPAMPG: 25, WearPerMile: 0.22}
 	return []Vehicle{prius, van}
 }
 

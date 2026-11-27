@@ -2,6 +2,7 @@
 // service, no key) is asked which models that make sold that year, so the model can be checked and offered. It knows nothing of
 // cargo boxes or payloads, so those are always typed. Nothing about you is sent: a plain GET with the make and the year and a
 // generic agent name. The result is only a hint; it never fills in or changes a typed value, and a failure is one quiet line.
+// The powertrain (gas, hybrid, plug-in) cannot narrow NHTSA's models; it picks which fueleconomy.gov ratings the EPA mpg uses.
 
 package main
 
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"deliverd/common/vehicle"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -26,12 +28,14 @@ var vpicModelsURL = "https://vpic.nhtsa.dot.gov/api/vehicles/GetModelsForMakeYea
 // fuelEconomyURL is the base of fueleconomy.gov's free web service (EPA and DOE; no key), a variable so tests can fake it.
 var fuelEconomyURL = "https://www.fueleconomy.gov/ws/rest"
 
-// Specs says which models a make sold in a year, and the EPA's combined mpg for a year, make and model; nil in a model turns
-// the lookup off, and tests give it a fake. EPAMPG is 0 with no error when the service has no such vehicle; fuel is the grade
-// the EPA lists for it, "regular" or "premium", or "" when it has none of those.
+// Specs says which models a make sold in a year, and the EPA's combined mpg for a year, make, model and powertrain; nil in a
+// model turns the lookup off, and tests give it a fake. EPAMPG is 0 with no error when the service has no such vehicle; fuel is
+// the grade the EPA lists for it, "regular" or "premium", or "" when it has none of those. powertrain ("gas", "hybrid",
+// "plug-in", or "" for any) keeps only the ratings of that kind: NHTSA's model list has no powertrain (a Camry is a Camry), but
+// fueleconomy.gov rates each kind apart, and a median over a gas and a hybrid Camry is neither.
 type Specs interface {
 	Models(ctx context.Context, maker string, year int) ([]string, error)
-	EPAMPG(ctx context.Context, maker, model string, year int) (mpg float64, fuel string, err error)
+	EPAMPG(ctx context.Context, maker, model string, year int, powertrain string) (mpg float64, fuel string, err error)
 }
 
 // VPIC is Specs over NHTSA's vPIC service.
@@ -126,8 +130,9 @@ func (m *menuItems) UnmarshalJSON(data []byte) error {
 
 // EPAMPG is the EPA's combined mpg for the year, make and model from fueleconomy.gov: the models it lists for that make and
 // year that match the typed one (MX-5 for Miata), each one's variants, and the median of their combined ratings, to a tenth.
-// Nothing about you is sent: the year, the make and the model. 0 and no error when nothing matches.
-func (v VPIC) EPAMPG(ctx context.Context, maker, model string, year int) (float64, string, error) {
+// With a powertrain only the variants of that kind count (see atvMatches). Nothing about you is sent: the year, the make and the
+// model. 0 and no error when nothing matches.
+func (v VPIC) EPAMPG(ctx context.Context, maker, model string, year int, powertrain string) (float64, string, error) {
 	var menu struct {
 		Items menuItems `json:"menuItem"`
 	}
@@ -156,9 +161,13 @@ func (v VPIC) EPAMPG(ctx context.Context, maker, model string, year int) (float6
 			var car struct {
 				Comb string `json:"comb08"`
 				Fuel string `json:"fuelType1"`
+				ATV  string `json:"atvType"` // "Hybrid", "Plug-in Hybrid", "Diesel", "EV", "FFV"…; blank for a plain gas engine
 			}
 			if err := v.getJSON(ctx, fuelEconomyURL+"/vehicle/"+url.PathEscape(o.Value), &car); err != nil {
 				return 0, "", err
+			}
+			if !atvMatches(car.ATV, car.Fuel, powertrain) {
+				continue
 			}
 			if mpg, err := strconv.ParseFloat(strings.TrimSpace(car.Comb), 64); err == nil && mpg > 0 {
 				ratings = append(ratings, mpg)
@@ -183,6 +192,22 @@ func (v VPIC) EPAMPG(ctx context.Context, maker, model string, year int) (float6
 	}
 	sort.Float64s(ratings)
 	return math.Round(ratings[len(ratings)/2]*10) / 10, fuel, nil
+}
+
+// atvMatches is whether a fueleconomy.gov variant (its atvType and fuelType1) is of the powertrain: "hybrid" and "plug-in" match
+// atvType "Hybrid" and "Plug-in Hybrid"; "gas" is a plain gasoline engine (no atvType, or a flex-fuel one), not a diesel, an
+// electric or any hybrid; "" matches everything. For a plug-in the rating is the EPA's combined mpg on gasoline alone.
+func atvMatches(atv, fuel, powertrain string) bool {
+	atv, fuel = strings.ToLower(strings.TrimSpace(atv)), strings.ToLower(fuel)
+	switch powertrain {
+	case vehicle.PowertrainHybrid:
+		return atv == "hybrid"
+	case vehicle.PowertrainPlugIn:
+		return atv == "plug-in hybrid"
+	case vehicle.PowertrainGas:
+		return (atv == "" || strings.HasPrefix(atv, "ffv")) && strings.Contains(fuel, "gasoline")
+	}
+	return true
 }
 
 // matchFuelModels are the models fueleconomy.gov lists that the typed one means: the same, one that contains it ("CX-5" for
@@ -272,9 +297,9 @@ func (m *model) applyModels(msg modelsMsg) {
 	m.modelCache[msg.key] = msg.models
 }
 
-// epaKey names an EPA lookup: the make, the model (any case) and the year.
-func epaKey(maker, model string, year int) string {
-	return strings.ToLower(strings.TrimSpace(maker)) + "|" + strings.ToLower(strings.TrimSpace(model)) + "|" + strconv.Itoa(year)
+// epaKey names an EPA lookup: the make, the model (any case), the year and the powertrain.
+func epaKey(maker, model string, year int, powertrain string) string {
+	return strings.ToLower(strings.TrimSpace(maker)) + "|" + strings.ToLower(strings.TrimSpace(model)) + "|" + strconv.Itoa(year) + "|" + powertrain
 }
 
 // epaMsg is a finished EPA mpg lookup.
@@ -291,12 +316,12 @@ type epaResult struct {
 	fuel string
 }
 
-func epaCmd(s Specs, maker, model string, year int) tea.Cmd {
+func epaCmd(s Specs, maker, model string, year int, powertrain string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*travelTimeout) // a few requests: the models, then each variant
 		defer cancel()
-		mpg, fuel, err := s.EPAMPG(ctx, maker, model, year)
-		return epaMsg{key: epaKey(maker, model, year), mpg: mpg, fuel: fuel, err: err}
+		mpg, fuel, err := s.EPAMPG(ctx, maker, model, year, powertrain)
+		return epaMsg{key: epaKey(maker, model, year, powertrain), mpg: mpg, fuel: fuel, err: err}
 	}
 }
 
@@ -312,27 +337,38 @@ func (m *model) lookupEPA() tea.Cmd {
 	if err != nil || year < 1900 || year > 2100 || maker == "" || model == "" {
 		return nil
 	}
-	key := epaKey(maker, model, year)
+	power, _ := vehicle.ParsePowertrain(v.inputs[vfPowertrain].Value()) // an unreadable one is refused on save; look up as "any"
+	key := epaKey(maker, model, year, power)
 	if r, ok := m.epaCache[key]; ok {
 		m.fillEPA(r)
 		return nil
 	}
 	v.epaNote = ""
-	return epaCmd(m.specs, maker, model, year)
+	return epaCmd(m.specs, maker, model, year, power)
 }
 
 // fillEPA puts a found rating in the EPA field when it is empty (a typed value is never changed) and says so.
 func (m *model) fillEPA(r epaResult) {
 	v, mpg := &m.vehView, r.mpg
 	v.epaFuel = r.fuel
+	power, _ := vehicle.ParsePowertrain(v.inputs[vfPowertrain].Value())
+	kind := ""
+	if power != "" {
+		kind = power + " "
+	}
 	if mpg <= 0 {
-		v.epaNote = "fueleconomy.gov has no rating for this year, make and model: type your own mpg"
+		v.epaNote = "fueleconomy.gov has no " + kind + "rating for this year, make and model: type your own mpg"
 		return
 	}
-	if len(v.inputs) == numVehicleFields && strings.TrimSpace(v.inputs[vfEPA].Value()) == "" {
-		v.inputs[vfEPA].SetValue(trimNum(mpg, 1))
+	if len(v.inputs) == numVehicleFields {
+		// Filled when empty, or when it still holds what an earlier lookup put there (the powertrain was changed); a value you
+		// typed is never changed.
+		if cur := strings.TrimSpace(v.inputs[vfEPA].Value()); cur == "" || cur == v.epaFilled {
+			v.inputs[vfEPA].SetValue(trimNum(mpg, 1))
+			v.epaFilled = trimNum(mpg, 1)
+		}
 	}
-	v.epaNote = fmt.Sprintf("fueleconomy.gov's combined rating: %s mpg (used as the mpg until you type your own average)", trimNum(mpg, 1))
+	v.epaNote = fmt.Sprintf("fueleconomy.gov's combined %srating: %s mpg (used as the mpg until you type your own average)", kind, trimNum(mpg, 1))
 }
 
 // applyEPA files a finished EPA lookup.

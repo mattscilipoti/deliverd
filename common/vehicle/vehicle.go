@@ -68,12 +68,16 @@ type Vehicle struct {
 	Make    string `json:"make,omitempty"`
 	Model   string `json:"model,omitempty"`
 	VIN     string `json:"vin,omitempty"`
+	// Powertrain is "gas", "hybrid" or "plug-in" (a plug-in hybrid); blank is not given. A model sold in more than one kind (a
+	// Camry, an Escape, a RAV4) has quite different mpg in each, so lookups use it to pick the right EPA ratings.
+	Powertrain string `json:"powertrain,omitempty"`
 
 	SeatsUp   Cargo `json:"seatsUp,omitzero"`   // the rear seats up
 	SeatsDown Cargo `json:"seatsDown,omitzero"` // the rear seats down: the box picr checks routes against
 	// Manufacturer-listed cargo volumes in ft³, shown so the boxes can be sanity-checked.
 	ListedUpFt3   float64 `json:"listedUpFt3,omitempty"`
 	ListedDownFt3 float64 `json:"listedDownFt3,omitempty"`
+	ListedNote    string  `json:"listedNote,omitempty"` // where the listed volumes come from, and when
 	PayloadLb     float64 `json:"payloadLb,omitempty"`   // the most it carries with people and cargo: the door plaque's figure
 	PayloadNote   string  `json:"payloadNote,omitempty"` // where the payload figure comes from
 	DriverLb      float64 `json:"driverLb,omitempty"`    // 0: not given, DefaultDriverLb is used
@@ -128,13 +132,13 @@ func NewID() string {
 // 89x42x31 in box seats down, 175 lb driver) they agreed; the seats-up box and listed volumes are loadcheck's.
 func Default() Vehicle {
 	return Vehicle{
-		ID: "prius-v-2013", Short: "Prius v", Year: 2013, Make: "Toyota", Model: "Prius v",
+		ID: "prius-v-2013", Short: "Prius v", Year: 2013, Make: "Toyota", Model: "Prius v", Powertrain: PowertrainHybrid,
 		SeatsUp: Cargo{L: 38, W: 42, H: 31, Note: "owner-measured on a 2016 Prius v (same generation), PriusChat; rear seats slid fully back"},
 		// Toyota lists 67.3 ft³ but no dimensions. Width and height are measured; the length is solved so the box matches the
 		// listed volume: 67.3 * 1728 / (42 * 31) = 89.3, rounded down.
 		SeatsDown: Cargo{L: 89, W: 42, H: 31, Estimated: true,
 			Note: "width and height owner-measured on a 2016 Prius v (same generation), PriusChat; length estimated from the listed volume"},
-		ListedUpFt3: 34.3, ListedDownFt3: 67.3, PayloadLb: 915, PayloadNote: "from the driver's door plaque",
+		ListedUpFt3: 34.3, ListedDownFt3: 67.3, ListedNote: "Toyota's listed cargo volumes, 2013 Prius v", PayloadLb: 915, PayloadNote: "from the driver's door plaque",
 		Note:   "payload from the driver's door plaque; the 89x42x31 in box (seats down) is deliverd's estimate, not a measurement",
 		Active: true,
 		MPG:    PriusMPG, EPAMPG: PriusEPAMPG, EPAAt: PriusEPARetrieved, WearPerMile: PriusWearPerMile,
@@ -146,6 +150,35 @@ const (
 	FuelRegular = "regular"
 	FuelPremium = "premium"
 )
+
+// The powertrains a vehicle can have.
+const (
+	PowertrainGas    = "gas"
+	PowertrainHybrid = "hybrid"
+	PowertrainPlugIn = "plug-in" // a plug-in hybrid
+)
+
+// ParsePowertrain is the canonical powertrain for what was typed ("", "gas", "gasoline", "hybrid", "hev", "plug-in", "plugin",
+// "plug-in hybrid", "phev"); ok is false for anything else.
+func ParsePowertrain(s string) (p string, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "":
+		return "", true
+	case "gas", "gasoline", "petrol", "ice":
+		return PowertrainGas, true
+	case "hybrid", "hev":
+		return PowertrainHybrid, true
+	case "plug-in", "plugin", "plug in", "plug-in hybrid", "plugin hybrid", "phev":
+		return PowertrainPlugIn, true
+	}
+	return "", false
+}
+
+// CubicInchesPerFt3 is the cubic inches in a cubic foot.
+const CubicInchesPerFt3 = 1728.0
+
+// BoxFt3 is a cargo box's volume in cubic feet.
+func (c Cargo) BoxFt3() float64 { return c.Volume() / CubicInchesPerFt3 }
 
 // IsMiata is a Mazda MX-5 Miata, which takes premium and has its own wear estimate.
 func (v Vehicle) IsMiata() bool {
@@ -236,6 +269,9 @@ func (v Vehicle) BoxVolume() float64 { return v.SeatsDown.Volume() }
 
 // Validate rejects a vehicle that cannot be kept.
 func (v Vehicle) Validate() error {
+	if v.ListedUpFt3 < 0 || v.ListedDownFt3 < 0 || math.IsNaN(v.ListedUpFt3) || math.IsNaN(v.ListedDownFt3) {
+		return errors.New("cargo volumes must be numbers, 0 or more")
+	}
 	for _, x := range []float64{v.SeatsDown.L, v.SeatsDown.W, v.SeatsDown.H, v.SeatsUp.L, v.SeatsUp.W, v.SeatsUp.H, v.PayloadLb, v.DriverLb} {
 		if math.IsNaN(x) || math.IsInf(x, 0) || x < 0 {
 			return errors.New("sizes and weights must be numbers, 0 or more")
@@ -243,6 +279,9 @@ func (v Vehicle) Validate() error {
 	}
 	if f := strings.ToLower(strings.TrimSpace(v.Fuel)); f != "" && f != FuelRegular && f != FuelPremium {
 		return errors.New("fuel must be regular or premium")
+	}
+	if _, ok := ParsePowertrain(v.Powertrain); !ok {
+		return errors.New("powertrain must be gas, hybrid or plug-in")
 	}
 	if v.Year < 0 || v.Year > 2100 {
 		return errors.New("the year is not a year")
