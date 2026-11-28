@@ -258,15 +258,16 @@ func labScore(l labPaths, only string, out io.Writer) error {
 			sc.pages++
 		}
 		fmt.Fprintf(&b, "\nreader %s\n", name)
+		for _, l := range left {
+			fmt.Fprintln(&b, "  left out, "+l)
+		}
 		if reviewed.pages+unreviewed.pages == 0 {
 			fmt.Fprintln(&b, "  has not read any reference log")
 			continue
 		}
 		reviewed.write(&b, "against reviewed references")
 		unreviewed.write(&b, "against UNREVIEWED references (read by Claude: not independent evidence)")
-		for _, l := range left {
-			fmt.Fprintln(&b, "  left out, "+l)
-		}
+
 	}
 	fmt.Fprint(out, b.String())
 	if err := os.MkdirAll(l.reports, 0o755); err != nil {
