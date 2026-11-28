@@ -511,7 +511,8 @@ function pageInfo() {
   const box = h("div", { class: "pageinfo" },
     h("span", {}, h("b", { textContent: "date " }), doc.date || "—", ...was((o?.date ?? null) !== (doc.date ?? null), o?.date || "empty")),
     h("span", {}, h("b", { textContent: "start " }), at(s.started_at, s.start_odometer), ...was((o?.started_at ?? null) !== (s.started_at ?? null) || (o?.start_odometer ?? null) !== (s.start_odometer ?? null), at(o?.started_at, o?.start_odometer))),
-    h("span", {}, h("b", { textContent: "end " }), at(s.ended_at, s.end_odometer), ...was((o?.ended_at ?? null) !== (s.ended_at ?? null) || (o?.end_odometer ?? null) !== (s.end_odometer ?? null), at(o?.ended_at, o?.end_odometer))));
+    h("span", {}, h("b", { textContent: "end " }), at(s.ended_at, s.end_odometer), ...was((o?.ended_at ?? null) !== (s.ended_at ?? null) || (o?.end_odometer ?? null) !== (s.end_odometer ?? null), at(o?.ended_at, o?.end_odometer))),
+    h("span", {}, h("b", { textContent: "miles " }), s.start_odometer != null && s.end_odometer != null ? `${Math.round((s.end_odometer - s.start_odometer) * 10) / 10} mi` : "—"));
   const off = [];
   if (st && (st.time !== s.started_at || (st.odometer ?? null) !== (s.start_odometer ?? null))) off.push(["start", st, () => { s.started_at = st.time; s.start_odometer = st.odometer; }]);
   if (en && (en.time !== s.ended_at || (en.odometer ?? null) !== (s.end_odometer ?? null))) off.push(["end", en, () => { s.ended_at = en.time; s.end_odometer = en.odometer; }]);
@@ -939,9 +940,20 @@ function renderImportLine() {
   box.replaceChildren();
   if (LAB) { // the reader lab: no import; the one decision here is whether this answer key has been checked
     doc.reference ||= { by: "claude", reviewed: false };
+    // "Reviewed" says every entry was checked, so it cannot stay ticked while one is not verified (an entry reopened by an edit, or
+    // changed by a program): it is unticked, and the reviewer is told which.
+    const open = doc.rows.filter((r) => !r.verified);
+    let lost = "";
+    if (doc.reference.reviewed && open.length) {
+      doc.reference.reviewed = false; doc.reference.reviewed_at = null;
+      lost = `Reviewed was unticked: ${open.length === 1 ? "entry " + open[0].id + " is" : open.length + " entries are"} not verified (${open.slice(0, 5).map((r) => r.id).join(", ")}${open.length > 5 ? ", …" : ""}).`;
+      clearTimeout(saveTimer); saveTimer = setTimeout(save, 500);
+    }
     box.append(h("div", { class: "where", textContent: "Reader lab: nothing is imported. Correct the entries (the Entries tab) until each one matches the scan." }),
-      h("label", {}, h("input", { type: "checkbox", checked: !!doc.reference.reviewed, onchange(e) { doc.reference.reviewed = e.target.checked; doc.reference.reviewed_at = e.target.checked ? new Date().toISOString() : null; changed(); } }),
-        " This reference is reviewed: I checked every entry against the scan"));
+      ...(lost ? [h("div", { class: "where", style: "color:#b00", textContent: lost })] : []),
+      h("label", {}, h("input", { type: "checkbox", checked: !!doc.reference.reviewed, disabled: !doc.reference.reviewed && open.length > 0,
+        title: open.length ? `${open.length} not verified yet: verify every entry first` : "", onchange(e) { doc.reference.reviewed = e.target.checked; doc.reference.reviewed_at = e.target.checked ? new Date().toISOString() : null; changed(); } }),
+        " This reference is reviewed: I checked every entry against the scan", open.length ? `  (${open.length} of ${doc.rows.length} entries not verified yet)` : ""));
     return;
   }
   const T = ensureOverview(), taxOK = T.status === "verified";
