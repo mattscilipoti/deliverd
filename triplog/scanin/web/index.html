@@ -783,7 +783,12 @@ function renderOverview() {
   const setPoint = (id, key, v) => {
     const ses = (doc.session ||= {});
     let row = id === "start" ? startRow() : endRow();
-    if (!row && v != null) row = addBoundaryRow(id); // no entry yet for this end of the day: it becomes one, in Entries too
+    if (!row && v != null) {
+      // No entry yet for this end of the day: it becomes one, in Entries too. Unless the nearest entry already says the
+      // same (the last delivery at 23:38 and an end of 23:38): that entry is the end, and a second one would double it.
+      const timed = doc.rows.filter((x) => x.time != null), edge = id === "start" ? timed[0] : timed[timed.length - 1];
+      if (!(edge && edge[key] === v)) row = addBoundaryRow(id);
+    }
     if (id === "start") ses[key === "time" ? "started_at" : "start_odometer"] = v; else ses[key === "time" ? "ended_at" : "end_odometer"] = v;
     if (row) row[key] = v;
     if (id === "start" && key === "odometer" && v != null) {
@@ -871,7 +876,8 @@ function renderOverview() {
 function addBoundaryRow(which) {
   const n = Math.max(0, ...doc.rows.map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
   const T = (doc.tax ||= {}), place = T[which + "_place"];
-  const row = { id: "r" + n, time: null, odometer: null, action: ["home", "office", "staging_zone"].includes(place) ? place : null, added: true,
+  const s = doc.session || {}, from = which === "start" ? [s.started_at, s.start_odometer] : [s.ended_at, s.end_odometer]; // what the page already says
+  const row = { id: "r" + n, time: from[0] ?? null, odometer: from[1] ?? null, action: ["home", "office", "staging_zone"].includes(place) ? place : null, added: true,
     flags: [which === "start" ? "session_start" : "session_end"], note: `${which} of the day, added from the Overview` };
   if (which === "start") doc.rows.unshift(row); else doc.rows.push(row);
   renderRows();
