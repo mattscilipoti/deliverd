@@ -1027,9 +1027,17 @@ $("addRow").onclick = () => {
 // An entry added by hand whose time was just set goes where that time falls, among the others.
 function placeByTime(r) {
   if (tmin(r.time) == null) return;
-  const st = startRow(), others = doc.rows.filter((x) => x !== r);
-  const at = others.findIndex((x) => x !== st && tmin(x.time) != null && tmin(x.time) > tmin(r.time));
-  const to = at < 0 ? others.length : at;
+  const st = startRow(), others = doc.rows.filter((x) => x !== r), t = tmin(r.time);
+  // Only the entries that set a new latest time count: a time that goes backwards (7:40 written for 19:40) is not where the
+  // day is. The new entry goes before the first later "record" time, else right after the last one that is not later than it.
+  let run = -1, lastRec = -1, at = -1;
+  others.forEach((x, i) => {
+    const m = x === st ? null : tmin(x.time);
+    if (m == null || m < run) return;
+    run = m;
+    if (m > t) { if (at < 0) at = i; } else lastRec = i;
+  });
+  const to = at >= 0 ? at : lastRec >= 0 ? lastRec + 1 : (st ? others.indexOf(st) + 1 : 0);
   if (to === doc.rows.indexOf(r)) return;
   others.splice(to, 0, r);
   doc.rows = others;
