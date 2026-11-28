@@ -172,7 +172,7 @@ func TestARunReadsOnlyBandsWithInkAndWritesTheDraftInTheReadersOwnDirectory(t *t
 	os.MkdirAll(l.reference, 0o755)
 	os.WriteFile(filepath.Join(l.reference, "20261029_log.json"), []byte(ref), 0o644)
 	var sc bytes.Buffer
-	if err := labScore(l, "fake", &sc); err != nil || !strings.Contains(sc.String(), "every field right 100%") {
+	if err := labScore(l, "fake", "", &sc); err != nil || !strings.Contains(sc.String(), "every field right 100%") {
 		t.Errorf("%v\n%s", err, sc.String())
 	}
 }
@@ -651,5 +651,52 @@ func TestAStalledBandKeepsWhatWasReadAndARunAgainCarriesOn(t *testing.T) {
 	doc, _ = readJSONObj(draft)
 	if doc["partial"] != nil || len(rowsOf(doc)) != 3 {
 		t.Errorf("a finished page has all its rows and is not partial: %+v", doc)
+	}
+}
+
+func TestTypeColumnThatAlsoHoldsTheCarrierIsSplit(t *testing.T) {
+	cases := []struct {
+		in              pageRow
+		action, carrier string
+		note, vendor    string
+	}{
+		{pageRow{bandRow: bandRow{Type: "P R", Vendor: "Petsmart"}}, "pickup", "roadie", "", "Petsmart"},
+		{pageRow{bandRow: bandRow{Type: "S start"}}, "home", "", "start", ""},
+		{pageRow{bandRow: bandRow{Type: "P R T S"}}, "pickup", "roadie", "", "T S"},
+		{pageRow{bandRow: bandRow{Type: "DK"}}, "delivery", "", "", ""},
+		{pageRow{bandRow: bandRow{Type: "1/2"}}, "", "", "1/2", ""},
+		{pageRow{bandRow: bandRow{Type: "D"}}, "delivery", "", "", ""},
+	}
+	for _, c := range cases {
+		got := draftRowsFrom([]pageRow{{bandRow: bandRow{Time: "9:00", Odo: "258872", Type: "H"}}, {bandRow: bandRow{Time: "9:10", Odo: "258880", Type: c.in.Type, Carrier: c.in.Carrier, Vendor: c.in.Vendor}}}, 0)[1]
+		a, _ := got["action"].(string)
+		cr, _ := got["carrier"].(string)
+		n, _ := got["note"].(string)
+		v, _ := got["vendor"].(string)
+		if a != c.action || cr != c.carrier || n != c.note || v != c.vendor {
+			t.Errorf("type %q: action %q carrier %q note %q vendor %q; want %q %q %q %q", c.in.Type, a, cr, n, v, c.action, c.carrier, c.note, c.vendor)
+		}
+	}
+}
+
+func TestMarginArithmeticReadAsLinesBecomesNoteEntries(t *testing.T) {
+	rows := []pageRow{
+		{bandRow: bandRow{Time: "9:00", Odo: "260464", Type: "H"}},
+		{bandRow: bandRow{Time: "23:38", Odo: "476", Type: "D"}},
+		{bandRow: bandRow{Time: "11:00", Odo: "618", Type: "P"}},  // 142 miles on, and earlier in the day
+		{bandRow: bandRow{Odo: "90210", Type: "P", Vendor: "DC"}}, // backwards (the digits after the first two would be 210), no time
+		{bandRow: bandRow{Time: "23:40", Odo: "478", Type: "D"}},  // a real line after them
+	}
+	got := draftRowsFrom(rows, 0)
+	for _, i := range []int{2, 3} {
+		if got[i]["action"] != nil || got[i]["odometer"] != nil || got[i]["note"] == nil {
+			t.Errorf("row %d should be a note entry: %+v", i, got[i])
+		}
+	}
+	if got[4]["odometer"] != 260478.0 || got[4]["action"] != "delivery" {
+		t.Errorf("the real line after them must read normally: %+v", got[4])
+	}
+	if got[1]["time"] != "23:38" {
+		t.Errorf("a real line is untouched: %+v", got[1])
 	}
 }

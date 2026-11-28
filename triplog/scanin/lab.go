@@ -7,7 +7,7 @@
 //	scanin lab serve [-open] [addr]          review and correct the reference drafts (nothing imports)
 //	scanin lab run -reader NAME [-page P]    have a reader (readers/NAME/reader.json) read the lab's scans
 //	scanin lab refine [-reader NAME]         apply the vendor book (scanin/vendors.json) to a reader's drafts again
-//	scanin lab score [-reader NAME]          compare each reader's drafts with the reference
+//	scanin lab score [-reader NAME] [-page P]          compare each reader's drafts with the reference
 
 package main
 
@@ -46,7 +46,7 @@ func labPathsOf(p paths) labPaths {
 func runLab(p paths, args []string, out io.Writer) error {
 	l := labPathsOf(p)
 	if len(args) == 0 {
-		return errors.New("usage: scanin lab init [-ref DIR] FILE.pdf... | serve [-open] [addr] | run -reader NAME [-page P] | reread -reader NAME -page P -y TOP-BOTTOM,... | refine [-reader NAME] | score [-reader NAME]")
+		return errors.New("usage: scanin lab init [-ref DIR] FILE.pdf... | serve [-open] [addr] | run -reader NAME [-page P] | reread -reader NAME -page P -y TOP-BOTTOM,... | refine [-reader NAME] | score [-reader NAME] [-page P]")
 	}
 	switch args[0] {
 	case "init":
@@ -95,10 +95,11 @@ func runLab(p paths, args []string, out io.Writer) error {
 	case "score":
 		fs := flag.NewFlagSet("lab score", flag.ContinueOnError)
 		reader := fs.String("reader", "", "score only this reader (default: every reader)")
+		page := fs.String("page", "", "score only this log (default: every reference)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		return labScore(l, *reader, out)
+		return labScore(l, *reader, *page, out)
 	}
 	return fmt.Errorf("unknown lab command %q", args[0])
 }
@@ -217,7 +218,7 @@ func readerNames(l labPaths) []string {
 }
 
 // labScore scores each reader's drafts against the reference and prints the table (and keeps it in reports/).
-func labScore(l labPaths, only string, out io.Writer) error {
+func labScore(l labPaths, only, onlyPage string, out io.Writer) error {
 	refs, _ := filepath.Glob(filepath.Join(l.reference, "*.json"))
 	if len(refs) == 0 {
 		return errors.New("no reference drafts: run scanin lab init first")
@@ -236,6 +237,9 @@ func labScore(l labPaths, only string, out io.Writer) error {
 		var left []string // references the user set aside: they are not an answer key for readers
 		for _, rp := range refs {
 			page := strings.TrimSuffix(filepath.Base(rp), ".json")
+			if onlyPage != "" && page != onlyPage {
+				continue
+			}
 			ref, err := readJSONObj(rp)
 			if err != nil {
 				return err

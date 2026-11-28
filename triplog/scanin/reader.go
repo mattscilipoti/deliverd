@@ -323,7 +323,7 @@ func plausibleOdometer(s string, prev float64, fullLen int) (v float64, fixed, o
 		}
 		return -1
 	}, s)
-	for len(d) > 2 {
+	for len(d) > 3 { // at least three digits stay: two digits would fit almost any reading
 		d = d[1:]
 		if w, ok2 := expandOdometerLen(d, prev, fullLen); ok2 && w >= prev-5 && w <= prev+400 {
 			return w, true, true
@@ -463,6 +463,53 @@ func namesAMeal(s string) bool {
 	return false
 }
 
+var countRe = regexp.MustCompile(`^\d+\s*/\s*\d+$`)
+
+// splitType takes a type column that also holds something else: the carrier ("P R"), a place word ("S start"), a stray
+// carrier letter ("DK"), the place ("P R T S"), or a delivery count ("1/2"). The action letter stays in Type; the rest goes
+// where it belongs, nothing is dropped.
+func splitType(r pageRow) pageRow {
+	t := strings.TrimSpace(r.Type)
+	if t == "" || actionOf(t) != "" {
+		return r
+	}
+	addNote := func(w string) {
+		r.Note = strings.TrimSpace(r.Note + " " + w)
+	}
+	if countRe.MatchString(t) { // "1/2": the delivery's count, written in the wrong column
+		r.Type = ""
+		addNote(t)
+		return r
+	}
+	f := strings.Fields(t)
+	if len(f) > 1 && actionOf(f[0]) != "" {
+		r.Type = f[0]
+		var rest []string
+		for _, w := range f[1:] {
+			if r.Carrier == "" && carrierOf(w) != "" {
+				r.Carrier = w
+			} else {
+				rest = append(rest, w)
+			}
+		}
+		if len(rest) > 0 {
+			if r.Vendor == "" && actionOf(f[0]) == "pickup" {
+				r.Vendor = strings.Join(rest, " ")
+			} else {
+				addNote(strings.Join(rest, " "))
+			}
+		}
+		return r
+	}
+	if len(t) == 2 && carrierOf(t) == "" && unicode.IsLetter(rune(t[0])) && unicode.IsLetter(rune(t[1])) && actionOf(t[:1]) != "" {
+		r.Type = t[:1] // "DK": a D and a carrier letter written close together
+		if r.Carrier == "" {
+			r.Carrier = t[1:]
+		}
+	}
+	return r
+}
+
 // maxOdometerStep is the most miles between two entries in a row that is believed. Longer is a misreading until a
 // person says otherwise.
 const maxOdometerStep = 100
@@ -478,6 +525,9 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 	var lastJump obj // the last row whose odometer was too far from the one before it, and what it would have been
 	var lastJumpV float64
 	for i, r := range rows {
+		r = splitType(r)
+		timeBefore := prevTime
+		rejectedOdo := false
 		unsure := map[string]bool{}
 		for _, u := range r.Unsure {
 			unsure[strings.ToLower(u)] = true
@@ -507,8 +557,8 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 		if r.Odo != "" {
 			v, fixed, ok := plausibleOdometer(r.Odo, prev, fullLen)
 			switch {
-			case ok && prev > 0 && v-prev > maxOdometerStep:
-				// No entry is this far from the one before it. A misread digit (or a made-up row before it) pushed the
+			case ok && prev > 0 && (v-prev > maxOdometerStep || v < prev-5):
+				// No entry is this far from the one before it, in either direction (an odometer does not go backwards). A misread digit (or a made-up row before it) pushed the
 				// thousands up, and every later short reading would be expanded from it: so it is not stored, it does
 				// not move the running odometer, and a person looks at what was written (raw). But two readings in a
 				// row that agree with each other and not with the running odometer mean the running odometer is the
@@ -520,6 +570,7 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 					lastJump = nil
 				} else {
 					lastJump, lastJumpV = row, v
+					rejectedOdo = true
 				}
 				doubt = append(doubt, "odometer")
 			case ok:
@@ -566,6 +617,19 @@ func draftRowsFrom(rows []pageRow, start float64) []obj {
 		conf := 85
 		if len(doubt) > 0 {
 			conf = 55
+		}
+		if rejectedOdo && row["action"] != nil && (row["time"] == nil || row["time"].(string) < timeBefore) {
+			// Its odometer is impossible and its time is missing or earlier than the entry before it: this is arithmetic
+			// or a note from the margin that was read as a line. It stays, at its place, as a note entry with all its text.
+			for _, k := range []string{"time", "odometer", "action", "vendor", "carrier", "pay_cents", "note", "ended_at"} {
+				delete(row, k)
+			}
+			row["note"] = noteText(r)
+			doubt, conf = []string{"note"}, 60
+			prevTime = timeBefore
+			if lastJump != nil && lastJumpV != 0 {
+				lastJump = nil
+			}
 		}
 		if row["time"] == nil && row["odometer"] == nil && row["action"] == nil {
 			// Nothing here is an entry (a date, a heading, a margin note), but it was written at this place in the log:
@@ -743,7 +807,8 @@ func readPage(c readerConfig, pngPath string, say func(string), hk readHooks) (o
 		if c.Segment == "lines" {
 			rows = withoutInvented(rows, func(m string) { say(fmt.Sprintf("line %d (y %d-%d): %s", i+1, bd.top, bd.bottom, m)) })
 		}
-		say(fmt.Sprintf("band %d (y %d-%d): %d rows", i+1, bd.top, bd.bottom, len(rows)))
+		stats, _ := lastChatStats.Load().(string)
+		say(fmt.Sprintf("band %d (y %d-%d): %d rows [%s]", i+1, bd.top, bd.bottom, len(rows), stats))
 		for _, r := range rows {
 			all = append(all, pageRow{r, bd.top + int(r.Y*float64(bd.bottom-bd.top))})
 		}
