@@ -365,7 +365,7 @@ function tripCheck(a, b) { // a, b: { time: "HH:MM" | null, odometer: number | n
 const pt = (time, odo) => ({ time: time || null, odo: odo ?? null });
 function overviewModel() {
   const T = ensureOverview(), s = doc.session || {};
-  const startRow = doc.rows.find((r) => (r.flags || []).includes("session_start")) || null;
+  const startRow = findStartRow();
   const body = doc.rows.filter((r) => r !== startRow);
   const withOdo = body.filter((r) => r.action && r.action !== "home" && r.odometer != null);
   const first = withOdo[0] || null, last = withOdo[withOdo.length - 1] || null;
@@ -449,7 +449,13 @@ function showWas(card, r) {
 }
 // The page's start and end (time and odometer) are edited in the entries, not in separate boxes: the first entry
 // (flagged session_start) is the start, and the end is the entry flagged session_end or else the last home entry.
-const startRow = () => doc.rows.find((x) => (x.flags || []).includes("session_start")) || null;
+// A start entry that was never flagged (a log read by hand, or a lab reference) is the first entry when that is a place:
+// without this the day's end would be found in it, and editing the end would overwrite the start.
+function findStartRow() {
+  return doc.rows.find((x) => (x.flags || []).includes("session_start"))
+    || (["home", "office", "staging_zone"].includes(doc.rows[0]?.action) && !(doc.rows[0].flags || []).includes("session_end") ? doc.rows[0] : null);
+}
+const startRow = () => findStartRow();
 const endRow = () => doc.rows.find((x) => (x.flags || []).includes("session_end")) || [...doc.rows].reverse().find((x) => x.action === "home" && x !== startRow()) || null;
 function syncSessionFrom(r, key) { // a start or end entry was edited: the page's value follows it
   const s = (doc.session ||= {});
@@ -774,7 +780,9 @@ function renderOverview() {
   const place = (p) => `${p.time || "—"}  ${p.odo != null ? p.odo : "—"} mi`;
   // Edit the day's start or end here: the page's value, and the start or end entry too if there is one.
   const setPoint = (id, key, v) => {
-    const ses = (doc.session ||= {}), row = id === "start" ? startRow() : endRow();
+    const ses = (doc.session ||= {});
+    let row = id === "start" ? startRow() : endRow();
+    if (!row && v != null) row = addBoundaryRow(id); // no entry yet for this end of the day: it becomes one, in Entries too
     if (id === "start") ses[key === "time" ? "started_at" : "start_odometer"] = v; else ses[key === "time" ? "ended_at" : "end_odometer"] = v;
     if (row) row[key] = v;
     if (id === "start" && key === "odometer" && v != null) {
@@ -855,6 +863,18 @@ function renderOverview() {
   box.append(h("div", { style: "margin:8px 0" }, btn));
   if (!ready) box.append(h("ul", { class: "where" }, ...M.todo.map((t) => h("li", { textContent: t }))));
   return { M, done };
+}
+// The day's start or end had no entry on the page, and a time or odometer was typed on the Overview: add the entry, so
+// Entries and Trips agree. Its action is the place chosen for it (home, office, staging zone) or blank; it is marked as
+// added by hand, and flagged as the start or the end.
+function addBoundaryRow(which) {
+  const n = Math.max(0, ...doc.rows.map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
+  const T = (doc.tax ||= {}), place = T[which + "_place"];
+  const row = { id: "r" + n, time: null, odometer: null, action: ["home", "office", "staging_zone"].includes(place) ? place : null, added: true,
+    flags: [which === "start" ? "session_start" : "session_end"], note: `${which} of the day, added from the Overview` };
+  if (which === "start") doc.rows.unshift(row); else doc.rows.push(row);
+  renderRows();
+  return row;
 }
 // The arrival home was not logged: add it as a home entry (so it is imported like any other) and end the
 // session there if it has no end yet. Its time is the reviewer's estimate, and says so.
