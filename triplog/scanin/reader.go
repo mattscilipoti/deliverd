@@ -606,7 +606,17 @@ func withoutInvented(rows []bandRow, say func(string)) []bandRow {
 	return keep
 }
 
-func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error) {
+// readHooks are what readPage needs besides the image: where to save the work so far (called after every band, so a
+// stalled model does not lose what was read), and an earlier partial draft to carry on from (its bands are not read again).
+type readHooks struct {
+	save   func(doc obj)
+	resume obj
+}
+
+// attempts is how many times one band is asked for before the page is given up on (a stalled model gets one more try).
+const attempts = 2
+
+func readPage(c readerConfig, pngPath string, say func(string), hk readHooks) (obj, int, error) {
 	f, err := os.Open(pngPath)
 	if err != nil {
 		return nil, 0, err
@@ -629,10 +639,65 @@ func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error
 	if c.Segment == "lines" {
 		cuts = lineSegments(img)
 	}
+	done := map[int]bool{}
+	var carried obj // the session an earlier partial draft had (its header row is not among the rows any more)
+	if hk.resume != nil {
+		all, _ = rawRows(hk.resume)
+		if p, ok := hk.resume["partial"].(obj); ok {
+			for _, d := range anyList(p["done_bands"]) {
+				if f, ok := d.(float64); ok {
+					done[int(f)] = true
+				}
+			}
+		}
+		carried, _ = hk.resume["session"].(obj)
+		say(fmt.Sprintf("carrying on from a partial draft: %d of %d bands already read", len(done), len(cuts)))
+	}
+	build := func(partial bool, failedBand int) obj {
+		rows := []any{} // []any, as a draft read back from disk has them
+		hdr, entries := splitHeader(mergeBands(all))
+		start := 0.0
+		if hdr != nil {
+			start = hdr.startOdo
+		} else if carried != nil {
+			start, _ = carried["start_odometer"].(float64)
+		}
+		for _, r := range draftRowsFrom(entries, start) {
+			rows = append(rows, r)
+		}
+		doc := obj{"rows": rows}
+		if hdr != nil {
+			sess := obj{"start_odometer": hdr.startOdo}
+			if hdr.vehicle != "" {
+				sess["vehicle"] = hdr.vehicle
+			}
+			doc["session"] = sess
+		} else if carried != nil {
+			doc["session"] = carried
+		}
+		if partial {
+			var d []int
+			for i := range cuts {
+				if done[i] {
+					d = append(d, i)
+				}
+			}
+			p := obj{"done_bands": d, "of": len(cuts)}
+			if failedBand >= 0 {
+				p["failed_band"] = failedBand
+			}
+			doc["partial"] = p
+		}
+		return doc
+	}
 	for i, bd := range cuts {
+		if done[i] {
+			continue
+		}
 		part := sub.SubImage(image.Rect(b.Min.X, b.Min.Y+bd.top, b.Max.X, b.Min.Y+bd.bottom))
 		if inkFraction(part) < minInk {
 			say(fmt.Sprintf("band %d (y %d-%d): blank, not sent", i+1, bd.top, bd.bottom))
+			done[i] = true
 			continue
 		}
 		var buf bytes.Buffer
@@ -641,9 +706,22 @@ func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error
 		}
 		asked++
 		pr := prompts[c.Prompt]
-		reply, err := ollamaChat(c.Host, c.Model, pr.text, buf.Bytes(), time.Duration(c.TimeoutSec)*time.Second, c.Options, !pr.ocr)
-		if err != nil {
-			return nil, asked, err
+		var reply string
+		for try := 1; try <= attempts; try++ {
+			reply, err = ollamaChat(c.Host, c.Model, pr.text, buf.Bytes(), time.Duration(c.TimeoutSec)*time.Second, c.Options, !pr.ocr)
+			if err == nil {
+				break
+			}
+			if try < attempts {
+				say(fmt.Sprintf("band %d (y %d-%d): %v: asking again", i+1, bd.top, bd.bottom, err))
+			}
+		}
+		if err != nil { // the work so far is kept as a partial draft, and a run again carries on from it
+			doc := build(true, i)
+			if hk.save != nil {
+				hk.save(doc)
+			}
+			return doc, asked, fmt.Errorf("band %d (y %d-%d): %w", i+1, bd.top, bd.bottom, err)
 		}
 		if c.Segment == "lines" {
 			reply = strings.ReplaceAll(reply, "\n", " ") // one line of writing is one entry, however the model broke it up
@@ -656,6 +734,7 @@ func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error
 		}
 		if err != nil && c.Segment == "lines" {
 			say(fmt.Sprintf("line %d (y %d-%d): not an entry (%v)", i+1, bd.top, bd.bottom, err))
+			done[i] = true
 			continue // a heading or a note is not an entry: that is not a failure when each call is one line
 		}
 		if err != nil {
@@ -668,25 +747,17 @@ func readPage(c readerConfig, pngPath string, say func(string)) (obj, int, error
 		for _, r := range rows {
 			all = append(all, pageRow{r, bd.top + int(r.Y*float64(bd.bottom-bd.top))})
 		}
-	}
-	rows := []any{} // []any, as a draft read back from disk has them
-	hdr, entries := splitHeader(mergeBands(all))
-	start := 0.0
-	if hdr != nil {
-		start = hdr.startOdo
-	}
-	for _, r := range draftRowsFrom(entries, start) {
-		rows = append(rows, r)
-	}
-	doc := obj{"rows": rows}
-	if hdr != nil {
-		sess := obj{"start_odometer": hdr.startOdo}
-		if hdr.vehicle != "" {
-			sess["vehicle"] = hdr.vehicle
+		done[i] = true
+		if hk.save != nil {
+			hk.save(build(true, -1))
 		}
-		doc["session"] = sess
 	}
-	return doc, asked, nil
+	return build(false, -1), asked, nil
+}
+
+func anyList(v any) []any {
+	l, _ := v.([]any)
+	return l
 }
 
 // runReader reads every lab scan (or just only) with the named reader and writes its drafts. A page that fails
@@ -725,18 +796,35 @@ func runReader(l labPaths, name, only string, out io.Writer) error {
 			continue
 		}
 		start := time.Now()
-		doc, bands, err := readPage(c, p, func(s string) { note(page + " " + s) })
+		draftPath := filepath.Join(dir, page+".json")
+		meta := func(d obj, secs float64) {
+			d["page"], d["reader"] = page, obj{"name": name, "model": c.Model, "prompt": c.Prompt, "seconds": math.Round(secs*10) / 10}
+		}
+		var hk readHooks
+		if old, err := readJSONObj(draftPath); err == nil && old["partial"] != nil {
+			hk.resume = old
+		}
+		hk.save = func(d obj) { // after every band: a stalled model, or a stopped run, keeps what was read
+			refineDraft(d, book)
+			meta(d, time.Since(start).Seconds())
+			writeJSON(draftPath, d)
+		}
+		doc, bands, err := readPage(c, p, func(s string) { note(page + " " + s) }, hk)
 		if err == nil {
 			refineDraft(doc, book)
 		}
 		if err != nil {
-			note(page + " FAILED: " + err.Error())
+			if doc != nil {
+				note(page + " FAILED, partial draft kept (run again to carry on from it): " + err.Error())
+			} else {
+				note(page + " FAILED: " + err.Error())
+			}
 			failed++
 			continue
 		}
 		secs := time.Since(start).Seconds()
-		doc["page"], doc["reader"] = page, obj{"name": name, "model": c.Model, "prompt": c.Prompt, "seconds": math.Round(secs*10) / 10}
-		if err := writeJSON(filepath.Join(dir, page+".json"), doc); err != nil {
+		meta(doc, secs)
+		if err := writeJSON(draftPath, doc); err != nil {
 			return err
 		}
 		note(fmt.Sprintf("%s: %d rows in %.0fs (%d bands sent)", page, len(rowsOf(doc)), secs, bands))

@@ -195,31 +195,7 @@ func dropInvented(doc obj) {
 // that slipped, 12-hour times, odometers, note entries) reaches a draft that is already made. A doubt the reader marked
 // is kept by row place; the model is not run.
 func rebuildFromRaw(doc obj) {
-	rows, _ := doc["rows"].([]any)
-	var in []pageRow
-	oldDoubt := map[int][]string{}
-	for _, r := range rows {
-		row, ok := r.(obj)
-		if !ok {
-			continue
-		}
-		raw, _ := row["raw"].(obj)
-		s := func(k string) string { v, _ := raw[k].(string); return v }
-		y := yOf(row)
-		note, _ := row["note"].(string)
-		note = stripTidyNotes(note)
-		if row["time"] == nil && row["odometer"] == nil && row["action"] == nil {
-			note = "" // a note entry is rebuilt from what was written, so its note is not added to itself
-		}
-		in = append(in, pageRow{bandRow{Time: s("time"), Odo: s("odo"), Type: s("type"), Carrier: s("carrier"), Vendor: s("vendor"), Pay: s("pay"), Note: note}, int(y)})
-		if da, ok := row["doubt"].([]any); ok {
-			for _, d := range da {
-				if t, _ := d.(string); t != "" {
-					oldDoubt[int(y)] = append(oldDoubt[int(y)], t)
-				}
-			}
-		}
-	}
+	in, oldDoubt := rawRows(doc)
 	start := 0.0
 	if sess, ok := doc["session"].(obj); ok {
 		start, _ = sess["start_odometer"].(float64)
@@ -250,4 +226,37 @@ func hasString(l []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// rawRows are a draft's rows as they were read (the raw values, the note, the reader's doubts by place), ready to be
+// interpreted again; and the doubts the reader marked, by the row's place on the page.
+func rawRows(doc obj) ([]pageRow, map[int][]string) {
+	rows, _ := doc["rows"].([]any)
+	var in []pageRow
+	oldDoubt := map[int][]string{}
+	for _, r := range rows {
+		row, ok := r.(obj)
+		if !ok {
+			continue
+		}
+		raw, _ := row["raw"].(obj)
+		s := func(k string) string { v, _ := raw[k].(string); return v }
+		y := yOf(row)
+		note, _ := row["note"].(string)
+		note = stripTidyNotes(note)
+		if row["time"] == nil && row["odometer"] == nil && row["action"] == nil {
+			note = "" // a note entry is rebuilt from what was written, so its note is not added to itself
+		}
+		var unsure []string
+		for _, d := range anyList(row["doubt"]) {
+			if t, _ := d.(string); t != "" {
+				oldDoubt[int(y)] = append(oldDoubt[int(y)], t)
+				if t != "note" {
+					unsure = append(unsure, t)
+				}
+			}
+		}
+		in = append(in, pageRow{bandRow{Time: s("time"), Odo: s("odo"), Type: s("type"), Carrier: s("carrier"), Vendor: s("vendor"), Pay: s("pay"), Note: note, Unsure: unsure}, int(y)})
+	}
+	return in, oldDoubt
 }

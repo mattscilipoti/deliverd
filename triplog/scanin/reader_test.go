@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -570,5 +571,85 @@ func TestCarrierCodeAfterTheVendorMovesToABlankCarrierOnly(t *testing.T) {
 	refineDraft(set, &vendorBook{})
 	if r := rowsOf(set)[0]; r["carrier"] != "roadie" || r["vendor"] != "Univ Flow DD" {
 		t.Errorf("a written carrier is not overruled: %v", r)
+	}
+}
+
+// pageWithInkAt writes a PNG with a strip of ink at each of the given tops, and blank paper elsewhere.
+func pageWithInkAt(t *testing.T, path string, h int, tops ...int) {
+	img := image.NewGray(image.Rect(0, 0, 300, h))
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	for _, top := range tops {
+		for y := top; y < top+40; y++ {
+			for x := 10; x < 250; x++ {
+				img.SetGray(x, y, color.Gray{0})
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAStalledBandKeepsWhatWasReadAndARunAgainCarriesOn(t *testing.T) {
+	l := labPathsOf(paths{dir: t.TempDir()})
+	for _, d := range []string{l.pages, filepath.Join(l.readers, "fake")} {
+		os.MkdirAll(d, 0o755)
+	}
+	pageWithInkAt(t, filepath.Join(l.pages, "20261029_log.png"), 2500, 20, 1300, 2430)
+	var mu sync.Mutex
+	calls := 0
+	healthy := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		n, ok := calls, healthy
+		mu.Unlock()
+		if !ok && n >= 2 { // the first band is read; then the model stalls (it is asked twice for the second)
+			http.Error(w, "model busy", http.StatusInternalServerError)
+			return
+		}
+		row := fmt.Sprintf(`{"rows":[{"time":"9:%02d","odo":"2595%02d","type":"P","carrier":"R","vendor":"CVS","y":0.5}]}`, n, n)
+		json.NewEncoder(w).Encode(map[string]any{"message": map[string]any{"content": row}})
+	}))
+	t.Cleanup(srv.Close)
+	cfg, _ := json.Marshal(readerConfig{Model: "m", Host: srv.URL})
+	os.WriteFile(filepath.Join(l.readers, "fake", "reader.json"), cfg, 0o644)
+	draft := filepath.Join(l.readers, "fake", "drafts", "20261029_log.json")
+
+	var out bytes.Buffer
+	if err := runReader(l, "fake", "", &out); err == nil {
+		t.Fatalf("a stalled page is reported as failed\n%s", out.String())
+	}
+	if calls != 3 {
+		t.Errorf("the stalled band is asked for twice: %d calls", calls)
+	}
+	doc, err := readJSONObj(draft)
+	if err != nil {
+		t.Fatalf("the work so far must be kept: %v\n%s", err, out.String())
+	}
+	if doc["partial"] == nil || len(rowsOf(doc)) != 1 {
+		t.Fatalf("one row read, marked partial: %+v", doc)
+	}
+
+	mu.Lock()
+	healthy = true
+	calls = 0
+	mu.Unlock()
+	out.Reset()
+	if err := runReader(l, "fake", "", &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if calls != 2 {
+		t.Errorf("only the two bands not yet read are asked for again: %d calls\n%s", calls, out.String())
+	}
+	doc, _ = readJSONObj(draft)
+	if doc["partial"] != nil || len(rowsOf(doc)) != 3 {
+		t.Errorf("a finished page has all its rows and is not partial: %+v", doc)
 	}
 }
