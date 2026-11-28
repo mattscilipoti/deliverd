@@ -87,3 +87,13 @@ test('a day ends at 23:59:59 in the zone, across the clocks changing', () => {
   const sunday = zoned(2026, 11, 1, 12, 0, 0, TZ);
   assert.equal(whenInput(endOfDay(sunday, TZ), TZ), '2026-11-01 11:59pm EST');
 });
+
+test('unsure is typed as u or unsure, and picr saves a fit as its word but still reads the number', async () => {
+  const { routeFromPicr, routeToPicr } = await import('../js/core/picrjson.js');
+  for (const s of ['u', 'Unsure', '?', 'n/a']) assert.equal(parseFit(s), Fit.Unsure);
+  const base = { pay: 10, miles: 5, duration: 600e9, deliveries: 1 };
+  assert.equal(routeFromPicr({ ...base, fit: 'tight' }).fit, Fit.Tight);
+  assert.equal(routeFromPicr({ ...base, fit: 2 }).fit, Fit.Tight);
+  assert.equal(routeFromPicr({ ...base, fit: 'unsure' }).fit, Fit.Unsure);
+  assert.equal(routeToPicr({ ...routeFromPicr({ ...base, fit: 4 }) }).fit, 'unsure');
+});

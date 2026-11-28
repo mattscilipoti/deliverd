@@ -142,7 +142,7 @@ func rankVendors(all []string) []string {
 const PickupSuggestion = "n"
 
 // fitSuggestions are the fits the Fit field offers.
-var fitSuggestions = []string{"easy", "tight", "no", "?"}
+var fitSuggestions = []string{"easy", "tight", "no", "unsure"}
 
 // loadSuggestions reads the vendors and places of the saved sets, for the fields to suggest.
 func (m *model) loadSuggestions() {

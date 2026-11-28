@@ -695,7 +695,7 @@ func TestShiftFConfirmsATightFitAndItTurnsTheAlertGreenAndTheFormFlagSetsAndClea
 
 func TestAnUnknownOrQuestionFitIsAMagentaAlertUntilConfirmedThenAGreenOne(t *testing.T) {
 	s := DefaultSettings()
-	for _, f := range []Fit{FitUnchecked} { // ? is the unknown fit; a blank one is missing required info
+	for _, f := range []Fit{FitUnsure} { // ? is the unknown fit; a blank one is missing required info
 		r := Route{Pay: 40, Miles: 10, Duration: time.Hour, Deliveries: 2, PostedAt: posted, Fit: f, HeaviestLb: 10}
 		kinds := func() []AlertKind { return RowAlerts(Warnings([]Route{r}, []int{0}, s))[1] }
 		if got := kinds(); !hasKind(got, AlertFitUnsure) || hasKind(got, AlertTight) || LevelFor(AlertFitUnsure, r, s) != LevelUnsure || AlertFitUnsure.Symbol() != AlertTight.Symbol() {

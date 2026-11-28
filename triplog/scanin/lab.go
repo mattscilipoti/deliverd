@@ -233,6 +233,7 @@ func labScore(l labPaths, only string, out io.Writer) error {
 	fmt.Fprintf(&b, "reader lab score %s\n", time.Now().Format("2006-01-02 15:04"))
 	for _, name := range names {
 		reviewed, unreviewed := newScore(), newScore()
+		var left []string // references the user set aside: they are not an answer key for readers
 		for _, rp := range refs {
 			page := strings.TrimSuffix(filepath.Base(rp), ".json")
 			ref, err := readJSONObj(rp)
@@ -242,6 +243,12 @@ func labScore(l labPaths, only string, out io.Writer) error {
 			got, err := readJSONObj(filepath.Join(l.readers, name, "drafts", page+".json"))
 			if err != nil {
 				continue // this reader has not read this log
+			}
+			if r, _ := ref["reference"].(obj); r != nil {
+				if why, _ := r["exclude_from_score"].(string); why != "" {
+					left = append(left, page+": "+why)
+					continue
+				}
 			}
 			sc := unreviewed
 			if r, _ := ref["reference"].(obj); r != nil && r["reviewed"] == true {
@@ -257,6 +264,9 @@ func labScore(l labPaths, only string, out io.Writer) error {
 		}
 		reviewed.write(&b, "against reviewed references")
 		unreviewed.write(&b, "against UNREVIEWED references (read by Claude: not independent evidence)")
+		for _, l := range left {
+			fmt.Fprintln(&b, "  left out, "+l)
+		}
 	}
 	fmt.Fprint(out, b.String())
 	if err := os.MkdirAll(l.reports, 0o755); err != nil {

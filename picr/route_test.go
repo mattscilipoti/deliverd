@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
 	"github.com/muesli/termenv"
@@ -118,7 +119,7 @@ func TestFlags(t *testing.T) {
 }
 
 func TestParseFit(t *testing.T) {
-	for in, want := range map[string]Fit{"": FitUnknown, "e": FitEasy, "E": FitEasy, "easy": FitEasy, "t": FitTight, "Tight": FitTight, "n": FitNo, "No": FitNo, "?": FitUnchecked, "n/a": FitUnchecked} {
+	for in, want := range map[string]Fit{"": FitUnknown, "e": FitEasy, "E": FitEasy, "easy": FitEasy, "t": FitTight, "Tight": FitTight, "n": FitNo, "No": FitNo, "?": FitUnsure, "n/a": FitUnsure, "u": FitUnsure, "Unsure": FitUnsure} {
 		if got, err := ParseFit(in); err != nil || got != want {
 			t.Errorf("ParseFit(%q) = %v, %v; want %v", in, got, err, want)
 		}
@@ -1843,5 +1844,34 @@ func TestTheHighlightStaysOnTheSameRouteWhenTheSortOrTheBasisReordersTheTable(t 
 		if shown(m) != want {
 			t.Errorf("after %s the highlight is on %s, want %s", key, shown(m), want)
 		}
+	}
+}
+
+func TestAFitIsSavedAsItsWordAndEitherFormIsRead(t *testing.T) {
+	for fit, word := range map[Fit]string{FitEasy: "easy", FitTight: "tight", FitNo: "no", FitUnsure: "unsure"} {
+		data, err := json.Marshal(Route{Fit: fit})
+		if err != nil || !strings.Contains(string(data), `"fit":"`+word+`"`) {
+			t.Errorf("%v saved as %s, %v", fit, data, err)
+		}
+		var back Route
+		if err := json.Unmarshal(data, &back); err != nil || back.Fit != fit {
+			t.Errorf("%s read back as %v, %v", word, back.Fit, err)
+		}
+	}
+	if data, _ := json.Marshal(Route{}); strings.Contains(string(data), `"fit"`) {
+		t.Errorf("no fit is not saved: %s", data)
+	}
+	for in, want := range map[string]Fit{`{"fit":1}`: FitEasy, `{"fit":4}`: FitUnsure, `{"fit":"?"}`: FitUnsure, `{"fit":"n/a"}`: FitUnsure} {
+		var r Route
+		if err := json.Unmarshal([]byte(in), &r); err != nil || r.Fit != want {
+			t.Errorf("%s: %v, %v", in, r.Fit, err)
+		}
+	}
+	var r Route
+	if err := json.Unmarshal([]byte(`{"fit":9}`), &r); err == nil {
+		t.Error("a number that is no fit is refused")
+	}
+	if got := fitSuggestions[len(fitSuggestions)-1]; got != "unsure" {
+		t.Errorf("the Fit field offers unsure: %q", got)
 	}
 }

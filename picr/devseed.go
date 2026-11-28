@@ -126,7 +126,7 @@ func DevSeedSets(now time.Time) map[string][]Route {
 	ed.add("Roadie", "Appliance Mart", "Largo, MD", "Bowie, MD", 95, 18, 60, 1, FitEasy, p(1, 10, 0), weights(1, 110, 800, 40), withNote("edge: 800 lb is over the 740 lb cargo weight: does not fit"))
 	ed.add("Roadie", "Gym Supply", "Laurel, MD", "Columbia, MD", 70, 16, 60, 1, FitEasy, p(1, 11, 0), weights(2, 130, 150, 50), withNote("edge: 130 lb heaviest item (very heavy, red)"))
 	ed.add("Roadie", "Fit says no", "Bowie, MD", "Largo, MD", 60, 10, 45, 1, FitNo, p(1, 12, 0), withNote("edge: typed Fit = no"))
-	ed.add("Roadie", "Fit unchecked", "Bowie, MD", "Largo, MD", 60, 10, 45, 1, FitUnchecked, p(1, 12, 30), withNote("edge: fit could not be checked (?)"))
+	ed.add("Roadie", "Fit unsure", "Bowie, MD", "Largo, MD", 60, 10, 45, 1, FitUnsure, p(1, 12, 30), withNote("edge: fit is unsure (u)"))
 	ed.add("Roadie", "Fit unknown", "Bowie, MD", "Largo, MD", 60, 10, 45, 1, FitUnknown, p(1, 13, 0), withNote("edge: fit not entered"))
 	ed.add("Roadie", "Easy but heavy", "Annapolis, MD", "Glen Burnie, MD", 65, 20, 55, 3, FitEasy, p(2, 9, 30), weights(3, 90, 520, 30), withNote("edge: marked easy yet 520 lb: the fit contradiction"))
 	ed.add("Roadie", "Too many items", "Columbia, MD", "Laurel, MD", 75, 22, 80, 12, FitEasy, p(2, 10, 30), weights(80, 8, 60, 20), withNote("edge: 80 items in a Prius v"))

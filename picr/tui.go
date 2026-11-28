@@ -65,7 +65,7 @@ const (
 	fMiles
 	fDuration
 	fDeliveries
-	fFit          // required: easy, tight, no or ? (unknown)
+	fFit          // required: easy, tight, no or unsure
 	fFitConfirmed // a flag, drawn after the Fit value: when the fit was confirmed
 	fPickups
 	fOrigin
@@ -748,7 +748,7 @@ func (m model) parseForm() (Route, error) {
 		return r, err
 	}
 	if r.Fit == FitUnknown {
-		return r, errors.New("fit is required: easy, tight, no or ? (unknown)")
+		return r, errors.New("fit is required: easy, tight, no or unsure (u)")
 	}
 	if r.MultiPickup, err = ParseBool(v(fPickups), "multi-pickup"); err != nil {
 		return r, err
@@ -3034,8 +3034,8 @@ The rest is optional and shows up as notes when you compare.
   Carrier        optional; the delivery company (Roadie, DoorDash...), first in the form; a (add) starts a new route on Vendor and
                  with the last carrier used (typing replaces it)
   Vendor         optional; under Carrier. Carrier, Vendor, Origin, Destination and Fit show
-                 gray suggestions as you type (from your saved sets; easy, tight, no, ?); Tab takes one
-  Fit            required: easy, tight, no / does not fit, or ? for unknown (e / t / n / ?); starts as easy.
+                 gray suggestions as you type (from your saved sets; easy, tight, no, unsure); Tab takes one
+  Fit            required: easy, tight, no / does not fit, or unsure / not known (e / t / n / u); starts as easy.
                  Any fit can be confirmed (the flag after it, or F in the table)
   Multi-pickup   y or n
   Notes          optional free text about the gig, last in the form on a line of its own; shows in the table as ✎, and M shows it on the status line

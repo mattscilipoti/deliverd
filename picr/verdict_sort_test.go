@@ -42,7 +42,7 @@ func verdictRoutes() []Route {
 		r.PostedAt = time.Date(2026, 11, 1+3*i, 12, 0, 0, 0, time.Local)
 		rs = append(rs, r)
 	}
-	rs[0].Fit = FitUnchecked // "?": the fit is not available, which is an alert until confirmed
+	rs[0].Fit = FitUnsure // "?": the fit is not available, which is an alert until confirmed
 	return rs
 }
 

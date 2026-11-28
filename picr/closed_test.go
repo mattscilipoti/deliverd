@@ -313,7 +313,7 @@ func TestFitSuggestsEasyInGrayForANewRouteAndIsRequired(t *testing.T) {
 	}
 	m.inputs[fFit].SetValue("?")
 	m.submit()
-	if len(m.routes) != 2 || m.routes[1].Fit != FitUnchecked {
+	if len(m.routes) != 2 || m.routes[1].Fit != FitUnsure {
 		t.Errorf("? is the unknown fit: %+v (err %v)", m.routes, m.err)
 	}
 	m.loadForm(Route{Pay: 43, Miles: 10, Duration: time.Hour, Deliveries: 2, Fit: FitUnknown})

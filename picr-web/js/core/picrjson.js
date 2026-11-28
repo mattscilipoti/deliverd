@@ -3,6 +3,7 @@
 // call things "start", "end", "created", "goneAt", "time" and "travelTime" (picr's
 // Route.UnmarshalJSON). Here durations are milliseconds and times epoch milliseconds.
 
+import { fitString, parseFit } from './parse.js';
 import { validate } from './route.js';
 
 const NS = 1e6; // nanoseconds per millisecond
@@ -22,7 +23,7 @@ export function routeFromPicr(o) {
     duration: ms(o.duration || o.time),
     deliveries: o.deliveries,
   };
-  if (o.fit) r.fit = o.fit;
+  if (o.fit) r.fit = typeof o.fit === 'string' ? parseFit(o.fit) : o.fit; // picr saves the word; older sets hold the number
   if (o.multiPickup) r.multiPickup = true;
   const origin = o.origin || o.start;
   const destination = o.destination || o.end;
@@ -73,7 +74,7 @@ export function routeToPicr(r) {
     duration: r.duration * NS,
     deliveries: r.deliveries,
   };
-  if (r.fit) o.fit = r.fit;
+  if (r.fit) o.fit = fitString(r.fit); // the word, as picr saves it
   if (r.multiPickup) o.multiPickup = true;
   if (r.origin) o.origin = r.origin;
   if (r.destination) o.destination = r.destination;

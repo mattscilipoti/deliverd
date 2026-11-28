@@ -187,3 +187,22 @@ func TestTheFileListSaysWhetherEachFileIsReviewedOrAwaiting(t *testing.T) {
 		t.Errorf("states %v", got)
 	}
 }
+
+func TestAReferenceSetAsideIsLeftOutOfTheScore(t *testing.T) {
+	p := labTestPaths(t)
+	l := labPathsOf(p)
+	for _, d := range []string{l.reference, filepath.Join(l.readers, "r1", "drafts")} {
+		os.MkdirAll(d, 0o755)
+	}
+	doc := `{"reference":{"by":"claude","reviewed":true,"exclude_from_score":"messy log"},"rows":[{"time":"09:00","odometer":100,"action":"home"}]}`
+	os.WriteFile(filepath.Join(l.reference, "20261104_log.json"), []byte(doc), 0o644)
+	os.WriteFile(filepath.Join(l.readers, "r1", "drafts", "20261104_log.json"), []byte(`{"rows":[{"time":"09:00","odometer":100,"action":"home"}]}`), 0o644)
+	var out bytes.Buffer
+	if err := runLab(p, []string{"score"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	s := out.String()
+	if !strings.Contains(s, "left out, 20261104_log: messy log") || strings.Contains(s, "against reviewed references") {
+		t.Errorf("a set-aside reference must be named and not scored:\n%s", s)
+	}
+}

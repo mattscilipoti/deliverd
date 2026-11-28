@@ -16,15 +16,18 @@ import (
 	"time"
 )
 
-// Fit is how well the load fits the vehicle. The zero value means unknown.
+// Fit is how well the load fits the vehicle. The zero value means unknown: not entered, which a route needs. Unsure is entered
+// but not known (you could not tell, or have not checked): an alert until it is confirmed.
+//
+// A Fit is saved as its word ("easy", "tight", "no", "unsure"); sets saved earlier hold its number (1 to 4), which is still read.
 type Fit int
 
 const (
 	FitUnknown Fit = iota
 	FitEasy
 	FitTight
-	FitNo        // does not fit; added after easy and tight so saved files keep their values
-	FitUnchecked // the fit could not be checked (shown "?"); different from unknown, which is not entered
+	FitNo     // does not fit; added after easy and tight so saved files keep their values
+	FitUnsure // the fit is not known (shown "?" in alerts, "unsure" in words); different from unknown, which is not entered
 )
 
 func (f Fit) String() string {
@@ -35,10 +38,32 @@ func (f Fit) String() string {
 		return "tight"
 	case FitNo:
 		return "no"
-	case FitUnchecked:
-		return "?"
+	case FitUnsure:
+		return "unsure"
 	}
 	return ""
+}
+
+// MarshalJSON saves a Fit as its word.
+func (f Fit) MarshalJSON() ([]byte, error) { return json.Marshal(f.String()) }
+
+// UnmarshalJSON reads a Fit as its word (or "?", "n/a": see ParseFit), or as the number earlier sets saved.
+func (f *Fit) UnmarshalJSON(data []byte) error {
+	var n int
+	if err := json.Unmarshal(data, &n); err == nil {
+		if n < int(FitUnknown) || n > int(FitUnsure) {
+			return fmt.Errorf("fit %d is not one of the fits", n)
+		}
+		*f = Fit(n)
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	v, err := ParseFit(s)
+	*f = v
+	return err
 }
 
 // ManyDeliveries is the delivery count above which a route's count is shown in
@@ -164,7 +189,7 @@ func (r Route) Missing() []string {
 	if RequirePosted && r.PostedAt.IsZero() {
 		missing = append(missing, "Posted")
 	}
-	if r.Fit == FitUnknown { // blank: a fit is required, and "?" says it is not known
+	if r.Fit == FitUnknown { // blank: a fit is required, and "unsure" says it is not known
 		missing = append(missing, "Fit")
 	}
 	return missing
@@ -274,12 +299,12 @@ func fitKeyOf(v Vehicle) string {
 	return k
 }
 
-// ForVehicle is the route as the checks see it with this vehicle: a load over its limits is a No; a stale Fit is "?" and unconfirmed (the "fit not known" alert,
+// ForVehicle is the route as the checks see it with this vehicle: a load over its limits is a No; a stale Fit is unsure and unconfirmed (the "fit not known" alert,
 // which lowers the verdict until you confirm it again), whatever was typed. The saved route is not changed, so the Fit comes
 // back when the vehicle does.
 func (r Route) ForVehicle(v Vehicle) Route {
 	if r.Fit != FitUnknown && r.FitStale(v) {
-		r.Fit, r.FitConfirmedAt = FitUnchecked, time.Time{}
+		r.Fit, r.FitConfirmedAt = FitUnsure, time.Time{}
 	}
 	if CannotFit(v, r) { // the longest item or the total weight is over the vehicle's: no, whatever was typed or confirmed
 		r.Fit, r.FitConfirmedAt = FitNo, time.Time{}
@@ -509,8 +534,8 @@ func FormatDuration(d time.Duration) string {
 	return fmt.Sprintf("%dh:%02dm", mins/60, mins%60)
 }
 
-// ParseFit reads "" (unknown), "easy"/"e", "tight"/"t", "no"/"n" (does not fit) or "?"/"n/a"
-// (the fit check is not available).
+// ParseFit reads "" (unknown), "easy"/"e", "tight"/"t", "no"/"n" (does not fit) or "unsure"/"u" (not known; "?", "n/a" and "na"
+// read as unsure too, which is what earlier versions typed).
 func ParseFit(s string) (Fit, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "":
@@ -521,10 +546,10 @@ func ParseFit(s string) (Fit, error) {
 		return FitTight, nil
 	case "n", "no":
 		return FitNo, nil
-	case "?", "n/a", "na":
-		return FitUnchecked, nil
+	case "u", "unsure", "?", "n/a", "na":
+		return FitUnsure, nil
 	}
-	return FitUnknown, errors.New("fit must be easy, tight, no or ? (e, t, n, ?)")
+	return FitUnknown, errors.New("fit must be easy, tight, no or unsure (e, t, n, u)")
 }
 
 // ParseBool reads "", "y"/"yes" or "n"/"no"; blank means no.

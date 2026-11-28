@@ -216,7 +216,7 @@ func TestAFitOnlyCountsForTheCargoSpaceItWasJudgedFor(t *testing.T) {
 		t.Error("an old route's Fit is the Prius v's, and holds for a vehicle with the same box and weight")
 	}
 	got := old.ForVehicle(van)
-	if got.Fit != FitUnchecked || got.FitConfirmed() || old.Fit != FitNo {
+	if got.Fit != FitUnsure || got.FitConfirmed() || old.Fit != FitNo {
 		t.Errorf("for the van the Fit is ? and unconfirmed, and the saved route is unchanged: %+v", got)
 	}
 	conf := Route{Fit: FitTight, FitConfirmedAt: time.Now(), FitVehicle: van.FitKey()}

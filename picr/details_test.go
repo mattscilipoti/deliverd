@@ -824,8 +824,8 @@ func TestMoneyCellLevelFollowsTheRowsMoneyAlerts(t *testing.T) {
 		"a confirmed tight fit is plain": {[]AlertKind{AlertTight}, tight(rich, true), 0, false},
 		"a money alert wins over tight":  {[]AlertKind{AlertOutlier, AlertTight}, tight(rich, false), LevelCheck, true},
 		"a blank fit is plain":           {nil, withFit(rich, FitUnknown, false), 0, false},
-		"a ? fit is magenta":             {[]AlertKind{AlertFitUnsure}, withFit(rich, FitUnchecked, false), LevelUnsure, true},
-		"a confirmed ? fit is plain":     {nil, withFit(rich, FitUnchecked, true), 0, false},
+		"a ? fit is magenta":             {[]AlertKind{AlertFitUnsure}, withFit(rich, FitUnsure, false), LevelUnsure, true},
+		"a confirmed ? fit is plain":     {nil, withFit(rich, FitUnsure, true), 0, false},
 		"an easy fit is plain":           {nil, withFit(rich, FitEasy, false), 0, false},
 		"red wins over tight":            {[]AlertKind{AlertLowNet, AlertTight}, tight(losing, false), LevelBad, true},
 	} {

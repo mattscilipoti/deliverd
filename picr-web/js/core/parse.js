@@ -5,10 +5,10 @@
 export const MIN = 60000;
 export const HOUR = 3600000;
 
-export const Fit = { Unknown: 0, Easy: 1, Tight: 2, No: 3 }; // No last, so saved files keep their values
+export const Fit = { Unknown: 0, Easy: 1, Tight: 2, No: 3, Unsure: 4 }; // later ones last, so saved files keep their values
 
 export function fitString(f) {
-  return ['', 'easy', 'tight', 'no'][f] ?? '';
+  return ['', 'easy', 'tight', 'no', 'unsure'][f] ?? '';
 }
 
 const FLOAT = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
@@ -81,15 +81,16 @@ export function formatDuration(ms) {
   return `${Math.floor(mins / 60)}h:${String(mins % 60).padStart(2, '0')}m`;
 }
 
-// parseFit reads "", "easy"/"e", "tight"/"t" or "no"/"n" (does not fit).
+// parseFit reads "", "easy"/"e", "tight"/"t", "no"/"n" (does not fit) or "unsure"/"u" (not known; "?", "n/a" and "na" too).
 export function parseFit(s) {
   switch (s.trim().toLowerCase()) {
     case '': return Fit.Unknown;
     case 'e': case 'easy': return Fit.Easy;
     case 't': case 'tight': return Fit.Tight;
     case 'n': case 'no': return Fit.No;
+    case 'u': case 'unsure': case '?': case 'n/a': case 'na': return Fit.Unsure;
   }
-  throw new Error('fit must be easy, tight or no (e, t, n)');
+  throw new Error('fit must be easy, tight, no or unsure (e, t, n, u)');
 }
 
 // parseBool reads "", "y"/"yes" or "n"/"no"; blank means no.

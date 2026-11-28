@@ -84,7 +84,7 @@ const (
 	AlertBidOffered                    // you offered a bid on the gig (set by hand)
 	AlertBidAccepted                   // and the bid was accepted
 	AlertBidDenied                     // or denied
-	AlertFitUnsure                     // the fit is not entered or "?", and not confirmed
+	AlertFitUnsure                     // the fit is not entered or unsure ("?"), and not confirmed
 	numAlertKinds
 )
 
@@ -114,7 +114,7 @@ const (
 	LevelCheck                      // gold: too much money to be true, so check it (pay far above the others)
 	LevelOffered                    // blue: a bid you offered
 	LevelAccepted                   // green: a bid that was accepted
-	LevelUnsure                     // magenta: the fit is not known, or could not be checked
+	LevelUnsure                     // magenta: the fit is unsure (not known)
 	LevelDenied                     // dull red: a bid that was denied (informational, so not the red of LevelBad)
 )
 
@@ -165,7 +165,7 @@ func hasKind(kinds []AlertKind, want AlertKind) bool {
 // and the $ always agree: the alert's own colour, with red winning if there is a red one, and
 // otherwise low net pay (yellow) before pay far above the others (gold). With neither, a tight fit
 // that is not yet confirmed makes it yellow, so the squeeze is hard to miss, and a fit that is not entered or
-// is "?" makes it magenta; once confirmed the colour goes. ok is false when the row has none of these.
+// is unsure makes it magenta; once confirmed the colour goes. ok is false when the row has none of these.
 func MoneyCellLevel(kinds []AlertKind, r Route, s Settings) (level AlertLevel, ok bool) {
 	r = r.ForVehicle(s.Vehicle)
 	for _, k := range []AlertKind{AlertLowNet, AlertOutlier} {
@@ -184,7 +184,7 @@ func MoneyCellLevel(kinds []AlertKind, r Route, s Settings) (level AlertLevel, o
 		switch r.Fit {
 		case FitTight:
 			return LevelReview, true
-		case FitUnchecked:
+		case FitUnsure:
 			return LevelUnsure, true
 		}
 	}
@@ -550,14 +550,14 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 			add(AlertBidOffered, p, "you offered a bid on this gig"+atClock(r.BidOfferedAt)+".")
 		}
 		switch r.Fit {
-		case FitUnchecked:
+		case FitUnsure:
 			if r.FitConfirmed() {
-				add(AlertTight, p, "has an unknown fit, but it was confirmed to fit"+atClock(r.FitConfirmedAt)+".")
+				add(AlertTight, p, "has an unsure fit, but it was confirmed to fit"+atClock(r.FitConfirmedAt)+".")
 			} else {
 				if stale {
 					add(AlertFitUnsure, p, fmt.Sprintf("was judged for another vehicle: check that it fits the %s (F confirms it).", s.Vehicle.DisplayName()))
 				} else {
-					add(AlertFitUnsure, p, "has an unknown fit (?): check that it fits (F confirms it).")
+					add(AlertFitUnsure, p, "has an unsure fit: check that it fits (F confirms it).")
 				}
 			}
 		case FitTight:
