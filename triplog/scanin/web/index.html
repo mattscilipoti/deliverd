@@ -68,6 +68,9 @@ button:disabled { cursor:not-allowed }
 .row.verified { opacity:.5 }
 .row.verified.sel, .row.verified:hover { opacity:1 }
 .row .warn { color:var(--warn); font-size:12px }
+.dateline { border-style:dashed; background:transparent; display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+.dateline .raw { color:var(--dim); font-size:12px }
+.mark.datemark { background:var(--panel); color:var(--dim); border:1px dashed var(--dim) }
 .tag { font-size:11px; border:1px solid var(--line); border-radius:8px; padding:0 6px; color:var(--dim); flex:none; align-self:center }
 .autoline { cursor:default }
 .autoline.need .t { color:var(--bad); font-weight:600 }
@@ -198,6 +201,11 @@ function h(tag, attrs = {}, ...kids) {
   for (const k of kids) e.append(k);
   return e;
 }
+// A date line (a line of its own with only a date) says "the rows below are on this date": each row below it has a
+// date, and its time continues from the clock above, a day on if the date says so.
+const dayNum = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
+const pageDay = () => dayNum(doc && doc.date) ?? (/^(\d{4})(\d{2})(\d{2})/.exec(typeof name === "string" ? name : "") ? dayNum(typeof name === "string" ? name.replace(/^(\d{4})(\d{2})(\d{2}).*/, "$1-$2-$3") : null) : null); // the lab's drafts have no date of their own: the file name has it
+const dayMin = (r) => { const a = pageDay(), b = dayNum(r && r.date); return a == null || b == null ? 0 : (b - a) * 1440; };
 const tmin = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ""); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
 const cents = (s) => { if (s === "" || s == null) return 0; const n = Number(s); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN; };
 const money = (c) => (c / 100).toFixed(2);
@@ -282,10 +290,10 @@ function validate() {
   // something to fill in. It is imported as blank; analysis suggests a value and a person verifies that later.
   const need = (id, m) => ask(id, m + ": is the scan blank there? (verify the entry)");
   const s = doc.session || {};
-  const sMin = tmin(s.started_at), eMin = tmin(s.ended_at);
+  const sMin = tmin(s.started_at), eMin0 = tmin(s.ended_at), eMin = eMin0 == null ? null : eMin0 + dayMin(endRow());
   if (!LAB) {
   if (sMin == null && (s.started_at || !doc.rows.some((r) => tmin(r.time) != null))) page.push("session start time missing or not HH:MM");
-  if (s.ended_at && eMin == null) page.push("session end time is not HH:MM");
+  if (s.ended_at && eMin0 == null) page.push("session end time is not HH:MM");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(doc.date || "")) page.push("the page date is missing");
   }
   let lastT = null, lastO = null, prevPt = null;
@@ -295,14 +303,14 @@ function validate() {
     if (r.action && !ACTIONS.includes(r.action)) add(id, "unknown action");
     if (r.time == null || r.time === "") { if (!isStart) need(id, "no time"); }
     else {
-      const t = tmin(r.time);
+      const t0 = tmin(r.time), t = t0 == null ? null : t0 + dayMin(r);
       if (t == null) add(id, "time is not HH:MM");
       else {
         if (lastT != null && t < lastT) ask(id, `time ${r.time} is before the row above: misread?`);
         if (sMin != null && t < sMin) ask(id, "before the session start: misread?");
         if (eMin != null && t > eMin) ask(id, "after the session end: misread?");
         lastT = t;
-        if (r.ended_at) { const e = tmin(r.ended_at); if (e == null) add(id, "ended at is not HH:MM"); else if (e < t) ask(id, "ended at is before the time: misread?"); }
+        if (r.ended_at) { const e = tmin(r.ended_at); if (e == null) add(id, "ended at is not HH:MM"); else if (e + dayMin(r) < t) ask(id, "ended at is before the time: misread?"); }
       }
     }
     for (const f of ["odometer", "pay_cents", "expense_cents"]) if (r[f] != null && typeof r[f] !== "number") add(id, `${f.replace("_cents", "")} was read as text ("${r[f]}") but must be a number`);
@@ -316,6 +324,18 @@ function validate() {
       if (prevPt) { const c = tripCheck(prevPt, r); if (c.status === "check") ask(id, c.why); }
       prevPt = r;
     }
+  }
+  let prevD = pageDay();
+  for (const l of doc.date_lines || []) {
+    const d = dayNum(l.date);
+    if (d == null || l.verified) continue;
+    const below = doc.rows.find((r) => (r.y || 0) > (l.y || 0)) || doc.rows[doc.rows.length - 1];
+    if (!below) continue;
+    const q = (m) => ask(below.id, `date line ${l.raw}: ${m}`);
+    if ((l.doubt || []).includes("year")) q("the year is not the page's: misread?");
+    if (prevD != null && d < prevD) q(`the date goes back ${prevD - d} day(s) from the one above: misread?`);
+    else if (prevD != null && d - prevD > 1) q(`the date jumps ${d - prevD} days from the one above: misread?`);
+    prevD = d;
   }
   return { errs, warns, page };
 }
@@ -350,7 +370,8 @@ const TRIP_STATUS = { ok: "plausible", check: "check", bad: "impossible", none: 
 function tripCheck(a, b) { // a, b: { time: "HH:MM" | null, odometer: number | null }
   const mi = a.odometer != null && b.odometer != null ? Math.round((b.odometer - a.odometer) * 10) / 10 : null;
   const ta = tmin(a.time), tb = tmin(b.time);
-  let mins = ta != null && tb != null ? tb - ta : null;
+  const dd = a.date && b.date && dayNum(a.date) != null && dayNum(b.date) != null ? (dayNum(b.date) - dayNum(a.date)) * 1440 : 0; // a date line moved the day on
+  let mins = ta != null && tb != null ? tb - ta + dd : null;
   if (mins != null && mins < -720) mins += 1440; // the shift ran past midnight
   if (mi == null) return { status: "none", miles: null, mins, mph: null, why: "a reading is missing" };
   if (mi < 0) return { status: "bad", miles: mi, mins, mph: null, why: `the odometer goes backwards (${mi} mi): misread?` };
@@ -401,7 +422,7 @@ function overviewModel() {
   // The trips: from each reading to the next, each checked for plausibility.
   const points = doc.rows.filter((r) => r.odometer != null && typeof r.odometer === "number");
   const segs = [];
-  const rowPt = (r) => ({ id: r.id, y: r.y, time: r.time, odometer: r.odometer });
+  const rowPt = (r) => ({ id: r.id, y: r.y, time: r.time, odometer: r.odometer, date: r.date });
   const add = (from, to, outside, note) => segs.push({ key: (from.id || "out") + ">" + (to.id || "out"), from, to, outside: !!outside, note: note || "", ...tripCheck(from, to) });
   if (T.start_place === "work area" && T.left_home?.odometer != null) { // an optional note: the drive from home came before the log began
     const lh = reading(T.left_home);
@@ -456,7 +477,7 @@ function findStartRow() {
     || (["home", "office", "staging_zone"].includes(doc.rows[0]?.action) && !(doc.rows[0].flags || []).includes("session_end") ? doc.rows[0] : null);
 }
 const startRow = () => findStartRow();
-const endRow = () => doc.rows.find((x) => (x.flags || []).includes("session_end")) || [...doc.rows].reverse().find((x) => x.action === "home" && x !== startRow()) || null;
+const endRow = () => [...doc.rows].reverse().find((x) => (x.flags || []).includes("session_end")) || [...doc.rows].reverse().find((x) => x.action === "home" && x !== startRow()) || null;
 function syncSessionFrom(r, key) { // a start or end entry was edited: the page's value follows it
   const s = (doc.session ||= {});
   if (r === startRow()) { if (key === "time") s.started_at = r.time; if (key === "odometer") s.start_odometer = r.odometer; }
@@ -535,9 +556,30 @@ function edited(r, key) {
   if (r.inferred) r.inferred = r.inferred.filter((f) => f !== key);
   changed();
 }
+// A date line: the rows below it are on its date until the next one. It is a marker, not an entry (it is not imported).
+function applyDateLines() {
+  const lines = [...(doc.date_lines || [])].sort((a, b) => (a.y || 0) - (b.y || 0));
+  for (const r of doc.rows) {
+    if (!r.y) continue; // an entry added by hand keeps the date it has
+    const l = [...lines].reverse().find((x) => x.date && (x.y || 0) < r.y);
+    if (l) r.date = l.date; else delete r.date;
+  }
+}
+function dateLineCard(l) {
+  const bad = !/^\d{4}-\d{2}-\d{2}$/.test(l.date || "");
+  return h("div", { class: "row dateline", id: "dl-" + l.id },
+    h("span", { textContent: "\u{1F4C5} date line" }),
+    h("span", { class: "raw", textContent: "scan → " + l.raw }),
+    h("input", { value: l.date ?? "", size: 10, title: "YYYY-MM-DD: the rows below are on this date, until the next date line", class: bad ? "bad" : "",
+      oninput(e) { l.date = e.target.value.trim() || null; l.doubt = (l.doubt || []).filter((d) => d !== "year"); e.target.classList.toggle("bad", !/^\d{4}-\d{2}-\d{2}$/.test(l.date || "")); applyDateLines(); changed(); refresh(); } }),
+    h("label", {}, h("input", { type: "checkbox", checked: !!l.verified, onchange(e) { l.verified = e.target.checked; changed(); refresh(); } }), " verified against the scan"),
+    h("span", { class: "raw", textContent: "not an entry: the rows below are on this date" + ((l.doubt || []).includes("year") ? " · the year written was not the page's" : "") }));
+}
 function renderRows() {
   const box = $("rows"); box.replaceChildren();
+  const pending = [...(doc.date_lines || [])].sort((a, b) => (a.y || 0) - (b.y || 0));
   for (const [i, r] of doc.rows.entries()) {
+    while (pending.length && (pending[0].y || 0) <= (r.y || Infinity)) box.append(dateLineCard(pending.shift()));
     const inp = (key, label, size, opts = {}) => field(label, h("input", { value: r[key] ?? "", size, "data-f": key, ...opts, oninput(e) {
       const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); edited(r, key); },
       onchange() { if (key === "time" && r.added) placeByTime(r); } }));
@@ -551,7 +593,7 @@ function renderRows() {
       onfocusin(e) { if (e.target.dataset.f) select(r.id, false); } },
       h("div", { class: "cardmain" },
         h("div", { class: "fields" },
-          h("div", { class: "head" }, h("span", {}, h("span", { class: "rownum", textContent: "#" + (i + 1) }), h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "tag", id: "edit-" + r.id, style: "margin-right:8px" }), h("span", { class: "raw", textContent: "scan → " + raw }))),
+          h("div", { class: "head" }, h("span", {}, h("span", { class: "rownum", textContent: "#" + (i + 1) }), h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "tag", id: "edit-" + r.id, style: "margin-right:8px" }), ...(r.date && r.date !== doc.date ? [h("span", { class: "tag", style: "margin-right:8px", title: "the date line above this entry", textContent: "\u{1F4C5} " + r.date.slice(5) })] : []), h("span", { class: "raw", textContent: "scan → " + raw }))),
           h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS), inp("vendor", "vendor", 14)),
           h("div", { class: "line" }, money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), sel("reason", "cancel reason", REASONS), inp("note", "note", 28)),
           h("div", { class: "line" }, inp("follow_up", "follow up (decide later in triplog)", 40)),
@@ -563,6 +605,7 @@ function renderRows() {
       h("div", { class: "rowchecks", id: "chk-" + r.id }));
     box.append(card);
   }
+  for (const l of pending) box.append(dateLineCard(l));
   placeMarks();
 }
 const statusClass = (st) => "k-" + st;
@@ -620,6 +663,11 @@ function placeMarks() {
     m.append(h("div", { class: "mark", id: "mark-" + r.id, textContent: i + 1, title: "Go to entry " + (i + 1),
       style: "top:" + (r.y / natH * 100) + "%", onclick() { select(r.id, true); } }));
   });
+  for (const l of doc.date_lines || []) {
+    if (!l.y) continue;
+    m.append(h("div", { class: "mark datemark", textContent: "\u{1F4C5}", title: "date line: " + l.raw + " (" + (l.date || "?") + ")", style: "top:" + (l.y / natH * 100) + "%",
+      onclick() { document.getElementById("dl-" + l.id)?.scrollIntoView({ block: "center" }); } }));
+  }
   if (typeof refresh === "function" && doc.checks) refresh();
   placeTrips();
 }

@@ -142,6 +142,7 @@ Keep the evidence trail as scans are imported and as updates are made.
 - [ ] The setting "home is my office from this date" (decided with the tax preparer), and the trip rules that read it: home to pickup/delivery is commute, questionable, until it is set; office to anything is business.
 - [ ] The trip-category table for the pairs not yet settled (see GLOSSARY.md, Action section).
 - [ ] Analysis findings for a missing start, end or place, with a count on the tab.
+- [ ] **Days, shifts and pauses are Analysis's to work out (added 2026-11-29, from 11/08).** One scanned page can hold several shifts and several days (11/08: two shifts on 11/08, then a 11/9 date line and a third). A date line on its own line only says "the rows below are on this date"; it can start a new day or just a new shift on the same day. Scanin does not decide which: it carries the date, time and partial odometer forward, keeps the date lines as markers (not entries), flags implausible jumps, and exports one session per page with each entry stamped with its own date. Analysis regroups the entries into shifts and days, decides what a pause means (off the clock, the unlogged miles between two entries, such as 261418 to 261428), and the hours and miles per shift.
 - [ ] The Overview's place list (home / work area) becomes the action values above; migrate "work area".
 - [ ] The reader's S letter currently maps to home; decide whether S means staging zone for new logs.
 

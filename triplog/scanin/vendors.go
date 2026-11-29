@@ -112,6 +112,8 @@ func (b *vendorBook) split(written string) (vendor, note string, known bool) {
 // old draft. A vendor the book does not know is a doubt, for review.
 func refineDraft(doc obj, b *vendorBook) {
 	defer tidyDraft(doc)
+	defer extractDateLines(doc) // runs before tidyDraft: the date lines are not entries
+	restoreDateLines(doc)
 	dropInvented(doc)
 	rebuildFromRaw(doc)
 	rows, _ := doc["rows"].([]any)

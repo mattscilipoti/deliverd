@@ -149,6 +149,17 @@ of events and categories are left for the trip log's analysis.
   evidence is the scan), it has no numbered badge on the scan and no "was" value. Everything worked out from
   the entries (trips, plausibility, miles, the page's end when it is the last home entry) follows. A value you
   do not know can stay empty.
+- **Date lines.** A line of its own with only a date ("11/9/26"), apart from the log lines, says "the rows below are on
+  this date, from here on". It can start a new day or only a new shift on the same day; scanin does not decide which.
+  The reader keeps each as a marker (`date_lines` in the draft, never an entry, shown as a dashed card in Entries and a
+  📅 on the scan) and gives every row below it a `date`; the time continues from the clock above, so 23:50 then 00:20
+  under the next date is 30 minutes, not a time going backwards. A year far from the page's is read as the page's year
+  and doubted. Checks: a date that goes back or jumps more than a day, and a year that was not the page's; the reviewer
+  verifies the line against the scan. The export stamps each entry with its own date. One session is still exported
+  per page, and the page's end is the *last* end entry; an end entry with timed entries after it is a pause, and the
+  entry after it says so in its follow-up ("the page goes on after the end entry at 18:10 ... analysis may split it").
+  What days and shifts the lines mean is analysis's (see `../DAYBOOK-TODO.md`). Not yet: changes to a date line are not in
+  the evidence log, and the 11/08 reference has no date lines or 11/9 rows yet.
 - **Deleting the entry that gave the page its start or end** hands it to the next entry that can (the last home
   entry for the end), or back to what the reader first made of the page. The page's info follows every change.
   Two entries at the same minute and odometer reading are flagged as a possible duplicate (a Trips "check" and an

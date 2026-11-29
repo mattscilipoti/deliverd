@@ -168,16 +168,17 @@ func exportSessionOf(page string, doc obj, loc *time.Location, check PageCheck) 
 		}
 	}
 	if e := str(sess, "ended_at"); e != "" {
-		end, err := atLocal(date, e, loc)
+		end, err := atLocal(endDate(doc), e, loc) // on the date of the end entry (a date line may have moved it on)
 		if err != nil {
 			return s, fmt.Errorf("session end: %w", err)
 		}
-		if hasStart && end.Before(s.StartedAt) {
+		if hasStart && end.Before(s.StartedAt) && endDate(doc) == date {
 			end = end.Add(24 * time.Hour) // the shift ran past midnight
 		}
 		s.EndedAt = &end
 	}
 	rows, _ := doc["rows"].([]any)
+	var pauseAt obj // an end entry with timed entries after it: the next entry says so
 	for i, r := range rows {
 		m, ok := r.(obj)
 		if !ok {
@@ -186,6 +187,7 @@ func exportSessionOf(page string, doc obj, loc *time.Location, check PageCheck) 
 		if contains(strList(m, "flags"), "session_start") {
 			continue // the session's own start, not an entry
 		}
+		rdate := rowDate(m, date)
 		ref := fmt.Sprintf("%s#%s", page, str(m, "id"))
 		e := exportEntry{ID: stableID(ref), Action: str(m, "action"), Odometer: numPtr(m, "odometer"),
 			Carrier: strp(str(m, "carrier")), Vendor: strp(str(m, "vendor")), Reason: strp(str(m, "reason")),
@@ -198,11 +200,11 @@ func exportSessionOf(page string, doc obj, loc *time.Location, check PageCheck) 
 		}
 		if str(m, "time") == "" {
 			e.Blank = append(e.Blank, core.BlankTime)
-		} else if e.OccurredAt, err = atLocal(date, str(m, "time"), loc); err != nil {
+		} else if e.OccurredAt, err = atLocal(rdate, str(m, "time"), loc); err != nil {
 			return s, fmt.Errorf("row %d (%s): %w", i+1, ref, err)
 		}
 		if v := str(m, "ended_at"); v != "" {
-			end, err := atLocal(date, v, loc)
+			end, err := atLocal(rdate, v, loc)
 			if err != nil {
 				return s, fmt.Errorf("row %d (%s) ended_at: %w", i+1, ref, err)
 			}
@@ -231,6 +233,17 @@ func exportSessionOf(page string, doc obj, loc *time.Location, check PageCheck) 
 		if v, ok := m["confidence"].(float64); ok {
 			n := int(v)
 			e.ReadConfidence = &n
+		}
+		if pauseAt != nil {
+			q := pauseNote(pauseAt)
+			if e.FollowUp != nil {
+				q = *e.FollowUp + "; " + q
+			}
+			e.FollowUp = &q
+			pauseAt = nil
+		}
+		if contains(strList(m, "flags"), "session_end") && hasTimedAfter(rows, i) {
+			pauseAt = m
 		}
 		s.Entries = append(s.Entries, e)
 	}
@@ -342,4 +355,14 @@ func skippedText(sk []Skipped) string {
 		parts[i] = x.Page + " (" + x.Why + ")"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// hasTimedAfter says whether a row after position i has a time.
+func hasTimedAfter(rows []any, i int) bool {
+	for _, r := range rows[i+1:] {
+		if m, ok := r.(obj); ok && str(m, "time") != "" {
+			return true
+		}
+	}
+	return false
 }

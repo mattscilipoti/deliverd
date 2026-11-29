@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestBandsOverlapSoALineCutByOneEdgeIsWholeInTheNext(t *testing.T) {
@@ -698,5 +699,88 @@ func TestMarginArithmeticReadAsLinesBecomesNoteEntries(t *testing.T) {
 	}
 	if got[1]["time"] != "23:38" {
 		t.Errorf("a real line is untouched: %+v", got[1])
+	}
+}
+
+func TestDateLinesAreMarkersAndRowsBelowTakeTheirDate(t *testing.T) {
+	mk := func() obj {
+		return obj{"page": "20261108_log", "rows": []any{
+			obj{"y": 100, "raw": obj{"time": "10:53", "odo": "261324", "type": "Start"}},
+			obj{"y": 200, "raw": obj{"time": "18:10", "odo": "", "type": "end"}},
+			obj{"y": 300, "raw": obj{"time": "11/8/26"}},
+			obj{"y": 400, "raw": obj{"time": "19:26", "odo": "261428", "type": "Start"}},
+			obj{"y": 500, "raw": obj{"time": "11/9/76"}},
+			obj{"y": 600, "raw": obj{"time": "12:45", "odo": "260", "type": "D"}},
+		}}
+	}
+	doc := mk()
+	for i := 0; i < 3; i++ { // again changes nothing
+		refineDraft(doc, &vendorBook{})
+		rows := rowsOf(doc)
+		if len(rows) != 4 {
+			t.Fatalf("pass %d: %d rows, want 4 (the date lines are not entries)", i, len(rows))
+		}
+		if rows[0]["date"] != nil || rows[1]["date"] != nil {
+			t.Errorf("rows above the first date line have no date of their own: %v %v", rows[0]["date"], rows[1]["date"])
+		}
+		if rows[2]["date"] != "2026-11-08" || rows[3]["date"] != "2026-11-09" {
+			t.Errorf("dates %v %v", rows[2]["date"], rows[3]["date"])
+		}
+		lines, _ := doc["date_lines"].([]any)
+		if len(lines) != 2 {
+			t.Fatalf("%d date lines", len(lines))
+		}
+		second := lines[1].(obj)
+		if ds, _ := second["doubt"].([]string); second["date"] != "2026-11-09" || !hasString(ds, "year") {
+			t.Errorf("a year far from the page's is the page's, with a doubt: %v", second)
+		}
+	}
+}
+
+func TestALineWithOtherWritingIsNotADateLine(t *testing.T) {
+	doc := obj{"page": "20261108_log", "rows": []any{
+		obj{"y": 100, "raw": obj{"time": "11/8/26", "odo": "500", "type": "D"}},
+	}}
+	refineDraft(doc, &vendorBook{})
+	if len(rowsOf(doc)) != 1 || doc["date_lines"] != nil {
+		t.Errorf("rows %d, date lines %v", len(rowsOf(doc)), doc["date_lines"])
+	}
+}
+
+func TestDateLinesRaiseQuestionsAndExportStampsEntries(t *testing.T) {
+	doc := obj{"date": "2026-11-08", "page": "20261108_log",
+		"session": obj{"started_at": "10:53", "ended_at": "22:32"},
+		"date_lines": []any{
+			obj{"id": "d1", "y": 300, "date": "2026-11-08", "raw": "11/8/26", "doubt": []string{}},
+			obj{"id": "d2", "y": 500, "date": "2026-11-12", "raw": "11/12/26", "doubt": []string{}},
+			obj{"id": "d3", "y": 600, "date": "2026-11-01", "raw": "11/01/26", "doubt": []string{}},
+		},
+		"rows": []any{
+			obj{"id": "r1", "time": "10:53", "action": "home", "odometer": 261324.0, "flags": []any{"session_start"}},
+			obj{"id": "r2", "time": "18:10", "action": "staging_zone", "flags": []any{"session_end"}},
+			obj{"id": "r3", "time": "19:26", "action": "home", "odometer": 261428.0, "date": "2026-11-08"},
+			obj{"id": "r4", "time": "00:20", "action": "pickup", "odometer": 261500.0, "date": "2026-11-09"},
+		}}
+	qs := dateLineQuestions(doc)
+	if len(qs) != 2 || !strings.Contains(qs[0].Text, "jumps 4 days") || !strings.Contains(qs[1].Text, "goes back") {
+		t.Errorf("questions %v", qs)
+	}
+	loc := time.UTC
+	s, err := exportSessionOf("p", doc, loc, PageCheck{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// r2 (the end entry, 18:10) has timed entries after it: the entry after it says the page goes on
+	if len(s.Entries) != 3 || s.Entries[1].FollowUp == nil || !strings.Contains(*s.Entries[1].FollowUp, "goes on after the end entry at 18:10") {
+		t.Errorf("entries %+v", s.Entries)
+	}
+	if got := s.Entries[2].OccurredAt.Format("2006-01-02 15:04"); got != "2026-11-09 00:20" {
+		t.Errorf("an entry takes the date of the date line above it, got %s", got)
+	}
+	// the page's checks do not call 00:20 on the next day "before the row above"
+	for _, q := range CheckPage(doc).Questions {
+		if strings.Contains(q.Text, "before the row above") {
+			t.Errorf("unexpected: %s", q.Text)
+		}
 	}
 }

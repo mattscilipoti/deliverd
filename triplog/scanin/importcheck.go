@@ -107,7 +107,9 @@ func CheckPage(doc obj) PageCheck {
 		c.Blocking = append(c.Blocking, RowNote{"", "the page date is missing"})
 	}
 	sMin, sOK := hhmm(str(sess, "started_at"))
+	pageDate := str(doc, "date")
 	eMin, hasEnd := hhmm(str(sess, "ended_at"))
+	eMin += dayOffsetMin(endDate(doc), pageDate) // a date line may have moved the end to a later day
 	lastT, lastO := -1, -1.0
 	prevT, prevO, prevOK := sMin, 0.0, false // the row above that has a time and a reading: the session start to begin with
 	if so, ok := sess["start_odometer"].(float64); ok && sOK {
@@ -131,6 +133,8 @@ func CheckPage(doc obj) PageCheck {
 		}
 		t, ok := hhmm(str(m, "time"))
 		okTime := ok && str(m, "time") != ""
+		off := dayOffsetMin(rowDate(m, pageDate), pageDate) // minutes the row's date is after the page's: the clock continues past a date line
+		t += off
 		switch {
 		case str(m, "time") == "":
 			ask("no time: is the scan blank there? (verify it)")
@@ -147,7 +151,7 @@ func CheckPage(doc obj) PageCheck {
 				ask("the time is after the session end: misread?")
 			}
 			lastT = t
-			if e, ok := hhmm(str(m, "ended_at")); ok && e < t {
+			if e, ok := hhmm(str(m, "ended_at")); ok && e+off < t {
 				ask("ended at is before the time: misread?")
 			}
 		}
@@ -190,6 +194,7 @@ func CheckPage(doc obj) PageCheck {
 			ask(fmt.Sprintf("low confidence reading (%d)", int(cf)))
 		}
 	}
+	c.Questions = append(c.Questions, dateLineQuestions(doc)...)
 	// Doubts the reviewer has not resolved. A fill-in the app resolved on its own is not a question.
 	rowNum := map[string]int{}
 	for _, nr := range dataRows(doc) {
