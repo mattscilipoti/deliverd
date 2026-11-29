@@ -155,9 +155,14 @@ of events and categories are left for the trip log's analysis.
   📅 on the scan) and gives every row below it a `date`; the time continues from the clock above, so 23:50 then 00:20
   under the next date is 30 minutes, not a time going backwards. A year far from the page's is read as the page's year
   and doubted. Checks: a date that goes back or jumps more than a day, and a year that was not the page's; the reviewer
-  verifies the line against the scan. The export stamps each entry with its own date. One session is still exported
-  per page, and the page's end is the *last* end entry; an end entry with timed entries after it is a pause, and the
-  entry after it says so in its follow-up ("the page goes on after the end entry at 18:10 ... analysis may split it").
+  verifies the line against the scan. The export stamps each entry with its own date.
+  **One session per date**: a page whose rows are on more than one date (a date line with a new date) is checked and
+  imported one date at a time. The Overview has a button per date, and each date has its own start, end and tax check
+  (`days` in the draft holds every date but the page's own, which keeps `session` and `tax`); the other dates are
+  greyed on the scan and labelled "not in this import". Only a written date starts a session: a new shift under a
+  date line with the same date stays in the same session. The page's end is the *last* end entry of its date; an end
+  entry with timed entries after it is a pause, and the entry after it says so in its follow-up ("the page goes on
+  after the end entry at 18:10 ... analysis may split it"). The second and later dates import as `PAGE@DATE`.
   What days and shifts the lines mean is analysis's (see `../DAYBOOK-TODO.md`). Not yet: changes to a date line are not in
   the evidence log, and the 11/08 reference has no date lines or 11/9 rows yet.
 - **Deleting the entry that gave the page its start or end** hands it to the next entry that can (the last home

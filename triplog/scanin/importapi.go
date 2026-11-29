@@ -28,11 +28,11 @@ func (s *Server) importPlan(name string) (PageCheck, core.ImportFile, core.Impor
 	if err != nil {
 		return PageCheck{}, f, plan, err
 	}
-	sess, check, err := exportPage(name, doc, loc)
+	sess, check, err := exportPages(name, doc, loc)
 	if err != nil || !check.Ready() {
 		return check, f, plan, nil // not importable: the check says why
 	}
-	raw, err := json.Marshal(exportFile{Format: exportFormat, Sessions: []exportSession{sess}})
+	raw, err := json.Marshal(exportFile{Format: exportFormat, Sessions: sess})
 	if err != nil {
 		return check, f, plan, err
 	}
@@ -81,7 +81,11 @@ func (s *Server) importApply(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, err)
 		return
 	}
-	detail := map[string]any{"session": f.Sessions[0].ID, "new": plan.Count("new"), "changed": plan.Count("changed"),
+	ids := []string{}
+	for _, x := range f.Sessions {
+		ids = append(ids, x.ID)
+	}
+	detail := map[string]any{"session": f.Sessions[0].ID, "sessions": ids, "new": plan.Count("new"), "changed": plan.Count("changed"),
 		"unchanged": plan.Count("same"), "questions": len(check.Questions)}
 	if err := s.Store.AppendEvidence("import", name, detail); err != nil {
 		fail(w, 500, err)

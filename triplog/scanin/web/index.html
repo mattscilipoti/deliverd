@@ -25,9 +25,11 @@ header h1 { font-size:15px; margin:0 8px 0 0 }
 .devbar { background:#c00; color:#fff; font-weight:700; letter-spacing:.04em; padding:3px 12px; border-radius:4px }
 .devbar[hidden] { display:none }
 main { display:grid; grid-template-columns:minmax(300px,42%) 1fr; flex:1; min-height:0 }
-@media (max-width:800px) { body { height:auto } main { grid-template-columns:1fr } #scan { height:50vh } }
-#scan { overflow:auto; border-right:1px solid var(--line); background:#888; position:relative }
-#zoom { position:sticky; top:0; z-index:2; display:flex; gap:4px; padding:4px; background:var(--panel) }
+@media (max-width:800px) { body { height:auto } main { grid-template-columns:1fr } #scanpane { height:60vh } }
+/* the zoom bar is outside the scrolling part, so it stays put when the scan is scrolled sideways or down */
+#scanpane { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line) }
+#scan { overflow:auto; flex:1; min-height:0; background:#888; position:relative }
+#zoom { flex:none; z-index:2; display:flex; gap:4px; padding:4px; background:var(--panel); flex-wrap:wrap; border-bottom:1px solid var(--line) }
 #wrap { position:relative; margin:0 auto }
 #wrap img { display:block; width:100%; background:#fff }
 #band { position:absolute; left:0; right:0; background:var(--band); border-top:2px solid var(--accent); border-bottom:2px solid var(--accent); pointer-events:none; display:none }
@@ -71,6 +73,10 @@ button:disabled { cursor:not-allowed }
 .dateline { border-style:dashed; background:transparent; display:flex; gap:10px; align-items:center; flex-wrap:wrap }
 .dateline .raw { color:var(--dim); font-size:12px }
 .mark.datemark { background:var(--panel); color:var(--dim); border:1px dashed var(--dim) }
+.daytabs { margin:6px 0; display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+.daytabs button.on { border-color:var(--accent); font-weight:600 }
+#dim { position:absolute; inset:0; pointer-events:none }
+.dimband { position:absolute; left:0; right:0; background:rgba(120,120,120,.5); color:#fff; font:600 14px system-ui; padding:6px 10px; box-sizing:border-box }
 .tag { font-size:11px; border:1px solid var(--line); border-radius:8px; padding:0 6px; color:var(--dim); flex:none; align-self:center }
 .autoline { cursor:default }
 .autoline.need .t { color:var(--bad); font-weight:600 }
@@ -164,13 +170,14 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
   <span id="saved" class="dim"></span>
 </header>
 <main>
-  <div id="scan">
+  <div id="scanpane">
     <div id="zoom"><button data-z="100">Fit</button><button data-z="150">150%</button><button data-z="200">200%</button><button data-z="300">300%</button>
       <label style="color:var(--ink);margin-left:8px"><input type="checkbox" id="marksOn" checked> row numbers</label>
       <label style="color:var(--ink);margin-left:8px"><input type="checkbox" id="tripsOn" checked> trip colors</label></div>
-    <div id="wrap"><img id="img" alt="Scanned trip log page"><div id="band"></div><div id="trips"></div><div id="marks"></div></div>
+    <div id="scan"><div id="wrap"><img id="img" alt="Scanned trip log page"><div id="band"></div><div id="trips"></div><div id="dim"></div><div id="marks"></div></div></div>
   </div>
   <div id="work">
+    <div id="dayTabs"></div>
     <div class="tabs"><button id="tabOverview" data-tab="overview">Overview</button><button id="tabTrips" data-tab="trips">Trips</button><button id="tabImport" data-tab="import">Import</button></div>
     <div id="overviewTab"></div>
     <div id="tripsTab" hidden></div>
@@ -190,7 +197,7 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
 const ACTIONS = ["", "pickup", "delivery", "break", "gas", "home", "cancel", "return", "accepted", "staging_zone", "office"];
 const REASONS = ["", "customer", "no-show", "unavailable", "closed", "address", "other"]; // why a cancel was canceled
 const CARRIERS = ["", "roadie", "doordash", "other"];
-let doc = null, name = null, selected = null, saveTimer = null, natH = 3510;
+let doc = null, full = null, curDay = null, dayRows = {}, name = null, selected = null, saveTimer = null, natH = 3510;
 
 const $ = (id) => document.getElementById(id);
 function h(tag, attrs = {}, ...kids) {
@@ -206,6 +213,58 @@ function h(tag, attrs = {}, ...kids) {
 const dayNum = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
 const pageDay = () => dayNum(doc && doc.date) ?? (/^(\d{4})(\d{2})(\d{2})/.exec(typeof name === "string" ? name : "") ? dayNum(typeof name === "string" ? name.replace(/^(\d{4})(\d{2})(\d{2}).*/, "$1-$2-$3") : null) : null); // the lab's drafts have no date of their own: the file name has it
 const dayMin = (r) => { const a = pageDay(), b = dayNum(r && r.date); return a == null || b == null ? 0 : (b - a) * 1440; };
+// ---- days: a page with more than one date has one session, one Overview and one tax check per date ----
+// `full` is the whole draft as saved; `doc` is the view of one date of it (the rows on that date, with that date's session
+// and tax record), so everything below works on one date at a time. Only a written date starts a day: a new shift
+// under a date line with the same date stays in it. A page with one date has one view and nothing else changes.
+const nameIso = () => (typeof name === "string" && /^\d{8}/.test(name) ? name.replace(/^(\d{4})(\d{2})(\d{2}).*/, "$1-$2-$3") : null);
+const pageIso = () => (full && full.date) || nameIso() || "";
+const rowDayOf = (r) => r.date || pageIso();
+function splitDays() { // full.rows -> dayRows; the dates, the page's own first
+  dayRows = {};
+  for (const r of full.rows) (dayRows[rowDayOf(r)] ||= []).push(r);
+  const pd = pageIso(), rest = Object.keys(dayRows).filter((d) => d !== pd).sort();
+  const days = (dayRows[pd] ? [pd] : []).concat(rest);
+  if (!days.length) { dayRows[pd] = []; days.push(pd); }
+  return days;
+}
+function composeFull() { // the current date's rows go back among the others
+  if (!full || !doc) return;
+  dayRows[curDay] = doc.rows;
+  const pd = pageIso();
+  const days = Object.keys(dayRows).filter((d) => d !== pd).sort();
+  full.rows = (dayRows[pd] ? [pd] : []).concat(days).flatMap((d) => dayRows[d].map((r) => { if (d !== pd && !r.date) r.date = d; return r; }));
+}
+const allRows = () => { composeFull(); return full.rows; };
+function makeView(d) {
+  const single = Object.keys(dayRows).length <= 1, isPage = single || d === pageIso();
+  const day = () => ((full.days ||= {})[d] ||= {});
+  const v = Object.create(full);
+  const own = (get, set) => ({ get, set, enumerable: true, configurable: true });
+  Object.defineProperties(v, {
+    rows: { value: dayRows[d] || [], writable: true, enumerable: true, configurable: true },
+    session: own(() => (isPage ? full.session : (full.days || {})[d]?.session), (x) => { if (isPage) full.session = x; else day().session = x; }),
+    tax: own(() => (isPage ? full.tax : (full.days || {})[d]?.tax), (x) => { if (isPage) full.tax = x; else day().tax = x; }),
+    date: own(() => (isPage ? full.date : d), (x) => { if (isPage) full.date = x; }),
+    orig_page: own(() => (isPage ? full.orig_page : undefined), () => {}),
+    checks: own(() => full.checks, (x) => { full.checks = x; }),
+    reference: own(() => full.reference, (x) => { full.reference = x; }),
+    date_lines: own(() => (full.date_lines || []).filter((l) => l.date === d || (isPage && !l.date)), () => {}),
+  });
+  return v;
+}
+function showDay(d) { composeFull(); curDay = d; doc = makeView(d); selected = null; }
+// The dates of a page, as buttons: the one shown is the one being checked and imported; the rest are dimmed on the scan.
+function dayTabs() {
+  const days = Object.keys(dayRows);
+  if (days.length < 2) return "";
+  composeFull();
+  const pd = pageIso(), order = (dayRows[pd] ? [pd] : []).concat(days.filter((d) => d !== pd).sort());
+  return h("div", { class: "daytabs" }, h("b", { textContent: "dates on this page " }),
+    ...order.map((d) => h("button", { class: d === curDay ? "on" : "", title: "check and import this date; the other dates are greyed on the scan",
+      textContent: `${d.slice(5)} · ${dayRows[d].length} ${dayRows[d].length === 1 ? "entry" : "entries"}${dayRows[d].every((r) => r.verified) ? " ✓" : ""}`,
+      onclick() { showDay(d); renderAll(); placeMarks(); } })));
+}
 const tmin = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ""); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
 const cents = (s) => { if (s === "" || s == null) return 0; const n = Number(s); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN; };
 const money = (c) => (c / 100).toFixed(2);
@@ -220,7 +279,10 @@ async function loadPages() {
 async function openPage(n) {
   name = n; selected = null; imp = null; impMsg = ""; hiKind = null; hiOne = null;
   try { history.replaceState(null, "", "#page=" + encodeURIComponent(n)); } catch (_) { /* the address stays as it was */ } // a refresh reopens this page
-  doc = await (await fetch("/api/pages/" + n)).json();
+  full = await (await fetch("/api/pages/" + n)).json();
+  full.rows ||= [];
+  curDay = null; doc = null;
+  { const days = splitDays(); curDay = days[0]; doc = makeView(curDay); }
   await loadNextDay(n);
   $("img").src = "/api/pages/" + n + "/image";
   $("img").onload = () => { natH = $("img").naturalHeight; placeBand(); placeMarks(); };
@@ -237,7 +299,8 @@ function changed() {
 }
 async function save() {
   saveTimer = null;
-  const r = await fetch("/api/pages/" + name, { method: "PUT", body: JSON.stringify(doc, (k, v) => (k[0] === "_" ? undefined : v)) });
+  composeFull();
+  const r = await fetch("/api/pages/" + name, { method: "PUT", body: JSON.stringify(full, (k, v) => (k[0] === "_" ? undefined : v)) });
   $("saved").textContent = r.ok ? "saved" : "SAVE FAILED: " + await r.text();
   loadPages().then(() => ($("pages").value = name));
   if (r.ok && !$("importTab").hidden) loadImport();
@@ -262,9 +325,10 @@ function filled(r, f) {
 }
 function syncAuto() {
   let n = 0;
+  const all = allRows();
   for (const c of doc.checks) {
     if (!c.auto) continue;
-    const r = doc.rows.find((x) => x.id === c.row), fs = fieldsOf(c);
+    const r = all.find((x) => x.id === c.row), fs = fieldsOf(c);
     const ok = !!r && fs.length > 0 && fs.every((f) => filled(r, f));
     if (!!c.resolved !== ok) { c.resolved = ok; c.resolved_by = ok ? "auto" : null; n++; }
   }
@@ -449,6 +513,7 @@ function overviewFingerprint(M) {
 // ---- rendering ----
 function renderAll() {
   if (syncAuto()) { $("saved").textContent = "unsaved…"; clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); }
+  $("dayTabs").replaceChildren(...[dayTabs()].filter(Boolean)); // above the tabs: the date being checked applies to all of them
   renderSession(); renderRows(); refresh();
   if (doc.transcriber) $("saved").textContent = "draft by " + doc.transcriber;
 }
@@ -558,12 +623,15 @@ function edited(r, key) {
 }
 // A date line: the rows below it are on its date until the next one. It is a marker, not an entry (it is not imported).
 function applyDateLines() {
-  const lines = [...(doc.date_lines || [])].sort((a, b) => (a.y || 0) - (b.y || 0));
-  for (const r of doc.rows) {
+  composeFull();
+  const lines = [...(full.date_lines || [])].sort((a, b) => (a.y || 0) - (b.y || 0));
+  for (const r of full.rows) {
     if (!r.y) continue; // an entry added by hand keeps the date it has
     const l = [...lines].reverse().find((x) => x.date && (x.y || 0) < r.y);
     if (l) r.date = l.date; else delete r.date;
   }
+  const keep = curDay, days = splitDays(); // a date line edited can move entries to another date
+  curDay = dayRows[keep] ? keep : days[0]; doc = makeView(curDay);
 }
 function dateLineCard(l) {
   const bad = !/^\d{4}-\d{2}-\d{2}$/.test(l.date || "");
@@ -571,7 +639,7 @@ function dateLineCard(l) {
     h("span", { textContent: "\u{1F4C5} date line" }),
     h("span", { class: "raw", textContent: "scan → " + l.raw }),
     h("input", { value: l.date ?? "", size: 10, title: "YYYY-MM-DD: the rows below are on this date, until the next date line", class: bad ? "bad" : "",
-      oninput(e) { l.date = e.target.value.trim() || null; l.doubt = (l.doubt || []).filter((d) => d !== "year"); e.target.classList.toggle("bad", !/^\d{4}-\d{2}-\d{2}$/.test(l.date || "")); applyDateLines(); changed(); refresh(); } }),
+      onchange(e) { l.date = e.target.value.trim() || null; l.doubt = (l.doubt || []).filter((d) => d !== "year"); applyDateLines(); changed(); renderAll(); placeMarks(); } }),
     h("label", {}, h("input", { type: "checkbox", checked: !!l.verified, onchange(e) { l.verified = e.target.checked; changed(); refresh(); } }), " verified against the scan"),
     h("span", { class: "raw", textContent: "not an entry: the rows below are on this date" + ((l.doubt || []).includes("year") ? " · the year written was not the page's" : "") }));
 }
@@ -656,6 +724,21 @@ function milesBar(M) {
   return wrap;
 }
 // Numbered badges on the scan, one per row that has a position, matching the #n on each entry card.
+// The parts of the scan that belong to another date are greyed and labelled: they are not part of what is checked and
+// imported here (that is another date's session).
+function placeDim() {
+  const box = $("dim"); if (!box) return;
+  box.replaceChildren();
+  if (Object.keys(dayRows).length < 2 || !natH) return;
+  composeFull();
+  for (const [d, rows] of Object.entries(dayRows)) {
+    if (d === curDay) continue;
+    const ys = rows.map((r) => r.y).filter(Boolean).concat((full.date_lines || []).filter((l) => l.date === d && l.y).map((l) => l.y));
+    if (!ys.length) continue;
+    const top = Math.min(...ys) - 70, bot = Math.max(...ys) + 70;
+    box.append(h("div", { class: "dimband", style: `top:${Math.max(0, top) / natH * 100}%;height:${(bot - Math.max(0, top)) / natH * 100}%`, textContent: `${d.slice(5)}: not in this import (it is its own session; use the dates button)` }));
+  }
+}
 function placeMarks() {
   const m = $("marks"); m.replaceChildren();
   doc.rows.forEach((r, i) => {
@@ -663,6 +746,7 @@ function placeMarks() {
     m.append(h("div", { class: "mark", id: "mark-" + r.id, textContent: i + 1, title: "Go to entry " + (i + 1),
       style: "top:" + (r.y / natH * 100) + "%", onclick() { select(r.id, true); } }));
   });
+  placeDim();
   for (const l of doc.date_lines || []) {
     if (!l.y) continue;
     m.append(h("div", { class: "mark datemark", textContent: "\u{1F4C5}", title: "date line: " + l.raw + " (" + (l.date || "?") + ")", style: "top:" + (l.y / natH * 100) + "%",
@@ -922,7 +1006,7 @@ function renderOverview() {
 // Entries and Trips agree. Its action is the place chosen for it (home, office, staging zone) or blank; it is marked as
 // added by hand, and flagged as the start or the end.
 function addBoundaryRow(which) {
-  const n = Math.max(0, ...doc.rows.map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
+  const n = Math.max(0, ...allRows().map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
   const T = (doc.tax ||= {}), place = T[which + "_place"];
   const s = doc.session || {}, from = which === "start" ? [s.started_at, s.start_odometer] : [s.ended_at, s.end_odometer]; // what the page already says
   const row = { id: "r" + n, time: from[0] ?? null, odometer: from[1] ?? null, action: ["home", "office", "staging_zone"].includes(place) ? place : null, added: true,
@@ -934,7 +1018,7 @@ function addBoundaryRow(which) {
 // The arrival home was not logged: add it as a home entry (so it is imported like any other) and end the
 // session there if it has no end yet. Its time is the reviewer's estimate, and says so.
 function addArrival(time, odo, source) {
-  const n = Math.max(0, ...doc.rows.map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
+  const n = Math.max(0, ...allRows().map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
   doc.rows.push({ id: "r" + n, time, odometer: odo, action: "home", added: true, flags: ["session_end"],
     note: `arrived home; reading from ${source}; time approximated by user` });
   const s = (doc.session ||= {});
@@ -996,7 +1080,7 @@ function renderImportLine() {
     doc.reference ||= { by: "claude", reviewed: false };
     // "Reviewed" says every entry was checked, so it cannot stay ticked while one is not verified (an entry reopened by an edit, or
     // changed by a program): it is unticked, and the reviewer is told which.
-    const open = doc.rows.filter((r) => !r.verified);
+    const open = allRows().filter((r) => !r.verified);
     let lost = "";
     if (doc.reference.reviewed && open.length) {
       doc.reference.reviewed = false; doc.reference.reviewed_at = null;
@@ -1007,7 +1091,7 @@ function renderImportLine() {
       ...(lost ? [h("div", { class: "where", style: "color:#b00", textContent: lost })] : []),
       h("label", {}, h("input", { type: "checkbox", checked: !!doc.reference.reviewed, disabled: !doc.reference.reviewed && open.length > 0,
         title: open.length ? `${open.length} not verified yet: verify every entry first` : "", onchange(e) { doc.reference.reviewed = e.target.checked; doc.reference.reviewed_at = e.target.checked ? new Date().toISOString() : null; changed(); } }),
-        " This reference is reviewed: I checked every entry against the scan", open.length ? `  (${open.length} of ${doc.rows.length} entries not verified yet)` : ""));
+        " This reference is reviewed: I checked every entry against the scan", open.length ? `  (${open.length} of ${allRows().length} entries not verified yet)` : ""));
     return;
   }
   const T = ensureOverview(), taxOK = T.status === "verified";
@@ -1066,7 +1150,7 @@ function delRow(id) {
 // field, at the end; once it has a time it moves to its place in the timeline. It is marked as added by hand (its
 // source is the person, not the scan), and everything worked out from the entries follows.
 $("addRow").onclick = () => {
-  const n = Math.max(0, ...doc.rows.map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
+  const n = Math.max(0, ...allRows().map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
   const row = { id: "r" + n, time: null, odometer: null, action: null, added: true }; // by hand: no original reading
   doc.rows.push(row);
   renderRows(); changed(); select(row.id, true);

@@ -130,26 +130,65 @@ func BuildExport(dir string, loc *time.Location) (exportFile, []Skipped, error) 
 			return out, nil, fmt.Errorf("%s: %w", page, err)
 		}
 		renameActions(doc)
-		s, _, err := exportPage(page, doc, loc)
+		ss, _, err := exportPages(page, doc, loc)
 		switch {
 		case err != nil:
 			skipped = append(skipped, Skipped{page, err.Error()})
 		default:
-			out.Sessions = append(out.Sessions, s)
+			out.Sessions = append(out.Sessions, ss...)
 		}
 	}
 	return out, skipped, nil
 }
 
 // exportPage turns a draft into a session and says how it checked. The error names the first thing that
-// stops the page being stored (the check lists them all).
+// stops the page being stored (the check lists them all). A page with more than one date gives one session per date
+// (exportPages); this is the first.
 func exportPage(page string, doc obj, loc *time.Location) (exportSession, PageCheck, error) {
-	check := CheckPage(doc)
-	if len(check.Blocking) > 0 {
-		return exportSession{}, check, fmt.Errorf("%s: %s", page, check.Blocking[0].Text)
+	ss, check, err := exportPages(page, doc, loc)
+	if err != nil || len(ss) == 0 {
+		return exportSession{}, check, err
 	}
-	s, err := exportSessionOf(page, doc, loc, check)
-	return s, check, err
+	return ss[0], check, nil
+}
+
+// exportPages is exportPage for every date on the page: one session per date, checked and joined into one result. The
+// questions say which date they are about when there is more than one.
+func exportPages(page string, doc obj, loc *time.Location) ([]exportSession, PageCheck, error) {
+	days := splitByDate(page, doc)
+	var out []exportSession
+	var all PageCheck
+	all.TaxVerified, all.TripsVerified = true, true
+	for _, d := range days {
+		check := CheckPage(d.Doc)
+		all.TaxVerified = all.TaxVerified && check.TaxVerified
+		all.TripsVerified = all.TripsVerified && check.TripsVerified
+		tag := func(ns []RowNote) []RowNote {
+			if len(days) > 1 {
+				for i := range ns {
+					ns[i].Text = d.Date + ": " + ns[i].Text
+				}
+			}
+			return ns
+		}
+		all.Blocking = append(all.Blocking, tag(check.Blocking)...)
+		all.Questions = append(all.Questions, tag(check.Questions)...)
+		if len(check.Blocking) > 0 {
+			continue
+		}
+		s, err := exportSessionOf(d.Name, d.Doc, loc, check)
+		if err != nil {
+			return nil, all, err
+		}
+		out = append(out, s)
+	}
+	if len(days) > 1 { // the date lines belong to the page, not to one date
+		all.Questions = append(all.Questions, dateLineQuestions(doc)...)
+	}
+	if len(all.Blocking) > 0 {
+		return nil, all, fmt.Errorf("%s: %s", page, all.Blocking[0].Text)
+	}
+	return out, all, nil
 }
 
 func exportSessionOf(page string, doc obj, loc *time.Location, check PageCheck) (exportSession, error) {

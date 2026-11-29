@@ -136,6 +136,16 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		tax, _ := doc["tax"].(obj)
+		taxStatus := str(tax, "status")
+		if days, ok := doc["days"].(obj); ok { // a page with several dates is verified when each date's Overview is
+			for _, d := range days {
+				dm, _ := d.(obj)
+				dt, _ := dm["tax"].(obj)
+				if str(dt, "status") != "verified" {
+					taxStatus = ""
+				}
+			}
+		}
 		// reviewed: in the lab, the reference is marked checked against the scan; on the import, the Overview is
 		// verified and no doubt about the reading is left open. Anything else is awaiting review.
 		state := "awaiting review"
@@ -143,10 +153,10 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 			if ref != nil && ref["reviewed"] == true {
 				state = "reviewed"
 			}
-		} else if str(tax, "status") == "verified" && open == 0 {
+		} else if taxStatus == "verified" && open == 0 {
 			state = "reviewed"
 		}
-		out = append(out, obj{"name": name, "status": str(doc, "status"), "state": state, "open": open, "total": total, "tax": str(tax, "status")})
+		out = append(out, obj{"name": name, "status": str(doc, "status"), "state": state, "open": open, "total": total, "tax": taxStatus})
 	}
 	json.NewEncoder(w).Encode(out)
 }

@@ -217,3 +217,94 @@ func anyStrings(v any) []string {
 	}
 	return out
 }
+
+// dayView is one date of a page: a draft of its own (the rows on that date, with that date's session and tax record),
+// so everything that works on one page's draft works on it unchanged.
+type dayView struct {
+	Name string // the page's name for the first date, name@DATE for the others (the session's id and source reference come from it)
+	Date string
+	Doc  obj
+}
+
+// pageDateOf is the date of the page itself: the draft's date, or else the page's name (20261108_log).
+func pageDateOf(name string, doc obj) string {
+	if d := str(doc, "date"); d != "" {
+		return d
+	}
+	if len(name) >= 8 {
+		if t, err := time.Parse("20060102", name[:8]); err == nil {
+			return t.Format("2006-01-02")
+		}
+	}
+	return ""
+}
+
+// splitByDate gives a page with rows on more than one date one view per date, the page's own date first and the rest in
+// date order; a page with one date comes back as it is. A date's session and tax record are the draft's `days` entry
+// for it (the page's own date keeps the draft's `session` and `tax`). Only a written date starts a session: a new
+// shift on the same date stays in it.
+func splitByDate(name string, doc obj) []dayView {
+	page := pageDateOf(name, doc)
+	rows, _ := doc["rows"].([]any)
+	dates := map[string]bool{}
+	for _, r := range rows {
+		if m, ok := r.(obj); ok {
+			dates[rowDate(m, page)] = true
+		}
+	}
+	if len(dates) <= 1 {
+		return []dayView{{name, page, doc}}
+	}
+	var order []string
+	for d := range dates {
+		if d != page {
+			order = append(order, d)
+		}
+	}
+	sort.Strings(order)
+	if dates[page] {
+		order = append([]string{page}, order...)
+	}
+	days, _ := doc["days"].(obj)
+	checks, _ := doc["checks"].([]any)
+	var out []dayView
+	for _, d := range order {
+		sub := obj{}
+		for k, v := range doc {
+			sub[k] = v
+		}
+		delete(sub, "days")
+		delete(sub, "date_lines")
+		ids := map[string]bool{}
+		var mine []any
+		for _, r := range rows {
+			if m, ok := r.(obj); ok && rowDate(m, page) == d {
+				mine = append(mine, r)
+				ids[str(m, "id")] = true
+			}
+		}
+		sub["rows"] = mine
+		var cs []any
+		for _, c := range checks {
+			if m, ok := c.(obj); ok && (ids[str(m, "row")] || str(m, "row") == "") {
+				cs = append(cs, c)
+			}
+		}
+		sub["checks"] = cs
+		sub["date"] = d
+		nm := name
+		if d != page {
+			day, _ := days[d].(obj)
+			sub["session"], sub["tax"] = day["session"], day["tax"]
+			if sub["session"] == nil {
+				sub["session"] = obj{}
+			}
+			if sub["tax"] == nil {
+				delete(sub, "tax")
+			}
+			nm = name + "@" + d
+		}
+		out = append(out, dayView{nm, d, sub})
+	}
+	return out
+}

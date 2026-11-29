@@ -784,3 +784,43 @@ func TestDateLinesRaiseQuestionsAndExportStampsEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestAPageWithTwoDatesExportsOneSessionPerDate(t *testing.T) {
+	doc := obj{"date": "2026-11-08", "page": "20261108_log",
+		"session": obj{"started_at": "10:53", "start_odometer": 261324.0, "ended_at": "22:32", "end_odometer": 261510.0},
+		"days":    obj{"2026-11-09": obj{"session": obj{"ended_at": "22:22", "end_odometer": 261658.0}}},
+		"rows": []any{
+			obj{"id": "r1", "time": "10:53", "action": "home", "odometer": 261324.0, "flags": []any{"session_start"}},
+			obj{"id": "r2", "time": "11:08", "action": "pickup", "odometer": 261326.0},
+			obj{"id": "r3", "time": "22:32", "action": "home", "odometer": 261510.0, "flags": []any{"session_end"}},
+			obj{"id": "r4", "time": "12:45", "action": "delivery", "odometer": 261560.0, "date": "2026-11-09"},
+			obj{"id": "r5", "time": "22:22", "action": "staging_zone", "odometer": 261658.0, "date": "2026-11-09", "flags": []any{"session_end"}},
+		}}
+	ss, check, err := exportPages("20261108_log", doc, time.UTC)
+	if err != nil || len(ss) != 2 {
+		t.Fatalf("%d sessions, err %v, blocking %v", len(ss), err, check.Blocking)
+	}
+	if ss[0].SourceRef != "20261108_log" || ss[1].SourceRef != "20261108_log@2026-11-09" || ss[0].ID == ss[1].ID {
+		t.Errorf("source refs %q %q", ss[0].SourceRef, ss[1].SourceRef)
+	}
+	if len(ss[0].Entries) != 2 || len(ss[1].Entries) != 2 {
+		t.Errorf("entries %d %d (the session's own start row is not an entry)", len(ss[0].Entries), len(ss[1].Entries))
+	}
+	if got := ss[1].EndedAt.Format("2006-01-02 15:04"); got != "2026-11-09 22:22" {
+		t.Errorf("day 2 ends %s", got)
+	}
+	if ss[0].EndedAt.Format("2006-01-02 15:04") != "2026-11-08 22:32" || *ss[0].EndOdometer != 261510 {
+		t.Errorf("day 1 ends %v %v", ss[0].EndedAt, ss[0].EndOdometer)
+	}
+	// the second date has no start on the page: it starts at its first entry, flagged
+	if ss[1].StartFrom == nil || *ss[1].StartFrom != "first entry" {
+		t.Errorf("start_from %v", ss[1].StartFrom)
+	}
+}
+
+func TestOneDateStaysOnePage(t *testing.T) {
+	doc := obj{"date": "2026-11-08", "rows": []any{obj{"id": "r1", "time": "10:53", "action": "home"}, obj{"id": "r2", "time": "11:00", "date": "2026-11-08", "action": "pickup"}}}
+	if d := splitByDate("20261108_log", doc); len(d) != 1 || d[0].Name != "20261108_log" {
+		t.Errorf("%v", d)
+	}
+}
