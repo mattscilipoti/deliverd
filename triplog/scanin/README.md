@@ -350,12 +350,32 @@ know stays whole as the vendor and is a doubt, for the reviewer to correct. A kn
 swapped into the vendor; a carrier code (R, DD) at the end of the vendor's words becomes the carrier when the carrier
 column is blank; both are doubts.
 
+### Reader lab: results
+
+Reader `qwen7-v2` (qwen2.5vl:7b, 8 threads, `num_ctx` 4096, prompt v1 with the vendor book and date-line rules), scored
+2026-11-30 against reviewed references only. About 85 to 95 s per band; a 7020 px page takes roughly 50 minutes of
+reading. Sample sizes are small; read the percentages as leads.
+
+| Field | 7 logs (earlier) | 8 logs, 180 rows (2026-11-30) | 11/08 alone, 53 rows |
+|---|---|---|---|
+| Rows found | - | 86% (25 missed, 13 invented) | 83% (9 missed, 1 invented) |
+| Time | 66% | 70% | 81% |
+| Odometer | 86% | 88% | 93% |
+| Action | 81% | 80% | 77% |
+| Carrier | 50% | 49% | 44% |
+| Vendor | 35% | 32% | 26% |
+| Pay | 57% | 57% | - |
+| Every field right | - | 14% (26 rows) | 19% (10 rows) |
+
+Wrong values the reader had flagged as doubts: 159 of 181 (88%) across the 8 logs, so review catches most misses. Carrier,
+vendor and pay were often written where the reference has nothing (30, 35 and 14). 11/05 (unreviewed, 20 rows) scores apart
+and is not independent evidence. Weakest fields: vendor and carrier; then time.
+
 ### Reader lab: to do
 
-- [ ] Read a few more logs, in preparation for training and scoring. Only 5 logs (84 rows) are reviewed, one of them
+- [ ] Read a few more logs, in preparation for training and scoring. Only 8 logs (180 rows) are reviewed, one of them
   lined, so every score above is a small sample: aim for 10 or more, with lined and unlined pages, then correct and
   review each reference in `lab serve`. Candidates: 10/28, 10/30, 10/31 (references unreviewed), 10/27 and 11/03 to
   11/13 (not yet read).
-- [ ] Let `lab score` score one page (`-page`), so a page can be compared before and after a change.
 - [ ] Teach the reader prompt the S / O / A letters (staging zone, office, accepted bid) and the `/` delimiter; S still reads as home.
 - [ ] Copy `vendors.json` and the real logs and drafts to the host, and score there.

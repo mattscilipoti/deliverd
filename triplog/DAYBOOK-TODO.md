@@ -159,3 +159,12 @@ Keep the evidence trail as scans are imported and as updates are made.
 `tollTarget`, `taxModel`, the originals snapshot. They are the reference. Until daybook does the same,
 scanin's page stays as the interim tool with **no new features**. After the port scanin keeps: ingest, the
 scan beside the rows, reading corrections, reading problems, staging.
+
+## Monthly miles: personal, business, projections
+
+- [ ] Analysis: miles per month split into business (inside shifts) and personal (odometer between shifts), from the
+  odometer and the imported shifts. Projections for the quarter and the year, with the basis shown (days of data,
+  per-day rate) and labelled as an estimate until there is a full month.
+- First estimate (2026-12-01, 15 logs, 10/25 to 11/13): odometer 4,079 mi in 20 days, about 204 mi/day, about 6,200 mi
+  a month all driving; inside logged shifts 3,390 mi (83%), about 5,100 a month as a floor. Gaps between logs include
+  unlogged work days (10/27 unread, 11/06-07), so business and personal cannot be split from logs alone yet.
