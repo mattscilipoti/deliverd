@@ -1,0 +1,100 @@
+// Package profile describes one car to the recorder: how to start the adapter, which channels
+// to read, and the guesses that depend on the powertrain (the ignition and running voltages).
+// The channel registry (sampling.Registry) is shared by every car; a profile picks from it.
+//
+// prius-v is the original behaviour, unchanged. mazda-nc is the 2012 Miata (NC) Grand Touring;
+// buick-encore is the 2018 Encore (1.4 L turbo). The Miata's plan is verified on the car (2026-12-02);
+// nothing here is verified on the Encore yet: the channel lists are the standard SAE J1979 ones, and a car is only known to answer a channel
+// after a capture (OBD-NOTES.md has a section per car).
+package profile
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"obdx/sampling"
+)
+
+// Powertrains.
+const (
+	Hybrid = "hybrid"
+	Gas    = "gas"
+)
+
+// Profile is one car.
+type Profile struct {
+	ID         string
+	Name       string
+	Powertrain string
+	Init       []string // adapter start-up commands
+	VoltsLow   float64  // adapter volts at or below this on an active bus mean ignition on
+	VoltsHigh  float64  // at or above this the car is running (hybrid ready, or the alternator charging)
+	Plan       func() sampling.Plan
+	Note       string // what is and is not verified
+}
+
+// initCAN11 is ELM reset, echo off, linefeeds off, headers on, protocol 6 (CAN 11-bit, 500 kbaud).
+var initCAN11 = []string{"ATZ", "ATE0", "ATL0", "ATH1", "ATSP6"}
+
+// Default is the profile used when none is chosen: the Prius v, so nothing changes for existing users.
+const Default = "prius-v"
+
+var all = []Profile{
+	{
+		ID: "prius-v", Name: "2013 Toyota Prius v", Powertrain: Hybrid,
+		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
+		Plan: sampling.Default,
+		Note: "verified on the car (OBD-NOTES.md)",
+	},
+	{
+		ID: "mazda-nc", Name: "2012 Mazda MX-5 Miata (NC) Grand Touring", Powertrain: Gas,
+		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
+		Plan: gasPlan,
+		Note: "protocol, VIN and all 14 plan PIDs verified on the car (OBD-NOTES.md 11.1, 2026-12-02); voltage thresholds are still a guess and the odometer source is not found",
+	},
+	{
+		ID: "buick-encore", Name: "2018 Buick Encore Essence (1.4 L turbo)", Powertrain: Gas,
+		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
+		Plan: encorePlan,
+		Note: "unverified, and not started: nothing captured from this car yet",
+	},
+}
+
+// gasPlan is the standard-PID plan for a gas car with a single engine ECU on 7E0. There is no
+// hybrid ECU, so ambient comes from the engine ECU, and the odometer has no known source yet, so it
+// is left out (blank, never guessed). Same fast/slow/session rhythm as the Prius plan.
+func gasPlan() sampling.Plan {
+	return sampling.Plan{
+		Fast: sampling.Group{IntervalS: 1, Channels: []string{"coolant", "rpm", "speed", "load", "throttle"}},
+		Slow: sampling.Group{IntervalS: 30, Channels: []string{"ambient_ecu", "voltage", "intake_air", "run_time",
+			"map", "fuel_trim_st", "fuel_trim_lt", "timing", "maf"}},
+		Session: sampling.Group{IntervalS: 3600, Channels: []string{"dtc_stored", "dtc_pending", "dtc_permanent"}},
+	}
+}
+
+// encorePlan starts as the gas plan; it will gain boost once a capture shows which PID answers.
+func encorePlan() sampling.Plan { return gasPlan() }
+
+// Get returns a profile by ID; blank means Default.
+func Get(id string) (Profile, error) {
+	if id == "" {
+		id = Default
+	}
+	for _, p := range all {
+		if p.ID == id {
+			return p, nil
+		}
+	}
+	return Profile{}, fmt.Errorf("unknown vehicle profile %q (known: %s)", id, strings.Join(IDs(), ", "))
+}
+
+// IDs lists the profile IDs, sorted.
+func IDs() []string {
+	var ids []string
+	for _, p := range all {
+		ids = append(ids, p.ID)
+	}
+	sort.Strings(ids)
+	return ids
+}

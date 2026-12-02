@@ -1,0 +1,143 @@
+// mobile_test.go: the mobile engine started with a fake Kotlin side (Transport, Link, Logger).
+package mobile
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fakeLog struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (f *fakeLog) Line(s string) { f.mu.Lock(); f.lines = append(f.lines, s); f.mu.Unlock() }
+func (f *fakeLog) all() string   { f.mu.Lock(); defer f.mu.Unlock(); return strings.Join(f.lines, "\n") }
+
+// noAdapter is a phone whose Bluetooth never finds the adapter.
+type noAdapter struct {
+	mu    sync.Mutex
+	tries int
+}
+
+func (n *noAdapter) Connect() (Link, error) {
+	n.mu.Lock()
+	n.tries++
+	n.mu.Unlock()
+	return nil, errors.New("adapter not found")
+}
+
+func (n *noAdapter) count() int { n.mu.Lock(); defer n.mu.Unlock(); return n.tries }
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestSearchesWhenNoAdapterAndStopsCleanly(t *testing.T) {
+	tr, lg := &noAdapter{}, &fakeLog{}
+	e, err := Start(t.TempDir(), "", "", tr, lg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "first connect attempt", func() bool { return tr.count() >= 1 })
+	if got := e.State(); got != "searching" {
+		t.Errorf("state = %q, want searching", got)
+	}
+	e.Mark("test mark")
+	e.Wake()
+	var st struct {
+		State  string                    `json:"state"`
+		DBDir  string                    `json:"db_dir"`
+		Latest map[string]map[string]any `json:"latest"`
+	}
+	if err := json.Unmarshal([]byte(e.StatusJSON()), &st); err != nil {
+		t.Fatalf("status is not JSON: %v", err)
+	}
+	if st.State != "searching" || st.DBDir == "" || st.Latest == nil {
+		t.Errorf("status = %+v", st)
+	}
+	if err := e.Stop(); err != nil {
+		t.Errorf("Stop = %v, want nil", err)
+	}
+}
+
+func TestStartNeedsATransport(t *testing.T) {
+	if _, err := Start(t.TempDir(), "", "", nil, nil); err == nil {
+		t.Error("Start with no transport succeeded")
+	}
+}
+
+func TestBadConfigFallsBackToDefaultsAndSaysSo(t *testing.T) {
+	dir := t.TempDir()
+	bad := dir + "/config.json"
+	if err := writeFile(bad, "{not json"); err != nil {
+		t.Fatal(err)
+	}
+	lg := &fakeLog{}
+	e, err := Start(dir, bad, "", &noAdapter{}, lg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Stop()
+	if !strings.Contains(lg.all(), "sampling config ignored") {
+		t.Errorf("log does not mention the ignored config:\n%s", lg.all())
+	}
+}
+
+func writeFile(path, s string) error { return os.WriteFile(path, []byte(s), 0o644) }
+
+// A simulated car that is already awake (no sleep, no wake-up burst wait): the real recorder finds it,
+// starts a session and stores coolant readings; the status shows them in Celsius.
+func TestSimulatedCarRecordsASession(t *testing.T) {
+	lg := &fakeLog{}
+	e, err := StartSimulated(t.TempDir(), "", "", 1, 1, 600, lg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Stop()
+	var st struct {
+		State  string `json:"state"`
+		Reads  int    `json:"reads"`
+		Latest map[string]struct {
+			Value float64 `json:"value"`
+		} `json:"latest"`
+	}
+	for i := 0; i < 600; i++ { // up to 6 s: one listen window, the wake-up, then a few seconds of readings
+		json.Unmarshal([]byte(e.StatusJSON()), &st)
+		if st.State == "recording" && st.Reads >= 2 && len(st.Latest) >= 8 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st.State != "recording" || st.Reads < 2 {
+		t.Fatalf("state %q, %d coolant reads after the wait; log:\n%s", st.State, st.Reads, lg.all())
+	}
+	if c := st.Latest["coolant"].Value; c < -40 || c > 120 {
+		t.Errorf("coolant = %.1f", c)
+	}
+}
+
+func TestVehicleChoosesPlanAndFolder(t *testing.T) {
+	v := Vehicles()
+	if !strings.HasPrefix(v, "prius-v\t") || !strings.Contains(v, "mazda-nc\t") {
+		t.Fatalf("Vehicles() = %q: want the default first and the Miata listed", v)
+	}
+	if DBFolder("") != "db" || DBFolder("prius-v") != "db" || DBFolder("mazda-nc") != "db-mazda-nc" {
+		t.Errorf("DBFolder: %q %q %q", DBFolder(""), DBFolder("prius-v"), DBFolder("mazda-nc"))
+	}
+	if _, err := Start(t.TempDir(), "", "no-such-car", &noAdapter{}, nil); err == nil {
+		t.Error("an unknown vehicle started")
+	}
+}

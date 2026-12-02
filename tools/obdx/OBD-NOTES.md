@@ -476,7 +476,43 @@ Run `coolmon -discover` in three states and compare which bytes track `0105` and
 
 How the head-gasket watch defines a cold start, with the first real cases from the recorder data, is in [COLDSTART.md](COLDSTART.md). All thresholds there are provisional.
 
+## 11. Other cars: vehicle profiles (started 2026-12-01)
+
+obdx picks a car with a *vehicle profile* (`profile/`, `obdx -record -vehicle <id>`; default `prius-v`, which is
+everything above, unchanged). A profile is the adapter start-up commands, the ignition and running voltage
+guesses, and a default sampling plan. A car other than the Prius records into its own database folder
+(`<data folder>/db-<id>`) unless `-dbdir` is given.
+
+### 11.1 2012 Mazda MX-5 Miata (NC) Grand Touring, `mazda-nc`
+First capture 2026-12-01 (`miata-probe-1.log`, ignition on, engine off; `miata-listen-1.log`, engine running, parked; dash odometer 26,855 mi).
+- **Protocol [verified]:** ISO 15765-4 CAN 11-bit/500 kbaud, so `ATSP6` is right. Only the engine ECU answers (7E0 -> 7E8). Nothing answered on 7C0, 7C2, 7C4, 7D0, 7B0, 7E2, 7E4 or 7A0, and the service 21 sweep on 7C0 found nothing: no hybrid ECU, as expected.
+- **VIN [verified]:** `JM1NC2PF4C0221379` (0902), which is an NC Miata, model year 2012.
+- **Supported PIDs [verified, decoded from the bitmaps]:**
+  - 0100: 01 03 04 05 06 07 0B 0C 0D 0E 0F 10 11 13 15 1C 1F 20
+  - 0120: 21 2C 2E 2F 30 31 33 34 3C 40
+  - 0140: 41 42 43 44 45 46 47 49 4A 4C
+  - 0160 and beyond: not supported (`7F 01 12`), so **no `01A6`**: the standard odometer PID does not exist on this car.
+- **The plan's 14 PIDs are all in the supported lists [verified that they are advertised]:** coolant 05, rpm 0C, speed 0D, load 04, throttle 11, ambient 46, voltage 42, intake air 0F, run time 1F, MAP 0B, trims 06 and 07, timing 0E, MAF 10. A live recorder run still has to show the values are sensible.
+- **Supported but not in the plan:** fuel level 2F, distance since codes cleared 31, distance with MIL on 21, warm-ups since clear 30, barometric 33, wide-band O2 34, catalyst temperature 3C, absolute load 43, commanded equivalence ratio 44, relative throttle 45, absolute throttle B 47, pedal D and E 49 and 4A, commanded throttle 4C. Candidates to add later.
+- **Modes 21 and 22 on 7E0:** 21xx gives `7F 21 31` (out of range). 2201 gives `7F 22 12` (sub-function not supported), and 22F190 and 22F186 give `7F 22 31` (out of range). The ECU knows service 22, so Mazda mode 22 PIDs may exist, but the Toyota-style requests found nothing. The recorder does not allow service 22 yet.
+- **Odometer: NOT FOUND (2026-12-02, `miata-canmap-1.log`).** The unfiltered `-listen` hit `BUFFER FULL` after 20 frames, so `-canmap` (6 s per ID, engine running, parked, dash 26,855 mi) found 22 active broadcast IDs: 081 085 090 200 201 204 211 212 215 21A 231 240 274 39A 420 430 472 4B0 4EC 4F0 4F1 4FF. I searched every distinct frame the log prints (the log shows at most 10 distinct payloads per ID) for the odometer as miles, km, tenths and hundredths, 2 to 4 bytes, big- and little-endian, +-3, plus BCD and ASCII digits: **no hit**. An odometer changes rarely, so a broadcast one would show as one steady payload; the steady IDs are 204, 231, 274, 39A, 472, 4B0, 4F0, 4F1 and 212, and none holds it. So it is not broadcast on this bus at 1 frame per 6 s or faster, or not while parked, or it is encoded in some other way. Other guesses from the frames [unverified]: 4B0 `27 10` x4 looks like four wheel speeds at zero (0x2710 = 10000 offset), 200 and 201 and 211 and 21A and 4EC carry counters or live values. Remaining options: a drive capture (slow or moving-only IDs), `-scan` for other modules (cluster) that answer a physical request, Mazda mode 22 on 7E0. Until then the odometer is left out of the plan (blank).
+- **First drive with the phone logger (2026-12-02, Pixel 10 + VeePeak BLE, the phone's `db-mazda-nc` database) [verified from the database].**
+  - The first run used the Prius plan by mistake (the phone had no vehicle choice yet): 40 min, coolant, rpm, speed, load, throttle, volts, intake air and the three trouble-code channels answered; ambient (7E2), the hybrid blocks and the odometer did not, as expected on a gas car.
+  - The second run used the `mazda-nc` plan (session 3, 8 min, 99% speed coverage): coolant 79 to 98 C (174 to 208 F), rpm 697 to 4,631, speed up to 121 km/h (75 mph), ECU volts 13.3 to 13.8 V, and the plan's extra channels all answered, one reading each 30 s: `ambient_ecu` 11 C (52 F), MAP 17 to 69, MAF 2.0 to 29.9, timing 5.5 to 50, short trim -4.7 to +10.2 %, long trim -3.1 to +14.1 %. Trouble codes 0/0/0. **So all 14 plan PIDs return live values**, and the plan is confirmed.
+  - **Odometer cross-check [verified, one short drive]:** dash 26,855 mi on 2026-12-01, 26,866 mi at about 16:24 UTC on 2026-12-02 (user, read when parked at the end of the first drive; the time is the user's recollection, not a logged value), and 26,871 mi after session 3. Session 3's speed integrated over time (km/h x seconds between readings, gaps over 5 s skipped) is 4.85 mi against +5 on the dash (whole miles), so the speed channel is in km/h and the odometer reference holds. The recorder still stores no Miata odometer: the source is not found (above).
+  - Voltage while running (13.3 to 13.8 V) is the alternator charging, so a `VoltsHigh` of 13.5 sits inside that range: treat the ignition/running voltage guesses as still unsettled for a gas car (the adapter read 9.7 V at the start of the first session, probably a dip while cranking, and 13.6 V at the start of the later ones).
+- Voltages: 12.25 V / 13.5 V copied from the Prius, still a guess. The probe's ATRV was not logged, so no reading yet.
+- Not done for gas cars yet: `engine_starts` in the session summary still counts rpm 0 to above 0 inside a session (a hybrid metric); the cold-start check still reads the `ambient` channel (7E2), not `ambient_ecu`.
+
+### 11.2 2018 Buick Encore Essence (1.4 L turbo), `buick-encore` [not started]
+- Same placeholder plan as the Miata. Boost and any GM mode 22 PIDs wait for a capture. It may have stop-start,
+  which makes rpm go to 0 and back inside a session.
+
 ## Change log
+- 2026-12-02: Miata (NC) first drive on the phone logger: all 14 plan PIDs return live values, speed matches the dash odometer (4.85 mi against +5), odometer source still not found (section 11.1).
+- 2026-12-02: Miata (NC) canmap: 22 broadcast IDs, odometer not in any of them (section 11.1).
+- 2026-12-02: Miata (NC) first capture: CAN 11/500, engine ECU only, VIN JM1NC2PF4C0221379, all 14 plan PIDs advertised, no 01A6, odometer not found in a 20-frame listen (section 11.1).
+- 2026-12-01: section 11, vehicle profiles; Miata (NC) and Encore placeholders, nothing captured yet.
 - 2026-11-17: development and real data are separate: `go run`/`go test` use `tools/obdx/devdata/` (gitignored), a `build.sh` build uses `~/.local/share/obdx`; `-dev`, `-prod`, `OBDX_DIR`. The recorder reports its database folder (`Status.DBDir`, the live screen, the dashboard), and `-dbstatus` prints the full path.
 - 2026-11-17: `install-recorder.sh` (recorder as a systemd user service), a `service` trigger in the system log, and a recorder-service check in the dashboard's Setup tab. Cron and the wake service are left in place until the recorder produces their rows.
 - 2026-11-16: `obdx-tui` Recorder tab (6): live recorder status over the socket plus sessions, markers and newest values from the database; `odometer-boost` markers; runs through the recorder say "via the recorder" in the system log.

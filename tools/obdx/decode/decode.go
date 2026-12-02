@@ -16,6 +16,7 @@ package decode
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -71,6 +72,12 @@ var decoders = map[string]Decoder{
 	"throttle":       pid("100A / 255 (%)", 0x11, 1, func(d []byte) float64 { return pct(d[0]) }),
 	"voltage":        pid("(256A + B) / 1000 (V)", 0x42, 2, func(d []byte) float64 { return float64(int(d[0])<<8|int(d[1])) / 1000 }),
 	"run_time":       pid("256A + B (s)", 0x1F, 2, func(d []byte) float64 { return float64(int(d[0])<<8 | int(d[1])) }),
+	"ambient_ecu":    pid("A - 40 (C)", 0x46, 1, func(d []byte) float64 { return float64(d[0]) - 40 }),
+	"map":            pid("A (kPa)", 0x0B, 1, func(d []byte) float64 { return float64(d[0]) }),
+	"fuel_trim_st":   pid("100A / 128 - 100 (%)", 0x06, 1, func(d []byte) float64 { return trim(d[0]) }),
+	"fuel_trim_lt":   pid("100A / 128 - 100 (%)", 0x07, 1, func(d []byte) float64 { return trim(d[0]) }),
+	"timing":         pid("A / 2 - 64 (deg)", 0x0E, 1, func(d []byte) float64 { return float64(d[0])/2 - 64 }),
+	"maf":            pid("(256A + B) / 100 (g/s)", 0x10, 2, func(d []byte) float64 { return float64(int(d[0])<<8|int(d[1])) / 100 }),
 	"odometer":       {Name: "CAN ID 611, bytes 5-7 big-endian (miles)", Version: 1, Fn: odometer},
 	"dtc_stored":     dtc("43"),
 	"dtc_pending":    dtc("47"),
@@ -125,6 +132,9 @@ func blockTemp(name string, block byte, at, exact int) Decoder {
 }
 
 // pct converts a one-byte percentage and rounds to 0.1 so the stored value is short.
+// trim is a fuel trim in percent, to 0.1 (A = 128 is 0 %).
+func trim(a byte) float64 { return math.Round((100*float64(a)/128-100)*10) / 10 }
+
 func pct(a byte) float64 { return float64(int(1000*float64(a)/255+0.5)) / 10 }
 
 func odometer(p []byte) (Result, error) {

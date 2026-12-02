@@ -35,6 +35,7 @@ import (
 
 	"obdx/ctl"
 	"obdx/events"
+	"obdx/profile"
 	"obdx/store"
 )
 
@@ -104,6 +105,7 @@ func main() {
 	hybridlog := flag.Bool("hybridlog", false, "read-only time-series log of hybrid/engine ECU blocks plus context PIDs, then exit (-rounds, -every, -note, -file)")
 	rounds := flag.Int("rounds", 12, "with -hybridlog: number of rounds")
 	record := flag.Bool("record", false, "run the recorder: read the sampling plan while the car is awake and write the database (-dbdir)")
+	vehicle := flag.String("vehicle", "", "with -record: vehicle profile ("+strings.Join(profile.IDs(), ", ")+"; default prius-v). A car other than the Prius gets its own database folder unless -dbdir is given")
 	dbStatus := flag.Bool("dbstatus", false, "print what the recorder has stored this month (read only; safe while it runs; -dbdir)")
 	dbDir := flag.String("dbdir", "", "database directory for -record, -dbstatus, -redecode, -ctl (default <data folder>/db; the data folder is ~/.local/share/obdx for a release build and tools/obdx/devdata for go run)")
 	caps := flag.Bool("capabilities", false, "time the adapter's commands (needs ignition ON), then exit")
@@ -204,7 +206,7 @@ func main() {
 	runInit(feature, *trigger, evPath)
 	defer runFinish()
 	if *record { // handles its own signals and never uses the one-shot connection code below
-		runRecord(*addr, *dbDir, *plain)
+		runRecord(*addr, *dbDir, *vehicle, *plain)
 		return
 	}
 	// Ctrl-C (how a long experiment such as -buswatch is stopped) still records the run.

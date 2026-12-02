@@ -1,0 +1,68 @@
+package profile
+
+import (
+	"reflect"
+	"testing"
+
+	"obdx/decode"
+	"obdx/sampling"
+)
+
+func TestDefaultIsPriusAndUnchanged(t *testing.T) {
+	p, err := Get("")
+	if err != nil || p.ID != "prius-v" {
+		t.Fatalf("Get(\"\") = %v, %v", p.ID, err)
+	}
+	if !reflect.DeepEqual(p.Plan(), sampling.Default()) {
+		t.Error("the Prius profile must give exactly the default plan")
+	}
+	if !reflect.DeepEqual(p.Init, []string{"ATZ", "ATE0", "ATL0", "ATH1", "ATSP6"}) || p.VoltsLow != 12.25 || p.VoltsHigh != 13.5 {
+		t.Errorf("Prius start-up or thresholds changed: %v %v %v", p.Init, p.VoltsLow, p.VoltsHigh)
+	}
+}
+
+func TestEveryPlanIsValidAndDecodable(t *testing.T) {
+	for _, id := range IDs() {
+		p, _ := Get(id)
+		plan := p.Plan()
+		if err := plan.Validate(); err != nil {
+			t.Errorf("%s: %v", id, err)
+		}
+		if _, pct := plan.Budget(); pct > 70 {
+			t.Errorf("%s: plan uses %.0f%% of the adapter", id, pct)
+		}
+		for _, g := range []sampling.Group{plan.Fast, plan.Slow, plan.Session} {
+			for _, n := range g.Channels {
+				if c, _ := sampling.Lookup(n); c.Kind == sampling.KindPID {
+					if _, ok := decode.For(n); !ok {
+						t.Errorf("%s: %s has no decoder", id, n)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestGasProfilesHaveNoHybridChannels(t *testing.T) {
+	for _, id := range []string{"mazda-nc", "buick-encore"} {
+		p, _ := Get(id)
+		if p.Powertrain != Gas {
+			t.Errorf("%s: powertrain %s", id, p.Powertrain)
+		}
+		plan := p.Plan()
+		for _, g := range []sampling.Group{plan.Fast, plan.Slow, plan.Session} {
+			for _, n := range g.Channels {
+				c, _ := sampling.Lookup(n)
+				if c.Header == "7E2" || c.Kind == sampling.KindBlock || n == "odometer" {
+					t.Errorf("%s: %s is a Prius-only channel", id, n)
+				}
+			}
+		}
+	}
+}
+
+func TestUnknownProfile(t *testing.T) {
+	if _, err := Get("delorean"); err == nil {
+		t.Error("expected an error")
+	}
+}

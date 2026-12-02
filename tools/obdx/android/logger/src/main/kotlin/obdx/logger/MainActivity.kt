@@ -1,0 +1,161 @@
+// MainActivity.kt: the logger's one screen for now: ask for the permissions, start and stop the
+// recorder service, and show the recorder's state, latest readings and log. It is a spike screen (plain
+// views, refreshed once a second), not the health app.
+package obdx.logger
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONObject
+
+class MainActivity : Activity() {
+    private lateinit var status: TextView
+    private lateinit var log: TextView
+    private lateinit var simulate: CheckBox
+    private lateinit var banner: TextView
+    private lateinit var vehicle: Spinner
+    private var vehicleIds = listOf<String>()
+    private var vehicleNames = listOf<String>()
+    private var wasRunning = false
+    private lateinit var battery: Button
+    private val ui = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            render()
+            ui.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
+        // Android 15+ draws apps edge to edge (under the status bar, the camera cutout and the gesture bar):
+        // keep the content clear of them, or the top row hides behind the bar.
+        col.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(24 + bars.left, 24 + bars.top, 24 + bars.right, 24 + bars.bottom)
+            WindowInsets.CONSUMED
+        }
+        col.addView(TextView(this).apply { text = "obdx logger"; textSize = 20f; setPadding(0, 0, 0, 16) })
+        // Red banner while the simulated car is running, so simulated data is never mistaken for the real car's.
+        banner = TextView(this).apply {
+            text = "SIMULATED CAR: not the real car, data goes to the separate simulated database"
+            setBackgroundColor(0xFFC62828.toInt()); setTextColor(0xFFFFFFFF.toInt())
+            textSize = 16f; setPadding(16, 12, 16, 12); visibility = android.view.View.GONE
+        }
+        col.addView(banner)
+        fun button(label: String, f: () -> Unit) = Button(this).apply { text = label; setOnClickListener { f() } }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(button("Start") { start() })
+        row.addView(button("Stop") { stopService(Intent(this, RecorderService::class.java)) })
+        row.addView(button("Look now") { AppState.engine?.wake() })
+        row.addView(button("Mark") { AppState.engine?.mark("mark from the phone") })
+        col.addView(row)
+        // Which car the recorder is for: it picks the channels read and the database folder (one per car).
+        val cars = mobile.Mobile.vehicles().lines().filter { it.contains('\t') }.map { it.split('\t', limit = 2) }
+        vehicleIds = cars.map { it[0] }; vehicleNames = cars.map { it[1] }
+        col.addView(TextView(this).apply { text = "Vehicle (database folder per car)"; setPadding(0, 16, 0, 0) })
+        vehicle = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, vehicleNames)
+            val saved = getPreferences(MODE_PRIVATE).getString("vehicle", vehicleIds.firstOrNull() ?: "")
+            setSelection(vehicleIds.indexOf(saved).coerceAtLeast(0))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: android.view.View?, i: Int, id: Long) {
+                    getPreferences(MODE_PRIVATE).edit().putString("vehicle", vehicleIds[i]).apply()
+                }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
+        }
+        col.addView(vehicle)
+        simulate = CheckBox(this).apply {
+            text = "Simulate car (no Bluetooth; separate database)"
+            isChecked = getPreferences(MODE_PRIVATE).getBoolean("simulate", false)
+            setOnCheckedChangeListener { _, on -> getPreferences(MODE_PRIVATE).edit().putBoolean("simulate", on).apply() }
+        }
+        col.addView(simulate)
+        battery = button("Allow background use (battery)") { batteryExemption() }
+        col.addView(battery)
+        status = TextView(this).apply { textSize = 16f; setPadding(0, 24, 0, 24) }
+        col.addView(status)
+        log = TextView(this).apply { textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE }
+        col.addView(ScrollView(this).apply { addView(log) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(col)
+    }
+
+    override fun onResume() { super.onResume(); ui.post(tick) }
+    override fun onPause() { ui.removeCallbacks(tick); super.onPause() }
+
+    private fun needed() = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS)
+
+    private fun start() {
+        val missing = needed().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); return }
+        if (AppState.engine != null) { AppState.add("already running; press Stop first to change the mode"); return }
+        startForegroundService(Intent(this, RecorderService::class.java).putExtra(RecorderService.EXTRA_SIMULATE, simulate.isChecked)
+            .putExtra(RecorderService.EXTRA_VEHICLE, vehicleIds.getOrElse(vehicle.selectedItemPosition) { "" }))
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
+        if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) start()
+        else AppState.add("permissions not granted: Bluetooth scan/connect and notifications are all needed")
+    }
+
+    private fun batteryExemption() {
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) { AppState.add("battery optimization already off"); return }
+        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    }
+
+    // Shows whether Android lets the recorder run in the background (battery optimization off). The person
+    // grants it in a system dialog, so this is re-read on every refresh, which also covers coming back from it.
+    private fun showBatteryState() {
+        val allowed = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        battery.text = if (allowed) "✓ Background use allowed" else "Allow background use (battery)"
+        battery.isEnabled = !allowed
+    }
+
+    // The simulate box is for one run only: when the recorder stops, for any reason, it is cleared, so the
+    // next Start is the real car unless the person ticks it again.
+    private fun render() {
+        showBatteryState()
+        val e = AppState.engine
+        banner.visibility = if (e != null && AppState.simulated) android.view.View.VISIBLE else android.view.View.GONE
+        if (wasRunning && e == null) simulate.isChecked = false  // the listener saves it
+        wasRunning = e != null
+        vehicle.isEnabled = e == null  // the car is fixed for a run: Stop first to change it
+        status.text = if (e == null) (AppState.error ?: "not running") else try {
+            val j = JSONObject(e.statusJSON())
+            val car = vehicleNames.getOrNull(vehicleIds.indexOf(AppState.vehicle).takeIf { it >= 0 && !AppState.simulated } ?: -1)
+            val sb = StringBuilder("${if (AppState.simulated) "SIMULATED CAR: " else if (car != null) "$car: " else ""}${j.getString("state")}  (${j.getInt("reads")} coolant reads, ${j.getInt("missed")} missed)\n")
+            // Volts is the adapter's own reading while watching, and the ECU's while recording. The recorder only
+            // reads the adapter's after it hears bus traffic (a silent bus costs nothing), so it can be unknown.
+            val volts = j.getDouble("volts")
+            val voltsLabel = if (j.getString("state") == "recording") "ECU volts" else "adapter volts"
+            sb.append(if (volts > 0) "$voltsLabel: %.1f V\n".format(volts) else "$voltsLabel: -- (read only while the bus is busy)\n")
+            val latest = j.getJSONObject("latest")
+            for (k in latest.keys().asSequence().sorted()) {
+                val r = latest.getJSONObject(k)
+                sb.append("$k = ${if (r.optString("text").isNotEmpty()) r.getString("text") else "%.1f".format(r.getDouble("value"))}\n")
+            }
+            sb.toString()
+        } catch (x: Exception) { "status unreadable: $x" }
+        log.text = AppState.log().takeLast(120).joinToString("\n")
+    }
+}

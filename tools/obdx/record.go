@@ -27,6 +27,7 @@ import (
 	"obdx/elmble"
 	"obdx/events"
 	"obdx/inhibit"
+	"obdx/profile"
 	"obdx/recorder"
 	"obdx/sampling"
 	"obdx/store"
@@ -38,7 +39,15 @@ import (
 var noSleepLock bool
 
 // runRecord runs until stopped. dbdir "" uses ~/.local/share/obdx/db.
-func runRecord(addr, dbdir string, plainLog bool) {
+func runRecord(addr, dbdir, vehicle string, plainLog bool) {
+	prof, err := profile.Get(vehicle)
+	if err != nil {
+		fatal(err.Error())
+	}
+	if dbdir == "" && prof.ID != profile.Default {
+		// One database folder per car, so one car's channel table never mixes with another's.
+		dbdir = dbDirOrDefault("") + "-" + prof.ID
+	}
 	dbdir = dbDirOrDefault(dbdir)
 	if err := os.MkdirAll(dbdir, 0o755); err != nil {
 		fatal("create " + dbdir + ": " + err.Error())
@@ -56,7 +65,7 @@ func runRecord(addr, dbdir string, plainLog bool) {
 	os.WriteFile(pid, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644)
 	defer os.Remove(pid)
 
-	plan, err := sampling.LoadFrom(units.ConfigPath())
+	plan, err := sampling.LoadFromBase(units.ConfigPath(), prof.Plan())
 	if err != nil {
 		fmt.Println("warning:", err)
 	}
@@ -78,7 +87,7 @@ func runRecord(addr, dbdir string, plainLog bool) {
 		}
 		fmt.Println(time.Now().Format("15:04:05") + "  " + msg)
 	}
-	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, recorder.Config{Log: say, SleepLock: sleepLock(noSleepLock)}, func() (recorder.Adapter, error) {
+	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, recorder.Config{Log: say, SleepLock: sleepLock(noSleepLock), Init: prof.Init, VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh}, func() (recorder.Adapter, error) {
 		l, err := elmble.Connect(addr, say)
 		if err != nil {
 			return nil, err
@@ -89,7 +98,7 @@ func runRecord(addr, dbdir string, plainLog bool) {
 		fatal("recorder: " + err.Error())
 	}
 	rate, pct := plan.Budget()
-	say(fmt.Sprintf("recorder starting: database %s, plan %.1f requests/s (%.0f%% of the assumed adapter rate); Ctrl-C to stop, SIGUSR1 to look for the car now", dbdir, rate, pct))
+	say(fmt.Sprintf("recorder starting: vehicle %s (%s), database %s, plan %.1f requests/s (%.0f%% of the assumed adapter rate); Ctrl-C to stop, SIGUSR1 to look for the car now", prof.ID, prof.Name, dbdir, rate, pct))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	// The control socket lets the one-shot tools borrow the adapter without stopping the recorder.

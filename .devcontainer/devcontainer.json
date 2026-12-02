@@ -12,6 +12,12 @@
     // Node LTS for the triplog Expo app.
     "ghcr.io/devcontainers/features/node:1": {
       "version": "lts"
+    },
+    // JDK 17 for the Android build (Gradle, sdkmanager) of the obdx phone apps.
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "17",
+      "installGradle": false,
+      "installMaven": false
     }
   },
   // 8080: triplog API, 8081: Expo Metro bundler.
@@ -26,7 +32,14 @@
   "containerEnv": {
     "GOFLAGS": "-buildvcs=false",
     // Keep all Claude Code state (including ~/.claude.json) inside the host folder bind-mounted below.
-    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
+    // Android SDK and NDK for the obdx phone apps; installed by .devcontainer/install-android.sh.
+    "ANDROID_HOME": "/home/vscode/android-sdk",
+    "ANDROID_SDK_ROOT": "/home/vscode/android-sdk",
+    "ANDROID_NDK_HOME": "/home/vscode/android-sdk/ndk/27.2.12479018"
+  },
+  "remoteEnv": {
+    "PATH": "${containerEnv:PATH}:/home/vscode/android-sdk/cmdline-tools/latest/bin:/home/vscode/android-sdk/platform-tools"
   },
   "mounts": [
     // Persist module and build caches across container rebuilds.

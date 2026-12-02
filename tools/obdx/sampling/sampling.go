@@ -80,6 +80,14 @@ var Registry = []Channel{
 	{"mg2_inv", "MG2 inverter temperature", KindDerived, "", "", "block 2171 byte 0 - 40 (C)", true},
 	{"mg2_inv_max", "MG2 inverter temperature, maximum seen", KindDerived, "", "", "block 2171 byte 2 - 40 (C)", true},
 	{"inv_coolant", "Inverter coolant temperature", KindDerived, "", "", "block 2175 last byte - 40 (C)", true},
+	// Added for gas cars (profile package). Standard SAE J1979 decodings, all on the engine ECU. Whether a
+	// car answers them is found per car (supported-PID bitmaps), not assumed. Append only: ids are stored.
+	{"ambient_ecu", "Ambient temperature per the engine ECU", KindPID, "7E0", "0146", "A - 40 (C)", true},
+	{"map", "Intake manifold pressure", KindPID, "7E0", "010B", "A (kPa)", true},
+	{"fuel_trim_st", "Short-term fuel trim, bank 1", KindPID, "7E0", "0106", "100A / 128 - 100 (%)", true},
+	{"fuel_trim_lt", "Long-term fuel trim, bank 1", KindPID, "7E0", "0107", "100A / 128 - 100 (%)", true},
+	{"timing", "Ignition timing advance", KindPID, "7E0", "010E", "A / 2 - 64 (deg)", true},
+	{"maf", "Mass air flow", KindPID, "7E0", "0110", "(256A + B) / 100 (g/s)", true},
 }
 
 // Lookup finds a channel by name.
@@ -198,8 +206,10 @@ func Names() []string {
 // LoadFrom reads the "sampling" section of a config file on top of the defaults.
 // A missing file or section gives the defaults. Any problem returns the defaults
 // together with an error, so a mistake in the file never silences the recorder.
-func LoadFrom(path string) (Plan, error) {
-	def := Default()
+func LoadFrom(path string) (Plan, error) { return LoadFromBase(path, Default()) }
+
+// LoadFromBase is LoadFrom on top of another plan (a vehicle profile's) instead of the Prius defaults.
+func LoadFromBase(path string, def Plan) (Plan, error) {
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return def, nil

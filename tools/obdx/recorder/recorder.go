@@ -81,6 +81,7 @@ type Config struct {
 	SleepLock     func(why string) (release func(), err error) // recording: hold the machine awake from session start to end (nil: none)
 	OdometerEvery time.Duration                                // recording: read the odometer again this often (default 10 min), so a session's distance is known even if it ends abruptly; a boost (BoostOdometer) can only make it faster
 	OdometerAfter time.Duration                                // recording: read the odometer this long after the session starts (default 30 s: the capture blocks requests for about 5 s, so not during the first seconds of a cold start)
+	Init          []string                                     // adapter start-up commands (default: CAN 11-bit/500k, the Prius; a vehicle profile sets its own)
 	Log           func(string)                                 // optional: one line per state change
 }
 
@@ -107,6 +108,9 @@ func (c *Config) defaults() {
 	}
 	if c.VoltsHigh == 0 {
 		c.VoltsHigh = 13.5
+	}
+	if len(c.Init) == 0 {
+		c.Init = initCmds
 	}
 	if c.Log == nil {
 		c.Log = func(string) {}
@@ -374,7 +378,7 @@ func (r *Recorder) marker(t time.Time, kind, detail string) {
 
 func (r *Recorder) initAdapter() error {
 	r.header = ""
-	for _, c := range initCmds {
+	for _, c := range r.cfg.Init {
 		if _, err := r.ad.Send(c, 8*time.Second); err != nil {
 			return err
 		}
