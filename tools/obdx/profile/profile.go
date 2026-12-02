@@ -48,6 +48,16 @@ var all = []Profile{
 		Note: "verified on the car (OBD-NOTES.md)",
 	},
 	{
+		// A second Prius v, for looking at a car you might buy. Same adapter start-up and channel plan as
+		// prius-v (so the odometer and hybrid blocks are read), but its own database folder, so the
+		// candidate's rows never mix with your own car's. Verified only to the extent prius-v is: the same
+		// generation is assumed, so an earlier or later car may not answer every channel.
+		ID: "prius-v-used", Name: "Prius v being checked (used car, own database)", Powertrain: Hybrid,
+		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
+		Plan: sampling.Default,
+		Note: "same as prius-v, kept apart from your own car's data",
+	},
+	{
 		ID: "mazda-nc", Name: "2012 Mazda MX-5 Miata (NC) Grand Touring", Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
 		Plan: gasPlan,

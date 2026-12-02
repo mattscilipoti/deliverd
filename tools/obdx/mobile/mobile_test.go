@@ -141,3 +141,20 @@ func TestVehicleChoosesPlanAndFolder(t *testing.T) {
 		t.Error("an unknown vehicle started")
 	}
 }
+
+func TestCheckReturnsReportAndJSON(t *testing.T) {
+	out, err := CheckSimulated("prius-v-used", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, js, ok := strings.Cut(out, "\n---\n")
+	if !ok || !strings.Contains(rep, "Car check") || !strings.HasPrefix(js, "{") {
+		t.Errorf("unexpected output:\n%s", out)
+	}
+	if _, err := Check("no-such-car", "", simTransport{}); err == nil {
+		t.Error("an unknown vehicle was checked")
+	}
+	if DBFolder("prius-v-used") != "db-prius-v-used" {
+		t.Errorf("DBFolder = %q", DBFolder("prius-v-used"))
+	}
+}

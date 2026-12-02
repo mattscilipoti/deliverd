@@ -33,6 +33,7 @@ import (
 
 	"tinygo.org/x/bluetooth"
 
+	"obdx/carcheck"
 	"obdx/ctl"
 	"obdx/events"
 	"obdx/profile"
@@ -104,6 +105,7 @@ func main() {
 	runlog := flag.String("runlog", "", "append a timestamped line per event of this run to this file (verbose run history)")
 	hybridlog := flag.Bool("hybridlog", false, "read-only time-series log of hybrid/engine ECU blocks plus context PIDs, then exit (-rounds, -every, -note, -file)")
 	rounds := flag.Int("rounds", 12, "with -hybridlog: number of rounds")
+	check := flag.Bool("check", false, "one-shot check of a car you might buy: VIN, lamp, stored/pending/permanent codes, readiness monitors, when the codes were cleared; read only, then exit (-vehicle, -note, -file)")
 	record := flag.Bool("record", false, "run the recorder: read the sampling plan while the car is awake and write the database (-dbdir)")
 	vehicle := flag.String("vehicle", "", "with -record: vehicle profile ("+strings.Join(profile.IDs(), ", ")+"; default prius-v). A car other than the Prius gets its own database folder unless -dbdir is given")
 	dbStatus := flag.Bool("dbstatus", false, "print what the recorder has stored this month (read only; safe while it runs; -dbdir)")
@@ -192,6 +194,8 @@ func main() {
 		feature = "startup"
 	case *hybridlog:
 		feature = "hybridlog"
+	case *check:
+		feature = "check"
 	case *record:
 		feature = "record"
 	case *caps:
@@ -253,7 +257,7 @@ func main() {
 	}
 	if send == nil {
 		must(adapter.Enable(), "enable adapter")
-		res := pickDevice(*addr, *probe || *sweeps || *scan || *session || *listenMode || *canmap || *odo || *snapshot || *startup || *hybridlog)
+		res := pickDevice(*addr, *probe || *sweeps || *scan || *session || *listenMode || *canmap || *odo || *snapshot || *startup || *hybridlog || *check)
 		// The first connect, or service discovery right after it, often fails or times
 		// out (especially just after a laptop resume), so retry the whole sequence.
 		run.rssi = int(res.RSSI)
@@ -400,6 +404,22 @@ func main() {
 		return
 	}
 
+	if *check {
+		prof, err := profile.Get(*vehicle)
+		must(err, "vehicle")
+		fmt.Println("Checking the car for " + prof.Name + " ...")
+		res := carcheck.Run(send, listen, carcheck.Options{Init: prof.Init, Odometer: prof.Powertrain == profile.Hybrid, Note: *note})
+		fmt.Println()
+		fmt.Print(res.Report())
+		file := *snapFile
+		if file == "" {
+			file = filepath.Join(events.DefaultDir(), "carchecks.jsonl")
+		}
+		must(os.MkdirAll(filepath.Dir(file), 0o755), "create folder")
+		must(appendJSON(file, res), "save the check")
+		fmt.Println("saved to", file)
+		return
+	}
 	if *caps {
 		if *out == "probe.log" {
 			os.MkdirAll("obdx-logs", 0o755)

@@ -35,6 +35,9 @@ class MainActivity : Activity() {
     private var vehicleNames = listOf<String>()
     private var wasRunning = false
     private lateinit var battery: Button
+    private lateinit var checkButton: Button
+    private lateinit var report: TextView
+    @Volatile private var checking = false
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -68,6 +71,9 @@ class MainActivity : Activity() {
         row.addView(button("Look now") { AppState.engine?.wake() })
         row.addView(button("Mark") { AppState.engine?.mark("mark from the phone") })
         col.addView(row)
+        // One-shot read of a car you might buy: VIN, lamp, trouble codes, readiness monitors. Not a recording.
+        checkButton = button("Check car (codes, VIN, readiness)") { checkCar() }
+        col.addView(checkButton)
         // Which car the recorder is for: it picks the channels read and the database folder (one per car).
         val cars = mobile.Mobile.vehicles().lines().filter { it.contains('\t') }.map { it.split('\t', limit = 2) }
         vehicleIds = cars.map { it[0] }; vehicleNames = cars.map { it[1] }
@@ -94,6 +100,8 @@ class MainActivity : Activity() {
         col.addView(battery)
         status = TextView(this).apply { textSize = 16f; setPadding(0, 24, 0, 24) }
         col.addView(status)
+        report = TextView(this).apply { textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE; setTextIsSelectable(true); visibility = android.view.View.GONE }
+        col.addView(report)
         log = TextView(this).apply { textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE }
         col.addView(ScrollView(this).apply { addView(log) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(col)
@@ -112,8 +120,38 @@ class MainActivity : Activity() {
             .putExtra(RecorderService.EXTRA_VEHICLE, vehicleIds.getOrElse(vehicle.selectedItemPosition) { "" }))
     }
 
+    // The car check connects by itself, so it cannot run while the recorder holds the adapter (one connection at
+    // a time). The report is shown on screen; the one-line JSON result is appended to files/checks/carchecks.jsonl
+    // (kept per vehicle choice inside the line, not in the recorder's databases).
+    private fun checkCar() {
+        val missing = needed().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 2); return }
+        if (AppState.engine != null) { AppState.add("the recorder is running: press Stop first (the adapter takes one connection)"); return }
+        if (checking) return
+        checking = true
+        val car = vehicleIds.getOrElse(vehicle.selectedItemPosition) { "" }
+        val sim = simulate.isChecked
+        checkButton.isEnabled = false
+        report.visibility = android.view.View.VISIBLE
+        report.text = "Checking: connecting to the adapter (ignition ON, engine off is fine)..."
+        Thread {
+            val text = try {
+                mobile.Mobile.touch()
+                val out = if (sim) mobile.Mobile.checkSimulated(car, "from the phone (simulated)")
+                else mobile.Mobile.check(car, "from the phone", BleTransport(this, AppState::add))
+                val (rep, json) = out.split("\n---\n", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                if (json.isNotEmpty() && !sim) {
+                    val dir = java.io.File(filesDir, "checks").apply { mkdirs() }
+                    java.io.File(dir, "carchecks.jsonl").appendText("{\"vehicle\":\"$car\",\"result\":$json}\n")
+                }
+                (if (sim) "SIMULATED CAR (plumbing test only)\n\n" else "") + rep
+            } catch (x: Exception) { "Check failed: $x" }
+            runOnUiThread { report.text = text; checkButton.isEnabled = true; checking = false }
+        }.start()
+    }
+
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
-        if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) start()
+        if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) { if (code == 2) checkCar() else start() }
         else AppState.add("permissions not granted: Bluetooth scan/connect and notifications are all needed")
     }
 
@@ -139,6 +177,7 @@ class MainActivity : Activity() {
         banner.visibility = if (e != null && AppState.simulated) android.view.View.VISIBLE else android.view.View.GONE
         if (wasRunning && e == null) simulate.isChecked = false  // the listener saves it
         wasRunning = e != null
+        checkButton.isEnabled = e == null && !checking  // one adapter connection: not while recording
         vehicle.isEnabled = e == null  // the car is fixed for a run: Stop first to change it
         status.text = if (e == null) (AppState.error ?: "not running") else try {
             val j = JSONObject(e.statusJSON())

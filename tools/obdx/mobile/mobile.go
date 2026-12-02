@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"obdx/carcheck"
 	"obdx/profile"
 	"obdx/recorder"
 	"obdx/sampling"
@@ -222,4 +223,43 @@ func (l simLink) Send(cmd string, timeoutMs int64) (string, error) {
 
 func (l simLink) Listen(ms int64) (string, error) {
 	return l.car.Listen(time.Duration(ms) * time.Millisecond)
+}
+
+// Check is the one-shot car check (package carcheck) for the phone's Check button: it connects through t,
+// reads the VIN, the lamp, the trouble codes, the readiness monitors and the clear history once, and returns
+// the report text. It writes nothing to the car and nothing to a recorder database; the one-line JSON result is
+// returned too, after a line of "---", so Kotlin can keep it. Do not run it while the recorder runs: the adapter
+// takes one connection (Kotlin refuses, as it does for Start). note is free text kept with the result.
+func Check(vehicle, note string, t Transport) (string, error) {
+	if t == nil {
+		return "", errors.New("mobile: no transport")
+	}
+	prof, err := profile.Get(vehicle)
+	if err != nil {
+		return "", err
+	}
+	l, err := t.Connect()
+	if err != nil {
+		return "", err
+	}
+	a := adapter{l}
+	send := func(cmd string, timeout time.Duration) string {
+		s, err := a.Send(cmd, timeout)
+		if err != nil {
+			return "NO DATA"
+		}
+		return s
+	}
+	listen := func(d time.Duration) string {
+		s, _ := a.Listen(d)
+		return s
+	}
+	res := carcheck.Run(send, listen, carcheck.Options{Init: prof.Init, Odometer: prof.Powertrain == profile.Hybrid, Note: note})
+	return res.Report() + "\n---\n" + res.JSON(), nil
+}
+
+// CheckSimulated runs Check against the simulated car, for trying the button without a car. The simulator
+// answers only what the recorder asks, so most of the report says "no reply"; it proves the plumbing only.
+func CheckSimulated(vehicle, note string) (string, error) {
+	return Check(vehicle, note, simTransport{sim.New(sim.Options{Asleep: time.Millisecond, Wake: time.Millisecond, Awake: time.Hour})})
 }
