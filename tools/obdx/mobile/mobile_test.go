@@ -114,7 +114,7 @@ func TestSimulatedCarRecordsASession(t *testing.T) {
 			Value float64 `json:"value"`
 		} `json:"latest"`
 	}
-	for i := 0; i < 600; i++ { // up to 6 s: one listen window, the wake-up, then a few seconds of readings
+	for i := 0; i < 2000; i++ { // up to 20 s: a start takes about 10 s (a listen window, the wake-up, then a probe at most every 5 s), then a few seconds of readings
 		json.Unmarshal([]byte(e.StatusJSON()), &st)
 		if st.State == "recording" && st.Reads >= 2 && len(st.Latest) >= 8 {
 			break

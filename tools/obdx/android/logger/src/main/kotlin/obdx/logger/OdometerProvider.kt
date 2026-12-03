@@ -1,7 +1,8 @@
 // OdometerProvider.kt: read-only ContentProvider that hands the latest odometer reading to the triplog app on
 // the same phone (content://obdx.logger.odometer/latest, columns miles and at_ms). The adapter takes one
 // Bluetooth connection and this app owns it, so triplog asks here instead of connecting. No rows when the
-// recorder is not running or has not read the odometer yet. Nothing else is exposed.
+// recorder is not running or has not read the odometer yet. call("read_now") asks the engine for one fresh read
+// (it shows up in the next query about 5 s later; ok=false when the recorder is not running). Nothing else is exposed.
 package obdx.logger
 
 import android.content.ContentProvider
@@ -9,6 +10,7 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Bundle
 import org.json.JSONObject
 
 class OdometerProvider : ContentProvider() {
@@ -23,6 +25,13 @@ class OdometerProvider : ContentProvider() {
         }
         if (odo != null) c.addRow(arrayOf<Any>(odo.getDouble("value"), odo.getLong("at_ms")))
         return c
+    }
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method != "read_now") return null
+        val e = AppState.engine
+        e?.readOdometerNow()
+        return Bundle().apply { putBoolean("ok", e != null) }
     }
 
     override fun getType(uri: Uri) = "vnd.android.cursor.item/vnd.obdx.odometer"

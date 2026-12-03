@@ -555,6 +555,25 @@ func (s *SQLiteStore) Vendors() ([]string, error) {
 	return out, rows.Err()
 }
 
+// GigVendors lists the vendor of every live gig picr recorded, repeats kept, so a program can suggest a vendor
+// before it has logged one itself. (Not on Store: only this implementation holds gigs.)
+func (s *SQLiteStore) GigVendors() ([]string, error) {
+	rows, err := s.db.Query(`SELECT vendor FROM gigs WHERE deleted = 0 AND vendor IS NOT NULL AND vendor <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
 func floatPtr(n sql.NullFloat64) *float64 {
 	if !n.Valid {
 		return nil

@@ -165,6 +165,11 @@ func (e *Engine) Wake() { e.rec.Wake() }
 // Mark saves a note at the current time (a marker in the database).
 func (e *Engine) Mark(label string) { e.rec.Mark(label) }
 
+// ReadOdometerNow asks for one odometer read at the next pass; the reading shows up in StatusJSON's latest
+// "odometer" (with its own time) about 5 seconds later. It does nothing unless recording, or when the last read is
+// under 10 seconds old. For the triplog app, which wants the miles of the moment a button was tapped.
+func (e *Engine) ReadOdometerNow() { e.rec.ReadOdometerNow() }
+
 // State is "searching", "watching", "recording" or "paused".
 func (e *Engine) State() string { return string(e.rec.State()) }
 

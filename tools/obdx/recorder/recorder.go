@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"obdx/elm"
@@ -201,10 +202,11 @@ type Recorder struct {
 	lastDTC    time.Time
 	lastTick   time.Time
 	lastStatus time.Time
-	odoDue     time.Time // zero: nothing pending
-	lastOdo    time.Time // when the odometer was last read (or tried): spaces the periodic and boosted reads
-	unlock     func()    // releases the sleep lock; nil when none is held
-	odoAt      time.Time // when the newest odometer row was stored: the session summary reaches at least this far
+	odoDue     time.Time   // zero: nothing pending
+	lastOdo    time.Time   // when the odometer was last read (or tried): spaces the periodic and boosted reads
+	unlock     func()      // releases the sleep lock; nil when none is held
+	odoAt      time.Time   // when the newest odometer row was stored: the session summary reaches at least this far
+	odoNow     atomic.Bool // set by ReadOdometerNow, cleared by the loop when it reads (or a session starts)
 	boostMu    sync.Mutex
 	boostEvr   time.Duration // odometer boost: read this often while boostTil is in the future (0: no boost)
 	boostTil   time.Time
@@ -747,6 +749,7 @@ func (r *Recorder) startSession(now time.Time, volts float64) {
 	r.cfg.Log("session started")
 	r.readSession(true) // trouble codes now; the odometer capture blocks requests for about 5 s, so it waits
 	r.odoDue = r.clk.Now().Add(r.cfg.OdometerAfter)
+	r.odoNow.Store(false)
 	r.lastDTC = r.clk.Now()
 	now = r.clk.Now()
 	for _, c := range r.scheduled {
@@ -873,6 +876,20 @@ func (r *Recorder) BoostOdometer(every, ttl time.Duration) {
 		r.cfg.Log(fmt.Sprintf("odometer boost interval changed: every %s (was %s)", every, prev))
 		r.queueMarker(now, "odometer-boost", fmt.Sprintf("interval changed: every %s (was %s)", every, prev))
 	}
+	r.nudge()
+}
+
+// odoNowSpacing is the shortest gap between two reads when one is asked for: the capture blocks requests for
+// about 5 s, so a client that asks on every tap cannot take the fast series away.
+const odoNowSpacing = 10 * time.Second
+
+// ReadOdometerNow asks for one odometer read at the next pass (for a client that wants the miles of a moment,
+// such as a triplog entry): the new reading appears in Latest about 5 s later, with its own time. Only while
+// Recording, and after the session's own first read; asked in any other state, or with a read under
+// odoNowSpacing old, it does nothing. Safe to call from any goroutine; no marker is written (the read is an
+// ordinary odometer row, and the gap it leaves is the same as the periodic read's).
+func (r *Recorder) ReadOdometerNow() {
+	r.odoNow.Store(true)
 	r.nudge()
 }
 
@@ -1054,7 +1071,12 @@ func (r *Recorder) tickRecording(now time.Time) time.Duration {
 	if p := r.cfg.OdometerEvery; p > 0 && (!on || p < every) {
 		every, on = p, true
 	}
-	if on && r.odoDue.IsZero() && now.Sub(r.lastOdo) >= every {
+	asked := r.odoNow.Load() && r.odoDue.IsZero() // ReadOdometerNow, once the session's own read is done
+	if asked {
+		r.odoNow.Store(false)
+		asked = now.Sub(r.lastOdo) >= odoNowSpacing // a read this recent is as good: skip the 5 s capture
+	}
+	if asked || on && r.odoDue.IsZero() && now.Sub(r.lastOdo) >= every {
 		r.readOdometer()
 		if r.state != Recording {
 			return 0

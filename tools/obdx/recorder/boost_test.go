@@ -353,3 +353,33 @@ func TestSleepLockFailureIsAMarker(t *testing.T) {
 		t.Errorf("markers = %d, state = %s; want one marker and still recording", n, r.rec.State())
 	}
 }
+
+func TestReadOdometerNowReadsOnceAtTheNextPass(t *testing.T) {
+	r := newRig(t, sampling.Default(), carAwakeFrom(10*time.Second))
+	r.begin()
+	r.advance(5 * time.Minute) // the session's read is done; the last read is minutes old
+	n0 := len(r.odoTimes(t))
+	r.rec.ReadOdometerNow()
+	r.advance(3 * time.Second)
+	if n := len(r.odoTimes(t)); n != n0+1 {
+		t.Fatalf("odometer reads %d, want %d: one read at the next pass", n, n0+1)
+	}
+	r.advance(time.Minute) // asked once, read once: no boost, no repeat
+	if n := len(r.odoTimes(t)); n != n0+1 {
+		t.Errorf("odometer reads %d after a minute, want still %d", n, n0+1)
+	}
+}
+
+func TestReadOdometerNowSkipsWhenTheLastReadIsRecent(t *testing.T) {
+	r := newRig(t, sampling.Default(), carAwakeFrom(10*time.Second))
+	r.begin()
+	r.advance(5 * time.Minute)
+	r.rec.ReadOdometerNow()
+	r.advance(3 * time.Second)
+	n0 := len(r.odoTimes(t))
+	r.rec.ReadOdometerNow() // under 10 s after the last read
+	r.advance(3 * time.Second)
+	if n := len(r.odoTimes(t)); n != n0 {
+		t.Errorf("odometer reads %d, want %d: a recent read is as good", n, n0)
+	}
+}
