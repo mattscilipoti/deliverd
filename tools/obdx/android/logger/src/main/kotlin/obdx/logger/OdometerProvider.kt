@@ -2,7 +2,8 @@
 // the same phone (content://obdx.logger.odometer/latest, columns miles and at_ms). The adapter takes one
 // Bluetooth connection and this app owns it, so triplog asks here instead of connecting. No rows when the
 // recorder is not running or has not read the odometer yet. call("read_now") asks the engine for one fresh read
-// (it shows up in the next query about 5 s later; ok=false when the recorder is not running). Nothing else is exposed.
+// (it shows up in the next query about 5 s later; ok=false when the recorder is not running). call("status")
+// says whether it is recording, for which car (profile id) and whether that is the simulated car. Nothing else is exposed.
 package obdx.logger
 
 import android.content.ContentProvider
@@ -28,6 +29,14 @@ class OdometerProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == "status") {
+            // What triplog needs to say why there is no odometer: is the logger recording, which car, simulated.
+            return Bundle().apply {
+                putBoolean("recording", AppState.engine != null)
+                putString("vehicle", AppState.vehicle)
+                putBoolean("simulated", AppState.simulated)
+            }
+        }
         if (method != "read_now") return null
         val e = AppState.engine
         e?.readOdometerNow()

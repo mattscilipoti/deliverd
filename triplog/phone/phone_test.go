@@ -222,3 +222,29 @@ func TestLogJSONCarriesReasonNoteAndMoney(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestVehicleStartsShiftAndCanChange(t *testing.T) {
+	a := open(t)
+	if _, err := a.LogJSON(`{"action":"pickup","carrier":"roadie","at_ms":1700000000000,"vehicle":"Prius v"}`); err != nil {
+		t.Fatal(err)
+	}
+	var st struct{ Vehicle string }
+	get := func() {
+		j, _ := a.State()
+		st.Vehicle = ""
+		if err := json.Unmarshal([]byte(j), &st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get()
+	if st.Vehicle != "Prius v" {
+		t.Fatalf("vehicle %q", st.Vehicle)
+	}
+	if err := a.SetVehicle("Miata"); err != nil {
+		t.Fatal(err)
+	}
+	get()
+	if st.Vehicle != "Miata" {
+		t.Fatalf("after change %q", st.Vehicle)
+	}
+}

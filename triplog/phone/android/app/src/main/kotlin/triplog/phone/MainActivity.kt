@@ -31,6 +31,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import android.widget.TextView
+import org.json.JSONArray
 import org.json.JSONObject
 import tripphone.App
 import tripphone.Tripphone
@@ -85,6 +86,9 @@ class MainActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private val carriers = listOf("roadie", "doordash", "other")
     private var carrier = ""
+    private lateinit var vehicleRow: LinearLayout
+    private var vehicles = listOf<Pair<String, String>>() // short name to the logger's vehicle id
+    private var vehicle = "" // the car being driven; the open shift keeps it, and every new shift starts with it
     private lateinit var odoBox: EditText
     private lateinit var timeBox: EditText
     private var odoEdited = false  // the driver typed in the odometer box: a reading that arrives later must not replace it
@@ -122,6 +126,19 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         root.addView(carrierRow)
+
+        val vs = JSONArray(Tripphone.vehicles())
+        vehicles = (0 until vs.length()).map { vs.getJSONObject(it).let { o -> o.getString("name") to o.getString("logger") } }
+        vehicle = getPreferences(MODE_PRIVATE).getString("vehicle", null)?.takeIf { v -> vehicles.any { it.first == v } } ?: vehicles.first().first
+        vehicleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        vehicles.forEach { (name, _) ->
+            vehicleRow.addView(Button(this).apply {
+                text = name; tag = name; isAllCaps = false
+                setOnClickListener { pickVehicle(name) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(vehicleRow)
+        paintVehicles()
 
         // The review panel: opens when an action is tapped, in place of the action buttons.
         fun bigBox(hint: String, type: Int, edited: () -> Unit) = EditText(this).apply {
@@ -259,6 +276,34 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun paintVehicles() {
+        for (i in 0 until vehicleRow.childCount) {
+            val v = vehicleRow.getChildAt(i) as Button
+            v.setBackgroundColor(if (v.tag == vehicle) Color.parseColor("#1565C0") else Color.LTGRAY)
+            v.setTextColor(if (v.tag == vehicle) Color.WHITE else Color.BLACK)
+        }
+    }
+
+    /** The driver chose a car: remembered, and applied to the open shift (a shift is one car). */
+    private fun pickVehicle(name: String) {
+        vehicle = name
+        getPreferences(MODE_PRIVATE).edit().putString("vehicle", name).apply()
+        app.setVehicle(name)
+        paintVehicles(); render()
+    }
+
+    /** Why the logger cannot give an odometer for the chosen car, or null when it can be asked. */
+    private fun whyNoOdo(): String? {
+        val st = OdoSource.status(this) ?: return "The obdx logger did not answer (is it installed?): type the odometer"
+        if (!st.recording) return "The obdx logger is not recording: start it for $vehicle, or type the odometer"
+        if (st.simulated) return "The logger is on its simulated car: type the odometer"
+        val want = vehicles.firstOrNull { it.first == vehicle }?.second
+        val has = vehicles.firstOrNull { it.second == st.vehicle }?.first ?: st.vehicle
+        if (want != null && st.vehicle != want) return "The logger is recording $has, not $vehicle: stop it and start it for $vehicle, or type the odometer"
+        if (vehicle == "Miata") return "The Miata has no odometer source yet: type it"
+        return null
+    }
+
     private fun fmtOdo(v: Double) = if (v == Math.floor(v)) "%.0f".format(v) else "%.1f".format(v)
 
     /** The number in a box, or NaN when it is empty or not a number (a blank stays blank). */
@@ -318,13 +363,14 @@ class MainActivity : Activity() {
         odoEdited = false; timeEdited = false; kindPick = null; reasonPick = null; paintChips()
         val r = OdoSource.read(this)
         val fresh = r?.takeIf { it.ageMs <= OdoSource.FRESH_MS }
-        val asked = fresh == null && OdoSource.requestRead(this)
+        val why = if (fresh == null) whyNoOdo() else null
+        val asked = fresh == null && why == null && OdoSource.requestRead(this)
         draft = Draft(action, now, fix?.latitude ?: Double.NaN, fix?.longitude ?: Double.NaN, asked)
         waitingOdo = asked
         when {
             fresh != null -> fillOdo(fresh)
             asked -> showOdoStatus("Reading the odometer…  (type it if you do not want to wait)")
-            else -> showOdoStatus("No odometer from the logger: type one, or save without")
+            else -> showOdoStatus(why ?: "No odometer from the logger: type one, or save without")
         }
         if (fix == null) Gps.current(this) { f -> draft?.let { if (it.lat.isNaN()) { it.lat = f.latitude; it.lon = f.longitude } } }
         fields = fieldsFor(action)
@@ -526,7 +572,7 @@ class MainActivity : Activity() {
         val odo = odoValue()
         lastOdo?.let { if (!odo.isNaN() && odo < it) Toast.makeText(this, "Odometer is lower than the last reading (${fmtOdo(it)}); saved as shown", Toast.LENGTH_LONG).show() }
         if (d.lat.isNaN()) Gps.lastFix(this)?.let { d.lat = it.latitude; d.lon = it.longitude }
-        val j = JSONObject().put("action", d.action).put("carrier", carrier).put("vendor", vendorBox.text.toString()).put("at_ms", at)
+        val j = JSONObject().put("action", d.action).put("carrier", carrier).put("vehicle", vehicle).put("vendor", vendorBox.text.toString()).put("at_ms", at)
             .put("note", noteBox.text.toString())
         if (!odo.isNaN()) j.put("odometer", odo)
         if (!d.lat.isNaN()) j.put("lat", d.lat).put("lon", d.lon)
@@ -619,6 +665,7 @@ class MainActivity : Activity() {
         refreshAddress()
         val s = JSONObject(app.state())
         if (carrier.isEmpty()) carrier = s.optString("carrier")
+        s.optString("vehicle").takeIf { it.isNotEmpty() && it != vehicle && vehicles.any { v -> v.first == it } }?.let { vehicle = it; paintVehicles() }
         paintCarriers()
         val shift = s.optJSONObject("shift")
         summary.text = if (shift == null) "No shift open: pick an action to start" else {

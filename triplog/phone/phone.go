@@ -43,6 +43,23 @@ func Actions() string {
 
 // Reasons lists why a cancel can be canceled, as a JSON array, and ExpenseKinds the kinds of expense a delivery can carry
 // (gas is its own action, not an expense of a delivery), for the screen's lists.
+// Vehicles lists the cars as JSON [{"name","logger"}]: name is the short name written on the shift ("Prius v"), logger
+// is the obdx logger's vehicle id for that car (what its status call reports). The first is the default.
+func Vehicles() string {
+	return `[{"name":"Prius v","logger":"prius-v-2012"},{"name":"Miata","logger":"mazda-nc"}]`
+}
+
+// SetVehicle changes the car of the open shift (a no-op with none open): the driver picked another car.
+func (a *App) SetVehicle(name string) error {
+	open, err := a.st.OpenSessions()
+	if err != nil || len(open) == 0 {
+		return err
+	}
+	s := open[0]
+	s.Vehicle = str(name)
+	return a.st.PutSession(s)
+}
+
 func Reasons() string      { b, _ := json.Marshal(core.Reasons); return string(b) }
 func ExpenseKinds() string { return `["toll","parking","other"]` }
 
@@ -93,6 +110,7 @@ type logReq struct {
 	PayCents     int      `json:"pay_cents"`     // quoted pay, on a pickup
 	ExpenseCents int      `json:"expense_cents"` // a toll or parking on a delivery
 	ExpenseKind  string   `json:"expense_kind"`
+	Vehicle      string   `json:"vehicle"` // the car's short name; starts the shift with it (an open shift keeps its own)
 }
 
 // LogJSON records one entry from a JSON object (see logReq), in the open shift (which it starts if none is open; an
@@ -129,7 +147,7 @@ func (a *App) log(r logReq) (string, error) {
 			}
 		}
 	} else {
-		s = core.Session{ID: core.NewID(), StartedAt: t, StartOdometer: o, Carrier: str(r.Carrier)}
+		s = core.Session{ID: core.NewID(), StartedAt: t, StartOdometer: o, Carrier: str(r.Carrier), Vehicle: str(r.Vehicle)}
 		if err := a.st.PutSession(s); err != nil {
 			return "", err
 		}
@@ -255,6 +273,7 @@ func (a *App) State() (string, error) {
 		Miles    *float64    `json:"miles"`
 		LastOdo  *float64    `json:"last_odo"`
 		Carrier  string      `json:"carrier"`
+		Vehicle  string      `json:"vehicle"` // the open shift's car; "" when none open or none set
 		Open     int         `json:"open_shifts"`
 		Gross    int         `json:"pay_cents"`
 		Expenses int         `json:"expense_cents"`
@@ -275,6 +294,9 @@ func (a *App) State() (string, error) {
 	out.Open = len(open)
 	if len(open) > 0 {
 		s := open[0]
+		if s.Vehicle != nil {
+			out.Vehicle = *s.Vehicle
+		}
 		out.Shift = &struct {
 			StartedMs int64 `json:"started_ms"`
 		}{s.StartedAt.UnixMilli()}
