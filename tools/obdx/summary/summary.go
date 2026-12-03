@@ -31,6 +31,14 @@ type Summary struct {
 	OdoEndMi   *float64 `json:"odometer_end_mi,omitempty"`
 	Miles      *float64 `json:"miles,omitempty"` // OdoEnd - OdoStart; nil unless two odometer reads fall in the session
 
+	// Distance without an odometer, for any car whose odometer cannot be read. Each field names its source, and
+	// neither is the odometer: MilesFromSpeed is the speed channel integrated over time (an estimate, low by
+	// whatever the gaps hid; SpeedCoveredS says how many seconds it counted), DistClearedDeltaKm is the change
+	// in "distance since codes cleared" (PID 0131) inside the session, nil if the codes were cleared during it.
+	MilesFromSpeed     *float64 `json:"miles_from_speed,omitempty"`
+	SpeedCoveredS      int      `json:"speed_covered_s,omitempty"`
+	DistClearedDeltaKm *float64 `json:"dist_cleared_delta_km,omitempty"`
+
 	CoolantFirstC  *float64 `json:"coolant_first_c,omitempty"`
 	CoolantMaxC    *float64 `json:"coolant_max_c,omitempty"`
 	CoolantEndC    *float64 `json:"coolant_end_c,omitempty"`
@@ -130,7 +138,7 @@ func Compute(src Source, start, end time.Time) (Summary, error) {
 		return &v
 	}
 	series := map[string][]store.Reading{}
-	for _, n := range []string{"coolant_hybrid", "run_time", "load", "dtc_permanent", "odometer", "coolant", "ambient", "mg1_inv_max", "mg2_inv_max", "inv_coolant", "rpm", "speed", "voltage", "dtc_stored", "dtc_pending"} {
+	for _, n := range []string{"coolant_hybrid", "run_time", "load", "dtc_permanent", "odometer", "coolant", "ambient", "mg1_inv_max", "mg2_inv_max", "inv_coolant", "rpm", "speed", "voltage", "dtc_stored", "dtc_pending", "dist_cleared"} {
 		rs, err := get(n)
 		if err != nil {
 			return Summary{}, err
@@ -141,6 +149,16 @@ func Compute(src Source, start, end time.Time) (Summary, error) {
 	if len(series["odometer"]) >= 2 {
 		m := *s.OdoEndMi - *s.OdoStartMi
 		s.Miles = &m
+	}
+	if sp := series["speed"]; len(sp) >= 2 {
+		km, covered := integrateKm(sp)
+		mi := km / 1.609344
+		s.MilesFromSpeed, s.SpeedCoveredS = &mi, covered
+	}
+	if d := series["dist_cleared"]; len(d) >= 2 {
+		if delta := d[len(d)-1].Value - d[0].Value; delta >= 0 { // a drop means the codes were cleared mid-session
+			s.DistClearedDeltaKm = &delta
+		}
 	}
 	s.CoolantFirstC, s.CoolantMaxC, s.CoolantEndC = first(series["coolant"]), max(series["coolant"]), last(series["coolant"])
 	s.CoolantRows = len(series["coolant"])
@@ -225,4 +243,24 @@ func MarkChange(cur *Summary, prev *Summary) {
 	sort.Strings(b)
 	changed := strings.Join(a, " ") != strings.Join(b, " ")
 	cur.DTCStoredChanged = &changed
+}
+
+// maxSpeedGap is the longest gap between two speed readings that is counted: the fast channels read every
+// second, so a longer gap is a stall or a pause, and counting it at the last speed would invent distance.
+const maxSpeedGap = 5 * time.Second
+
+// integrateKm adds up speed (km/h) times the time to the next reading, skipping gaps over maxSpeedGap, and
+// returns the distance in km and the seconds it counted. On 2026-12-02 this gave 4.85 mi against +5 on the
+// Miata's dash (OBD-NOTES.md 11.1).
+func integrateKm(rs []store.Reading) (km float64, coveredS int) {
+	var covered time.Duration
+	for i := 0; i+1 < len(rs); i++ {
+		dt := rs[i+1].Time.Sub(rs[i].Time)
+		if dt <= 0 || dt > maxSpeedGap {
+			continue
+		}
+		km += rs[i].Value * dt.Hours()
+		covered += dt
+	}
+	return km, int(covered.Round(time.Second) / time.Second)
 }

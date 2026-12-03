@@ -75,3 +75,7 @@ change are in `files/db`; move them with the recorder stopped: `adb shell run-as
 one-shot check (`../carcheck`: VIN, lamp, trouble codes, readiness monitors, clear history) and shows the report; the
 JSON line goes to `files/checks/carchecks.jsonl`. It needs the recorder stopped (one adapter connection). It builds and
 the Go side is tested; not yet run on the phone or a real car.
+
+2026-12-03, odometer fallback: for a car whose odometer cannot be read, session summaries carry `miles_from_speed` and
+`dist_cleared_delta_km` (PID 0131, in the Miata plan), and the screen has a "Type odometer (from the dash)" button that saves
+the typed value as a marker. Built and tested in Go (summary, decode, sim, mobile); not yet run on the Miata.

@@ -158,3 +158,19 @@ func TestCheckReturnsReportAndJSON(t *testing.T) {
 		t.Errorf("DBFolder = %q", DBFolder("prius-v-used"))
 	}
 }
+
+func TestSetOdometerWritesAMarker(t *testing.T) {
+	e, err := StartSimulated(t.TempDir(), "", "", 1, 1, 600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Stop()
+	for _, bad := range []int64{0, -5, 5000000} {
+		if e.SetOdometer(bad) == nil {
+			t.Errorf("SetOdometer(%d) was accepted", bad)
+		}
+	}
+	if err := e.SetOdometer(26871); err != nil {
+		t.Fatal(err)
+	}
+}

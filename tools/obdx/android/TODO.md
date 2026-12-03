@@ -67,3 +67,29 @@ obdx-resume.service`). `../adapter-free.sh` warns about both and prints how to p
 - The phone's derived data reaches the laptop (the deferred sync, plan phase 5).
 
 **Check first.** `crontab -l | grep obdx-snapshot` on the laptop: whether it is active and how often it runs.
+
+## Miata odometer: find it, or work without it
+
+**Why.** The phone's Miata sessions have no odometer rows. The Prius's source (CAN ID 611) does not exist on the Miata,
+and `OBD-NOTES.md` 11.1 records that none of the 22 diagnostic-bus broadcast IDs holds it. Web research (2026-12-03,
+same section) found no documented PID and one hypothesis: the cluster is on MS-CAN (OBD pins 3 and 11), which the
+VeePeak cannot read.
+
+**Order of work.**
+1. **User check (free):** are pins 3 and 11 populated in the Miata's OBD connector? If not, drop the MS-CAN idea.
+2. **Fallback in the recorder (no hardware). Built 2026-12-03, not yet run on the Miata; what is left is a consumer that adds the
+   distance since a typed anchor to it to show an estimated odometer, and an anchor for the laptop recorder (`-ctl`):**
+   - Add a channel for PID `0131` (distance since codes cleared; the Miata advertises it) to the registry, its decoder
+     and the Miata plan, once per session. It is not the odometer and resets when codes are cleared, so it is stored as
+     its own channel and never labelled "odometer".
+   - Session summaries: when a session has no odometer reads, give `miles` from the speed channel integrated over time
+     (km/h x seconds between readings, gaps over 5 s skipped), marked as estimated, with the source shown next to the
+     number. The 2026-12-02 check was 4.85 mi against +5 on the dash.
+   - An odometer anchor the user types in (value and date) per vehicle, so mileage-based reminders can be projected
+     from it. The anchor is the user's reading, not a recorded one.
+3. **Only if pins 3 and 11 are populated:** try an MS-CAN capture with a switch adapter and FORScan on the laptop
+   (an experiment, so it follows "Laptop experiments" above: the phone releases the adapter first), then decide whether
+   the phone ever needs a second adapter.
+
+**Not worth doing.** More guessing at Mazda mode 22 on 7E0 (the probes found nothing), and reading the dash by camera.
+

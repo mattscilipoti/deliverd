@@ -88,6 +88,9 @@ var Registry = []Channel{
 	{"fuel_trim_lt", "Long-term fuel trim, bank 1", KindPID, "7E0", "0107", "100A / 128 - 100 (%)", true},
 	{"timing", "Ignition timing advance", KindPID, "7E0", "010E", "A / 2 - 64 (deg)", true},
 	{"maf", "Mass air flow", KindPID, "7E0", "0110", "(256A + B) / 100 (g/s)", true},
+	// Odometer fallback for a car whose odometer cannot be read (the Miata): distance since the trouble codes were
+	// last cleared. It is NOT the odometer (a code clear resets it), so it has its own name and is never shown as one.
+	{"dist_cleared", "Distance since codes cleared", KindPID, "7E0", "0131", "256A + B (km)", true},
 }
 
 // Lookup finds a channel by name.

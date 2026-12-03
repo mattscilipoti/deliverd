@@ -73,6 +73,7 @@ var decoders = map[string]Decoder{
 	"voltage":        pid("(256A + B) / 1000 (V)", 0x42, 2, func(d []byte) float64 { return float64(int(d[0])<<8|int(d[1])) / 1000 }),
 	"run_time":       pid("256A + B (s)", 0x1F, 2, func(d []byte) float64 { return float64(int(d[0])<<8 | int(d[1])) }),
 	"ambient_ecu":    pid("A - 40 (C)", 0x46, 1, func(d []byte) float64 { return float64(d[0]) - 40 }),
+	"dist_cleared":   pid("256A + B (km)", 0x31, 2, func(d []byte) float64 { return float64(int(d[0])<<8 | int(d[1])) }),
 	"map":            pid("A (kPa)", 0x0B, 1, func(d []byte) float64 { return float64(d[0]) }),
 	"fuel_trim_st":   pid("100A / 128 - 100 (%)", 0x06, 1, func(d []byte) float64 { return trim(d[0]) }),
 	"fuel_trim_lt":   pid("100A / 128 - 100 (%)", 0x07, 1, func(d []byte) float64 { return trim(d[0]) }),

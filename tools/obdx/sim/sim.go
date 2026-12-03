@@ -233,6 +233,9 @@ func (c *Car) reply(cmd string, s state) string {
 	case "0110":
 		m := int(s.load * 10) // g/s * 100
 		return frame(from, 0x41, 0x10, m>>8, m)
+	case "0131":
+		d := 1000 + int(s.runTime)/30 // km since the codes were cleared: any rising figure will do
+		return frame(from, 0x41, 0x31, d>>8, d)
 	// Hybrid-ECU blocks. Only the bytes the decoders read are meaningful: 2170 and 2171 bytes 0 and 2 of the
 	// data, 2175 the last byte. The rest is filler.
 	case "2170", "2171", "2175", "2101", "2161", "2162", "2174":

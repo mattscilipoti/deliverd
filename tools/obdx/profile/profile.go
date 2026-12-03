@@ -78,7 +78,7 @@ func gasPlan() sampling.Plan {
 	return sampling.Plan{
 		Fast: sampling.Group{IntervalS: 1, Channels: []string{"coolant", "rpm", "speed", "load", "throttle"}},
 		Slow: sampling.Group{IntervalS: 30, Channels: []string{"ambient_ecu", "voltage", "intake_air", "run_time",
-			"map", "fuel_trim_st", "fuel_trim_lt", "timing", "maf"}},
+			"map", "fuel_trim_st", "fuel_trim_lt", "timing", "maf", "dist_cleared"}},
 		Session: sampling.Group{IntervalS: 3600, Channels: []string{"dtc_stored", "dtc_pending", "dtc_permanent"}},
 	}
 }

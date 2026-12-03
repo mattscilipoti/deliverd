@@ -16,7 +16,10 @@ import android.provider.Settings
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
+import android.app.AlertDialog
+import android.text.InputType
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
@@ -71,6 +74,7 @@ class MainActivity : Activity() {
         row.addView(button("Look now") { AppState.engine?.wake() })
         row.addView(button("Mark") { AppState.engine?.mark("mark from the phone") })
         col.addView(row)
+        col.addView(button("Type odometer (from the dash)") { typeOdometer() })
         // One-shot read of a car you might buy: VIN, lamp, trouble codes, readiness monitors. Not a recording.
         checkButton = button("Check car (codes, VIN, readiness)") { checkCar() }
         col.addView(checkButton)
@@ -109,6 +113,24 @@ class MainActivity : Activity() {
 
     override fun onResume() { super.onResume(); ui.post(tick) }
     override fun onPause() { ui.removeCallbacks(tick); super.onPause() }
+
+    // For a car whose odometer the recorder cannot read: the person types what the dash shows, and the recorder saves
+    // it as a marker (the anchor that the distance driven since is added to). It is the person's reading, not a
+    // recorded one.
+    private fun typeOdometer() {
+        val e = AppState.engine
+        if (e == null) { AppState.add("start the recorder first: the odometer is saved with the car's database"); return }
+        val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; hint = "miles, as shown on the dash" }
+        AlertDialog.Builder(this).setTitle("Odometer now")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val miles = input.text.toString().trim().toLongOrNull()
+                if (miles == null) { AppState.add("odometer not saved: not a number"); return@setPositiveButton }
+                try { e.setOdometer(miles); AppState.add("odometer typed: $miles mi (saved as a marker)") }
+                catch (x: Exception) { AppState.add("odometer not saved: ${x.message}") }
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
 
     private fun needed() = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS)
 

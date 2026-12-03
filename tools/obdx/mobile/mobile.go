@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -164,6 +165,20 @@ func (e *Engine) Wake() { e.rec.Wake() }
 
 // Mark saves a note at the current time (a marker in the database).
 func (e *Engine) Mark(label string) { e.rec.Mark(label) }
+
+// OdometerTypedPrefix starts the label of a marker that holds an odometer reading the person typed in. The number
+// that follows is miles. It is the user's reading, not a recorded one, and it is the anchor for a car whose odometer
+// cannot be read: the distance driven since (summary.MilesFromSpeed) is added to it.
+const OdometerTypedPrefix = "odometer typed: "
+
+// SetOdometer saves the odometer reading the person read off the dash (miles) as a marker at the current time.
+func (e *Engine) SetOdometer(miles int64) error {
+	if miles <= 0 || miles > 2000000 {
+		return fmt.Errorf("mobile: odometer %d mi is not plausible", miles)
+	}
+	e.rec.Mark(fmt.Sprintf("%s%d mi", OdometerTypedPrefix, miles))
+	return nil
+}
 
 // ReadOdometerNow asks for one odometer read at the next pass; the reading shows up in StatusJSON's latest
 // "odometer" (with its own time) about 5 seconds later. It does nothing unless recording, or when the last read is

@@ -142,3 +142,50 @@ func TestMarkChange(t *testing.T) {
 }
 
 func ptr(b bool) *bool { return &b }
+
+// A car whose odometer cannot be read still gets a distance: speed integrated over time, and the change in
+// distance since codes were cleared. Each is its own field and the odometer's Miles stays nil.
+func TestComputeDistanceWithoutOdometer(t *testing.T) {
+	speed := make([]float64, 3601) // one hour at 100 km/h, one reading a second
+	for i := range speed {
+		speed[i] = 100
+	}
+	src := fake{"speed": speed, "dist_cleared": {1000, 1100}}
+	s, err := Compute(src, t0, t0.Add(3600*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Miles != nil || s.OdoStartMi != nil {
+		t.Errorf("no odometer was read, but Miles = %v", s.Miles)
+	}
+	if s.MilesFromSpeed == nil || *s.MilesFromSpeed < 62.0 || *s.MilesFromSpeed > 62.2 { // 100 km = 62.14 mi
+		t.Errorf("MilesFromSpeed = %v, want about 62.1", s.MilesFromSpeed)
+	}
+	if s.SpeedCoveredS != 3600 {
+		t.Errorf("SpeedCoveredS = %d, want 3600", s.SpeedCoveredS)
+	}
+	if s.DistClearedDeltaKm == nil || *s.DistClearedDeltaKm != 100 {
+		t.Errorf("DistClearedDeltaKm = %v, want 100", s.DistClearedDeltaKm)
+	}
+}
+
+// A gap longer than 5 s is not counted (a stall would otherwise be driven at the last speed), and codes
+// cleared mid-session (the distance drops) give no delta.
+func TestSpeedGapsAndClearedCodes(t *testing.T) {
+	rs := []store.Reading{
+		{Time: t0, Value: 36},                       // 36 km/h for 10 s = 0.1 km, but 10 s is over the limit: skipped
+		{Time: t0.Add(10 * time.Second), Value: 36}, // 36 km/h for 2 s = 0.02 km
+		{Time: t0.Add(12 * time.Second), Value: 0},
+	}
+	km, covered := integrateKm(rs)
+	if km < 0.0199 || km > 0.0201 || covered != 2 {
+		t.Errorf("integrateKm = %.4f km over %d s, want 0.02 km over 2 s", km, covered)
+	}
+	s, err := Compute(fake{"dist_cleared": {500, 20}}, t0, t0.Add(10*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.DistClearedDeltaKm != nil {
+		t.Errorf("distance dropped (codes cleared) but delta = %v", *s.DistClearedDeltaKm)
+	}
+}
