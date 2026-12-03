@@ -23,6 +23,7 @@ object AppState {
     @Volatile var engine: mobile.Engine? = null
     @Volatile var error: String? = null
     @Volatile var vehicle = "" // the profile id the engine runs for (the car whose database it writes)
+    @Volatile var autoStarted = false // the recorder was started by the adapter coming into range (AutoStart), so going out of range stops it
     @Volatile var simulated = false // true while the engine runs against the simulated car
     private val lines = ConcurrentLinkedDeque<String>()
 

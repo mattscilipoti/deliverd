@@ -102,6 +102,7 @@ class MainActivity : Activity() {
         col.addView(simulate)
         battery = button("Allow background use (battery)") { batteryExemption() }
         col.addView(battery)
+        col.addView(autoBox())
         status = TextView(this).apply { textSize = 16f; setPadding(0, 24, 0, 24) }
         col.addView(status)
         report = TextView(this).apply { textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE; setTextIsSelectable(true); visibility = android.view.View.GONE }
@@ -109,6 +110,21 @@ class MainActivity : Activity() {
         log = TextView(this).apply { textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE }
         col.addView(ScrollView(this).apply { addView(log) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(col)
+    }
+
+    // Start by itself when the adapter comes into range (AutoStart). The box is on when an adapter is chosen.
+    private fun autoBox() = CheckBox(this).apply {
+        text = "Start when the OBD adapter is in range"
+        isChecked = AutoStart.address(this@MainActivity) != null
+        setOnCheckedChangeListener { b, on ->
+            if (on && AutoStart.address(this@MainActivity) == null) {
+                val missing = needed().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); b.isChecked = false; return@setOnCheckedChangeListener }
+                AutoStart.enable(this@MainActivity) { err ->
+                    if (err != null) { AppState.add("auto start: $err"); b.isChecked = false } else AppState.add("auto start on: ${AutoStart.address(this@MainActivity)}")
+                }
+            } else if (!on) { AutoStart.disable(this@MainActivity); AppState.add("auto start off") }
+        }
     }
 
     override fun onResume() { super.onResume(); ui.post(tick) }
