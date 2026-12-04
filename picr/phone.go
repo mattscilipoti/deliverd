@@ -4,9 +4,9 @@
 // container has neither. Here is set from it at startup, when Here is empty, and by H when you ask; a fix older than
 // PhoneFixMaxAge is not used, since the phone may have moved. The fix is kept in memory only.
 //
-// The dumpsys text is not a stable interface and was written from its usual shape ("last location=Location[gps
-// 39.067100,-76.582200 hAcc=5.0 et=+3d4h5m6s789ms ...]"), not checked on a device: parsePhoneFix reads what it can
-// and says when it cannot.
+// The dumpsys text is not a stable interface. It was checked against a Pixel's real output (2026-12: "last
+// location=Location[gps 39.…,-76.… hAcc=6.1 et=+9h26m29s315ms alt=… {Bundle[{satellites=15, …}]}]", one line a
+// provider); parsePhoneFix reads what it can and says when it cannot.
 
 package main
 
@@ -54,6 +54,13 @@ func (f PhoneFix) Describe() string {
 		s += ", " + ageWords(f.Age)
 	}
 	return s
+}
+
+func absDuration(d time.Duration) time.Duration {
+	if d < 0 {
+		return -d
+	}
+	return d
 }
 
 // ageWords is a short age: "just now", "3 min ago", "2 h ago".
@@ -108,6 +115,10 @@ func parsePhoneFix(dump string, uptime time.Duration, haveUptime bool) (PhoneFix
 	rank := map[string]int{"gps": 0, "fused": 1, "network": 2, "passive": 3}
 	better := func(a, b PhoneFix) bool { // is a better than b
 		switch {
+		case a.AgeKnown && b.AgeKnown && absDuration(a.Age-b.Age) > time.Minute:
+			return a.Age < b.Age // clearly newer
+		case a.AgeKnown && b.AgeKnown && a.AccuracyM != b.AccuracyM && a.AccuracyM > 0 && b.AccuracyM > 0:
+			return a.AccuracyM < b.AccuracyM // about as new: the more exact
 		case a.AgeKnown && b.AgeKnown && a.Age != b.Age:
 			return a.Age < b.Age
 		case a.AgeKnown != b.AgeKnown:

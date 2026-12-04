@@ -194,11 +194,18 @@ func (m *model) startHere(idx int) tea.Cmd {
 // HereTopRows is how many rows from the top of the current sort are measured from Here (when they are Take or Fair).
 var HereTopRows = 3
 
+// routeIdentity names a route across a Here change (its place in routes can move), well enough to find it again.
+func routeIdentity(r Route) string {
+	return fmt.Sprintf("%s|%s|%s|%d|%.2f|%d", r.Origin, r.Vendor, r.Destination, r.PostedAt.Unix(), r.Pay, r.Entry)
+}
+
 // hereWanted is the routes worth measuring from Here, best first. Measuring can only lower a route (the drive to the
 // pickup is a cost), so a route is measured only when it could still be a pick: every available Take, and the top
 // HereTopRows rows of the current sort that are Take or Fair. A Skip is never measured on its own (h does it when
 // asked). The measurements can lower the ones that were measured, which lifts others into the top rows, which are then
-// measured too; each route is measured once, so this ends, and what is left on top is always measured.
+// measured too; each route is measured once, so this ends, and what is left on top is always measured. A route that had
+// a measurement when Here changed (a Skip that h was pressed on, say) is measured again too, as long as it is
+// available, since the new Here may make it a pick after all.
 func (m model) hereWanted() []int {
 	order := m.ranked()
 	verdicts := m.verdictState().verdicts
@@ -208,7 +215,7 @@ func (m model) hereWanted() []int {
 		if !ok || !routeAvailable(m.routes[i]) {
 			continue
 		}
-		if v.v == verdictTake || pos < HereTopRows && v.v == verdictFair {
+		if v.v == verdictTake || pos < HereTopRows && v.v == verdictFair || m.hereRecalc[routeIdentity(m.routes[i])] {
 			wanted[i] = true
 		}
 	}
@@ -382,7 +389,11 @@ func (m *model) setHerePlace(text string) {
 	if text == "" {
 		m.hereSetAt = time.Time{}
 	}
-	for i := range m.routes {
+	m.hereRecalc = map[string]bool{} // the routes that had a measurement are measured again, whatever their verdict now
+	for i, r := range m.routes {
+		if r.Here.Calculated() && routeAvailable(r) {
+			m.hereRecalc[routeIdentity(r)] = true
+		}
 		m.routes[i].Here = HereLegs{}
 	}
 	m.hereAsked, m.hereOK, m.hereFailed = map[string]bool{}, 0, 0

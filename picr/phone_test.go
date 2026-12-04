@@ -204,3 +204,37 @@ func TestWithNoHereNothingIsMeasuredAndThereIsNoTravelAlert(t *testing.T) {
 		}
 	}
 }
+
+// realShapeDumpsys is what `adb shell dumpsys location | grep "last location"` printed on a Pixel (Android 16, 2026-12):
+// the same shape and the same numbers, with the coordinates moved, and a nested Bundle inside the brackets.
+const realShapeDumpsys = `      last location=Location[fused 39.123456,-76.654321 hAcc=100.0 et=+9h32m25s54ms alt=-1.0 vAcc=100.0 mslAlt=32.784826413797546 mslAltAcc=100.00037]
+      last location=Location[network 39.123650,-76.654262 hAcc=100.0 et=+8h42m26s553ms alt=-16.700000762939453 vAcc=100.0 mslAlt=17.08471683142818 mslAltAcc=100.00037]
+      last location=Location[fused 39.123456,-76.654321 hAcc=100.0 et=+9h32m25s54ms alt=-1.0 vAcc=100.0 mslAlt=32.784826413797546 mslAltAcc=100.00037]
+      last location=Location[gps 39.123456,-76.654321 hAcc=6.122449 et=+9h26m29s315ms alt=-1.0 vAcc=3.0 vel=0.0 sAcc=0.02 {Bundle[{satellites=15, maxCn0=38, meanCn0=26}]}]
+      last location=Location[gps 39.123456,-76.654321 hAcc=6.122449 et=+9h26m29s315ms alt=-1.0 vAcc=3.0 mslAlt=32.78482611501408 mslAltAcc=3.0121255 vel=0.0 sAcc=0.02 {Bundle[{satellites=15, maxCn0=38, meanCn0=26}]}]
+    12-04 10:58:06.771: gps provider delivered location[1] to 10588/com.roadie.drive.android.app/2F72D89A
+`
+
+func TestARealPhonesDumpsysLinesAreRead(t *testing.T) {
+	// The phone had been up 9h40m: the newest fix (fused, 9h32m25s) is about 7 minutes old; the GPS one about 14.
+	uptime := 9*time.Hour + 40*time.Minute
+	fix, err := parsePhoneFix(realShapeDumpsys, uptime, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fix.Provider != "fused" || fix.Lat != 39.123456 || fix.Lon != -76.654321 || !fix.AgeKnown ||
+		fix.Age != 7*time.Minute+34*time.Second+946*time.Millisecond || fix.AccuracyM != 100 {
+		t.Errorf("fix = %+v", fix)
+	}
+	// With the GPS fix as new as the fused one the more exact is taken, and the nested Bundle does not stop it reading.
+	uptime = 9*time.Hour + 27*time.Minute
+	fix, err = parsePhoneFix(strings.Replace(realShapeDumpsys, "et=+9h32m25s54ms", "et=+9h26m50s0ms", 2), uptime, true)
+	if err != nil || fix.Provider != "gps" || fix.AccuracyM != 6.122449 {
+		t.Errorf("fix = %+v, err %v: want the more exact of two about as new", fix, err)
+	}
+	// A phone whose fix is that old would not set Here.
+	old, _ := parsePhoneFix(realShapeDumpsys, 20*time.Hour, true)
+	if !old.AgeKnown || old.Age < PhoneFixMaxAge {
+		t.Errorf("age %v should be over the limit", old.Age)
+	}
+}

@@ -1008,3 +1008,48 @@ func TestAVerdictThatADriveChangesIsSaidInTheActivityLogAndCountedInTheSummary(t
 		}
 	}
 }
+
+func TestWhenHereChangesEveryAvailableRouteThatHadAMeasurementIsMeasuredAgainEvenASkip(t *testing.T) {
+	m, ft := tierModel(t, []float64{300, 250, 200, 200, 200}, nil)
+	m.routes[3].Fit = FitNo // a Skip that h will measure
+	m.routes[4].Fit = FitNo // a Skip nobody measures
+	m.routes[2].ClosedAt = m.now().Add(-time.Minute)
+	m.hereAsked, m.herePlace = nil, ""
+	m.setHerePlace("Odenton, MD")
+	for i, r := range m.routes {
+		ft.miles["Bowie, MD > "+r.Origin] = 9
+		ft.miles[r.Destination+" > Bowie, MD"] = 9
+		_ = i
+	}
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	// h on the first Skip.
+	for m.ranked()[m.sel] != 3 {
+		m = typeInto(m, "j")
+	}
+	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
+	m = finishAll(t, nm.(model), cmd)
+	if !m.routes[3].Here.Calculated() || m.routes[4].Here.Calculated() {
+		t.Fatalf("setup: the Skip pressed on is measured, the other not: %v %v", m.routes[3].Here.Calculated(), m.routes[4].Here.Calculated())
+	}
+	// A new Here: the measured Skip is measured again, from there; the unmeasured Skip and the closed route are not.
+	m.mode = modeForm
+	m.inputs[fHere].SetValue("Bowie, MD")
+	m.setFocus(fHere)
+	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = finishAll(t, nm.(model), cmd)
+	if h := m.routes[3].Here; h.Place != "Bowie, MD" || h.FromMiles != 9 {
+		t.Errorf("the Skip that had a measurement was not measured from the new Here: %+v", h)
+	}
+	if m.routes[4].Here.Calculated() {
+		t.Errorf("a Skip that never had one was measured")
+	}
+	if m.routes[2].Here.Calculated() {
+		t.Errorf("a closed route was measured")
+	}
+	for _, i := range []int{0, 1} {
+		if m.routes[i].Here.Place != "Bowie, MD" {
+			t.Errorf("Take %d not measured from the new Here: %+v", i, m.routes[i].Here)
+		}
+	}
+}

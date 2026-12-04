@@ -264,6 +264,7 @@ type model struct {
 	hereBusy                int                                     // measurements from Here still out; the home lookups wait until it is 0
 	hereOK, hereFailed      int                                     // the finished ones since the last summary
 	hereLimited             int                                     // measurements the map service refused for going too fast, this session
+	hereRecalc              map[string]bool                         // routes that had a measurement when Here last changed: measured again whatever their verdict
 	hereLowered, hereRaised int                                     // verdicts the drives from Here changed since the last summary
 	hereHoldUntil           time.Time                               // a rate limit asked picr to wait until then before measuring more
 	hereSource              string                                  // "phone" when Here came from the phone
