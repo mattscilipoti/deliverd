@@ -90,13 +90,14 @@ func (m *model) applyHomeLeg(msg homeLegMsg) tea.Cmd {
 	if m.settings.Home().String() != msg.home {
 		return nil // home changed while it was out
 	}
+	wasDirty := m.dirty()
 	for i, r := range m.routes {
 		if r.Destination == msg.dest && wantsHomeLeg(r) {
 			m.routes[i].HomeMiles, m.routes[i].HomeDuration, m.routes[i].HomeFrom = msg.leg.Miles, msg.leg.Time, msg.dest
 		}
 	}
-	if m.viewAll {
-		m.savedKey = routesKey(m.routes) // a lookup is not something you did
+	if m.viewAll || !wasDirty {
+		m.savedKey = routesKey(m.routes) // a lookup is not something you did: quitting shouldn't ask about it (it is looked up again, from the cache, when needed)
 	}
 	m.say(fmt.Sprintf("Drive home from %s %s: %.1f mi", HomeMark, msg.dest, msg.leg.Miles))
 	return nil

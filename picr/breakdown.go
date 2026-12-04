@@ -41,7 +41,9 @@ func breakdownLines(r Route, s Settings) []string {
 		duration = row("Duration", fmt.Sprintf("%s route + %s %s = %s", FormatDuration(r.Duration), FormatDuration(legTime), leg, FormatDuration(r.Duration+legTime)), "")
 	}
 	lines = append(lines, row("Pay", fmt.Sprintf("%s for %s", money(r.Pay), FormatDuration(r.Duration)), money(r.Pay)), driven, duration)
-	if tm := r.TravelMark(); tm != "" { // looked up: say to what, and from where
+	if s.Scope() == MilesHere {
+		lines = append(lines, hereBreakdownRows(r, row)...) // the drives from Here, not the ones from home
+	} else if tm := r.TravelMark(); tm != "" { // looked up: say to what, and from where
 		where := r.Origin + " (the city)"
 		if tm == ZipMark {
 			where = r.Origin + " (the ZIP)"
@@ -57,7 +59,7 @@ func breakdownLines(r Route, s Settings) []string {
 		}
 		lines = append(lines, row("Travel to", tm+" "+where, ""))
 	}
-	if h := r.HomeLeg(); h != "" { // the drive home from the destination
+	if h := r.HomeLeg(); h != "" && s.Scope() != MilesHere { // the drive home from the destination
 		counted := " (not counted)"
 		if leg == "drive home" {
 			counted = " (counted)"

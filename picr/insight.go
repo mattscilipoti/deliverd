@@ -244,7 +244,37 @@ func RouteInsight(r Route, set, all []Route, s Settings, b Bands, kinds []AlertK
 	// One line of advice, which goes first: the conclusion, then what it rests on.
 	adv := adviceFor(r, nph, good, matching(wide, sameVendor), wide, s, kinds)
 	advice := []string{adv.V.String() + ": " + adv.Text}
+	if line := driveChangedVerdict(r, adv.V, set, all, s, kinds); line != "" {
+		advice = append(advice, line) // right under the verdict it explains
+	}
 	return append(advice, out...)
+}
+
+// driveChangedVerdict says, for a route measured from Here, when the drive moved its verdict: "Lowered from Take to
+// Fair by the drive from Here (6h:40m 400mi): net $12.67/hr, was $209.04/hr". It is "" when the drive did not change
+// it, when the miles are not route + from here, or when the route has no good measurement. The verdict without the
+// drive is worked out the same way as with it, with the travel alert (which the drive causes) left out.
+func driveChangedVerdict(r Route, with verdict, set, all []Route, s Settings, kinds []AlertKind) string {
+	if s.Scope() != MilesHere || !r.Here.Calculated() || r.Here.FromErr != "" || r.Here.FromMiles == 0 && r.Here.FromDuration == 0 {
+		return ""
+	}
+	without := r
+	without.Here = HereLegs{}
+	var others []AlertKind
+	for _, k := range kinds {
+		if k != AlertTravel {
+			others = append(others, k)
+		}
+	}
+	was, ok := RouteVerdict(without, set, all, s, others)
+	if !ok || was == with {
+		return ""
+	}
+	word := "Lowered"
+	if with > was {
+		word = "Raised"
+	}
+	return fmt.Sprintf("%s from %s to %s by the drive from Here (%s): net %s, was %s", word, was, with, hereCompact(r.Here), perHour(s.NetPerHour(r)), perHour(s.NetPerHour(without)))
 }
 
 // verdict is how good a route is to take; the numbers are its order.

@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,25 @@ import (
 // HereStaleAfter is how long the legs measured from Here are trusted: after it they are flagged stale.
 var HereStaleAfter = time.Hour
 
+// HereOldAfter is how old Here itself may be before the basis line warns: you may have moved since you set it.
+var HereOldAfter = 15 * time.Minute
+
+// hereAge is how long ago Here was set (0 when it is not set).
+func (m model) hereAge() time.Duration {
+	if strings.TrimSpace(m.herePlace) == "" || m.hereSetAt.IsZero() {
+		return 0
+	}
+	return m.now().Sub(m.hereSetAt)
+}
+
+// ageShort is an age for a tight line: "23m", "2h".
+func ageShort(d time.Duration) string {
+	if d < time.Hour {
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	}
+	return fmt.Sprintf("%dh", int(d.Hours()))
+}
+
 // HereLegs are the drives measured from the Here a route was calculated with. Not saved with the set.
 type HereLegs struct {
 	Place        string        // the Here text they were measured from
@@ -34,6 +54,8 @@ type HereLegs struct {
 	ToDuration   time.Duration //
 	FromErr      string        // why a leg could not be measured, "" when it could
 	ToErr        string
+	Kind         string // what the drive to the origin was measured to: TravelToVendor (the shop) or TravelToCity
+	Address      string // the street address of the shop, when Kind is TravelToVendor
 }
 
 // AddressMark is the icon for a Here that is a street address, the most exact of the three.
@@ -109,6 +131,31 @@ func hereLegText(r Route, from bool) string {
 	return FormatLeg(r.Here.ToMiles, r.Here.ToDuration)
 }
 
+// HereHome is the text of a Here that is Home: typed, or set when the phone is essentially at home. Measuring from it
+// uses the home's own place, so the drives are the ones From home and To home already looked up (the same cache keys:
+// nothing is asked of the map twice), and Here and Home agree to the digit.
+const HereHome = "Home"
+
+// HereAtHomeMiles is how close the phone's fix must be to Home to count as being at Home.
+var HereAtHomeMiles = 0.25
+
+// herePlaceOf is the place Here's text means: the home for "Home", else hereToPlace's reading.
+func (m model) herePlaceOf(text string) Place {
+	if strings.EqualFold(strings.TrimSpace(text), HereHome) {
+		return m.settings.Home()
+	}
+	return hereToPlace(text)
+}
+
+// milesBetween is the distance over the ground between two points, in miles (haversine).
+func milesBetween(lat1, lon1, lat2, lon2 float64) float64 {
+	const earthMiles = 3958.8
+	rad := func(d float64) float64 { return d * math.Pi / 180 }
+	dLat, dLon := rad(lat2-lat1), rad(lon2-lon1)
+	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(rad(lat1))*math.Cos(rad(lat2))*math.Sin(dLon/2)*math.Sin(dLon/2)
+	return 2 * earthMiles * math.Asin(math.Sqrt(a))
+}
+
 // hereToPlace reads what was typed in Here as a place: five digits are a ZIP, a start with a number is a street
 // address (the street, then the city after its first comma), anything else a city or any text the map takes.
 func hereToPlace(text string) Place {
@@ -133,6 +180,8 @@ type hereMsg struct {
 	origin, end string // checked against the route, in case the routes changed while it was out
 	place       string // the Here it was measured from
 	from, to    Leg
+	kind        string // what the leg from Here was measured to (TravelToCity or TravelToVendor) and the shop's address
+	address     string
 	fromErr     error
 	toErr       error
 	at          time.Time
@@ -257,11 +306,15 @@ func (m model) hereCmd(idx int) tea.Cmd {
 		return nil
 	}
 	place, origin, end, vendor, travel, now := m.herePlace, r.Origin, r.Destination, r.Vendor, m.travel, m.now()
+	fromPlace := m.herePlaceOf(place) // for Home, the home's own place: the same cache keys as From home and To home
+	if fromPlace.Empty() {
+		return nil // "Home" with no home set
+	}
 	return func() tea.Msg {
-		from := hereToPlace(place)
+		from := fromPlace
 		msg := hereMsg{idx: idx, origin: origin, end: end, place: place, at: now}
 		lm := lookupTravel(travel, from, place, origin, vendor, 0)
-		msg.from, msg.fromErr = lm.leg, lm.err
+		msg.from, msg.fromErr, msg.kind, msg.address = lm.leg, lm.err, lm.kind, lm.address
 		msg.to, msg.toErr = travel.Drive(context.Background(), Place{City: end}, from)
 		return msg
 	}
@@ -294,7 +347,7 @@ func (m *model) applyHere(msg hereMsg) tea.Cmd {
 		cur = order[m.sel]
 	}
 	before := m.verdictState().verdicts[i] // the route's verdict as it stood, to say if the drive changed it
-	h := HereLegs{Place: msg.place, At: msg.at, FromMiles: msg.from.Miles, FromDuration: msg.from.Time, ToMiles: msg.to.Miles, ToDuration: msg.to.Time}
+	h := HereLegs{Place: msg.place, At: msg.at, FromMiles: msg.from.Miles, FromDuration: msg.from.Time, ToMiles: msg.to.Miles, ToDuration: msg.to.Time, Kind: msg.kind, Address: msg.address}
 	if msg.fromErr != nil {
 		h.FromErr = "from here: " + travelErr(msg.fromErr)
 	}
@@ -443,7 +496,7 @@ func (m model) hereAccuracy() string {
 		return m.hereMark
 	}
 	if strings.TrimSpace(m.herePlace) != "" {
-		return hereKindMark(hereToPlace(m.herePlace))
+		return hereKindMark(m.herePlaceOf(m.herePlace))
 	}
 	return ""
 }
@@ -469,8 +522,9 @@ func (m model) markCmds() tea.Cmd {
 		})
 	}
 	if place := strings.TrimSpace(m.herePlace); place != "" {
+		pl := m.herePlaceOf(place)
 		cmds = append(cmds, func() tea.Msg {
-			return markMsg{key: place, res: ex.Explain(context.Background(), hereToPlace(place))}
+			return markMsg{key: place, res: ex.Explain(context.Background(), pl)}
 		})
 	}
 	return tea.Batch(cmds...)

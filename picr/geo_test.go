@@ -155,7 +155,7 @@ func TestTravelFilledFromHomeThenFromHere(t *testing.T) {
 	if m.routes[1].TravelMiles != 3 || m.routes[1].TravelFrom != "" {
 		t.Errorf("route 1 = %+v, typed travel should stay", m.routes[1])
 	}
-	// Being at York makes the first route's number out of date: redo it from there.
+	// l sets Here to the highlighted route's destination; From home is still home, so nothing about it changes.
 	m.mode = modeCommand
 	m.sel = 0
 	order := m.ranked()
@@ -166,21 +166,17 @@ func TestTravelFilledFromHomeThenFromHere(t *testing.T) {
 	}
 	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
 	m = run(nm.(model), cmd)
-	if m.here != "York, PA" {
-		t.Fatalf("here = %q", m.here)
+	if m.herePlace != "York, PA" || m.settings.Miles != MilesHere {
+		t.Fatalf("Here = %q, miles %v", m.herePlace, m.settings.Miles)
 	}
-	// Both routes start in Baltimore; only the looked-up one is redone, and York has no Baltimore trip fixture for typed.
-	if r := m.routes[0]; r.TravelMiles != 55 || r.TravelFrom != "York, PA" {
-		t.Errorf("route 0 = %+v, want 55 mi from York", r)
+	if r := m.routes[0]; r.TravelMiles != 10 || r.TravelFrom != "Glen Burnie, MD 21061" {
+		t.Errorf("From home changed when Here was set: %+v", r)
 	}
-	if m.routes[1].TravelMiles != 3 {
-		t.Errorf("typed travel changed: %+v", m.routes[1])
-	}
-	// L goes home; the number comes back from the cache of asks (a fresh lookup is fine).
+	// L clears Here and the miles go back to the route's own.
 	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("L")})
 	m = run(nm.(model), cmd)
-	if m.here != "" || m.routes[0].TravelMiles != 10 {
-		t.Errorf("after L: here=%q route 0 = %+v", m.here, m.routes[0])
+	if m.herePlace != "" || m.settings.Miles != DefaultMiles || m.routes[0].TravelMiles != 10 {
+		t.Errorf("after L: here=%q miles %v route 0 = %+v", m.herePlace, m.settings.Miles, m.routes[0])
 	}
 }
 

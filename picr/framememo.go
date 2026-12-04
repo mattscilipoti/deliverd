@@ -95,6 +95,25 @@ func (m model) tableMarks(order []int) (tops []map[int]int, affected map[int]boo
 
 // routesHash hashes every field of every route: the saved ones as JSON, and the two that are not saved (Set, Here).
 // TestTheViewKeyCoversEveryRouteField fails if a route gets another field that JSON leaves out.
+// savedHash is routesHash for what is saved with a set: every route as it is written (Route.Here is not saved), and the
+// set it is shown from. It is what tells whether the routes have unsaved changes.
+func savedHash(routes []Route) uint64 {
+	type row struct {
+		R   Route
+		Set string
+	}
+	rows := make([]row, len(routes))
+	for i, r := range routes {
+		rows[i] = row{r, r.Set}
+	}
+	h := fnv.New64a()
+	if err := json.NewEncoder(h).Encode(rows); err != nil {
+		h.Reset()
+		fmt.Fprint(h, rows)
+	}
+	return h.Sum64()
+}
+
 func routesHash(routes []Route) uint64 {
 	type row struct {
 		R    Route

@@ -343,7 +343,6 @@ type model struct {
 	periodicOn bool                 // warn on the main screen about due periodic items (set by main; tests leave it off)
 	gas        GasPrices            // looks up the weekly gas price; nil turns that off
 	travel     Travel               // looks up road miles to an origin; nil turns that off
-	here       string               // where you are, as the destination of the last route taken; "" is home
 	homeKey    string               // the home city and ZIP last looked up on the costs screen
 	homeRes    Resolution           // what they looked up as
 	homeReport bool                 // report the home lookup on the status line when it lands
@@ -353,9 +352,10 @@ type model struct {
 }
 
 func routesKey(routes []Route) string {
-	// Every field of every route, hashed (routesHash, framememo.go): a quarter of the time printing them all took, which the
-	// set line's unsaved mark did on every screen.
-	return fmt.Sprintf("%d:%x", len(routes), routesHash(routes))
+	// What is saved of every route, hashed (savedHash): a quarter of the time printing them all took, which the set line's
+	// unsaved mark did on every screen. What is not saved (the drives measured from Here) is not in it: a measurement
+	// landing is not a change to the set, so it never makes quitting ask about unsaved changes.
+	return fmt.Sprintf("%d:%x", len(routes), savedHash(routes))
 }
 
 // dirty reports whether the routes differ from what was last saved or opened.
@@ -990,8 +990,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		nm.markHere = false
 		if ex, ok := nm.travel.(Explainer); ok && strings.TrimSpace(nm.herePlace) != "" {
 			place := nm.herePlace
+			pl := nm.herePlaceOf(place)
 			cmd = tea.Batch(cmd, func() tea.Msg {
-				return markMsg{key: place, res: ex.Explain(context.Background(), hereToPlace(place))}
+				return markMsg{key: place, res: ex.Explain(context.Background(), pl)}
 			})
 		}
 	}
@@ -1394,13 +1395,12 @@ func (m model) shownRoute() (Route, bool) {
 // origin and the drive home are measured from and to it, so nothing is calculated without it.
 const NeedsHomeHint = "Home config required"
 
-// needsHome is true for a travel field that cannot be calculated yet for want of a Home: To home always, From
-// home unless you are somewhere else (l), where travel can start from.
+// needsHome is true for a travel field that cannot be calculated yet for want of a Home: Home itself, From home and To home.
 func (m model) needsHome(field int) bool {
 	if !m.settings.Home().Empty() {
 		return false
 	}
-	return field == fToHome || field == fHome || field == fFromHome && m.here == ""
+	return field == fToHome || field == fHome || field == fFromHome
 }
 
 // fitCellWidth is the room for the Fit line before its confirmation.
@@ -2176,15 +2176,15 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "l":
 		if len(order) > 0 {
 			if end := m.routes[order[m.sel]].Destination; end != "" {
-				m.setHere(end)
-				m.status = info("You are at " + end + ": travel is measured from there (L for home)")
+				m.setHerePlace(end)
+				m.status = info("Here is now " + end + " (L clears it): every route worth measuring is measured from there")
 			} else {
 				m.err = errors.New("that route has no destination to be at")
 			}
 		}
 	case "L":
-		m.setHere("")
-		m.status = info("Travel is measured from home")
+		m.setHerePlace("")
+		m.status = info("Here is cleared: the miles are the route's own, and no travel is calculated")
 	case "w":
 		m.saveCurrent()
 	case "W":
@@ -2602,7 +2602,7 @@ func (m model) footer() string {
 		return two("↑↓ B steps through the other routes  x swap A and B", "Esc, c or q back to the table  Ctrl+C quit")
 	case modeCommand:
 		return two("↑↓ select  e edit  d delete  a add  s/S sort  f filter  "+m.paletteKeys()+" all commands",
-			"g costs  x basis  r route  w save  W save as  o open  N new  ? help  q quit")
+			"g costs  x basis  m miles  r route  w/W save (as)  o open  N new  ? help  q quit")
 	}
 	if m.noCtrlP {
 		return two("Tab/↓ next field  Shift+Tab/↑ back  Enter add (once past Deliveries)",
@@ -2643,9 +2643,6 @@ func (m model) setLineMarked() string {
 	}
 	if m.filter.Active() {
 		name += "  ·  filter: " + m.filter.String()
-	}
-	if m.here != "" {
-		name += "  ·  at: " + m.here
 	}
 	return name
 }

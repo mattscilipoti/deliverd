@@ -35,12 +35,9 @@ type travelMsg struct {
 	err      error
 }
 
-// travelFrom is where the next trip starts from: the destination of the route taken last
-// (here), or else home. ok is false when neither is known.
+// travelFrom is where the trip behind From home starts: home (From home is always home; where you are now is Here).
+// ok is false when no home is known.
 func (m model) travelFrom() (pl Place, ok bool) {
-	if m.here != "" {
-		return Place{City: m.here}, true
-	}
 	home := m.settings.Home()
 	return home, !home.Empty()
 }
@@ -253,13 +250,6 @@ func (m *model) say(line string) {
 	if c := m.progressCounts(); c != "" {
 		m.status += "  (" + c + ")"
 	}
-}
-
-// setHere says where you are now, and clears the lookups that failed from
-// the old place. "" means home.
-func (m *model) setHere(place string) {
-	m.here = place
-	m.asked = map[string]bool{}
 }
 
 // homeMsg is a finished lookup of the home typed on the costs screen.

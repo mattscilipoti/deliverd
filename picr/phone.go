@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -38,8 +39,15 @@ type PhoneFix struct {
 	AgeKnown  bool
 }
 
-// Text is the fix as Here's text: the coordinates.
-func (f PhoneFix) Text() string { return fmt.Sprintf("%.5f,%.5f", f.Lat, f.Lon) }
+// PhoneFixGrid is how finely a fix is kept as Here: 3 decimal places of a degree, about 100 m. GPS fixes of one spot
+// differ in the last digits, so the raw ones would never repeat; snapped to a grid they do, and for mileage 100 m
+// does not matter.
+const PhoneFixGrid = 1000.0
+
+// Text is the fix as Here's text: the coordinates, snapped to PhoneFixGrid.
+func (f PhoneFix) Text() string {
+	return fmt.Sprintf("%.5f,%.5f", math.Round(f.Lat*PhoneFixGrid)/PhoneFixGrid, math.Round(f.Lon*PhoneFixGrid)/PhoneFixGrid)
+}
 
 // Describe is the fix for the status line: "39.0671, -76.5822, ±5 m, gps, 3 min ago".
 func (f PhoneFix) Describe() string {
@@ -197,6 +205,10 @@ type phoneMsg struct {
 	fix  PhoneFix
 	err  error
 	auto bool // asked at startup, not by H: an unavailable phone is not worth a message
+	// atHome says the fix is within HereAtHomeMiles of Home (homeMiles away), found by looking up the home's point
+	// (the map cache has it); then Here is Home, and the drives from home are used.
+	atHome    bool
+	homeMiles float64
 }
 
 // phoneCmd reads the phone in the background (nil when this model has no phone reader).
@@ -205,9 +217,19 @@ func (m model) phoneCmd(auto bool) tea.Cmd {
 	if read == nil {
 		return nil
 	}
+	ex, _ := m.travel.(Explainer)
+	home := m.settings.Home()
 	return func() tea.Msg {
 		fix, err := read(context.Background())
-		return phoneMsg{fix: fix, err: err, auto: auto}
+		msg := phoneMsg{fix: fix, err: err, auto: auto}
+		if err == nil && ex != nil && !home.Empty() {
+			if pt, perr := ex.Explain(context.Background(), home).point(); perr == nil {
+				if d := milesBetween(fix.Lat, fix.Lon, pt.Lat, pt.Lon); d <= HereAtHomeMiles {
+					msg.atHome, msg.homeMiles = true, d
+				}
+			}
+		}
+		return msg
 	}
 }
 
@@ -226,6 +248,12 @@ func (m *model) applyPhone(msg phoneMsg) {
 		if !msg.auto {
 			m.status = info(fmt.Sprintf("Phone: its last location is %s (%s): open a map app on it for a fresh fix, then H again", ageWords(msg.fix.Age), msg.fix.Describe()))
 		}
+		return
+	}
+	if msg.atHome {
+		m.setHerePlace(HereHome)
+		m.hereSource = "phone"
+		m.status = info(fmt.Sprintf("Here is Home: the phone is %.2f mi from it (%s), so the drives from home are used", msg.homeMiles, msg.fix.Describe()))
 		return
 	}
 	m.setHerePlace(msg.fix.Text())

@@ -168,9 +168,9 @@ func TestTravelFieldsSayWhenAHomeIsNeeded(t *testing.T) {
 		t.Errorf("with a home the hint is gone")
 	}
 	m.settings.HomeCity, m.settings.HomeZip = "", ""
-	m.here = "York, PA"
-	if n := strings.Count(plainText(m.formView()), NeedsHomeHint); n != 2 {
-		t.Errorf("somewhere else, From home can start there; only the drive home and Home itself need Home: %d", n)
+	m.setHerePlace("York, PA")
+	if n := strings.Count(plainText(m.formView()), NeedsHomeHint); n != 3 {
+		t.Errorf("Here does not stand in for home: Home, From home and To home all need it: %d", n)
 	}
 }
 

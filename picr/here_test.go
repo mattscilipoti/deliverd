@@ -285,11 +285,11 @@ func TestTheBasisLineAndTheFieldsSayWhatIsWrongWithTheLegs(t *testing.T) {
 		}
 		return ""
 	}
-	if l := line(m); !strings.Contains(l, "[route + from here · not calculated for this route (h)") {
+	if l := line(m); !strings.Contains(l, "[route + from here · Here is 20m old (H refreshes it) · not calculated for this route (h)") {
 		t.Errorf("not calculated: %q", l)
 	}
 	m.herePlace = ""
-	if l := line(m); !strings.Contains(l, "[route + from here · no Here set]") {
+	if l := line(m); !strings.Contains(l, "[route + from here · no Here: travel is not counted (H, l, or type one)]") {
 		t.Errorf("no Here: %q", l)
 	}
 	m.herePlace = "Odenton, MD"
@@ -1051,5 +1051,174 @@ func TestWhenHereChangesEveryAvailableRouteThatHadAMeasurementIsMeasuredAgainEve
 		if m.routes[i].Here.Place != "Bowie, MD" {
 			t.Errorf("Take %d not measured from the new Here: %+v", i, m.routes[i].Here)
 		}
+	}
+}
+
+func TestTheAnalysisTabSaysWhenTheDriveFromHereChangedTheVerdict(t *testing.T) {
+	m, _ := tierModel(t, []float64{300, 250, 200}, map[int]float64{0: 400})
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	m.mode = modeCommand
+	lines := func(i int) []string { // the Analysis tab for route i, with the alerts it has on screen
+		for m.ranked()[m.sel] != i {
+			m = typeInto(m, "j")
+			if m.sel == len(m.ranked())-1 && m.ranked()[m.sel] != i {
+				m = typeInto(m, "k")
+				for m.ranked()[m.sel] != i {
+					m = typeInto(m, "k")
+				}
+			}
+		}
+		return RouteInsight(m.routes[i], m.routes, m.allOffers, m.settings, Bands{}, m.panelKinds())
+	}
+	l := lines(0)
+	if len(l) < 2 || !strings.HasPrefix(l[1], "Lowered from Take to ") || !strings.Contains(l[1], "by the drive from Here (6h:40m 400mi)") ||
+		!strings.Contains(l[1], "net $") || !strings.Contains(l[1], ", was $209.04/hr") {
+		t.Fatalf("the line under the verdict: %q", l)
+	}
+	if !strings.HasPrefix(l[0], "Fair") && !strings.HasPrefix(l[0], "Skip") {
+		t.Errorf("the verdict it explains is the first line: %q", l[0])
+	}
+	// A drive that changed nothing says nothing, and neither does a route that was not measured or the other miles.
+	for _, i := range []int{1, 2} {
+		for _, line := range lines(i) {
+			if strings.Contains(line, "by the drive from Here") {
+				t.Errorf("route %d: the drive did not change its verdict but the tab says so: %q", i, line)
+			}
+		}
+	}
+	unmeasured := m.routes[0]
+	unmeasured.Here = HereLegs{}
+	for _, line := range RouteInsight(unmeasured, m.routes, m.allOffers, m.settings, Bands{}, nil) {
+		if strings.Contains(line, "by the drive from Here") {
+			t.Errorf("an unmeasured route: %q", line)
+		}
+	}
+	route := m.settings
+	route.Miles = MilesRoute
+	for _, line := range RouteInsight(m.routes[0], m.routes, m.allOffers, route, Bands{}, nil) {
+		if strings.Contains(line, "by the drive from Here") {
+			t.Errorf("route-only miles: %q", line)
+		}
+	}
+	// And it is on the tab itself, for the highlighted row.
+	m.mode = modeCommand
+	for m.ranked()[m.sel] != 0 {
+		m = typeInto(m, "j")
+	}
+	m.panelTab = tabAnalysis
+	if view := strings.Join(strings.Fields(plainText(m.View())), " "); !strings.Contains(view, "Lowered from Take to") {
+		t.Errorf("the Analysis tab does not show it:\n%s", plainText(m.View()))
+	}
+}
+
+func TestTheWorkingShowsTheDrivesFromHereNotFromHomeWhileTheMilesAreOnHere(t *testing.T) {
+	r := Route{Pay: 60, Miles: 20, Duration: time.Hour, Deliveries: 2, Origin: "Baltimore, MD", Vendor: "CVS", Destination: "Towson, MD",
+		TravelMiles: 23, TravelDuration: 34 * time.Minute, TravelFrom: "975 Waterview Dr, Crownsville, MD 21032", TravelTo: TravelToVendor, TravelAddress: "5407 Harford Road",
+		HomeMiles: 23, HomeDuration: 34 * time.Minute,
+		Here: HereLegs{Place: "39.06710,-76.58220", At: time.Now(), FromMiles: 12.4, FromDuration: 25 * time.Minute, ToMiles: 15, ToDuration: 30 * time.Minute,
+			Kind: TravelToVendor, Address: "5407 Harford Road"}}
+	join := func(s Settings) string { return strings.Join(breakdownLines(r, s), "\n") }
+	here := DefaultSettings()
+	here.Miles = MilesHere
+	got := join(here)
+	for _, want := range []string{"Travel to", VendorMark + " CVS, 5407 Harford Road from Here (39.0671, -76.5822): 25m 12.4mi", "To Here", "Towson, MD: 30m 15mi (not counted)", "+ 12.4 mi from here"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the working lacks %q:\n%s", want, got)
+		}
+	}
+	for _, home := range []string{"Home from", "Waterview", "~23.0mi"} {
+		if strings.Contains(got, home) {
+			t.Errorf("the working still shows home (%q) while the miles are on Here:\n%s", home, got)
+		}
+	}
+	// A route not measured from Here has neither row; the other scopes show the home ones as before.
+	unmeasured := r
+	unmeasured.Here = HereLegs{}
+	if g := strings.Join(breakdownLines(unmeasured, here), "\n"); strings.Contains(g, "Travel to") || strings.Contains(g, "Home from") {
+		t.Errorf("an unmeasured route shows travel rows:\n%s", g)
+	}
+	from := DefaultSettings()
+	from.Miles = MilesFrom
+	if g := join(from); !strings.Contains(g, "Waterview") || !strings.Contains(g, "Home from") || strings.Contains(g, "To Here") {
+		t.Errorf("the home scopes keep their rows:\n%s", g)
+	}
+}
+
+func TestTheBasisLineSaysNoHereAndAnOldHereOnlyForTheMilesThatUseHere(t *testing.T) {
+	m, _ := hereModel(t) // Here was set 20 minutes ago
+	line := func(m model) string {
+		for _, l := range strings.Split(plainText(m.View()), "\n") {
+			if strings.HasPrefix(l, "Basis(") {
+				return l
+			}
+		}
+		return ""
+	}
+	if l := line(m); !strings.Contains(l, "Here is 20m old (H refreshes it)") {
+		t.Errorf("an old Here on the Here miles: %q", l)
+	}
+	m.now = func() time.Time { return m.hereSetAt.Add(10 * time.Minute) }
+	if l := line(m); strings.Contains(l, "old") {
+		t.Errorf("a Here under 15 minutes old is not warned about: %q", l)
+	}
+	m.now = func() time.Time { return m.hereSetAt.Add(HereOldAfter + time.Minute) }
+	if l := line(m); !strings.Contains(l, "Here is 16m old") {
+		t.Errorf("over 15 minutes: %q", l)
+	}
+	// With no Here: said on the Here miles, and on no other.
+	m.herePlace, m.hereSetAt = "", time.Time{}
+	for scope, want := range map[MilesScope]bool{MilesHere: true, MilesRoute: false, MilesFrom: false, MilesTo: false, MilesLonger: false} {
+		m.settings.Miles = scope
+		if got := strings.Contains(line(m), "no Here"); got != want {
+			t.Errorf("%v: no-Here note %v, want %v: %q", scope, got, want, line(m))
+		}
+		if scope != MilesHere && strings.Contains(line(m), "old") {
+			t.Errorf("%v: an Here age on miles that do not use it: %q", scope, line(m))
+		}
+	}
+	// A Here that is old is not warned about on the other miles either.
+	m.herePlace, m.hereSetAt = "Odenton, MD", m.now().Add(-time.Hour)
+	m.settings.Miles = MilesRoute
+	if l := line(m); strings.Contains(l, "old") {
+		t.Errorf("route only: %q", l)
+	}
+}
+
+func TestAMeasurementFromHereOrADriveHomeLandingIsNotAnUnsavedChange(t *testing.T) {
+	m, _ := autoHereModel(t)
+	m.setName = "today"
+	m.savedKey = routesKey(m.routes) // the set was just saved
+	if m.unsaved() {
+		t.Fatal("setup: saved routes are unsaved")
+	}
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown}) // the measurements start...
+	m = finishAll(t, nm.(model), cmd)                  // ...and land
+	measured := 0
+	for _, r := range m.routes {
+		if r.Here.Calculated() {
+			measured++
+		}
+	}
+	if measured == 0 {
+		t.Fatal("setup: nothing was measured")
+	}
+	if m.unsaved() {
+		t.Errorf("a measurement from Here made the saved set 'unsaved': quitting would ask")
+	}
+	// A drive home landing on a clean set does not either; on a set with a real change it stays unsaved.
+	m.settings.HomeCity = "Glen Burnie, MD"
+	m.routes[0].Destination = "York, PA"
+	m.savedKey = routesKey(m.routes)
+	msg := homeLegMsg{dest: "York, PA", home: m.settings.Home().String(), leg: Leg{Miles: 55, Time: time.Hour}}
+	m.applyHomeLeg(msg)
+	if m.routes[0].HomeMiles != 55 || m.unsaved() {
+		t.Errorf("a drive home landing on a saved set: miles %v, unsaved %v", m.routes[0].HomeMiles, m.unsaved())
+	}
+	m.routes[1].Pay++ // a real change
+	m.routes[0].HomeMiles, m.routes[0].HomeFrom = 0, ""
+	m.applyHomeLeg(msg)
+	if !m.unsaved() {
+		t.Errorf("a real unsaved change was forgotten when a lookup landed")
 	}
 }

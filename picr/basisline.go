@@ -18,10 +18,18 @@ func basisLineRender(m model) string {
 	_, detail := s.BasisLine()
 	detail = strings.TrimSuffix(detail, "; "+s.scopeNote()) // the bracket says it; m says it in words
 	scope := infoStyle.Render("[" + s.Scope().String())
-	if s.Scope() == MilesHere {
-		if r, ok := m.shownRoute(); ok {
-			if note := m.hereNote(r); note != "" {
-				scope += warnStyle.Render(" · " + note)
+	if s.Scope() == MilesHere { // only this basis depends on Here, so only here is it said what is wrong with it
+		switch {
+		case strings.TrimSpace(m.herePlace) == "":
+			scope += warnStyle.Render(" · no Here: travel is not counted (H, l, or type one)")
+		default:
+			if age := m.hereAge(); age > HereOldAfter {
+				scope += warnStyle.Render(fmt.Sprintf(" · Here is %s old (H refreshes it)", ageShort(age)))
+			}
+			if r, ok := m.shownRoute(); ok {
+				if note := m.hereNote(r); note != "" {
+					scope += warnStyle.Render(" · " + note)
+				}
 			}
 		}
 	}

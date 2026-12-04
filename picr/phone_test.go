@@ -38,8 +38,13 @@ func TestTheNewestFixIsReadWithItsAgeFromTheDumpAndTheUptime(t *testing.T) {
 	if got := fix.Describe(); got != "39.0671, -76.5823, ±8 m, fused, 1 min ago" {
 		t.Errorf("described as %q", got)
 	}
-	if fix.Text() != "39.06715,-76.58225" {
+	if fix.Text() != "39.06700,-76.58200" { // snapped to the grid (about 100 m), so fixes of one spot repeat
 		t.Errorf("text %q", fix.Text())
+	}
+	other := fix
+	other.Lat, other.Lon = fix.Lat+0.0001, fix.Lon-0.0002 // GPS jitter of a few metres
+	if other.Text() != fix.Text() {
+		t.Errorf("jitter makes another place: %q and %q", other.Text(), fix.Text())
 	}
 }
 
@@ -110,7 +115,7 @@ func TestHAsksThePhoneAndSetsHereWhateverWasThere(t *testing.T) {
 	}
 	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
 	m = runPhone(t, nm.(model), cmd)
-	if *reads != 1 || m.herePlace != "39.06710,-76.58220" || m.hereSource != "phone" || m.settings.Miles != MilesHere {
+	if *reads != 1 || m.herePlace != "39.06700,-76.58200" || m.hereSource != "phone" || m.settings.Miles != MilesHere {
 		t.Fatalf("reads %d here %q source %q miles %v", *reads, m.herePlace, m.hereSource, m.settings.Miles)
 	}
 	if !strings.Contains(m.status, "phone's location") || !strings.Contains(m.status, "2 min ago") {
@@ -236,5 +241,84 @@ func TestARealPhonesDumpsysLinesAreRead(t *testing.T) {
 	old, _ := parsePhoneFix(realShapeDumpsys, 20*time.Hour, true)
 	if !old.AgeKnown || old.Age < PhoneFixMaxAge {
 		t.Errorf("age %v should be over the limit", old.Age)
+	}
+}
+
+// homeAt is a fake map that knows where Home is.
+type homeAt struct {
+	*fakeTravel
+	lat, lon float64
+}
+
+func (h *homeAt) Explain(_ context.Context, pl Place) Resolution {
+	return Resolution{Used: 0, Candidates: []Candidate{{Kind: "Address", Text: pl.String(), Point: Point{Lat: h.lat, Lon: h.lon, Area: 1e-9}}}}
+}
+
+func TestMilesBetweenIsTheDistanceOverTheGround(t *testing.T) {
+	if d := milesBetween(39.0, -76.5, 39.0, -76.5); d != 0 {
+		t.Errorf("same point: %v", d)
+	}
+	if d := milesBetween(39.0, -76.5, 40.0, -76.5); d < 68.9 || d > 69.2 { // a degree of latitude
+		t.Errorf("a degree of latitude: %v", d)
+	}
+}
+
+func TestAPhoneEssentiallyAtHomeMakesHereHomeAndMeasuresWithTheHomePlace(t *testing.T) {
+	m, ft := tierModel(t, []float64{300, 250}, nil)
+	m.settings.HomeCity, m.settings.HomeZip, m.settings.HomeAddress = "Crownsville, MD", "21032", "975 Waterview Dr"
+	home := m.settings.Home()
+	ft.miles[home.String()+" > OA"] = 7
+	ft.miles["DA > "+home.String()] = 8
+	m.travel = &homeAt{fakeTravel: ft, lat: 39.067, lon: -76.582}
+	m.herePlace, m.hereAsked, m.settings.Miles = "", nil, DefaultMiles
+	m.phoneRead = func(context.Context) (PhoneFix, error) {
+		return PhoneFix{Lat: 39.0675, Lon: -76.5825, AccuracyM: 6, Provider: "gps", Age: time.Minute, AgeKnown: true}, nil // about 0.04 mi away
+	}
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = nm.(model)
+	var measure tea.Cmd
+	for _, msg := range drainMsgs(cmd) {
+		if pm, ok := msg.(phoneMsg); ok {
+			nm, measure = m.Update(pm) // the measurements start as Here is set
+			m = nm.(model)
+		}
+	}
+	if m.herePlace != HereHome || !strings.Contains(m.status, "Here is Home") || !strings.Contains(m.status, "drives from home are used") {
+		t.Fatalf("here %q status %q: want Here to be Home", m.herePlace, m.status)
+	}
+	if m.herePlaceOf(m.herePlace) != home {
+		t.Errorf("Here as a place is not the home: %+v", m.herePlaceOf(m.herePlace))
+	}
+	m = finishAll(t, m, measure)
+	h := m.routes[0].Here
+	if h.FromMiles != 7 || h.ToMiles != 8 {
+		t.Errorf("measured with the home's place: %+v (calls %v)", h, ft.calls)
+	}
+	for _, c := range ft.calls {
+		if strings.Contains(c, "39.06") {
+			t.Errorf("a lookup from coordinates while at Home: %v", ft.calls)
+		}
+	}
+}
+
+func TestAPhoneAwayFromHomeIsItsCoordinatesAndTypingHomeIsHome(t *testing.T) {
+	m, ft := tierModel(t, []float64{300}, nil)
+	m.settings.HomeCity = "Crownsville, MD"
+	m.travel = &homeAt{fakeTravel: ft, lat: 39.067, lon: -76.582}
+	m.herePlace, m.hereAsked, m.settings.Miles = "", nil, DefaultMiles
+	m.phoneRead = func(context.Context) (PhoneFix, error) {
+		return PhoneFix{Lat: 39.12, Lon: -76.60, Provider: "gps", Age: time.Minute, AgeKnown: true}, nil // about 3.7 mi away
+	}
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = runPhone(t, nm.(model), cmd)
+	if m.herePlace == HereHome || !strings.Contains(m.herePlace, "39.12") {
+		t.Errorf("away from home it is the coordinates: %q", m.herePlace)
+	}
+	// Typing "home" (any case) is Home too.
+	if p := m.herePlaceOf(" home "); p != m.settings.Home() {
+		t.Errorf("typed home: %+v", p)
+	}
+	if p := m.herePlaceOf("Odenton, MD"); p.City != "Odenton, MD" {
+		t.Errorf("another place: %+v", p)
 	}
 }

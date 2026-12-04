@@ -348,7 +348,7 @@ func TestFootersFitAnEightyColumnTerminalAndMentionThePalette(t *testing.T) {
 	m.mode = modeCommand
 	f := m.footer()
 	for _, key := range []string{"↑↓", "e edit", "d delete", "a add", "s/S sort", "f filter", "Ctrl+P all commands",
-		"g costs", "x basis", "r route", "w save", "W save as", "o open", "N new", "? help", "q quit"} {
+		"g costs", "x basis", "m miles", "r route", "w/W save", "o open", "N new", "? help", "q quit"} {
 		if !strings.Contains(f, key) {
 			t.Errorf("the command footer is missing %q:\n%s", key, f)
 		}
