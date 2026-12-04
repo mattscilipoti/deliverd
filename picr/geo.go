@@ -123,6 +123,11 @@ type Geo struct {
 	Points  map[string]Point `json:"points"`
 	Legs    map[string]Leg   `json:"legs"`
 	Venues  map[string]Venue `json:"venues"`
+	Uses    map[string]useStat
+
+	Pins    []string        // the home's texts: entries mentioning one are never dropped (HomePins)
+	memLegs map[string]Leg  // drives with a coordinate at an end: this session only, never saved
+	misses  map[string]miss // places the map could not find, for GeoMissFor
 }
 
 func NewGeo(dir string) *Geo {
@@ -143,7 +148,7 @@ func (g *Geo) load() {
 		return
 	}
 	g.loaded = true
-	g.Points, g.Legs, g.Venues = map[string]Point{}, map[string]Leg{}, map[string]Venue{}
+	g.Points, g.Legs, g.Venues, g.Uses = map[string]Point{}, map[string]Leg{}, map[string]Venue{}, map[string]useStat{}
 	if g.Path == "" {
 		return
 	}
@@ -152,11 +157,13 @@ func (g *Geo) load() {
 		return
 	}
 	var disk struct {
-		Points map[string]Point `json:"points"`
-		Legs   map[string]Leg   `json:"legs"`
-		Venues map[string]Venue `json:"venues"`
+		Points map[string]Point   `json:"points"`
+		Legs   map[string]Leg     `json:"legs"`
+		Venues map[string]Venue   `json:"venues"`
+		Uses   map[string]useStat `json:"uses"`
 	}
 	if json.Unmarshal(data, &disk) == nil {
+		defer g.prune() // forget what has not been used for long enough
 		if disk.Venues != nil {
 			g.Venues = disk.Venues
 		}
@@ -166,6 +173,9 @@ func (g *Geo) load() {
 		if disk.Legs != nil {
 			g.Legs = disk.Legs
 		}
+		if disk.Uses != nil {
+			g.Uses = disk.Uses
+		}
 	}
 }
 
@@ -174,10 +184,11 @@ func (g *Geo) save() {
 		return
 	}
 	data, err := json.Marshal(struct {
-		Points map[string]Point `json:"points"`
-		Legs   map[string]Leg   `json:"legs"`
-		Venues map[string]Venue `json:"venues"`
-	}{g.Points, g.Legs, g.Venues})
+		Points map[string]Point   `json:"points"`
+		Legs   map[string]Leg     `json:"legs"`
+		Venues map[string]Venue   `json:"venues"`
+		Uses   map[string]useStat `json:"uses"`
+	}{g.Points, g.Legs, g.Venues, g.Uses})
 	if err != nil || os.MkdirAll(filepath.Dir(g.Path), 0o755) != nil {
 		return
 	}
@@ -288,8 +299,12 @@ func (g *Geo) locate(ctx context.Context, kind, text string) (Point, error) {
 	}
 	key := kind + ":" + strings.ToLower(text)
 	if p, ok := g.Points[key]; ok {
+		g.touch(usePoint, key)
 		p.Source = srcCache
 		return p, nil
+	}
+	if err := g.knownMiss(key); err != nil {
+		return Point{}, err // asked a moment ago and the map did not have it
 	}
 	q := url.Values{"format": {"jsonv2"}, "limit": {"1"}, "countrycodes": {"us"}}
 	if kind == "zip" {
@@ -308,7 +323,9 @@ func (g *Geo) locate(ctx context.Context, kind, text string) (Point, error) {
 		return Point{}, err
 	}
 	if len(found) == 0 {
-		return Point{}, fmt.Errorf("couldn't find %q on the map", text)
+		err := errNotFound(text)
+		g.rememberMiss(key, err)
+		return Point{}, err
 	}
 	lat, err1 := strconv.ParseFloat(found[0].Lat, 64)
 	lon, err2 := strconv.ParseFloat(found[0].Lon, 64)
@@ -333,6 +350,7 @@ func (g *Geo) locate(ctx context.Context, kind, text string) (Point, error) {
 		p.Area = 1e9 // JSON can't hold +Inf; an unknown box is "big"
 	}
 	g.Points[key] = p
+	g.touch(usePoint, key)
 	p.Source = srcOSM
 	return p, nil
 }
@@ -462,7 +480,11 @@ func (g *Geo) Drive(ctx context.Context, from, to Place) (Leg, error) {
 	defer cancel()
 	g.load()
 	key := strings.ToLower(from.String() + " > " + to.String())
-	if l, ok := g.Legs[key]; ok {
+	legs, saved := g.legsFor(from, to)
+	if l, ok := legs[key]; ok {
+		if saved {
+			g.touch(useLeg, key)
+		}
 		return l, nil
 	}
 	a, err := g.resolve(ctx, from).point()
@@ -493,7 +515,10 @@ func (g *Geo) Drive(ctx context.Context, from, to Place) (Leg, error) {
 		Miles: math.Round(res.Routes[0].Distance/metersPerMile*10) / 10,
 		Time:  time.Duration(math.Round(res.Routes[0].Duration/60)) * time.Minute,
 	}
-	g.Legs[key] = leg
-	g.save()
+	legs[key] = leg
+	if saved {
+		g.touch(useLeg, key)
+		g.save()
+	}
 	return leg, nil
 }

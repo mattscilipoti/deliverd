@@ -42,6 +42,9 @@ func venueKey(vendor, city string, pick int) string {
 func (g *Geo) venue(ctx context.Context, vendor, city string, pick int) (Venue, error) {
 	key := venueKey(vendor, city, pick)
 	v, ok := g.Venues[key]
+	if ok {
+		g.touch(useVenue, key)
+	}
 	if !ok {
 		q := url.Values{"format": {"jsonv2"}, "limit": {strconv.Itoa(min(pick+1, maxVendorPicks))}, "countrycodes": {"us"},
 			"addressdetails": {"1"}, "q": {vendor + ", " + city}}
@@ -64,6 +67,7 @@ func (g *Geo) venue(ctx context.Context, vendor, city string, pick int) (Venue, 
 				}
 			}
 			g.Venues[venueKey(vendor, city, i)] = one
+			g.touch(useVenue, venueKey(vendor, city, i))
 		}
 		v = g.Venues[key]
 	}
@@ -97,7 +101,11 @@ func (g *Geo) DriveToVendor(ctx context.Context, from Place, vendor, city string
 	if err != nil {
 		return Leg{}, "", err
 	}
-	if l, ok := g.Legs[key]; ok {
+	legs, saved := g.legsFor(from, Place{})
+	if l, ok := legs[key]; ok {
+		if saved {
+			g.touch(useLeg, key)
+		}
 		return l, v.Address, nil
 	}
 	a, err := g.resolve(ctx, from).point()
@@ -122,6 +130,9 @@ func (g *Geo) DriveToVendor(ctx context.Context, from Place, vendor, city string
 		Miles: math.Round(res.Routes[0].Distance/metersPerMile*10) / 10,
 		Time:  time.Duration(math.Round(res.Routes[0].Duration/60)) * time.Minute,
 	}
-	g.Legs[key] = leg
+	legs[key] = leg
+	if saved {
+		g.touch(useLeg, key)
+	}
 	return leg, v.Address, nil
 }

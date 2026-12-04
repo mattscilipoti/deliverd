@@ -150,7 +150,9 @@ func main() {
 	}
 	SetClock(m.settings.TimeFormat)
 	m.periodicOn = true
-	m.travel = NewGeo(storeDir)
+	geo := NewGeo(storeDir)
+	geo.Pins = HomePins(m.settings.Home()) // the home's own entries are never forgotten
+	m.travel = geo
 	m.phoneRead = readPhoneFix
 	eia := NewEIA()
 	eia.Lookup = func() string { v, _ := m.store.SecretValue(EIAKey); return v }
