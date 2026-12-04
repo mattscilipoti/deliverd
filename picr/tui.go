@@ -229,6 +229,7 @@ type model struct {
 	alertsInPanel           bool            // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
 	added                   addedAlerts     // the alerts about the route just added, after the Alerts count
 	saidNoHome              bool            // the "set your home" note has been shown
+	undoStack               []undoEntry     // the routes before each saved action, newest last (undo.go)
 	keyChecking             int             // saved keys still being checked: the costs screen stays up until they are
 	keyFailed               bool            // one of them was rejected or could not be checked
 	keyLine                 string          // what the check said, shown on the costs screen
@@ -1280,8 +1281,9 @@ func (m model) updateForm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.focus < fFit || m.focus == fHere { // Here is not part of the route: Enter keeps it and moves on
 			return m, m.setFocus(m.stepField(m.focus, 1))
 		}
+		snap := m.snapshotRoutes()
 		if m.submit(); m.err == nil {
-			m.autosave()
+			m.autosave(snap)
 		}
 		return m, nil
 	}
@@ -1998,6 +2000,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "d":
 		if len(order) > 0 {
 			i := order[m.sel]
+			snap, label := m.snapshotRoutes(), m.actionLabel("delete of", i)
 			m.retractGig(m.routes[i])
 			m.routes = append(m.routes[:i], m.routes[i+1:]...)
 			if m.sel >= len(order)-1 && m.sel > 0 {
@@ -2005,6 +2008,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.status = "deleted"
 			m.appendGigNote()
+			m.saveAction(snap, label)
 		}
 	case "ctrl+a", "alt+a": // autosave off and on; a chord, so it is not hit by accident
 		m.autosaveOff = !m.autosaveOff
@@ -2024,6 +2028,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "X": // cut: copy, then delete
 		if len(order) > 0 {
 			i := order[m.sel]
+			snap, label := m.snapshotRoutes(), m.actionLabel("cut of", i)
 			m.copyRoute(i)
 			m.retractGig(m.routes[i])
 			m.routes = append(m.routes[:i], m.routes[i+1:]...)
@@ -2032,9 +2037,16 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.status = "Cut: " + m.status
 			m.appendGigNote()
+			m.saveAction(snap, label)
 		}
 	case "P": // paste
+		snap, n := m.snapshotRoutes(), len(m.clipboard)
 		m.paste()
+		if n > 0 {
+			m.saveAction(snap, fmt.Sprintf("paste of %d %s", n, plural(n, "route", "routes")))
+		}
+	case "U": // undo the last action that was saved
+		m.undoLast()
 	case "O":
 		return m.showAllSets()
 	case "C": // the vehicles
@@ -2072,6 +2084,7 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.lastOrigin, m.lastVendor = "", ""
 			m.routes, m.sel = nil, 0
 			m.setName, m.savedKey = "", routesKey(nil)
+			m.clearUndo()
 			m.clearForm()
 			m.status = "New session: no set is open, so saving asks for a name"
 			return m.enterFormMode() // the cursor is in the form, on Vendor, ready for the first route
@@ -3085,7 +3098,9 @@ fit the vehicle are red and always rank last.
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
-  Ctrl+A turn autosave off and on (also Alt+A; the set line shows which, 💾 or ✏️, and blinks when a save happens; it saves after each route added or edited once the set has been saved by hand)
+  Ctrl+A turn autosave off and on (also Alt+A; the set line shows which, 💾 or ✏️, and blinks when a save happens; once the set has been saved by hand it saves after each route added or edited, each bid or fit confirm, and each delete, cut or paste)
+  U      undo the last saved action: the routes go back as they were and the set is saved again, one action
+         at a time (up to 20); only saved actions can be undone
   y X P  copy, cut and paste a route. The clipboard is kept while you open another set, so a route
          moves between sets: X, w, o (the other set), P, w. P again makes another copy; y also
          works in the all-sets view

@@ -147,9 +147,11 @@ func (m model) updateBid(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.bidClear { // Enter or y clears it; Esc or n keeps it; any other key is ignored
 		switch key.String() {
 		case "enter", "y":
+			snap, label := m.snapshotRoutes(), m.actionLabel("cleared bid on", m.bidRoute)
 			m.clearBid(m.bidRoute, m.bidWhich)
 			m.syncGig(m.bidRoute)
 			m.appendGigNote()
+			m.saveAction(snap, label)
 		case "esc", "n":
 			m.status = "Kept: nothing was cleared"
 		default:
@@ -192,6 +194,7 @@ func (m model) updateBid(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.err = nil
+		snap := m.snapshotRoutes()
 		m.routes[m.bidRoute] = next
 		name := routeName(next, m.bidRoute+1, m.routeMode, m.settings.HomeState)
 		switch m.bidWhich {
@@ -204,6 +207,7 @@ func (m model) updateBid(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.syncGig(m.bidRoute)
 		m.appendGigNote()
+		m.saveAction(snap, map[bidKind]string{bidOffer: "bid offered on", bidAccept: "bid accepted on", bidDeny: "bid denied on"}[m.bidWhich]+" "+name)
 		m.closeInput.Prompt = "Closed at: "
 		m.enterCommandMode()
 		return m, nil
@@ -362,6 +366,7 @@ func (m model) flagsView(ins []textinput.Model) string {
 // confirmFit is F on route i in the table: a tight, ? or blank fit that was checked and does fit is marked, at now;
 // F again clears it. An easy fit, or one that is no, is not confirmed.
 func (m model) confirmFit(i int) (tea.Model, tea.Cmd) {
+	snap := m.snapshotRoutes()
 	r := &m.routes[i]
 	name := routeName(*r, i+1, m.routeMode, m.settings.HomeState)
 	switch {
@@ -372,5 +377,6 @@ func (m model) confirmFit(i int) (tea.Model, tea.Cmd) {
 		r.FitConfirmedAt, r.FitVehicle = m.now(), m.settings.Vehicle.FitKey()
 		m.status = fmt.Sprintf("%s %s: fit confirmed at %s (F again clears it)", FitConfirmedMark, name, BidClock(r.FitConfirmedAt))
 	}
+	m.saveAction(snap, "fit confirm on "+name)
 	return m, nil
 }

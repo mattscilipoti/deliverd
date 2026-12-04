@@ -38,6 +38,7 @@ func (m *model) closeNowAndSave() {
 		m.err = errors.New("read-only while several sets are shown: o opens one to edit")
 		return
 	}
+	snap := m.snapshotRoutes()
 	if m.mode == modeForm {
 		m.inputs[fClosed].SetValue(whenInput(m.now()))
 		if m.submit(); m.err != nil {
@@ -56,6 +57,9 @@ func (m *model) closeNowAndSave() {
 	}
 	added := m.status
 	m.saveCurrent()
+	if m.err == nil && m.mode != modeSave && m.setName != "" {
+		m.pushUndo(snap, "close of a route")
+	}
 	if m.err == nil && m.mode != modeSave {
 		m.status = "Closed and " + strings.ToLower(m.status[:1]) + m.status[1:]
 		if added != "" {

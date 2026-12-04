@@ -44,6 +44,7 @@ var tableHotkeys = []hotkey{
 	{"r", "switch the Route column's layout"},
 	{"S", "rank by the previous column"},
 	{"s", "rank by the next column"},
+	{"U", "undo the last action that was saved (a bid, fit confirm, delete, cut, paste, or a route added or edited)"},
 	{"u", "close the highlighted route (or reopen it)"},
 	{"V", "wrong vendor location: look for another"},
 	{"v", "make the panel under the table taller (again for the usual size)"},

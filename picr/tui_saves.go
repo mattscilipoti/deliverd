@@ -63,6 +63,7 @@ func (m *model) openSet(name string) error {
 	}
 	m.routes = routes
 	m.setName = name
+	m.clearUndo()                    // another list of routes
 	numberEntries(m.routes)          // a set from before the numbers were kept; stored in order, so that is the order entered
 	m.savedKey = routesKey(m.routes) // numbering is not an edit; it is kept by the next save
 	m.sel, m.editing = 0, -1
@@ -172,7 +173,7 @@ func (m model) enteredSummary() string {
 
 // autosave writes the open set after a route is added or edited in the form. It only happens once
 // the set has been saved by hand (it has a name), so the first save is still yours to make.
-func (m *model) autosave() {
+func (m *model) autosave(snap []Route) {
 	note := m.gigNote // saveTo puts it on the status line, which this then rewrites: say it again at the end
 	defer func() {
 		if m.gigNote == "" {
@@ -191,5 +192,6 @@ func (m *model) autosave() {
 		m.err = fmt.Errorf("%s %s, but it was not saved: %w", verb, listing, err)
 		return
 	}
-	m.status = fmt.Sprintf("Saved %q in %s: %s %s", m.setName, m.savedDir(m.setName), verb, listing)
+	m.pushUndo(snap, strings.TrimSpace(verb+" "+listing)) // U puts the routes back as they were before it
+	m.status = fmt.Sprintf("Saved %q in %s: %s %s (U undoes it)", m.setName, m.savedDir(m.setName), verb, listing)
 }

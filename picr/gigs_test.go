@@ -402,16 +402,12 @@ func TestTheIDSurvivesSaveAndLoadButNotACopy(t *testing.T) {
 		t.Fatalf("loaded %+v, %v", loaded, err)
 	}
 	m = typeInto(m, "y") // copy
-	m = typeInto(m, "P") // paste
-	if len(m.routes) != 2 || m.routes[1].ID != "" || m.routes[0].ID != id {
-		t.Fatalf("a copy is another gig: %q and %q", m.routes[0].ID, m.routes[1].ID)
-	}
-	// The copy is still accepted; it gets its own id (and record) when the set is saved.
-	if err := m.saveTo("day"); err != nil {
-		t.Fatal(err)
+	m = typeInto(m, "P") // paste (and, the set being named with autosave on, save: the copy gets its own id then)
+	if len(m.routes) != 2 || m.routes[0].ID != id {
+		t.Fatalf("the original lost its id: %q", m.routes[0].ID)
 	}
 	if m.routes[1].ID == "" || m.routes[1].ID == id {
-		t.Errorf("the copy's id on first save: %q", m.routes[1].ID)
+		t.Errorf("a copy is another gig, with its own id: %q and %q", m.routes[0].ID, m.routes[1].ID)
 	}
 	if n := len(gigLines(t, path)); n != 2 {
 		t.Errorf("%d lines, want one for each gig", n)
