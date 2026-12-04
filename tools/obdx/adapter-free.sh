@@ -89,6 +89,17 @@ else
   skip "cron: no crontab command"
 fi
 
+# 6. Is the logger on the phone running the current Go code? Informational: it never makes the adapter "busy".
+if [ -x "$(dirname "$0")/android/check-installed.sh" ]; then
+  "$(dirname "$0")/android/check-installed.sh" >/tmp/obdx-check-installed.$$ 2>&1; rc=$?
+  case "$rc" in
+    0) ok "the phone's logger runs the current Go source" ;;
+    1) warn "the phone's logger is behind the Go source (details below)"; sed 's/^/        /' /tmp/obdx-check-installed.$$ ;;
+    *) skip "phone check: $(head -1 /tmp/obdx-check-installed.$$)" ;;
+  esac
+  rm -f /tmp/obdx-check-installed.$$
+fi
+
 echo
 if [ "$busy" -eq 0 ]; then
   echo "FREE: nothing on this machine is using the adapter. Also close Car Scanner or any other phone app that has connected to it."

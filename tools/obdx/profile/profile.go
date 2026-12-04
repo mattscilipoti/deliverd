@@ -26,6 +26,8 @@ const (
 type Profile struct {
 	ID         string
 	Name       string
+	Family     string // the model this car belongs to ("prius-v"): cars of one family share the start-up, thresholds and plan, until a year or a car is found to differ
+	Year       int    // model year; 0 when not known
 	Powertrain string
 	Init       []string // adapter start-up commands
 	VoltsLow   float64  // adapter volts at or below this on an active bus mean ignition on
@@ -40,31 +42,48 @@ var initCAN11 = []string{"ATZ", "ATE0", "ATL0", "ATH1", "ATSP6"}
 // Default is the profile used when none is chosen: the Prius v, so nothing changes for existing users.
 const Default = "prius-v"
 
+// Data comes in three layers. Shared by every car of a family (all Prius v): the adapter start-up, the voltage
+// guesses, the channel plan and how the replies decode (package decode). Particular to a model year: what has been
+// verified for that year and anything found to differ (a year's own plan or thresholds, noted in Note). Unique to one
+// car: its recordings (its own database folder, db-<id>), its VIN and its odometer anchor. A year's profile is
+// derived from its family's, so a fix to the family reaches every year, and a difference is stated where it is found.
+var priusV = Profile{
+	ID: "prius-v", Name: "2013 Toyota Prius v", Family: "prius-v", Year: 2013, Powertrain: Hybrid,
+	Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
+	Plan: sampling.Default,
+	Note: "verified on the car (OBD-NOTES.md)",
+}
+
+// derive is a car of the same family as base, in another year: everything is inherited, only the name, year and note
+// are its own.
+func derive(base Profile, id, name string, year int, note string) Profile {
+	p := base
+	p.ID, p.Name, p.Year, p.Note = id, name, year, note
+	return p
+}
+
 var all = []Profile{
-	{
-		ID: "prius-v", Name: "2013 Toyota Prius v", Powertrain: Hybrid,
-		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
-		Plan: sampling.Default,
-		Note: "verified on the car (OBD-NOTES.md)",
-	},
+	priusV,
+	derive(priusV, "prius-v-2012", "2012 Toyota Prius v (bought 2026-12-03, own database)", 2012,
+		"inherits the 2013 Prius v's plan; nothing verified on this car yet: first drive to confirm the hybrid blocks, the odometer frame and the thresholds"),
 	{
 		// A second Prius v, for looking at a car you might buy. Same adapter start-up and channel plan as
 		// prius-v (so the odometer and hybrid blocks are read), but its own database folder, so the
 		// candidate's rows never mix with your own car's. Verified only to the extent prius-v is: the same
 		// generation is assumed, so an earlier or later car may not answer every channel.
-		ID: "prius-v-used", Name: "Prius v being checked (used car, own database)", Powertrain: Hybrid,
+		ID: "prius-v-used", Name: "Prius v being checked (used car, own database)", Family: "prius-v", Powertrain: Hybrid,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
 		Plan: sampling.Default,
 		Note: "same as prius-v, kept apart from your own car's data",
 	},
 	{
-		ID: "mazda-nc", Name: "2012 Mazda MX-5 Miata (NC) Grand Touring", Powertrain: Gas,
+		ID: "mazda-nc", Name: "2012 Mazda MX-5 Miata (NC) Grand Touring", Family: "mazda-nc", Year: 2012, Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
 		Plan: gasPlan,
 		Note: "protocol, VIN and all 14 plan PIDs verified on the car (OBD-NOTES.md 11.1, 2026-12-02); voltage thresholds are still a guess and the odometer source is not found",
 	},
 	{
-		ID: "buick-encore", Name: "2018 Buick Encore Essence (1.4 L turbo)", Powertrain: Gas,
+		ID: "buick-encore", Name: "2018 Buick Encore Essence (1.4 L turbo)", Family: "buick-encore", Year: 2018, Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
 		Plan: encorePlan,
 		Note: "unverified, and not started: nothing captured from this car yet",

@@ -174,3 +174,10 @@ func TestSetOdometerWritesAMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBuildStampDefaultsToUnknown(t *testing.T) {
+	// A core not built by build-core.sh has no stamp: it says so rather than claiming a version.
+	if b := Build(); !strings.Contains(b, "src ") || !strings.Contains(b, "commit ") || !strings.Contains(b, "built ") {
+		t.Errorf("Build() = %q", b)
+	}
+}

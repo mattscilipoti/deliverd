@@ -508,13 +508,29 @@ First capture 2026-12-01 (`miata-probe-1.log`, ignition on, engine off; `miata-l
   - **No community CAN database lists an NC odometer.** [RaceChrono's NC thread](https://racechrono.com/forum/discussion/comment/11320/) covers rpm, speed and pedal; an [index of CAN databases](https://www.github.com/iDoka/awesome-automotive-can-id) lists Mazda entries (SkyActiv, RX-8) that were not searched. FORScan's coverage of the NC cluster is [disputed](https://diag.net/discussion/soa3l0cb9d4rwf0yhu35akrrna) in the sources seen.
   - **Fallbacks that need no source (built 2026-12-03, not yet run on the Miata):** (1) PID `0131`, distance since codes cleared, which the Miata advertises (not the odometer: it resets when codes are cleared); (2) distance from the speed channel integrated over time, anchored to an odometer value the user types in now and then. The anchor check on 2026-12-02 gave 4.85 mi against +5 on the dash. In the code: channel `dist_cleared` (PID 0131, km, in the `mazda-nc` slow group, every 30 s); session summaries carry `miles_from_speed` (with `speed_covered_s`) and `dist_cleared_delta_km` for any car, next to the odometer's `miles` when there is one; the phone's "Type odometer" button saves the typed value as a marker `odometer typed: N mi` (the user's reading, not a recorded one).
 - Voltages: 12.25 V / 13.5 V copied from the Prius, still a guess. The probe's ATRV was not logged, so no reading yet.
-- Not done for gas cars yet: `engine_starts` in the session summary still counts rpm 0 to above 0 inside a session (a hybrid metric); the cold-start check still reads the `ambient` channel (7E2), not `ambient_ecu`.
+- Gas-car handling (2026-12-03): ambient in summaries, the cold-start check and the recorder screen falls back to `ambient_ecu` when there is no hybrid-ECU `ambient`. `engine_starts` (rpm 0 to above 0 inside a session) is **correct for the Miata**, which has no stop-start and no hybrid restarts: a stall and restart count as two. I had called it a hybrid-only metric; for the Miata it is not. It would be wrong only for a stop-start car (the Encore, unverified), which needs its own rule after a capture.
+
+### 11.3 2012 Toyota Prius v, `prius-v-2012` (bought 2026-12-03, not yet connected)
+A second Prius v, a model year earlier than the one verified in sections 1 to 10. The profile is derived from `prius-v`
+(`profile.derive`), so it inherits the adapter start-up, the voltage guesses and the whole channel plan, and has its own
+database folder (`db-prius-v-2012`). Three layers of data, each kept where it belongs:
+- **All Prius v (the family):** the start-up, the plan, how replies decode, the hybrid-block meanings. Written once, in `prius-v`.
+- **One model year (2012 against 2013):** what has been verified for that year and anything found to differ. Nothing yet: the
+  year is assumed to match. A difference is recorded here and, if it changes behaviour, as a field of that year's profile.
+- **This one car:** its recordings, its VIN (read at the first connection, not yet known), its odometer anchor and its baselines
+  (cold-start and temperature history), which are never shared with another car or another year.
+**To verify on the first connection (all [unverified] until then):** (1) the VIN (`0902`), which also confirms the year; (2) that
+the engine ECU (7E0) and the hybrid ECU (7E2) both answer and that the plan's 14 PIDs and the seven hybrid blocks reply;
+(3) the odometer frame (CAN ID 611, bytes 5 to 7) against the dash; (4) the ready-state voltage (the 13.5 V threshold) and the
+inverter temperatures against Car Scanner; (5) the supported-PID bitmaps (`-probe`), compared with the 2013's.
 
 ### 11.2 2018 Buick Encore Essence (1.4 L turbo), `buick-encore` [not started]
 - Same placeholder plan as the Miata. Boost and any GM mode 22 PIDs wait for a capture. It may have stop-start,
   which makes rpm go to 0 and back inside a session.
 
 ## Change log
+- 2026-12-03: section 11.3, `prius-v-2012` profile (a used 2012 Prius v being bought), derived from the 2013's; layers: family, year, car.
+- 2026-12-03: gas cars: ambient falls back to `ambient_ecu` (summary, cold-start check, recorder screen); `engine_starts` confirmed right for the Miata (section 11.1).
 - 2026-12-03: Miata (NC) odometer: web research added to section 11.1 (MS-CAN hypothesis, no documented PID, fallbacks planned); nothing tried on the car.
 - 2026-12-02: Miata (NC) first drive on the phone logger: all 14 plan PIDs return live values, speed matches the dash odometer (4.85 mi against +5), odometer source still not found (section 11.1).
 - 2026-12-02: Miata (NC) canmap: 22 broadcast IDs, odometer not in any of them (section 11.1).

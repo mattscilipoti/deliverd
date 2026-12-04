@@ -117,6 +117,8 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 	if err != nil {
 		return nil, err
 	}
+	say(log, "core: "+Build())
+	_ = st.Marker(time.Now(), "build", Build()) // which code made this recording
 	say(log, "vehicle: "+prof.ID+" ("+prof.Name+"), database "+dir)
 	cfg := recorder.Config{Log: func(s string) { say(log, s) }, Init: prof.Init, VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh}
 	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, cfg, func() (recorder.Adapter, error) {

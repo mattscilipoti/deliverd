@@ -33,6 +33,9 @@ class MainActivity : Activity() {
     private lateinit var log: TextView
     private lateinit var simulate: CheckBox
     private lateinit var banner: TextView
+    private lateinit var stateBar: TextView
+    private lateinit var toggle: Button
+    private var starting = false // Start was pressed and the recorder is not up yet
     private lateinit var vehicle: Spinner
     private var vehicleIds = listOf<String>()
     private var vehicleNames = listOf<String>()
@@ -59,7 +62,17 @@ class MainActivity : Activity() {
             v.setPadding(24 + bars.left, 24 + bars.top, 24 + bars.right, 24 + bars.bottom)
             WindowInsets.CONSUMED
         }
-        col.addView(TextView(this).apply { text = "obdx logger"; textSize = 20f; setPadding(0, 0, 0, 16) })
+        col.addView(TextView(this).apply { text = "obdx logger"; textSize = 20f })
+        // Which Go source this app's core was built from (see ../../../../../core-stamp.sh): if it is not what you expect,
+        // the phone is behind the code: run check-installed.sh on the host.
+        col.addView(TextView(this).apply { text = "core: " + mobile.Mobile.build(); textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, 0, 0, 16) })
+        // The big bar says, in one glance, whether anything is being recorded: grey off, amber on and waiting for the
+        // car, green recording (with how long), red when the last start failed.
+        stateBar = TextView(this).apply {
+            textSize = 22f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = android.view.Gravity.CENTER
+            setPadding(16, 28, 16, 28)
+        }
+        col.addView(stateBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 12 })
         // Red banner while the simulated car is running, so simulated data is never mistaken for the real car's.
         banner = TextView(this).apply {
             text = "SIMULATED CAR: not the real car, data goes to the separate simulated database"
@@ -69,8 +82,11 @@ class MainActivity : Activity() {
         col.addView(banner)
         fun button(label: String, f: () -> Unit) = Button(this).apply { text = label; setOnClickListener { f() } }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(button("Start") { start() })
-        row.addView(button("Stop") { stopService(Intent(this, RecorderService::class.java)) })
+        // One button: Start when nothing runs, Stop when it does (or is starting).
+        toggle = button("Start recording") {
+            if (AppState.engine != null || starting) { starting = false; stopService(Intent(this, RecorderService::class.java)) } else start()
+        }
+        row.addView(toggle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
         row.addView(button("Look now") { AppState.engine?.wake() })
         row.addView(button("Mark") { AppState.engine?.mark("mark from the phone") })
         col.addView(row)
@@ -156,6 +172,8 @@ class MainActivity : Activity() {
         val missing = needed().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); return }
         if (AppState.engine != null) { AppState.add("already running; press Stop first to change the mode"); return }
+        AppState.error = null
+        starting = true
         startForegroundService(Intent(this, RecorderService::class.java).putExtra(RecorderService.EXTRA_SIMULATE, simulate.isChecked)
             .putExtra(RecorderService.EXTRA_VEHICLE, vehicleIds.getOrElse(vehicle.selectedItemPosition) { "" }))
     }
@@ -211,12 +229,43 @@ class MainActivity : Activity() {
 
     // The simulate box is for one run only: when the recorder stops, for any reason, it is cleared, so the
     // next Start is the real car unless the person ticks it again.
+    // The state bar and the Start/Stop button. The recorder's own state (searching, watching, recording, paused) is
+    // read from its status; "recording" means a session is open, that is, readings are being stored right now.
+    private fun showState(e: mobile.Engine?) {
+        fun bar(text: String, bg: Long, fg: Long) { stateBar.text = text; stateBar.setBackgroundColor(bg.toInt()); stateBar.setTextColor(fg.toInt()) }
+        val on = e != null || starting
+        toggle.text = if (on) "■  Stop recording" else "▶  Start recording"
+        toggle.setBackgroundColor((if (on) 0xFFC62828 else 0xFF2E7D32).toInt())
+        toggle.setTextColor(0xFFFFFFFF.toInt())
+        if (e == null) {
+            if (starting) bar("STARTING…", 0xFFF9A825, 0xFF000000)
+            else if (AppState.error != null) bar("NOT RECORDING: could not start", 0xFF8E0000, 0xFFFFFFFF)
+            else bar("NOT RECORDING", 0xFF616161, 0xFFFFFFFF)
+            return
+        }
+        try {
+            val j = JSONObject(e.statusJSON())
+            when (j.getString("state")) {
+                "recording" -> {
+                    val since = j.optLong("session_start_ms", 0)
+                    val secs = if (since > 0) ((System.currentTimeMillis() - since) / 1000).coerceAtLeast(0) else 0
+                    bar("●  RECORDING  %d:%02d".format(secs / 60, secs % 60), 0xFF2E7D32, 0xFFFFFFFF)
+                }
+                "paused" -> bar("PAUSED: another tool has the adapter", 0xFFF9A825, 0xFF000000)
+                "watching" -> bar("ON: waiting for the car (not recording yet)", 0xFFF9A825, 0xFF000000)
+                else -> bar("ON: looking for the adapter (not recording yet)", 0xFFF9A825, 0xFF000000)
+            }
+        } catch (x: Exception) { bar("ON (status unreadable)", 0xFFF9A825, 0xFF000000) }
+    }
+
     private fun render() {
         showBatteryState()
         val e = AppState.engine
         banner.visibility = if (e != null && AppState.simulated) android.view.View.VISIBLE else android.view.View.GONE
         if (wasRunning && e == null) simulate.isChecked = false  // the listener saves it
         wasRunning = e != null
+        if (e != null || AppState.error != null) starting = false
+        showState(e)
         checkButton.isEnabled = e == null && !checking  // one adapter connection: not while recording
         vehicle.isEnabled = e == null  // the car is fixed for a run: Stop first to change it
         status.text = if (e == null) (AppState.error ?: "not running") else try {

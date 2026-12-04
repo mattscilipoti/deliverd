@@ -80,6 +80,29 @@ the Go side is tested; not yet run on the phone or a real car.
 `dist_cleared_delta_km` (PID 0131, in the Miata plan), and the screen has a "Type odometer (from the dash)" button that saves
 the typed value as a marker. Built and tested in Go (summary, decode, sim, mobile); not yet run on the Miata.
 
+2026-12-03, screen: one Start/Stop button (green "Start recording", red "Stop recording"), and a big bar at the top: grey
+"NOT RECORDING", amber "ON: waiting for the car (not recording yet)" while watching or searching, green "RECORDING m:ss" while a
+session is open, red when the last start failed. The notification says "RECORDING" only when readings are being stored.
+
+2026-12-03, vehicles: `prius-v-2012` ("2012 Toyota Prius v (bought 2026-12-03, own database)", folder `db-prius-v-2012`) is in the
+chooser. It is derived from the 2013 `prius-v` profile (same plan), nothing verified on it yet: see OBD-NOTES.md 11.3 for the
+first-connection checklist.
+
+## Keeping the phone current (2026-12-03)
+The Go core is compiled into the APK, so a change to the obdx Go source does nothing on the phone until the app is rebuilt and
+reinstalled. Three things keep that from going unnoticed:
+- **No stale core at build time.** `./gradlew :logger:assembleDebug` runs the `buildCore` task first, which rebuilds
+  `logger/libs/obdx-core.aar` when one of the Go files the core is built from changed (the obdx packages `./mobile` imports for
+  android/arm64, plus go.mod and go.sum; `core-stamp.sh --files` lists them). A change elsewhere (coolmon, the terminal screens) does
+  not rebuild it. `build-core.sh` is still there to rebuild the core alone.
+- **A stamp you can see.** The core carries `src <hash>, commit <commit>[+dirty], built <time>` (`mobile.Build()`). The screen shows it
+  under the title, the log starts with it, each start writes a `build` marker to the car's database, and the app's versionName is
+  `0.1+core.<hash>`. `+dirty` means the tree had uncommitted changes, so it is a development build.
+- **A check from the host.** `check-installed.sh` (run on the host, with the phone on USB) reads the installed versionName with adb and
+  compares its hash with the tree's: CURRENT, or BEHIND with the two commands to fix it. `adapter-free.sh` runs it too, as a warning.
+Not done: a prompt on the phone itself (no server or store to ask), and a git hook (too noisy while several sessions edit the tree).
+
+
 ## Start when in the car (built 2026-12-03, not run on the phone yet)
 
 The "Start when the OBD adapter is in range" box (logger screen) uses Android's companion-device feature (`AutoStart.kt`): tick it once, pick the adapter in the system dialog, and the system wakes the logger whenever that adapter comes into Bluetooth range, even with the app closed. It then starts the recorder for the car chosen on the main screen, and stops it when the adapter goes out of range (only a run it started itself). Caveats to check on the car: the adapter must be advertising when the car is off or asleep for this to wake anything (if it only powers on with the ignition, that is what triggers it); a car parked near the house may keep it "in range"; the car choice is the one last picked on the screen, so changing cars means changing it there first.

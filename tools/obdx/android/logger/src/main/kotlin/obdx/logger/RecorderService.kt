@@ -117,7 +117,8 @@ class RecorderService : Service() {
         return try {
             val j = JSONObject(e.statusJSON())
             val coolant = j.getJSONObject("latest").optJSONObject("coolant")
-            val state = (if (AppState.simulated) "SIMULATED " else "") + j.getString("state")
+            val raw = j.getString("state")
+            val state = (if (AppState.simulated) "SIMULATED " else "") + (if (raw == "recording") "● RECORDING" else "on, $raw (not recording)")
             if (coolant == null) state else {
                 val c = coolant.getDouble("value") // decoded coolant is in Celsius; show F first
                 "$state, coolant %.0f°F (%.0f°C)".format(c * 9 / 5 + 32, c)

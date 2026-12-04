@@ -66,3 +66,19 @@ func TestUnknownProfile(t *testing.T) {
 		t.Error("expected an error")
 	}
 }
+
+// A year's profile inherits its family's start-up and plan, so a fix to the family reaches every year; it is a car of
+// its own (own database folder, id and year).
+func TestPriusV2012InheritsTheFamily(t *testing.T) {
+	base, _ := Get("prius-v")
+	y12, err := Get("prius-v-2012")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if y12.Family != base.Family || y12.Year != 2012 || base.Year != 2013 || y12.ID == base.ID {
+		t.Errorf("family/year: %+v vs %+v", y12, base)
+	}
+	if !reflect.DeepEqual(y12.Plan(), base.Plan()) || !reflect.DeepEqual(y12.Init, base.Init) || y12.VoltsLow != base.VoltsLow || y12.VoltsHigh != base.VoltsHigh || y12.Powertrain != Hybrid {
+		t.Error("the 2012 must inherit the family's plan, start-up and thresholds")
+	}
+}
