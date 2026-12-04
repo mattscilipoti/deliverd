@@ -217,3 +217,94 @@ func TestUndoingAnAcceptWithdrawsTheGigRecord(t *testing.T) {
 		t.Errorf("accepted %v, lines %+v: want the accept undone and a tombstone", m.routes[0].Accepted(), lines)
 	}
 }
+
+func TestVSavesTheNextVendorLocationEveryDriveUsesItAndUUndoesIt(t *testing.T) {
+	m, vt := vendorModel()
+	m.store = Store{Dir: t.TempDir()}
+	m.now = func() time.Time { return posted.Add(time.Hour) }
+	m.routes[0].Destination, m.routes[0].PostedAt = "Bowie, MD", posted
+	m.routes[0].Carrier = "Roadie"
+	if err := m.saveTo("today"); err != nil {
+		t.Fatal(err)
+	}
+	m.setHerePlace("Odenton, MD")
+	m.enterCommandMode()
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	if h := m.routes[0].Here; !h.Calculated() || h.Address != "7800 Ritchie Highway" || h.FromMiles != 4 {
+		t.Fatalf("setup: measured from Here to the first shop: %+v", h)
+	}
+	// V: the next shop, saved, and the drive from Here is measured to it.
+	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'V'}})
+	m = nm.(model)
+	if m.routes[0].VendorPick != 1 || onDisk(t, m)[0].VendorPick != 1 || m.unsaved() || !strings.Contains(m.status, "(U undoes it)") && !strings.Contains(m.status, "match 2") {
+		t.Fatalf("V: pick %d, saved pick %d, unsaved %v, status %q", m.routes[0].VendorPick, onDisk(t, m)[0].VendorPick, m.unsaved(), m.status)
+	}
+	if m.routes[0].Here.Calculated() {
+		t.Errorf("the old measurement to the first shop is still there")
+	}
+	nm, cmd2 := m.Update(tea.KeyMsg{Type: tea.KeyDown}) // the next message starts the measurements
+	m = finishAll(t, nm.(model), tea.Batch(cmd, cmd2))
+	if h := m.routes[0].Here; h.Address != "1 Other Road" || h.FromMiles != 5 {
+		t.Errorf("the drive from Here is measured to the shop picked: %+v (the lookups asked for picks %v)", h, vt.picks)
+	}
+	// U puts the first shop back, and saves.
+	m = typeInto(m, "U")
+	if m.routes[0].VendorPick != 0 || onDisk(t, m)[0].VendorPick != 0 || m.routes[0].Here.Address != "7800 Ritchie Highway" {
+		t.Errorf("undo: pick %d, saved %d, Here %+v", m.routes[0].VendorPick, onDisk(t, m)[0].VendorPick, m.routes[0].Here)
+	}
+}
+
+func TestAPickPastTheLastShopGoesBackToTheFirstFromHereToo(t *testing.T) {
+	m, _ := vendorModel()
+	m.routes[0].Destination = "Bowie, MD"
+	m.routes[0].VendorPick = 2 // Walmart has two: the third is past the last
+	m.setHerePlace("Odenton, MD")
+	m.enterCommandMode()
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	said := false
+	for _, e := range m.activity {
+		said = said || strings.Contains(e.Text, "back to the first")
+	}
+	if m.routes[0].VendorPick != 0 || !said {
+		t.Errorf("pick %d, said %v, activity %+v", m.routes[0].VendorPick, said, m.activity)
+	}
+	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	if h := m.routes[0].Here; h.Address != "7800 Ritchie Highway" {
+		t.Errorf("then measured to the first shop: %+v", h)
+	}
+}
+
+func TestUClosesAndReopensWithAutosaveAndEachCanBeUndone(t *testing.T) {
+	m := savedModel(t)
+	m = typeInto(m, "u") // asks when
+	if m.mode != modeClose {
+		t.Fatalf("mode %v: u asks when it was closed", m.mode)
+	}
+	m = press(m, tea.KeyEnter) // now
+	i := m.ranked()[m.sel]
+	if !m.routes[i].Closed() || !onDisk(t, m)[i].Closed() || m.unsaved() || !strings.Contains(m.status, "(U undoes it)") {
+		t.Fatalf("the close was not saved: closed %v, saved %v, unsaved %v, status %q", m.routes[i].Closed(), onDisk(t, m)[i].Closed(), m.unsaved(), m.status)
+	}
+	m = typeInto(m, "u") // reopen: at once
+	if m.routes[i].Closed() || onDisk(t, m)[i].Closed() || !onDisk(t, m)[i].Reopened || m.unsaved() {
+		t.Fatalf("the reopen was not saved: %+v", onDisk(t, m)[i])
+	}
+	m = typeInto(m, "U") // undo the reopen: closed again
+	if !m.routes[i].Closed() || !onDisk(t, m)[i].Closed() || !strings.Contains(m.status, "Undid: reopen of") {
+		t.Errorf("undo of the reopen: closed %v saved %v status %q", m.routes[i].Closed(), onDisk(t, m)[i].Closed(), m.status)
+	}
+	m = typeInto(m, "U") // undo the close: open
+	if m.routes[i].Closed() || onDisk(t, m)[i].Closed() || !strings.Contains(m.status, "Undid: close of") {
+		t.Errorf("undo of the close: closed %v saved %v status %q", m.routes[i].Closed(), onDisk(t, m)[i].Closed(), m.status)
+	}
+	// Cancelling the question saves nothing.
+	n := len(m.undoStack)
+	m = typeInto(m, "u")
+	m = press(m, tea.KeyEsc)
+	if len(m.undoStack) != n || m.routes[i].Closed() {
+		t.Errorf("Esc on the question changed something")
+	}
+}

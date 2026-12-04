@@ -46,7 +46,7 @@ var tableHotkeys = []hotkey{
 	{"s", "rank by the next column"},
 	{"U", "undo the last action that was saved (a bid, fit confirm, delete, cut, paste, or a route added or edited)"},
 	{"u", "close the highlighted route (or reopen it)"},
-	{"V", "wrong vendor location: look for another"},
+	{"V", "wrong vendor location: look for another shop of the vendor (every drive to the pickup uses the one picked), saved and undoable"},
 	{"v", "make the panel under the table taller (again for the usual size)"},
 	{"W", "save as a new name"},
 	{"w", "save (asks for a name the first time)"},

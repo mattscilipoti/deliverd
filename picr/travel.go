@@ -366,8 +366,11 @@ func (m model) nextVendorLocation(i int) (tea.Model, tea.Cmd) {
 		m.status = info("V needs a vendor and an origin: it looks for another shop of that vendor in the origin's city")
 		return m, nil
 	}
+	snap, label := m.snapshotRoutes(), m.actionLabel("next vendor location for", i)
 	r.VendorPick++
 	r.TravelMiles, r.TravelDuration, r.TravelFrom, r.TravelTo, r.TravelAddress = 0, 0, "", "", ""
+	r.Here = HereLegs{} // measured from Here again, to the shop now picked
 	m.status = info(fmt.Sprintf("Looking for another %s near %s (match %d)…", r.Vendor, r.Origin, r.VendorPick+1))
+	m.saveAction(snap, label)
 	return m, nil
 }

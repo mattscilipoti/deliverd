@@ -182,6 +182,8 @@ type hereMsg struct {
 	from, to    Leg
 	kind        string // what the leg from Here was measured to (TravelToCity or TravelToVendor) and the shop's address
 	address     string
+	pick        int  // the vendor location (V) it was measured to
+	wrapped     bool // asked for a location past the last the map has: back to the first
 	fromErr     error
 	toErr       error
 	at          time.Time
@@ -192,7 +194,7 @@ func routeAvailable(r Route) bool { return !r.Closed() && !r.Denied() }
 
 // hereKey names one measurement, so it is made once: from this Here, for this origin, vendor and destination.
 func hereKey(place string, r Route) string {
-	return place + " | " + r.Origin + " | " + r.Vendor + " | " + r.Destination
+	return fmt.Sprintf("%s | %s | %s #%d | %s", place, r.Origin, r.Vendor, r.VendorPick, r.Destination) // the shop picked (V) is part of what is measured
 }
 
 // measureHere is the h key: measure the highlighted row again (measureHereRow).
@@ -305,16 +307,16 @@ func (m model) hereCmd(idx int) tea.Cmd {
 	if r.Origin == "" || r.Destination == "" {
 		return nil
 	}
-	place, origin, end, vendor, travel, now := m.herePlace, r.Origin, r.Destination, r.Vendor, m.travel, m.now()
+	place, origin, end, vendor, travel, now, pick := m.herePlace, r.Origin, r.Destination, r.Vendor, m.travel, m.now(), r.VendorPick
 	fromPlace := m.herePlaceOf(place) // for Home, the home's own place: the same cache keys as From home and To home
 	if fromPlace.Empty() {
 		return nil // "Home" with no home set
 	}
 	return func() tea.Msg {
 		from := fromPlace
-		msg := hereMsg{idx: idx, origin: origin, end: end, place: place, at: now}
-		lm := lookupTravel(travel, from, place, origin, vendor, 0)
-		msg.from, msg.fromErr, msg.kind, msg.address = lm.leg, lm.err, lm.kind, lm.address
+		msg := hereMsg{idx: idx, origin: origin, end: end, place: place, at: now, pick: pick}
+		lm := lookupTravel(travel, from, place, origin, vendor, pick) // to the shop the route's vendor location (V) picked
+		msg.from, msg.fromErr, msg.kind, msg.address, msg.wrapped = lm.leg, lm.err, lm.kind, lm.address, lm.wrapped
 		msg.to, msg.toErr = travel.Drive(context.Background(), Place{City: end}, from)
 		return msg
 	}
@@ -329,7 +331,15 @@ func (m model) hereCmd(idx int) tea.Cmd {
 func (m *model) applyHere(msg hereMsg) tea.Cmd {
 	m.hereBusy = max(m.hereBusy-1, 0)
 	i := msg.idx
-	if msg.place != m.herePlace || i < 0 || i >= len(m.routes) || m.routes[i].Origin != msg.origin || m.routes[i].Destination != msg.end {
+	if msg.place != m.herePlace || i < 0 || i >= len(m.routes) || m.routes[i].Origin != msg.origin || m.routes[i].Destination != msg.end || m.routes[i].VendorPick != msg.pick {
+		return nil
+	}
+	if msg.wrapped { // V asked for a location past the last one the map has: back to the first, measured again
+		r := &m.routes[i]
+		note := fmt.Sprintf("no other %s found near %s: back to the first", r.Vendor, r.Origin)
+		r.VendorPick, r.Here = 0, HereLegs{}
+		r.TravelMiles, r.TravelDuration, r.TravelFrom, r.TravelTo, r.TravelAddress = 0, 0, "", "", ""
+		m.status = info(note)
 		return nil
 	}
 	for _, err := range []error{msg.fromErr, msg.toErr} {

@@ -12,9 +12,11 @@ import (
 // toggleClosed marks route i closed (asking when) or, if it is already closed, reopens it.
 func (m model) toggleClosed(i int) (tea.Model, tea.Cmd) {
 	if m.routes[i].Closed() {
+		snap, label := m.snapshotRoutes(), m.actionLabel("reopen of", i)
 		m.routes[i].ClosedAt, m.routes[i].Reopened = time.Time{}, true // reopened: not closed by the day ending again
 		m.follow(i)
 		m.status = "Reopened (u closes it again)"
+		m.saveAction(snap, label)
 		return m, nil
 	}
 	now := m.now()
@@ -106,9 +108,11 @@ func (m model) updateClose(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.err = nil
+		snap, label := m.snapshotRoutes(), m.actionLabel("close of", m.closeRoute)
 		m.routes[m.closeRoute].ClosedAt = at
 		m.follow(m.closeRoute)
 		m.status = "Marked closed at " + FormatWhen(at, r.PostedAt) + " (u again to reopen it)"
+		m.saveAction(snap, label)
 		m.enterCommandMode()
 		return m, nil
 	}

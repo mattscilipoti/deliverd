@@ -3098,7 +3098,7 @@ fit the vehicle are red and always rank last.
 Esc switches to command mode (a or Enter goes back to the form):
 
   ↑ ↓    select a route        e   edit it        d   delete it
-  Ctrl+A turn autosave off and on (also Alt+A; the set line shows which, 💾 or ✏️, and blinks when a save happens; once the set has been saved by hand it saves after each route added or edited, each bid or fit confirm, and each delete, cut or paste)
+  Ctrl+A turn autosave off and on (also Alt+A; the set line shows which, 💾 or ✏️, and blinks when a save happens; once the set has been saved by hand it saves after each route added or edited, each bid or fit confirm, each close or reopen (u), each V, and each delete, cut or paste)
   U      undo the last saved action: the routes go back as they were and the set is saved again, one action
          at a time (up to 20); only saved actions can be undone
   y X P  copy, cut and paste a route. The clipboard is kept while you open another set, so a route
