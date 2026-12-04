@@ -114,3 +114,35 @@ func TestThePaletteTheCostsAndOpenUseTheInputAreaFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestANewSessionLeavesTheCursorInTheFormReadyForARoute(t *testing.T) {
+	// Nothing unsaved: N starts at once.
+	m := newModel(Store{Dir: t.TempDir()})
+	m.enterCommandMode()
+	m = typeInto(m, "N")
+	if m.mode != modeForm || m.focus != fVendor {
+		t.Fatalf("mode %v focus %d: want the form, on Vendor", m.mode, m.focus)
+	}
+	// With unsaved routes it asks first, and y lands in the form too; n stays on the table.
+	m = bidModel()
+	if !m.unsaved() {
+		t.Fatal("setup: the route should be unsaved")
+	}
+	m = typeInto(m, "N")
+	if m.mode != modeConfirm {
+		t.Fatalf("mode %v: want the question", m.mode)
+	}
+	declined := typeInto(m, "n")
+	if declined.mode != modeCommand || len(declined.routes) != 1 {
+		t.Errorf("n: mode %v, %d routes", declined.mode, len(declined.routes))
+	}
+	m = typeInto(m, "y")
+	if m.mode != modeForm || m.focus != fVendor || len(m.routes) != 0 {
+		t.Errorf("y: mode %v focus %d routes %d: want a new session with the cursor in the form", m.mode, m.focus, len(m.routes))
+	}
+	// And typing goes into the form.
+	m = typeInto(m, "Walmart")
+	if m.inputs[fVendor].Value() != "Walmart" {
+		t.Errorf("typing goes to Vendor: %q", m.inputs[fVendor].Value())
+	}
+}

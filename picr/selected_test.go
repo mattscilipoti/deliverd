@@ -59,6 +59,10 @@ func TestNewStartsASessionWithNoSetOpen(t *testing.T) {
 	if len(m.routes) != 0 || m.setName != "" || m.dirty() {
 		t.Fatalf("routes=%d set=%q dirty=%v", len(m.routes), m.setName, m.dirty())
 	}
+	if m.mode != modeForm {
+		t.Errorf("a new session leaves the cursor in the form: mode %v", m.mode)
+	}
+	m.enterCommandMode()
 	// Saving now asks for a name instead of overwriting monday.
 	m = typeInto(m, "w")
 	if m.err == nil || !strings.Contains(m.err.Error(), "nothing to save") {
@@ -69,6 +73,7 @@ func TestNewStartsASessionWithNoSetOpen(t *testing.T) {
 	}
 	// With unsaved routes it asks first, and a cancel keeps them.
 	m.routes = []Route{{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1}}
+	m.enterCommandMode()
 	m = typeInto(m, "N")
 	if m.mode != modeConfirm || len(m.routes) != 1 {
 		t.Fatalf("mode=%v routes=%d", m.mode, len(m.routes))

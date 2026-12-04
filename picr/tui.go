@@ -2073,13 +2073,13 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.setName, m.savedKey = "", routesKey(nil)
 			m.clearForm()
 			m.status = "New session: no set is open, so saving asks for a name"
-			return nil
+			return m.enterFormMode() // the cursor is in the form, on Vendor, ready for the first route
 		}
 		if m.unsaved() {
 			m.askConfirm("Discard unsaved routes and start a new session? (y/n)", start)
 			return m, nil
 		}
-		start(&m)
+		return m, start(&m)
 	case "f":
 		m.mode = modeFilter
 		m.err = nil
@@ -3174,7 +3174,8 @@ Esc switches to command mode (a or Enter goes back to the form):
   w      save (asks for a name the first time)
   W      save as a new name    o   open a set or folder (Space marks several)
   N      new session: clear the routes and forget the open set, so saving
-         asks for a name and never overwrites a saved set      q   quit
+         asks for a name and never overwrites a saved set; the cursor goes
+         to the form, on Vendor, ready for the first route      q   quit
 
 In the form, ? in an empty field (or F1) opens this help. Ctrl+C quits.
 A * after the set name means unsaved changes. A warning under the set name

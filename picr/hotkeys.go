@@ -34,7 +34,7 @@ var tableHotkeys = []hotkey{
 	{"k / ↑", "select the previous route"},
 	{"L", "I am home: measure travel from home"},
 	{"l", "I am at the highlighted route's destination: measure travel from there"},
-	{"N", "new session: clear the routes and forget the open set"},
+	{"N", "new session: clear the routes and forget the open set; the cursor goes to the form"},
 	{"n", "the typical-values row: median, middle half, mean, off"},
 	{"O", "open every saved set together, read-only"},
 	{"o", "open a set or folder (Space marks several)"},
