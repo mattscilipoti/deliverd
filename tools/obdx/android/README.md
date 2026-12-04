@@ -110,3 +110,33 @@ The "Start when the OBD adapter is in range" box (logger screen) uses Android's 
 ## Cars by VIN (built 2026-12-03, not run on the phone yet)
 
 Vehicle choice "Auto: identify the car by its VIN" (first in the list): the service connects, reads the VIN (09 02), looks it up in `garage.json` (app files folder; `mobile/garage.go`) and records into that car's own folder. A VIN's first digits pick the profile (`JTDZN3EU` Prius v, with `prius-v-2012` for model year 2012; `JM1NC` Miata; `KL4` Encore, a guess); an unknown VIN still gets its own folder `db-<last 6 of VIN>` and runs on the default profile. The first time a model is seen, it adopts the old per-profile folder (`db-mazda-nc`, ...) if that exists and nobody claimed it, so existing recordings stay with that car; a second car of the same model gets a new folder. If the car does not answer the VIN request, the run goes to `db-unidentified` (never into a known car's database). The VIN is also in the log. The "Cars (garage)" button opens a list (newest seen first): nickname (Rename), profile, VIN, model year, first and last seen, folder size, and a mark on the car being recorded. Each recording start writes a `vin: <VIN>` marker to that car's database. Not done: the triplog phone's car chips still use fixed profile ids; no way to merge or delete a car.
+
+2026-12-04, auto-start dot: a colored dot beside the title and another beside "Start when the OBD adapter is in range", with a line that
+says what it means, from the facts (not from the box): grey off; blue armed, waiting for the adapter (or armed while this run was started
+by hand, so it will not stop by itself); green the adapter came into range and the recorder started by itself; red Android dropped the
+adapter link (tick the box to choose it again). With the "Auto" car choice the line also says the car is identified by its VIN, and shows
+the VIN once read. The box now follows the real state, and ticking it re-runs the setup when the link is missing.
+
+2026-12-04, when it looks again: while searching the screen says when the next try is due (a countdown and the clock time), how many
+tries failed and why, the wait after it and the one that follows if the next try fails too (30 s, 1 min, 5 min, 15 min, 1 h, then 2 h:
+the recorder's own ladder, `Status.NextSearch` and friends, `next_look_ms` in `StatusJSON`). While connected and waiting for the car it
+says so instead: it listens all the time, with no timer, and checks the engine at most every 5 s once the bus is busy. **Look now** tries
+at once and starts the short waits again, and is enabled only while searching: the recorder's own wake treats a live link as lost (it was
+made for a laptop waking from suspend), so pressed mid-drive it would have ended the recording. `mobile.Engine.Wake` now ignores a
+wake while watching, recording or paused (test: `TestLookNowOnlyWhileSearching`).
+
+2026-12-04, silent-bus back-off and a fuller status bar. **Back-off:** a car parked at home for hours was listened to back to back all day (the
+adapter's monitor mode on, the phone woken every 1.5 s). After 10 min without bus traffic the recorder now listens every 5 s, after 30 min
+every 10 s, and any traffic puts it back to continuous (`Config.QuietAfter`, `QuietGap`, `QuietLongAfter`, `QuietLongGap`; on for the phone,
+off for the laptop recorder). The most a drive's start can be missed is the gap in force, 10 s at most. Test: `TestSilentBusBacksOffAndTrafficRestoresIt`.
+A home Wi-Fi mode was considered and dropped: the Wi-Fi reaches the car. **Bar:** the big bar now has a headline and, under it, the timer and the
+clock time of the next look or listen, and its colour says the kind of waiting: amber starting or trying right now ("LOOKING FOR THE ADAPTER…"),
+orange "ADAPTER NOT FOUND, next look in 0:28 at 14:05:30", blue "CONNECTED: LISTENING FOR THE CAR" (with how long the bus has been silent),
+indigo "CONNECTED: CAR QUIET, next listen in 0:07" (the back-off is on), green "RECORDING for m:ss". The small line under it explains the waits.
+
+2026-12-04, auto-start has no timer: while "AUTO ARMED: waiting for the OBD adapter to come into range", nothing in the app counts down. Android's
+companion-device feature watches for the adapter and wakes the app when it appears or leaves; how often it scans is the system's choice and
+cannot be read or set. The line now says so, and shows the last event Android reported ("the adapter appeared at 14:05 (12 min ago)") or
+"No event yet since it was armed at ...". The countdown (the back-off ladder) belongs to the other case: the recorder searching after a start by
+hand, or after the adapter was lost.
+

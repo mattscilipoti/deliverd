@@ -486,3 +486,127 @@ func TestMarksAreStoredWithTheirOwnTimeAndStatusShowsValues(t *testing.T) {
 		t.Errorf("stored mark %q at %d, want ig-on at %d", detail, at, pressed.UnixMilli())
 	}
 }
+
+// While searching, the status says when the next try is due, how many have failed, the wait chosen and the one after it,
+// and why; the waits grow with each failure and start over after a wake.
+func TestSearchStatusSaysWhenItLooksAgain(t *testing.T) {
+	clk := &fakeClock{now: t0}
+	st, _ := store.Open(t.TempDir(), "test")
+	var tries []time.Time
+	rec, _ := New(nil, st, sampling.Default(), clk, Config{}, func() (Adapter, error) {
+		tries = append(tries, clk.now)
+		return nil, errors.New("not in range")
+	})
+	rec.state = Searching
+	// tickUntil ticks (small steps, so the recorder does not take the gap for a suspend) until n tries have been made.
+	tickUntil := func(n int) {
+		for i := 0; len(tries) < n && i < 1000; i++ {
+			clk.Sleep(context.Background(), rec.Tick())
+		}
+	}
+	check := func(label string, try int, wait, next time.Duration) {
+		t.Helper()
+		s := rec.Status()
+		if s.State != Searching || s.SearchTry != try || s.SearchWait != wait || s.SearchNextWait != next || s.SearchWhy != "not in range" {
+			t.Errorf("%s: %+v", label, s)
+		}
+		if want := tries[len(tries)-1].Add(wait); s.NextSearch.Sub(want) < -time.Second || s.NextSearch.Sub(want) > time.Second {
+			t.Errorf("%s: next try at %s, want about %s (last try %s + %s)", label, s.NextSearch, want, tries[len(tries)-1], wait)
+		}
+	}
+	tickUntil(1)
+	check("first failure", 1, 30*time.Second, time.Minute)
+	tickUntil(2)
+	check("second failure", 2, time.Minute, 5*time.Minute)
+	rec.Wake()
+	clk.Sleep(context.Background(), rec.Tick()) // look now: the waits start over
+	if len(tries) != 3 {
+		t.Fatalf("Wake made no try: %d", len(tries))
+	}
+	check("after a wake", 1, 30*time.Second, time.Minute)
+}
+
+// A car parked and silent for hours is listened to less and less often, and the first traffic puts the recorder back to
+// listening continuously, so the drive's start is missed by no more than the gap in force.
+func TestSilentBusBacksOffAndTrafficRestoresIt(t *testing.T) {
+	clk := &fakeClock{now: t0}
+	wakeAt := t0.Add(45 * time.Minute)
+	car := &fakeCar{clk: clk, latency: testLatency, awake: func(n time.Time) bool { return !n.Before(wakeAt) }, idleVolts: "12.5"}
+	st, _ := store.Open(t.TempDir(), "test")
+	cfg := Config{QuietAfter: 10 * time.Minute, QuietGap: 5 * time.Second, QuietLongAfter: 30 * time.Minute, QuietLongGap: 10 * time.Second}
+	rec, _ := New(car, st, sampling.Default(), clk, cfg, nil)
+	rec.marker(clk.now, "recorder-start", "")
+	rec.state = Watching
+	rec.initAdapter()
+	var listens []time.Time // when the recorder actually listened: the gaps between them are what matter
+	car2 := &listenLog{fakeCar: car, at: &listens}
+	rec.ad = car2
+	atCheck := map[time.Duration]Status{}
+	for clk.now.Before(wakeAt.Add(40 * time.Second)) {
+		clk.Sleep(context.Background(), rec.Tick())
+		for _, m := range []time.Duration{5 * time.Minute, 20 * time.Minute, 40 * time.Minute} {
+			if _, seen := atCheck[m]; !seen && clk.now.Sub(t0) >= m {
+				atCheck[m] = rec.Status()
+			}
+		}
+	}
+	gapsIn := func(from, to time.Duration) (min, max time.Duration) {
+		min = time.Hour
+		for i := 1; i < len(listens); i++ {
+			if at := listens[i].Sub(t0); at >= from && at < to {
+				g := listens[i].Sub(listens[i-1])
+				if g < min {
+					min = g
+				}
+				if g > max {
+					max = g
+				}
+			}
+		}
+		return
+	}
+	if lo, hi := gapsIn(time.Minute, 9*time.Minute); hi > 2*time.Second {
+		t.Errorf("first 10 min: listens %s..%s apart, want back to back", lo, hi)
+	}
+	if lo, hi := gapsIn(11*time.Minute, 29*time.Minute); lo < 6*time.Second || hi > 9*time.Second { // 1.5 s listen + 5 s gap
+		t.Errorf("10 to 30 min: listens %s..%s apart, want about 6.5 s", lo, hi)
+	}
+	if lo, hi := gapsIn(31*time.Minute, 44*time.Minute); lo < 11*time.Second || hi > 14*time.Second { // 1.5 s listen + 10 s gap
+		t.Errorf("after 30 min: listens %s..%s apart, want about 11.5 s", lo, hi)
+	}
+	if s := atCheck[5*time.Minute]; s.WatchGap != 0 || s.SilentFor < 4*time.Minute {
+		t.Errorf("status at 5 min: %+v", s)
+	}
+	if s := atCheck[20*time.Minute]; s.WatchGap != 5*time.Second || s.NextListen.IsZero() {
+		t.Errorf("status at 20 min: gap %s next %v", s.WatchGap, s.NextListen)
+	}
+	if s := atCheck[40*time.Minute]; s.WatchGap != 10*time.Second {
+		t.Errorf("status at 40 min: gap %s", s.WatchGap)
+	}
+	// The car wakes at 45 min: recording starts within the gap in force (10 s) plus the probe's own time.
+	if rec.state != Recording {
+		t.Fatalf("state %s after the car woke", rec.state)
+	}
+	rec.st.Close()
+	db, err := sql.Open("sqlite", "file:"+rec.st.Path(t0)+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var start int64
+	db.QueryRow(`SELECT start_ts FROM sessions`).Scan(&start)
+	if late := time.UnixMilli(start).Sub(wakeAt); late < 0 || late > 15*time.Second {
+		t.Errorf("session started %s after the car woke, want within 15 s", late)
+	}
+}
+
+// listenLog wraps the fake car and notes when each listen happened.
+type listenLog struct {
+	*fakeCar
+	at *[]time.Time
+}
+
+func (l *listenLog) Listen(d time.Duration) (string, error) {
+	*l.at = append(*l.at, l.fakeCar.clk.now)
+	return l.fakeCar.Listen(d)
+}

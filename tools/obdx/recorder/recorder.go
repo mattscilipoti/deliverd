@@ -68,22 +68,30 @@ const (
 
 // Config holds the timings; zero values take the defaults.
 type Config struct {
-	Ladder        []time.Duration                              // searching: gaps between reconnect attempts, last one repeats (default 30 s, 1 m, 5 m, 15 m, 1 h, 2 h)
-	ListenWindow  time.Duration                                // watching: one passive listen (default 1.5 s)
-	ProbeEvery    time.Duration                                // watching, bus active: at most one coolant request this often (default 5 s)
-	BurstAfter    time.Duration                                // watching: probe anyway once the bus has been active this long (default 20 s)
-	VoltsLow      float64                                      // adapter volts at or below this on an active bus mean ignition on (default 12.25)
-	VoltsHigh     float64                                      // at or above this the hybrid system is ready (default 13.5)
-	EndAfter      time.Duration                                // recording: no engine reply for this long ends the session (default 30 s)
-	FlushEvery    time.Duration                                // commit interval (default 2 s)
-	ReplyTimeout  time.Duration                                // per request (default 4 s)
-	ListenFor     time.Duration                                // odometer capture (default 4 s)
-	DTCEvery      time.Duration                                // recording: re-read trouble codes this often (the plan's session interval_s)
-	SleepLock     func(why string) (release func(), err error) // recording: hold the machine awake from session start to end (nil: none)
-	OdometerEvery time.Duration                                // recording: read the odometer again this often (default 10 min), so a session's distance is known even if it ends abruptly; a boost (BoostOdometer) can only make it faster
-	OdometerAfter time.Duration                                // recording: read the odometer this long after the session starts (default 30 s: the capture blocks requests for about 5 s, so not during the first seconds of a cold start)
-	Init          []string                                     // adapter start-up commands (default: CAN 11-bit/500k, the Prius; a vehicle profile sets its own)
-	Log           func(string)                                 // optional: one line per state change
+	Ladder       []time.Duration // searching: gaps between reconnect attempts, last one repeats (default 30 s, 1 m, 5 m, 15 m, 1 h, 2 h)
+	ListenWindow time.Duration   // watching: one passive listen (default 1.5 s)
+	ProbeEvery   time.Duration   // watching, bus active: at most one coolant request this often (default 5 s)
+	BurstAfter   time.Duration   // watching: probe anyway once the bus has been active this long (default 20 s)
+	// Silent-bus back-off (watching): a car asleep for hours is listened to continuously, which keeps the adapter and the phone busy
+	// for nothing. After QuietAfter without any bus traffic the recorder listens once every QuietGap instead of back to back, and
+	// after QuietLongAfter once every QuietLongGap; any traffic puts it back to continuous. The most a car's start can be missed is
+	// the gap in force. Zero QuietAfter turns it off (the default: the laptop recorder listens continuously, as it always has).
+	QuietAfter     time.Duration
+	QuietGap       time.Duration
+	QuietLongAfter time.Duration
+	QuietLongGap   time.Duration
+	VoltsLow       float64                                      // adapter volts at or below this on an active bus mean ignition on (default 12.25)
+	VoltsHigh      float64                                      // at or above this the hybrid system is ready (default 13.5)
+	EndAfter       time.Duration                                // recording: no engine reply for this long ends the session (default 30 s)
+	FlushEvery     time.Duration                                // commit interval (default 2 s)
+	ReplyTimeout   time.Duration                                // per request (default 4 s)
+	ListenFor      time.Duration                                // odometer capture (default 4 s)
+	DTCEvery       time.Duration                                // recording: re-read trouble codes this often (the plan's session interval_s)
+	SleepLock      func(why string) (release func(), err error) // recording: hold the machine awake from session start to end (nil: none)
+	OdometerEvery  time.Duration                                // recording: read the odometer again this often (default 10 min), so a session's distance is known even if it ends abruptly; a boost (BoostOdometer) can only make it faster
+	OdometerAfter  time.Duration                                // recording: read the odometer this long after the session starts (default 30 s: the capture blocks requests for about 5 s, so not during the first seconds of a cold start)
+	Init           []string                                     // adapter start-up commands (default: CAN 11-bit/500k, the Prius; a vehicle profile sets its own)
+	Log            func(string)                                 // optional: one line per state change
 }
 
 func (c *Config) defaults() {
@@ -153,6 +161,19 @@ type Status struct {
 	Missed       int // requests with no usable reply, plus readings skipped
 	Marks        []Mark
 	DBDir        string // the folder the recorder writes to (absolute), so a client can tell which database is live
+	// Searching: when the recorder will look for the adapter again. The waits grow with each failed try (Config.Ladder: 30 s, 1 m,
+	// 5 m, 15 m, 1 h, then 2 h) and start over when the adapter is found or a wake (Wake) asks for a look now.
+	// Watching: with the silent-bus back-off, how long the bus has been silent, the gap between listens now (0: continuous) and when
+	// the next listen is due.
+	SilentFor      time.Duration
+	WatchGap       time.Duration
+	NextListen     time.Time
+	NextSearch     time.Time     // when the next try is due; zero while a try is under way or none has failed yet
+	SearchTry      int           // failed tries since the last success or wake
+	SearchWait     time.Duration // the wait chosen after the last failed try
+	SearchNextWait time.Duration // the wait that will follow if the next try fails too
+	SearchMaxWait  time.Duration // the longest wait the ladder reaches (its last step)
+	SearchWhy      string        // why the last try failed
 	// Odometer boost (BoostOdometer): another program asked for more frequent odometer reads for a while.
 	Boosted    bool
 	BoostUntil time.Time     // zero when not boosted
@@ -188,39 +209,44 @@ type Recorder struct {
 	scheduled []*chanState // fast and slow channels
 	session   []sampling.Channel
 
-	state      State
-	header     string // header the adapter is currently set to
-	lastEngine time.Time
-	lastWatch  time.Time
-	lastFlush  time.Time
-	sessID     int64
-	sessStart  time.Time
-	nextSearch time.Time // zero: try now
-	rung       int       // position on the search ladder
-	busSince   time.Time
-	lastProbe  time.Time
-	lastDTC    time.Time
-	lastTick   time.Time
-	lastStatus time.Time
-	odoDue     time.Time   // zero: nothing pending
-	lastOdo    time.Time   // when the odometer was last read (or tried): spaces the periodic and boosted reads
-	unlock     func()      // releases the sleep lock; nil when none is held
-	odoAt      time.Time   // when the newest odometer row was stored: the session summary reaches at least this far
-	odoNow     atomic.Bool // set by ReadOdometerNow, cleared by the loop when it reads (or a session starts)
-	boostMu    sync.Mutex
-	boostEvr   time.Duration // odometer boost: read this often while boostTil is in the future (0: no boost)
-	boostTil   time.Time
-	latest     map[string]Reading
-	recent     []Mark
-	adapterV   float64
-	markq      chan Mark
-	evq        chan markerEv // markers asked for from other goroutines (the boost), written by the loop
-	mu         sync.Mutex
-	status     Status
-	wake       chan struct{}
-	kick       chan struct{} // cuts a long sleep short: a wake, a mark or a job is waiting
-	jobs       chan job
-	stats      Stats
+	state       State
+	header      string // header the adapter is currently set to
+	lastEngine  time.Time
+	lastWatch   time.Time
+	lastFlush   time.Time
+	sessID      int64
+	sessStart   time.Time
+	nextSearch  time.Time     // zero: try now
+	rung        int           // position on the search ladder
+	lastTraffic time.Time     // watching: when the bus last carried traffic (or watching began); zero until the first listen
+	watchGap    time.Duration // watching: the gap after the last silent listen (0: continuous)
+	nextListen  time.Time
+	searchWhy   string        // why the last search failed (for the status)
+	searchWait  time.Duration // the wait chosen after the last failed search
+	busSince    time.Time
+	lastProbe   time.Time
+	lastDTC     time.Time
+	lastTick    time.Time
+	lastStatus  time.Time
+	odoDue      time.Time   // zero: nothing pending
+	lastOdo     time.Time   // when the odometer was last read (or tried): spaces the periodic and boosted reads
+	unlock      func()      // releases the sleep lock; nil when none is held
+	odoAt       time.Time   // when the newest odometer row was stored: the session summary reaches at least this far
+	odoNow      atomic.Bool // set by ReadOdometerNow, cleared by the loop when it reads (or a session starts)
+	boostMu     sync.Mutex
+	boostEvr    time.Duration // odometer boost: read this often while boostTil is in the future (0: no boost)
+	boostTil    time.Time
+	latest      map[string]Reading
+	recent      []Mark
+	adapterV    float64
+	markq       chan Mark
+	evq         chan markerEv // markers asked for from other goroutines (the boost), written by the loop
+	mu          sync.Mutex
+	status      Status
+	wake        chan struct{}
+	kick        chan struct{} // cuts a long sleep short: a wake, a mark or a job is waiting
+	jobs        chan job
+	stats       Stats
 }
 
 // New builds a recorder. The plan must have passed Validate. reconnect may be nil.
@@ -354,6 +380,7 @@ func (r *Recorder) Run(ctx context.Context) error {
 		r.state = Searching // no link yet: connect on the first tick
 	} else {
 		r.state = Watching
+		r.lastTraffic = time.Time{}
 		if err := r.initAdapter(); err != nil {
 			r.lost(r.clk.Now(), err)
 		}
@@ -550,6 +577,7 @@ func (r *Recorder) sumMisses() (n int) {
 func (r *Recorder) resetSearch() {
 	r.rung = 0
 	r.nextSearch = time.Time{}
+	r.searchWhy, r.searchWait = "", 0
 	if (r.state == Watching || r.state == Recording) && r.reconnect != nil {
 		r.endSession(r.clk.Now())
 		r.release()
@@ -590,6 +618,7 @@ func (r *Recorder) tickSearching(now time.Time) time.Duration {
 		wait := r.cfg.Ladder[min(r.rung, len(r.cfg.Ladder)-1)]
 		r.rung++
 		r.nextSearch = now.Add(wait)
+		r.searchWhy, r.searchWait = why, wait
 		r.cfg.Log(fmt.Sprintf("no adapter (%s); next try in %s", why, wait))
 		return wait
 	}
@@ -611,7 +640,9 @@ func (r *Recorder) tickSearching(now time.Time) time.Duration {
 	r.cfg.Log("adapter connected; watching")
 	r.rung = 0
 	r.nextSearch = time.Time{}
+	r.searchWhy, r.searchWait = "", 0
 	r.state = Watching
+	r.lastTraffic = time.Time{}
 	r.busSince = time.Time{}
 	return 0
 }
@@ -663,19 +694,40 @@ func (r *Recorder) request(c sampling.Channel) ([]byte, time.Time, error) {
 // someone merely walks up to or away from the car. The voltage thresholds come from two
 // passes of the wake experiment and are a guess.
 func (r *Recorder) tickWatching(now time.Time) time.Duration {
+	if !r.nextListen.IsZero() && now.Before(r.nextListen) {
+		return r.nextListen.Sub(now) // silent-bus back-off: not time to listen yet (Tick never sleeps longer than FlushEvery, so it comes back here)
+	}
 	text, err := r.ad.Listen(r.cfg.ListenWindow)
 	at := r.clk.Now()
 	if err != nil {
 		r.lost(at, err)
 		return 0
 	}
+	if r.lastTraffic.IsZero() {
+		r.lastTraffic = at
+	}
 	if !strings.ContainsAny(text, "0123456789ABCDEF") || len(parseBusIDs(text)) == 0 {
 		if !r.busSince.IsZero() { // a burst just ended: record how long it lasted
 			r.marker(at, "bus-silent", fmt.Sprintf("active for %s", at.Sub(r.busSince).Round(time.Second)))
+			r.lastTraffic = at
 		}
 		r.busSince = time.Time{}
-		return 0
+		gap := r.quietGap(at.Sub(r.lastTraffic))
+		if gap > 0 && r.watchGap == 0 {
+			r.cfg.Log(fmt.Sprintf("bus silent for %s: listening every %s now", at.Sub(r.lastTraffic).Round(time.Second), gap))
+		}
+		r.watchGap = gap
+		r.nextListen = time.Time{}
+		if gap > 0 {
+			r.nextListen = at.Add(gap)
+		}
+		return gap
 	}
+	r.lastTraffic = at
+	if r.watchGap > 0 {
+		r.cfg.Log("bus active: listening continuously again")
+	}
+	r.watchGap, r.nextListen = 0, time.Time{}
 	if r.busSince.IsZero() {
 		r.busSince = at
 		r.marker(at, "bus-active", "")
@@ -699,6 +751,20 @@ func (r *Recorder) tickWatching(now time.Time) time.Duration {
 	r.st.Add(at, probe.Name, p)
 	r.stats.Reads[probe.Name]++
 	r.startSession(at, volts)
+	return 0
+}
+
+// quietGap is how long to wait between listens after the bus has been silent for the given time (0: listen back to back).
+func (r *Recorder) quietGap(silent time.Duration) time.Duration {
+	c := r.cfg
+	switch {
+	case c.QuietAfter <= 0:
+		return 0
+	case c.QuietLongAfter > 0 && silent >= c.QuietLongAfter:
+		return c.QuietLongGap
+	case silent >= c.QuietAfter:
+		return c.QuietGap
+	}
 	return 0
 }
 
@@ -972,6 +1038,14 @@ func (r *Recorder) publish() {
 		lat[k] = v
 	}
 	st.Latest = lat
+	if r.state == Watching && !r.lastTraffic.IsZero() {
+		st.SilentFor, st.WatchGap, st.NextListen = r.clk.Now().Sub(r.lastTraffic), r.watchGap, r.nextListen
+	}
+	if r.state == Searching {
+		st.NextSearch, st.SearchTry, st.SearchWait, st.SearchWhy = r.nextSearch, r.rung, r.searchWait, r.searchWhy
+		st.SearchNextWait = r.cfg.Ladder[min(r.rung, len(r.cfg.Ladder)-1)]
+		st.SearchMaxWait = r.cfg.Ladder[len(r.cfg.Ladder)-1]
+	}
 	st.Marks = append([]Mark(nil), r.recent...)
 	if every, on := r.boost(r.clk.Now()); on {
 		r.boostMu.Lock()
@@ -1048,6 +1122,7 @@ func (r *Recorder) tickRecording(now time.Time) time.Duration {
 		r.marker(now, "session-end", "engine ECU silent")
 		r.cfg.Log("session ended: engine ECU silent")
 		r.state = Watching
+		r.lastTraffic = time.Time{}
 		r.busSince = time.Time{}
 		return 0
 	}

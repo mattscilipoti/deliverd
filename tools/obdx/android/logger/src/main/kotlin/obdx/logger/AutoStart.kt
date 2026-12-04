@@ -38,7 +38,7 @@ object AutoStart {
             override fun onAssociationCreated(info: AssociationInfo) {
                 val mac = info.deviceMacAddress?.toString()
                 if (mac == null) { done("the chosen device has no address"); return }
-                act.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("address", mac).apply()
+                act.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("address", mac).putLong("armed_ms", System.currentTimeMillis()).remove("event").apply()
                 try {
                     @Suppress("DEPRECATION") cdm.startObservingDevicePresence(mac)
                     done(null)
@@ -48,6 +48,22 @@ object AutoStart {
         })
     }
 
+    /** The last thing Android told us about the adapter: ("appeared" or "disappeared", epoch ms), or null if nothing since it was armed. */
+    fun lastEvent(ctx: Context): Pair<String, Long>? {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val e = p.getString("event", null) ?: return null
+        return e to p.getLong("event_ms", 0)
+    }
+
+    fun armedAt(ctx: Context): Long = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("armed_ms", 0)
+
+    /** True when Android still has the association we saved the address for (it can drop it: the adapter was unpaired, app data cleared). */
+    fun associated(ctx: Context): Boolean {
+        val mac = address(ctx) ?: return false
+        return try { ctx.getSystemService(CompanionDeviceManager::class.java).myAssociations.any { it.deviceMacAddress?.toString() == mac } }
+        catch (e: Exception) { false }
+    }
+
     fun disable(ctx: Context) {
         val cdm = ctx.getSystemService(CompanionDeviceManager::class.java)
         val mac = address(ctx) ?: return
@@ -55,7 +71,7 @@ object AutoStart {
         cdm.myAssociations.filter { it.deviceMacAddress?.toString() == mac }.forEach {
             try { cdm.disassociate(it.id) } catch (e: Exception) { AppState.add("disassociate: $e") }
         }
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("address").apply()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("address").remove("armed_ms").remove("event").apply()
     }
 }
 
@@ -63,6 +79,8 @@ object AutoStart {
 class AdapterPresenceService : CompanionDeviceService() {
     // Only a run this service started is stopped by it: one started by hand stays until the person stops it.
     override fun onDeviceAppeared(associationInfo: AssociationInfo) {
+        AppState.adapterInRange = true
+        getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "appeared").putLong("event_ms", System.currentTimeMillis()).apply()
         if (AppState.engine != null) { AppState.add("adapter in range; recorder already running"); return }
         val prefs = getSharedPreferences("MainActivity", MODE_PRIVATE) // the main screen's own choices
         val vehicle = prefs.getString("vehicle", "") ?: ""
@@ -77,6 +95,8 @@ class AdapterPresenceService : CompanionDeviceService() {
     }
 
     override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
+        AppState.adapterInRange = false
+        getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "disappeared").putLong("event_ms", System.currentTimeMillis()).apply()
         if (!AppState.autoStarted) return
         AppState.autoStarted = false
         AppState.add("adapter out of range: stopping the recorder")

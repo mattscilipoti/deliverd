@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"obdx/sim"
 )
 
 type fakeLog struct {
@@ -179,5 +181,81 @@ func TestBuildStampDefaultsToUnknown(t *testing.T) {
 	// A core not built by build-core.sh has no stamp: it says so rather than claiming a version.
 	if b := Build(); !strings.Contains(b, "src ") || !strings.Contains(b, "commit ") || !strings.Contains(b, "built ") {
 		t.Errorf("Build() = %q", b)
+	}
+}
+
+// countingTransport counts how often the recorder asks for a connection, and can refuse it.
+type countingTransport struct {
+	mu    sync.Mutex
+	n     int
+	inner Transport // nil: always refuse
+}
+
+func (c *countingTransport) Connect() (Link, error) {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
+	if c.inner == nil {
+		return nil, errors.New("not in range")
+	}
+	return c.inner.Connect()
+}
+
+func (c *countingTransport) count() int { c.mu.Lock(); defer c.mu.Unlock(); return c.n }
+
+// Look now: while searching it starts a new try at once and the status gives the next look; while connected it does nothing
+// (the recorder's own wake would drop the link and end a recording).
+func TestLookNowOnlyWhileSearching(t *testing.T) {
+	ct := &countingTransport{}
+	e, err := Start(t.TempDir(), "", "", ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Stop()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for i := 0; i < 500; i++ {
+			if ok() {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %s; status %s", what, e.StatusJSON())
+	}
+	waitFor("the first failed try", func() bool { return ct.count() == 1 && strings.Contains(e.StatusJSON(), `"look_try":1`) })
+	var st struct {
+		State    string `json:"state"`
+		NextLook int64  `json:"next_look_ms"`
+		LookWait int64  `json:"look_wait_s"`
+		LookNext int64  `json:"look_next_wait_s"`
+		LookMax  int64  `json:"look_max_wait_s"`
+		LookWhy  string `json:"look_why"`
+	}
+	if err := json.Unmarshal([]byte(e.StatusJSON()), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.State != "searching" || st.LookWait != 30 || st.LookNext != 60 || st.LookMax != 7200 || st.LookWhy != "not in range" || st.NextLook < time.Now().UnixMilli() {
+		t.Errorf("status while searching: %+v", st)
+	}
+	e.Wake()
+	waitFor("a new try after Look now", func() bool { return ct.count() == 2 })
+
+	// Connected (the simulated car): Look now must leave the link alone.
+	sc := &countingTransport{inner: simTransport{sim.New(sim.Options{})}}
+	e2, err := Start(t.TempDir(), "", "", sc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e2.Stop()
+	for i := 0; i < 500 && !strings.Contains(e2.StatusJSON(), `"state":"watching"`); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(e2.StatusJSON(), `"state":"watching"`) {
+		t.Fatalf("never reached watching: %s", e2.StatusJSON())
+	}
+	e2.Wake()
+	time.Sleep(300 * time.Millisecond)
+	if sc.count() != 1 || strings.Contains(e2.StatusJSON(), `"state":"searching"`) {
+		t.Errorf("Look now while connected dropped the link: %d connects, %s", sc.count(), e2.StatusJSON())
 	}
 }

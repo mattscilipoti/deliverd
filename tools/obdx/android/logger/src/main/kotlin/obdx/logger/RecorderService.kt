@@ -24,6 +24,8 @@ object AppState {
     @Volatile var error: String? = null
     @Volatile var vehicle = "" // the profile id the engine runs for (the car whose database it writes)
     @Volatile var autoStarted = false // the recorder was started by the adapter coming into range (AutoStart), so going out of range stops it
+    @Volatile var adapterInRange = false // the system last told us the watched adapter appeared (true) or went away (false)
+    @Volatile var vin = "" // the VIN the "Auto" choice read from the car for this run ("" when not identified by VIN)
     @Volatile var folder = "" // the database folder (inside the app files) the engine writes: the garage marks that car
     @Volatile var simulated = false // true while the engine runs against the simulated car
     private val lines = ConcurrentLinkedDeque<String>()
@@ -85,6 +87,7 @@ class RecorderService : Service() {
                     AppState.folder = folder
                     // A marker that says which car this recording belongs to (the garage knows it by folder too).
                     if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin")
+                    AppState.vin = vin
                     AppState.vehicle = if (sim) "" else car.ifEmpty { mobile.Mobile.vehicles().lines().first().substringBefore('\t') }
                     AppState.simulated = sim
                     AppState.error = null
@@ -104,6 +107,7 @@ class RecorderService : Service() {
         ui.removeCallbacks(refresh)
         val e = AppState.engine
         AppState.engine = null
+        AppState.vin = ""
         // The "Simulate car" box is for one run only (MainActivity keeps it in its own preferences file).
         getSharedPreferences("MainActivity", MODE_PRIVATE).edit().putBoolean("simulate", false).apply()
         if (e != null) thread(name = "obdx-stop") {

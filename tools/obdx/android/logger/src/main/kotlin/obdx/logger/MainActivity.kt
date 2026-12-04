@@ -19,6 +19,7 @@ import android.widget.Button
 import android.app.AlertDialog
 import android.text.InputType
 import android.widget.CheckBox
+import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -34,6 +35,13 @@ class MainActivity : Activity() {
     private lateinit var simulate: CheckBox
     private lateinit var banner: TextView
     private lateinit var stateBar: TextView
+    private lateinit var waitLine: TextView // when the recorder will look again, while it is searching
+    private lateinit var lookNow: Button
+    private lateinit var titleDot: TextView // a dot beside the title: the auto-start state at a glance
+    private lateinit var autoDot: TextView
+    private lateinit var autoLine: TextView
+    private lateinit var autoCheck: CheckBox
+    private lateinit var autoListener: CompoundButton.OnCheckedChangeListener
     private lateinit var toggle: Button
     private var starting = false // Start was pressed and the recorder is not up yet
     private lateinit var vehicle: Spinner
@@ -62,7 +70,11 @@ class MainActivity : Activity() {
             v.setPadding(24 + bars.left, 24 + bars.top, 24 + bars.right, 24 + bars.bottom)
             WindowInsets.CONSUMED
         }
-        col.addView(TextView(this).apply { text = "obdx logger"; textSize = 20f })
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        titleRow.addView(TextView(this).apply { text = "obdx logger"; textSize = 20f })
+        titleDot = TextView(this).apply { text = "  ●"; textSize = 22f }
+        titleRow.addView(titleDot)
+        col.addView(titleRow)
         // Which Go source this app's core was built from (see ../../../../../core-stamp.sh): if it is not what you expect,
         // the phone is behind the code: run check-installed.sh on the host.
         col.addView(TextView(this).apply { text = "core: " + mobile.Mobile.build(); textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, 0, 0, 16) })
@@ -72,7 +84,9 @@ class MainActivity : Activity() {
             textSize = 22f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = android.view.Gravity.CENTER
             setPadding(16, 28, 16, 28)
         }
-        col.addView(stateBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 12 })
+        col.addView(stateBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        waitLine = TextView(this).apply { textSize = 14f; setPadding(4, 6, 4, 12); visibility = android.view.View.GONE }
+        col.addView(waitLine)
         // Red banner while the simulated car is running, so simulated data is never mistaken for the real car's.
         banner = TextView(this).apply {
             text = "SIMULATED CAR: not the real car, data goes to the separate simulated database"
@@ -87,7 +101,8 @@ class MainActivity : Activity() {
             if (AppState.engine != null || starting) { starting = false; stopService(Intent(this, RecorderService::class.java)) } else start()
         }
         row.addView(toggle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
-        row.addView(button("Look now") { AppState.engine?.wake() })
+        lookNow = button("Look now") { AppState.engine?.wake() }
+        row.addView(lookNow)
         row.addView(button("Mark") { AppState.engine?.mark("mark from the phone") })
         col.addView(row)
         col.addView(button("Type odometer (from the dash)") { typeOdometer() })
@@ -119,7 +134,15 @@ class MainActivity : Activity() {
         col.addView(simulate)
         battery = button("Allow background use (battery)") { batteryExemption() }
         col.addView(battery)
-        col.addView(autoBox())
+        // Auto start: a dot and a line say which state it is in (the box only turns it on or off).
+        val autoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        autoDot = TextView(this).apply { text = "●"; textSize = 26f; setPadding(0, 0, 12, 0) }
+        autoRow.addView(autoDot)
+        autoCheck = autoBox()
+        autoRow.addView(autoCheck)
+        col.addView(autoRow)
+        autoLine = TextView(this).apply { textSize = 13f; setPadding(0, 0, 0, 8) }
+        col.addView(autoLine)
         col.addView(button("Cars (garage)") { startActivity(Intent(this, GarageActivity::class.java)) })
         status = TextView(this).apply { textSize = 16f; setPadding(0, 24, 0, 24) }
         col.addView(status)
@@ -134,15 +157,49 @@ class MainActivity : Activity() {
     private fun autoBox() = CheckBox(this).apply {
         text = "Start when the OBD adapter is in range"
         isChecked = AutoStart.address(this@MainActivity) != null
-        setOnCheckedChangeListener { b, on ->
-            if (on && AutoStart.address(this@MainActivity) == null) {
+        autoListener = CompoundButton.OnCheckedChangeListener { b, on ->
+            if (on && !AutoStart.associated(this@MainActivity)) { // no saved adapter, or Android dropped the link: set it up (again)
                 val missing = needed().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-                if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); b.isChecked = false; return@setOnCheckedChangeListener }
+                if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); b.isChecked = false; return@OnCheckedChangeListener }
                 AutoStart.enable(this@MainActivity) { err ->
                     if (err != null) { AppState.add("auto start: $err"); b.isChecked = false } else AppState.add("auto start on: ${AutoStart.address(this@MainActivity)}")
                 }
             } else if (!on) { AutoStart.disable(this@MainActivity); AppState.add("auto start off") }
         }
+        setOnCheckedChangeListener(autoListener)
+    }
+
+    // The auto-start state, from the facts rather than from the box: grey off; red when Android dropped the adapter
+    // link; blue armed and waiting for the adapter (or armed while this run was started by hand); green when the adapter
+    // came into range and the recorder started by itself. The "Auto" car choice (the VIN) is said on the same line.
+    private fun showAuto() {
+        val addr = AutoStart.address(this)
+        val linked = addr != null && AutoStart.associated(this)
+        val e = AppState.engine
+        fun at(ms: Long): String {
+            val mins = ((System.currentTimeMillis() - ms) / 60000).coerceAtLeast(0)
+            val ago = if (mins < 1) "just now" else if (mins < 120) "$mins min ago" else "${mins / 60} h ago"
+            return "${java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(ms))} ($ago)"
+        }
+        val lastEvent = AutoStart.lastEvent(this)?.let { (kind, ms) -> "Last event: the adapter $kind at ${at(ms)}." }
+            ?: AutoStart.armedAt(this).takeIf { it > 0 }?.let { "No event yet since it was armed at ${at(it)}." } ?: ""
+        val (color, text) = when {
+            addr == null -> 0xFF757575L to "AUTO START OFF: recording starts only when you press Start"
+            !linked -> 0xFFC62828L to "AUTO START LOST: Android no longer watches the adapter. Tick the box to choose the adapter again"
+            e != null && AppState.autoStarted -> 0xFF2E7D32L to "AUTO: the adapter came into range and the recorder started by itself; it stops when the adapter leaves"
+            e != null -> 0xFF1565C0L to "AUTO ARMED, but this run was started by hand, so it will not stop by itself"
+            AppState.adapterInRange -> 0xFF2E7D32L to "AUTO: the adapter is in range, starting the recorder…"
+            else -> 0xFF1565C0L to "AUTO ARMED: waiting for the OBD adapter to come into range (the phone can be locked).\n" +
+                "There is no timer or countdown here: Android watches for the adapter by itself and wakes this app when it appears or leaves. " +
+                "How often it scans is Android's choice and is not shown. $lastEvent"
+        }
+        autoDot.setTextColor(color.toInt()); titleDot.setTextColor(color.toInt())
+        val car = if (vehicleIds.getOrNull(vehicle.selectedItemPosition) == RecorderService.AUTO) {
+            if (AppState.vin.isNotEmpty()) "\nCar: identified by its VIN (${AppState.vin})" else "\nCar: will be identified by its VIN when recording starts"
+        } else ""
+        autoLine.text = text + car
+        val want = addr != null && linked
+        if (autoCheck.isChecked != want) { autoCheck.setOnCheckedChangeListener(null); autoCheck.isChecked = want; autoCheck.setOnCheckedChangeListener(autoListener) }
     }
 
     override fun onResume() { super.onResume(); ui.post(tick) }
@@ -232,31 +289,74 @@ class MainActivity : Activity() {
     // The state bar and the Start/Stop button. The recorder's own state (searching, watching, recording, paused) is
     // read from its status; "recording" means a session is open, that is, readings are being stored right now.
     private fun showState(e: mobile.Engine?) {
-        fun bar(text: String, bg: Long, fg: Long) { stateBar.text = text; stateBar.setBackgroundColor(bg.toInt()); stateBar.setTextColor(fg.toInt()) }
+        // The big bar: a headline and, under it, the timer and the clock time of the next look or listen. The colour says what kind
+        // of waiting it is: grey off, amber starting or trying right now, orange the adapter was not found (a wait before the next
+        // try), blue connected and listening for the car, indigo connected but the car has been quiet a while (listening less
+        // often), green recording, red a failed start.
+        fun bar(headline: String, sub: String, bg: Long, fg: Long) {
+            val sb = android.text.SpannableStringBuilder(headline)
+            if (sub.isNotEmpty()) {
+                sb.append("\n").append(sub)
+                sb.setSpan(android.text.style.RelativeSizeSpan(0.62f), headline.length + 1, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.NORMAL), headline.length + 1, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            stateBar.text = sb; stateBar.setBackgroundColor(bg.toInt()); stateBar.setTextColor(fg.toInt())
+        }
         val on = e != null || starting
         toggle.text = if (on) "■  Stop recording" else "▶  Start recording"
         toggle.setBackgroundColor((if (on) 0xFFC62828 else 0xFF2E7D32).toInt())
         toggle.setTextColor(0xFFFFFFFF.toInt())
+        waitLine.visibility = android.view.View.GONE
+        lookNow.isEnabled = false // only while searching: anywhere else it would do nothing (or, in the recorder, drop a live link)
         if (e == null) {
-            if (starting) bar("STARTING…", 0xFFF9A825, 0xFF000000)
-            else if (AppState.error != null) bar("NOT RECORDING: could not start", 0xFF8E0000, 0xFFFFFFFF)
-            else bar("NOT RECORDING", 0xFF616161, 0xFFFFFFFF)
+            if (starting) bar("STARTING…", "", 0xFFF9A825, 0xFF000000)
+            else if (AppState.error != null) bar("NOT RECORDING", "could not start", 0xFF8E0000, 0xFFFFFFFF)
+            else bar("NOT RECORDING", "", 0xFF616161, 0xFFFFFFFF)
             return
         }
+        val now = System.currentTimeMillis()
+        fun clock(ms: Long) = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(ms))
+        fun dur(secs: Long): String { val s = secs.coerceAtLeast(0); return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
         try {
             val j = JSONObject(e.statusJSON())
             when (j.getString("state")) {
                 "recording" -> {
                     val since = j.optLong("session_start_ms", 0)
-                    val secs = if (since > 0) ((System.currentTimeMillis() - since) / 1000).coerceAtLeast(0) else 0
-                    bar("●  RECORDING  %d:%02d".format(secs / 60, secs % 60), 0xFF2E7D32, 0xFFFFFFFF)
+                    bar("●  RECORDING", "for ${dur(if (since > 0) (now - since) / 1000 else 0)}", 0xFF2E7D32, 0xFFFFFFFF)
                 }
-                "paused" -> bar("PAUSED: another tool has the adapter", 0xFFF9A825, 0xFF000000)
-                "watching" -> bar("ON: waiting for the car (not recording yet)", 0xFFF9A825, 0xFF000000)
-                else -> bar("ON: looking for the adapter (not recording yet)", 0xFFF9A825, 0xFF000000)
+                "paused" -> bar("PAUSED", "another tool has the adapter", 0xFFF9A825, 0xFF000000)
+                "watching" -> {
+                    val silent = j.optLong("silent_s", 0)
+                    val gap = j.optLong("listen_gap_s", 0)
+                    val next = j.optLong("next_listen_ms", 0)
+                    if (gap > 0 && next > 0) {
+                        bar("CONNECTED: CAR QUIET", "next listen in ${dur((next - now + 999) / 1000)}  ·  at ${clock(next)}  ·  every ${waitText(gap)}", 0xFF283593, 0xFFFFFFFF)
+                        showWait("The bus has been silent for ${dur(silent)}, so to save power the phone listens only every ${waitText(gap)} (after 10 min of silence every 5 s, after 30 min every 10 s). A drive's first seconds can be missed by up to that gap. Any traffic puts it back to listening all the time; recording starts when the engine answers.")
+                    } else {
+                        bar("CONNECTED: LISTENING FOR THE CAR", "listening all the time  ·  bus silent for ${dur(silent)}", 0xFF1565C0, 0xFFFFFFFF)
+                        showWait("Connected to the adapter and listening back to back. If the bus stays silent for 10 min it listens every 5 s, then every 10 s after 30 min, to save power. Once the car's bus is busy it checks the engine at most every 5 s, and recording starts when the engine answers.")
+                    }
+                }
+                else -> {
+                    lookNow.isEnabled = true
+                    val next = j.optLong("next_look_ms", 0)
+                    val tries = j.optInt("look_try", 0)
+                    val why = j.optString("look_why", "")
+                    if (next <= 0) bar("LOOKING FOR THE ADAPTER…", if (tries == 0) "trying now" else "trying again now  ·  try ${tries + 1}", 0xFFF9A825, 0xFF000000)
+                    else bar("ADAPTER NOT FOUND", "next look in ${dur((next - now + 999) / 1000)}  ·  at ${clock(next)}  ·  try ${tries + 1}", 0xFFE65100, 0xFFFFFFFF)
+                    val text = StringBuilder()
+                    if (tries > 0) text.append("Try $tries failed${if (why.isNotEmpty()) ": $why" else ""}. The wait after it is ${waitText(j.optLong("look_wait_s"))}; if the next try fails too it will be ${waitText(j.optLong("look_next_wait_s"))} (up to ${waitText(j.optLong("look_max_wait_s"))}).\n")
+                    text.append("Press \"Look now\" to try at once and reset the back-off timer.")
+                    showWait(text.toString())
+                }
             }
-        } catch (x: Exception) { bar("ON (status unreadable)", 0xFFF9A825, 0xFF000000) }
+        } catch (x: Exception) { bar("ON", "status unreadable", 0xFFF9A825, 0xFF000000) }
     }
+
+    private fun showWait(text: String) { waitLine.text = text; waitLine.visibility = android.view.View.VISIBLE }
+
+    // 30 -> "30 s", 60 -> "1 min", 3600 -> "1 h".
+    private fun waitText(s: Long) = when { s > 0 && s % 3600 == 0L -> "${s / 3600} h"; s > 0 && s % 60 == 0L -> "${s / 60} min"; else -> "$s s" }
 
     private fun render() {
         showBatteryState()
@@ -266,6 +366,7 @@ class MainActivity : Activity() {
         wasRunning = e != null
         if (e != null || AppState.error != null) starting = false
         showState(e)
+        showAuto()
         checkButton.isEnabled = e == null && !checking  // one adapter connection: not while recording
         vehicle.isEnabled = e == null  // the car is fixed for a run: Stop first to change it
         status.text = if (e == null) (AppState.error ?: "not running") else try {

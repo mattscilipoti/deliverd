@@ -120,7 +120,10 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 	say(log, "core: "+Build())
 	_ = st.Marker(time.Now(), "build", Build()) // which code made this recording
 	say(log, "vehicle: "+prof.ID+" ("+prof.Name+"), database "+dir)
-	cfg := recorder.Config{Log: func(s string) { say(log, s) }, Init: prof.Init, VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh}
+	// A car parked at home for hours is listened to rarely: after 10 min of a silent bus every 5 s, after 30 min every 10 s (the most
+	// a drive's first seconds can be missed), and back to continuous at the first traffic. Saves the phone's and the adapter's power.
+	cfg := recorder.Config{Log: func(s string) { say(log, s) }, Init: prof.Init, VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh,
+		QuietAfter: 10 * time.Minute, QuietGap: 5 * time.Second, QuietLongAfter: 30 * time.Minute, QuietLongGap: 10 * time.Second}
 	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, cfg, func() (recorder.Adapter, error) {
 		l, err := t.Connect()
 		if err != nil {
@@ -162,8 +165,17 @@ func (e *Engine) Stop() error {
 	return e.runErr
 }
 
-// Wake makes the recorder look for the adapter now instead of waiting out its back-off.
-func (e *Engine) Wake() { e.rec.Wake() }
+// Wake makes the recorder look for the adapter now instead of waiting out its back-off, and starts the waits again
+// from the shortest. It acts only while the recorder is searching: the recorder's own wake treats a live link as lost
+// (it was made for a laptop waking from suspend), which would end a recording in progress if the button were pressed
+// mid-drive.
+func (e *Engine) Wake() {
+	switch e.rec.Status().State {
+	case recorder.Watching, recorder.Recording, recorder.Paused:
+		return
+	}
+	e.rec.Wake()
+}
 
 // Mark saves a note at the current time (a marker in the database).
 func (e *Engine) Mark(label string) { e.rec.Mark(label) }
@@ -208,9 +220,34 @@ func (e *Engine) StatusJSON() string {
 		Missed         int                `json:"missed"`
 		DBDir          string             `json:"db_dir"`
 		Latest         map[string]reading `json:"latest"`
+		// Searching: when the next look for the adapter is due (epoch ms; 0 when a try is under way or none has failed), how
+		// many tries have failed, the wait just chosen, the wait that follows if the next try fails, and why the last failed.
+		NextLookMs int64  `json:"next_look_ms"`
+		LookTry    int    `json:"look_try"`
+		LookWaitS  int64  `json:"look_wait_s"`
+		LookNextS  int64  `json:"look_next_wait_s"`
+		LookMaxS   int64  `json:"look_max_wait_s"`
+		LookWhy    string `json:"look_why,omitempty"`
+		// Watching: how long the bus has been silent, the gap between listens now (0: continuous) and when the next listen is due.
+		SilentS      int64 `json:"silent_s"`
+		ListenGapS   int64 `json:"listen_gap_s"`
+		NextListenMs int64 `json:"next_listen_ms"`
 	}{State: string(s.State), BusActive: s.BusActive, Volts: s.Volts, Reads: s.Reads, Missed: s.Missed, DBDir: s.DBDir, Latest: map[string]reading{}}
 	if !s.SessionStart.IsZero() {
 		out.SessionStartMs = s.SessionStart.UnixMilli()
+	}
+	if s.State == recorder.Watching {
+		out.SilentS, out.ListenGapS = int64(s.SilentFor.Seconds()), int64(s.WatchGap.Seconds())
+		if !s.NextListen.IsZero() {
+			out.NextListenMs = s.NextListen.UnixMilli()
+		}
+	}
+	if s.State == recorder.Searching {
+		if !s.NextSearch.IsZero() {
+			out.NextLookMs = s.NextSearch.UnixMilli()
+		}
+		out.LookTry, out.LookWaitS, out.LookNextS, out.LookWhy = s.SearchTry, int64(s.SearchWait.Seconds()), int64(s.SearchNextWait.Seconds()), s.SearchWhy
+		out.LookMaxS = int64(s.SearchMaxWait.Seconds())
 	}
 	for k, v := range s.Latest {
 		out.Latest[k] = reading{Value: v.Value, Text: v.Text, AtMs: v.At.UnixMilli()}
