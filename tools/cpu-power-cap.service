@@ -1,0 +1,43 @@
+# DRAFT, not installed. Sets the CPU's sustained power limit at boot, from the perfcheck --cap-test results (2026-12-01).
+#
+# Why: with the BIOS limit of 200 W the CPU drew about 38-40 W running the 7B reader, hit 198-208 F (92-98 C), throttled, and was
+# 4-14% SLOWER than with a cap. Two runs each: 30-32 W gave the best speed, 24-26 W gave 97-98% of it at 160-167 F (71-75 C),
+# 19-20 W dropped to 86-87%. This unit uses 26 W.
+#
+# The value and the 2 s window are the ones that were TESTED (the window is how long the CPU may average above the limit; the
+# BIOS default is about 28 s, which lets it burst for a long time and is why a short test never saw a cap). The cost: everything
+# on the laptop is held to about 26 W once the 2 s average is passed, so long builds and video calls run a little slower.
+# For a looser setting raise the window (e.g. 10000000 = 10 s) or the limit (26000000 = 26 W); both are microseconds / microwatts.
+#
+# To install (on the host, after reading it; the checker script and timer are in tools/ beside this file):
+#   sudo install -m 755 tools/cpu-power-cap-check.sh /usr/local/sbin/cpu-power-cap-check
+#   sudo cp tools/cpu-power-cap.service tools/cpu-power-cap-check.service tools/cpu-power-cap-check.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now cpu-power-cap.service
+#   sudo systemctl enable --now cpu-power-cap-check.timer
+# To check:   cat /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw      (26000000)
+#             sudo tools/perfcheck.sh --cap-test 26 --model qwen2.5vl:7b             ("cap did not hold" shows if something resets it)
+# To undo:    sudo systemctl disable --now cpu-power-cap-check.timer cpu-power-cap.service, then reboot (or write 200000000 and 27983000 back by hand).
+#
+# thermald, a power profile or a resume may rewrite the limit. cpu-power-cap-check.timer looks once a minute and, if the limit or
+# window differs from what was set, writes /var/log/cpu-power-cap.log and sends a desktop notification. It only watches; it
+# does not put the cap back (restart this unit to do that: sudo systemctl restart cpu-power-cap.service).
+# To see the state:  sudo cpu-power-cap-check status;   the log:  cat /var/log/cpu-power-cap.log
+
+[Unit]
+Description=Hold the CPU's sustained power limit at 26 W (tested with perfcheck --cap-test)
+After=thermald.service power-profiles-daemon.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'echo 2000000 > /sys/class/powercap/intel-rapl:0/constraint_0_time_window_us'
+ExecStart=/bin/sh -c 'echo 26000000 > /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw'
+# remember what the kernel reads back (it may round 2 s to 1 s); the timer then compares against that
+ExecStartPost=/usr/local/sbin/cpu-power-cap-check record
+# put the BIOS values back when the service is stopped
+ExecStop=/bin/sh -c 'echo 200000000 > /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw'
+ExecStop=/bin/sh -c 'echo 27983000 > /sys/class/powercap/intel-rapl:0/constraint_0_time_window_us'
+
+[Install]
+WantedBy=multi-user.target
