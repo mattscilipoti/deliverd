@@ -216,7 +216,6 @@ class MainActivity : Activity() {
         autoDot.setTextColor(color.toInt()); titleDot.setTextColor(color.toInt())
         val car = if (vehicleIds.getOrNull(vehicle.selectedItemPosition) == RecorderService.AUTO) {
             if (AppState.vin.isNotEmpty()) "\nCar: identified by its VIN (${AppState.vin})"
-            else if (AppState.unconfirmed.isNotEmpty()) "\nCar: NOT IDENTIFIED (${AppState.unconfirmed}); recording as the last car used, in a folder of its own. Choose the car from the list to be sure."
             else "\nCar: will be identified by its VIN when recording starts"
         } else ""
         autoLine.text = text + car
@@ -253,6 +252,7 @@ class MainActivity : Activity() {
         if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); return }
         if (AppState.engine != null) { AppState.add("already running; press Stop first to change the mode"); return }
         AppState.error = null
+        AppState.needCar = ""
         AutoStart.release(this)
         starting = true
         startForegroundService(Intent(this, RecorderService::class.java).putExtra(RecorderService.EXTRA_SIMULATE, simulateOn)
@@ -459,6 +459,8 @@ class MainActivity : Activity() {
             banner.text = "SIMULATED CAR: not the real car, data goes to the separate simulated database"; banner.visibility = android.view.View.VISIBLE
         } else if (e == null && simulateOn) {
             banner.text = "SIMULATE CAR IS ON: the next Start uses the simulated car, not the real one (menu ☰ to turn it off)"; banner.visibility = android.view.View.VISIBLE
+        } else if (e == null && AppState.needCar.isNotEmpty()) {
+            banner.text = "COULD NOT READ THE CAR'S VIN (${AppState.needCar}). Nothing is recording. Choose the car in the Vehicle list, then press Start."; banner.visibility = android.view.View.VISIBLE
         } else banner.visibility = android.view.View.GONE
         if (wasRunning && e == null) simulateOn = false
         wasRunning = e != null

@@ -27,7 +27,7 @@ object AppState {
     @Volatile var adapterInRange = false // the system last told us the watched adapter appeared (true) or went away (false)
     @Volatile var vin = "" // the VIN the "Auto" choice read from the car for this run ("" when not identified by VIN)
     @Volatile var folder = "" // the database folder (inside the app files) the engine writes: the garage marks that car
-    @Volatile var unconfirmed = "" // Auto could not read the VIN: why (the run uses the last car used, in its own folder)
+    @Volatile var needCar = "" // Auto could not read the VIN: why. Nothing is recorded; the screen asks the person to choose the car
     @Volatile var simulated = false // true while the engine runs against the simulated car
     private val lines = ConcurrentLinkedDeque<String>()
 
@@ -71,18 +71,19 @@ class RecorderService : Service() {
                     var folder = if (sim) "db-sim" else mobile.Mobile.dbFolder(vehicle)
                     if (!sim && vehicle == AUTO) {
                         // "Auto": read the VIN from the car and use that car's profile and its own database folder. If
-                        // the car does not answer, record on the default profile in a folder of its own, so nothing mixes.
+                        // the car does not answer, nothing is recorded and the person is asked to choose the car.
                         try {
                             val c = JSONObject(mobile.Mobile.identify(filesDir.path, bt))
                             car = c.getString("profile"); folder = c.getString("folder"); vin = c.getString("vin")
                             AppState.add("VIN ${c.getString("vin")}: ${c.getString("name")}, folder $folder")
                         } catch (e: Exception) {
-                            // Never the Prius by default (it was recorded on a Miata): the last car used, or nothing. Never into a known car's
-                            // database either: it may be another car.
-                            val last = getSharedPreferences("MainActivity", MODE_PRIVATE).getString("last_car", "") ?: ""
-                            if (last.isEmpty()) throw IllegalStateException("could not identify the car (${e.message}) and no car has been used before: choose the car from the list and press Start")
-                            car = last; folder = "db-unidentified"; AppState.unconfirmed = e.message ?: "no VIN"
-                            AppState.add("could not identify the car (${e.message}): recording as the last car used ($last), NOT CONFIRMED, in its own folder, $folder")
+                            // Never guess: a Prius profile on a Miata (or the reverse) records the wrong channels under the wrong car.
+                            // Stop, say so, and let the person choose the car (the list is locked while recording).
+                            AppState.needCar = e.message ?: "no answer"
+                            AppState.add("could not identify the car (${AppState.needCar}): not recording; choose the car from the list")
+                            AutoStart.holdOff(this) // the adapter appearing again must not retry and fail in a loop
+                            stopSelf()
+                            return@thread
                         }
                     }
                     // One database folder per car, and one for the simulated car: readings of different cars, or
@@ -92,7 +93,6 @@ class RecorderService : Service() {
                     AppState.engine = if (sim) mobile.Mobile.startSimulated(dir.path, "", "", 0, 0, 0, log)
                     else mobile.Mobile.start(dir.path, "", car, bt, log)
                     AppState.folder = folder
-                    if (!sim && car.isNotEmpty() && AppState.unconfirmed.isEmpty()) getSharedPreferences("MainActivity", MODE_PRIVATE).edit().putString("last_car", car).apply()
                     // A marker that says which car this recording belongs to (the garage knows it by folder too).
                     if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin")
                     AppState.vin = vin
@@ -103,6 +103,7 @@ class RecorderService : Service() {
                 } catch (e: Exception) {
                     AppState.error = e.toString()
                     AppState.add("could not start: $e")
+                    stopSelf() // do not leave an idle foreground service behind
                 }
             }
         }
@@ -118,7 +119,6 @@ class RecorderService : Service() {
         val e = AppState.engine
         AppState.engine = null
         AppState.vin = ""
-        AppState.unconfirmed = ""
         // The "Simulate car" box is for one run only (MainActivity keeps it in its own preferences file).
         getSharedPreferences("MainActivity", MODE_PRIVATE).edit().putBoolean("simulate", false).apply()
         if (e != null) thread(name = "obdx-stop") {

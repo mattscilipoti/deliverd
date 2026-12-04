@@ -160,3 +160,8 @@ count), starts **charging**, **loses a Wi-Fi network** (any SSID, so no location
 Automatic prompts are limited to one a minute (the button and the adapter appearing are not). Watching and recording are never touched. The
 triggers are registered by `RecorderService` while it runs (new permission: ACCESS_NETWORK_STATE); the screen shows the last cause and its time.
 Wi-Fi loss fires when you leave, not when you sit down, since the home Wi-Fi reaches the car. Not run on a phone yet.
+
+2026-12-04, Auto never guesses: when "Auto" cannot read the VIN (the Miata does not answer), the recorder does **not** start. It stops at once, a red
+banner says "COULD NOT READ THE CAR'S VIN … Choose the car in the Vehicle list, then press Start", and auto start is held off so the adapter
+appearing again does not retry in a loop. (The Vehicle list is locked while recording, so a run that carried on as a guessed car left no way to
+choose; that fallback, which had recorded the Miata as the Prius, is gone.) Pressing Start clears the banner.
