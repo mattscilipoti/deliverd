@@ -249,6 +249,13 @@ func MarkChange(cur *Summary, prev *Summary) {
 // second, so a longer gap is a stall or a pause, and counting it at the last speed would invent distance.
 const maxSpeedGap = 5 * time.Second
 
+// MilesFromReadings is the distance in miles that speed readings (km/h) add up to over time, and the seconds that counted: the
+// same integral as Summary.MilesFromSpeed, for a caller that has the readings and no session.
+func MilesFromReadings(rs []store.Reading) (miles float64, coveredS int) {
+	km, covered := integrateKm(rs)
+	return km / 1.609344, covered
+}
+
 // integrateKm adds up speed (km/h) times the time to the next reading, skipping gaps over maxSpeedGap, and
 // returns the distance in km and the seconds it counted. On 2026-12-02 this gave 4.85 mi against +5 on the
 // Miata's dash (OBD-NOTES.md 11.1).

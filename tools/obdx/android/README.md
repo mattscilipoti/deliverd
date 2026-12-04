@@ -140,3 +140,23 @@ cannot be read or set. The line now says so, and shows the last event Android re
 "No event yet since it was armed at ...". The countdown (the back-off ladder) belongs to the other case: the recorder searching after a start by
 hand, or after the adapter was lost.
 
+2026-12-04, menu and warnings: the rarely used things moved into a menu at the top right (☰): **Simulate car** (a tick, clear whenever the
+recorder stops), **Check car** and **Background use**. A red banner appears when background use is not allowed (tap it to allow), and also
+when "Simulate car" is on and nothing runs yet ("the next Start uses the simulated car"). **Type odometer** shows only when needed: while
+recording a car whose plan does not read the odometer (`odometer_planned` is false in `StatusJSON`: a gas car), or a car that should give it
+and has not after 90 s; it goes away once typed in that run. `sampling.Plan.Has` says whether a plan reads a channel.
+
+2026-12-04, odometer line: the screen shows the newest odometer known for the car and how far to trust it, from `mobile.OdometerInfo(dir)` (read
+only, from the car's database; refreshed every 10 s off the screen thread; shows the last car recorded when nothing runs): **read from the car**
+(and when), **typed by you** (and when, the marker `odometer typed: N mi`), or **ESTIMATED**: the newest of the two plus the distance driven since,
+from the speed readings (`summary.MilesFromReadings`), shown as "≈ N mi" with the base and the miles added. Under half a mile driven since, the
+whole-mile reading is shown as it is. The estimate counts only what was recorded, so it runs low if the car was driven with the recorder off.
+
+
+2026-12-04, look at once (`LookSoon.kt`): while the recorder is *searching* (back-off up to 2 h) it now looks at once, and starts the waits again
+from the shortest, when something says you are probably at the car: the adapter appears (the presence event used to only log when the recorder
+was already running), the phone connects to a **classic** Bluetooth device (the car's hands-free; the adapter and other low-energy gadgets do not
+count), starts **charging**, **loses a Wi-Fi network** (any SSID, so no location permission), or the app is **opened**; "Look now" does the same.
+Automatic prompts are limited to one a minute (the button and the adapter appearing are not). Watching and recording are never touched. The
+triggers are registered by `RecorderService` while it runs (new permission: ACCESS_NETWORK_STATE); the screen shows the last cause and its time.
+Wi-Fi loss fires when you leave, not when you sit down, since the home Wi-Fi reaches the car. Not run on a phone yet.

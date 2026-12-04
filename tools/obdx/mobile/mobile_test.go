@@ -259,3 +259,17 @@ func TestLookNowOnlyWhileSearching(t *testing.T) {
 		t.Errorf("Look now while connected dropped the link: %d connects, %s", sc.count(), e2.StatusJSON())
 	}
 }
+
+// The status says whether the car's plan reads the odometer, so the screen offers to type it only for a car that cannot give it.
+func TestStatusSaysWhetherTheOdometerIsPlanned(t *testing.T) {
+	for car, want := range map[string]string{"prius-v": `"odometer_planned":true`, "prius-v-2012": `"odometer_planned":true`, "mazda-nc": `"odometer_planned":false`} {
+		e, err := Start(t.TempDir(), "", car, &countingTransport{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.StatusJSON(); !strings.Contains(got, want) {
+			t.Errorf("%s: status %s, want %s", car, got, want)
+		}
+		e.Stop()
+	}
+}

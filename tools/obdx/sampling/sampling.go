@@ -130,6 +130,18 @@ func Default() Plan {
 	}
 }
 
+// Has reports whether any category of the plan reads the named channel.
+func (p Plan) Has(name string) bool {
+	for _, g := range []Group{p.Fast, p.Slow, p.Session} {
+		for _, c := range g.Channels {
+			if c == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Budget is the plan's steady request rate while the car is awake (requests per
 // second), as a share of what the adapter can do. Passive and session channels do
 // not count; they are read at session start.

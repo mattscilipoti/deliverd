@@ -118,3 +118,10 @@ func TestDerivedChannelsAreVerifiedButNeverRequested(t *testing.T) {
 		t.Errorf("a derived channel in a plan must be refused: %v", err)
 	}
 }
+
+func TestPlanHas(t *testing.T) {
+	p := Default()
+	if !p.Has("odometer") || !p.Has("coolant") || !p.Has("dtc_stored") || p.Has("maf") || p.Has("no_such") {
+		t.Errorf("Has on the default plan: odometer %v coolant %v dtc %v maf %v", p.Has("odometer"), p.Has("coolant"), p.Has("dtc_stored"), p.Has("maf"))
+	}
+}

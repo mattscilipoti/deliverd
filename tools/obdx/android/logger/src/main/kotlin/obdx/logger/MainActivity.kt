@@ -24,6 +24,7 @@ import android.widget.EditText
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.Spinner
 import android.widget.ScrollView
 import android.widget.TextView
@@ -32,7 +33,19 @@ import org.json.JSONObject
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var log: TextView
-    private lateinit var simulate: CheckBox
+    // "Simulate car" is a setting in the menu: kept in the screen's preferences, cleared whenever the recorder stops (so a simulated
+    // run is always ticked on purpose).
+    private var simulateOn: Boolean
+        get() = getPreferences(MODE_PRIVATE).getBoolean("simulate", false)
+        set(v) { getPreferences(MODE_PRIVATE).edit().putBoolean("simulate", v).apply() }
+    private lateinit var bgWarning: TextView // shown when Android may stop the recorder in the background
+    private lateinit var odoLine: TextView // the newest odometer known for the car: read, typed or estimated
+    private var odoJson: JSONObject? = null
+    private var odoFolder = ""
+    private var odoFetchedAt = 0L
+    @Volatile private var odoFetching = false
+    private lateinit var odoButton: Button // shown only when the odometer has to be typed
+    private var odoTyped = false // typed during this run
     private lateinit var banner: TextView
     private lateinit var stateBar: TextView
     private lateinit var waitLine: TextView // when the recorder will look again, while it is searching
@@ -48,8 +61,6 @@ class MainActivity : Activity() {
     private var vehicleIds = listOf<String>()
     private var vehicleNames = listOf<String>()
     private var wasRunning = false
-    private lateinit var battery: Button
-    private lateinit var checkButton: Button
     private lateinit var report: TextView
     @Volatile private var checking = false
     private val ui = Handler(Looper.getMainLooper())
@@ -74,7 +85,19 @@ class MainActivity : Activity() {
         titleRow.addView(TextView(this).apply { text = "obdx logger"; textSize = 20f })
         titleDot = TextView(this).apply { text = "  ●"; textSize = 22f }
         titleRow.addView(titleDot)
+        titleRow.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f)) // pushes the menu to the right
+        // The rarely used things (simulate car, check car, background use) are in this menu.
+        val menu = TextView(this).apply { text = "☰"; textSize = 28f; setPadding(24, 0, 8, 0); setOnClickListener { showMenu(it) } }
+        titleRow.addView(menu)
         col.addView(titleRow)
+        // Android may stop a recorder it does not know is allowed to run in the background: say so, loudly, and make it tappable.
+        bgWarning = TextView(this).apply {
+            text = "BACKGROUND USE IS NOT ALLOWED: Android may stop the recording when the screen is off or the phone is idle. Tap here to allow it."
+            setBackgroundColor(0xFFD84315.toInt()); setTextColor(0xFFFFFFFF.toInt())
+            textSize = 15f; setPadding(16, 14, 16, 14); visibility = android.view.View.GONE
+            setOnClickListener { batteryExemption() }
+        }
+        col.addView(bgWarning, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8; bottomMargin = 8 })
         // Which Go source this app's core was built from (see ../../../../../core-stamp.sh): if it is not what you expect,
         // the phone is behind the code: run check-installed.sh on the host.
         col.addView(TextView(this).apply { text = "core: " + mobile.Mobile.build(); textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, 0, 0, 16) })
@@ -98,17 +121,22 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         // One button: Start when nothing runs, Stop when it does (or is starting).
         toggle = button("Start recording") {
-            if (AppState.engine != null || starting) { starting = false; stopService(Intent(this, RecorderService::class.java)) } else start()
+            if (AppState.engine != null || starting) {
+                starting = false
+                AutoStart.holdOff(this) // you stopped it: the adapter flapping in and out of range must not start it again
+                stopService(Intent(this, RecorderService::class.java))
+            } else start()
         }
         row.addView(toggle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
-        lookNow = button("Look now") { AppState.engine?.wake() }
+        lookNow = button("Look now") { LookSoon.now("you pressed Look now", force = true) }
         row.addView(lookNow)
         row.addView(button("Mark") { AppState.engine?.mark("mark from the phone") })
         col.addView(row)
-        col.addView(button("Type odometer (from the dash)") { typeOdometer() })
-        // One-shot read of a car you might buy: VIN, lamp, trouble codes, readiness monitors. Not a recording.
-        checkButton = button("Check car (codes, VIN, readiness)") { checkCar() }
-        col.addView(checkButton)
+        odoLine = TextView(this).apply { textSize = 15f; setPadding(4, 10, 4, 6) }
+        col.addView(odoLine)
+        // Shown only when the recorder cannot read this car's odometer (see showOdometer).
+        odoButton = button("Type odometer (from the dash)") { typeOdometer() }.apply { visibility = android.view.View.GONE }
+        col.addView(odoButton)
         // Which car the recorder is for: it picks the channels read and the database folder (one per car).
         val cars = mobile.Mobile.vehicles().lines().filter { it.contains('\t') }.map { it.split('\t', limit = 2) }
         vehicleIds = listOf(RecorderService.AUTO) + cars.map { it[0] }
@@ -126,14 +154,6 @@ class MainActivity : Activity() {
             }
         }
         col.addView(vehicle)
-        simulate = CheckBox(this).apply {
-            text = "Simulate car (no Bluetooth; separate database)"
-            isChecked = getPreferences(MODE_PRIVATE).getBoolean("simulate", false)
-            setOnCheckedChangeListener { _, on -> getPreferences(MODE_PRIVATE).edit().putBoolean("simulate", on).apply() }
-        }
-        col.addView(simulate)
-        battery = button("Allow background use (battery)") { batteryExemption() }
-        col.addView(battery)
         // Auto start: a dot and a line say which state it is in (the box only turns it on or off).
         val autoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         autoDot = TextView(this).apply { text = "●"; textSize = 26f; setPadding(0, 0, 12, 0) }
@@ -195,14 +215,16 @@ class MainActivity : Activity() {
         }
         autoDot.setTextColor(color.toInt()); titleDot.setTextColor(color.toInt())
         val car = if (vehicleIds.getOrNull(vehicle.selectedItemPosition) == RecorderService.AUTO) {
-            if (AppState.vin.isNotEmpty()) "\nCar: identified by its VIN (${AppState.vin})" else "\nCar: will be identified by its VIN when recording starts"
+            if (AppState.vin.isNotEmpty()) "\nCar: identified by its VIN (${AppState.vin})"
+            else if (AppState.unconfirmed.isNotEmpty()) "\nCar: NOT IDENTIFIED (${AppState.unconfirmed}); recording as the last car used, in a folder of its own. Choose the car from the list to be sure."
+            else "\nCar: will be identified by its VIN when recording starts"
         } else ""
         autoLine.text = text + car
         val want = addr != null && linked
         if (autoCheck.isChecked != want) { autoCheck.setOnCheckedChangeListener(null); autoCheck.isChecked = want; autoCheck.setOnCheckedChangeListener(autoListener) }
     }
 
-    override fun onResume() { super.onResume(); ui.post(tick) }
+    override fun onResume() { super.onResume(); LookSoon.now("the app was opened"); ui.post(tick) }
     override fun onPause() { ui.removeCallbacks(tick); super.onPause() }
 
     // For a car whose odometer the recorder cannot read: the person types what the dash shows, and the recorder saves
@@ -217,7 +239,8 @@ class MainActivity : Activity() {
             .setPositiveButton("Save") { _, _ ->
                 val miles = input.text.toString().trim().toLongOrNull()
                 if (miles == null) { AppState.add("odometer not saved: not a number"); return@setPositiveButton }
-                try { e.setOdometer(miles); AppState.add("odometer typed: $miles mi (saved as a marker)") }
+                try { e.setOdometer(miles); odoTyped = true; odoFetchedAt = System.currentTimeMillis() - 8_000; // show it within 2 s
+                     AppState.add("odometer typed: $miles mi (saved as a marker)") }
                 catch (x: Exception) { AppState.add("odometer not saved: ${x.message}") }
             }
             .setNegativeButton("Cancel", null).show()
@@ -230,8 +253,9 @@ class MainActivity : Activity() {
         if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); return }
         if (AppState.engine != null) { AppState.add("already running; press Stop first to change the mode"); return }
         AppState.error = null
+        AutoStart.release(this)
         starting = true
-        startForegroundService(Intent(this, RecorderService::class.java).putExtra(RecorderService.EXTRA_SIMULATE, simulate.isChecked)
+        startForegroundService(Intent(this, RecorderService::class.java).putExtra(RecorderService.EXTRA_SIMULATE, simulateOn)
             .putExtra(RecorderService.EXTRA_VEHICLE, vehicleIds.getOrElse(vehicle.selectedItemPosition) { "" }))
     }
 
@@ -245,8 +269,7 @@ class MainActivity : Activity() {
         if (checking) return
         checking = true
         val car = vehicleIds.getOrElse(vehicle.selectedItemPosition) { "" }
-        val sim = simulate.isChecked
-        checkButton.isEnabled = false
+        val sim = simulateOn
         report.visibility = android.view.View.VISIBLE
         report.text = "Checking: connecting to the adapter (ignition ON, engine off is fine)..."
         Thread {
@@ -261,7 +284,7 @@ class MainActivity : Activity() {
                 }
                 (if (sim) "SIMULATED CAR (plumbing test only)\n\n" else "") + rep
             } catch (x: Exception) { "Check failed: $x" }
-            runOnUiThread { report.text = text; checkButton.isEnabled = true; checking = false }
+            runOnUiThread { report.text = text; checking = false }
         }.start()
     }
 
@@ -276,12 +299,80 @@ class MainActivity : Activity() {
         startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
     }
 
-    // Shows whether Android lets the recorder run in the background (battery optimization off). The person
-    // grants it in a system dialog, so this is re-read on every refresh, which also covers coming back from it.
-    private fun showBatteryState() {
-        val allowed = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-        battery.text = if (allowed) "✓ Background use allowed" else "Allow background use (battery)"
-        battery.isEnabled = !allowed
+    private fun backgroundAllowed() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    // Background use is what keeps the recorder alive with the screen off, so it is expected to be allowed; when it is not, a red
+    // banner says so. The person grants it in a system dialog, so this is re-read on every refresh, which also covers coming back.
+    private fun showBackgroundWarning() {
+        bgWarning.visibility = if (backgroundAllowed()) android.view.View.GONE else android.view.View.VISIBLE
+    }
+
+    // The menu at the top right: what is rarely used.
+    private fun showMenu(anchor: android.view.View) {
+        val running = AppState.engine != null
+        val allowed = backgroundAllowed()
+        val pm = PopupMenu(this, anchor)
+        pm.menu.add(0, 1, 0, "Simulate car (no Bluetooth; separate database)").apply { isCheckable = true; isChecked = simulateOn; isEnabled = !running }
+        pm.menu.add(0, 2, 1, "Check car (codes, VIN, readiness)").apply { isEnabled = !running && !checking }
+        pm.menu.add(0, 3, 2, if (allowed) "✓ Background use allowed" else "Allow background use…").apply { isEnabled = !allowed }
+        pm.setOnMenuItemClickListener {
+            when (it.itemId) {
+                1 -> { simulateOn = !simulateOn; true }
+                2 -> { checkCar(); true }
+                3 -> { batteryExemption(); true }
+                else -> false
+            }
+        }
+        pm.show()
+    }
+
+    // The newest odometer known for the car, and how far to trust it: read from the car (and when), typed by the person (and when), or
+    // an estimate (the reading plus the distance driven since, from the speed readings). Worked out in the Go core from the car's
+    // database (mobile.OdometerInfo), at most every 10 s and off the screen thread; it shows the last car recorded when nothing runs.
+    private fun showOdometerLine() {
+        val prefs = getPreferences(MODE_PRIVATE)
+        if (AppState.engine != null && AppState.folder.isNotEmpty()) prefs.edit().putString("last_folder", AppState.folder).apply()
+        val folder = if (AppState.engine != null && AppState.folder.isNotEmpty()) AppState.folder else prefs.getString("last_folder", "") ?: ""
+        if (folder.isEmpty()) { odoLine.text = "Odometer: no car recorded yet"; return }
+        val now = System.currentTimeMillis()
+        if (!odoFetching && (folder != odoFolder || now - odoFetchedAt > 10_000)) {
+            odoFetching = true
+            val dir = java.io.File(filesDir, folder).path
+            Thread {
+                val j = try { JSONObject(mobile.Mobile.odometerInfo(dir)) } catch (x: Exception) { null }
+                runOnUiThread { odoJson = j; odoFolder = folder; odoFetchedAt = System.currentTimeMillis(); odoFetching = false }
+            }.start()
+        }
+        val j = odoJson
+        if (j == null || odoFolder != folder) { odoLine.text = "Odometer: reading…"; return }
+        fun mi(v: Double) = "%,d".format(Math.round(v))
+        fun at(ms: Long): String {
+            val mins = ((now - ms) / 60000).coerceAtLeast(0)
+            val ago = if (mins < 1) "just now" else if (mins < 120) "$mins min ago" else if (mins < 2880) "${mins / 60} h ago" else "${mins / 1440} days ago"
+            return "${java.text.SimpleDateFormat("MMM d HH:mm", java.util.Locale.US).format(java.util.Date(ms))} ($ago)"
+        }
+        val kind = j.optString("kind", "none")
+        if (kind == "none") { odoLine.text = "Odometer: none yet. Not read from this car and not typed in."; return }
+        val base = j.getDouble("base_mi"); val baseMs = j.getLong("base_ms")
+        val who = if (kind == "read") "read from the car" else "typed by you"
+        odoLine.text = if (j.optBoolean("approx")) {
+            "Odometer ≈ ${mi(j.getDouble("estimate_mi"))} mi (ESTIMATED).\n${mi(base)} mi $who at ${at(baseMs)}, plus ${"%.1f".format(j.getDouble("driven_mi"))} mi driven since, worked out from the recorded speed."
+        } else "Odometer ${mi(base)} mi: $who at ${at(baseMs)}."
+    }
+
+    // "Type odometer" appears only when it is needed: while recording a car whose plan does not read the odometer (a gas car has no
+    // known source), or a car that should give it but has not after 90 s (the Prius reads it at 30 s). Gone once typed this run.
+    private fun showOdometer(e: mobile.Engine?) {
+        if (e == null) { odoTyped = false; odoButton.visibility = android.view.View.GONE; return }
+        val show = try {
+            val j = JSONObject(e.statusJSON())
+            val planned = j.optBoolean("odometer_planned", true)
+            val since = j.optLong("session_start_ms", 0)
+            val secs = if (since > 0) (System.currentTimeMillis() - since) / 1000 else -1
+            odoButton.text = if (planned) "Type odometer (the car has not given it yet)" else "Type odometer (this car's cannot be read)"
+            j.getString("state") == "recording" && !j.getJSONObject("latest").has("odometer") && !odoTyped && (!planned || secs >= 90)
+        } catch (x: Exception) { false }
+        odoButton.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     // The simulate box is for one run only: when the recorder stops, for any reason, it is cleared, so the
@@ -346,7 +437,8 @@ class MainActivity : Activity() {
                     else bar("ADAPTER NOT FOUND", "next look in ${dur((next - now + 999) / 1000)}  ·  at ${clock(next)}  ·  try ${tries + 1}", 0xFFE65100, 0xFFFFFFFF)
                     val text = StringBuilder()
                     if (tries > 0) text.append("Try $tries failed${if (why.isNotEmpty()) ": $why" else ""}. The wait after it is ${waitText(j.optLong("look_wait_s"))}; if the next try fails too it will be ${waitText(j.optLong("look_next_wait_s"))} (up to ${waitText(j.optLong("look_max_wait_s"))}).\n")
-                    text.append("Press \"Look now\" to try at once and reset the back-off timer.")
+                    text.append("Press \"Look now\" to try at once and reset the back-off timer. It also looks at once when the adapter appears, the phone connects to a car's Bluetooth, starts charging, loses a Wi-Fi network, or you open this app.")
+                    if (LookSoon.lastAt > 0) text.append("\nLast prompt to look: ${LookSoon.lastWhy}, at ${clock(LookSoon.lastAt)}.")
                     showWait(text.toString())
                 }
             }
@@ -359,15 +451,22 @@ class MainActivity : Activity() {
     private fun waitText(s: Long) = when { s > 0 && s % 3600 == 0L -> "${s / 3600} h"; s > 0 && s % 60 == 0L -> "${s / 60} min"; else -> "$s s" }
 
     private fun render() {
-        showBatteryState()
+        showBackgroundWarning()
         val e = AppState.engine
-        banner.visibility = if (e != null && AppState.simulated) android.view.View.VISIBLE else android.view.View.GONE
-        if (wasRunning && e == null) simulate.isChecked = false  // the listener saves it
+        // The red banner: while the simulated car runs, and also while the menu's "Simulate car" is on and nothing runs yet, so the next
+        // Start is never a surprise.
+        if (e != null && AppState.simulated) {
+            banner.text = "SIMULATED CAR: not the real car, data goes to the separate simulated database"; banner.visibility = android.view.View.VISIBLE
+        } else if (e == null && simulateOn) {
+            banner.text = "SIMULATE CAR IS ON: the next Start uses the simulated car, not the real one (menu ☰ to turn it off)"; banner.visibility = android.view.View.VISIBLE
+        } else banner.visibility = android.view.View.GONE
+        if (wasRunning && e == null) simulateOn = false
         wasRunning = e != null
         if (e != null || AppState.error != null) starting = false
         showState(e)
         showAuto()
-        checkButton.isEnabled = e == null && !checking  // one adapter connection: not while recording
+        showOdometer(e)
+        showOdometerLine()
         vehicle.isEnabled = e == null  // the car is fixed for a run: Stop first to change it
         status.text = if (e == null) (AppState.error ?: "not running") else try {
             val j = JSONObject(e.statusJSON())

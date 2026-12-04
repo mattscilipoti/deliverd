@@ -56,6 +56,8 @@ type Engine struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
+	odoPlanned bool // the car's plan reads the odometer (a Prius does; a gas car has no known source)
+
 	mu     sync.Mutex
 	runErr error
 }
@@ -136,7 +138,7 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &Engine{rec: rec, cancel: cancel, done: make(chan struct{})}
+	e := &Engine{rec: rec, cancel: cancel, done: make(chan struct{}), odoPlanned: plan.Has("odometer")}
 	go func() {
 		err := rec.Run(ctx)
 		e.mu.Lock()
@@ -222,11 +224,13 @@ func (e *Engine) StatusJSON() string {
 		Latest         map[string]reading `json:"latest"`
 		// Searching: when the next look for the adapter is due (epoch ms; 0 when a try is under way or none has failed), how
 		// many tries have failed, the wait just chosen, the wait that follows if the next try fails, and why the last failed.
-		NextLookMs int64  `json:"next_look_ms"`
-		LookTry    int    `json:"look_try"`
-		LookWaitS  int64  `json:"look_wait_s"`
-		LookNextS  int64  `json:"look_next_wait_s"`
-		LookMaxS   int64  `json:"look_max_wait_s"`
+		NextLookMs int64 `json:"next_look_ms"`
+		LookTry    int   `json:"look_try"`
+		LookWaitS  int64 `json:"look_wait_s"`
+		LookNextS  int64 `json:"look_next_wait_s"`
+		LookMaxS   int64 `json:"look_max_wait_s"`
+		// Whether this car's plan reads the odometer at all: when it does not, the person can type it (the screen offers that).
+		OdoPlanned bool   `json:"odometer_planned"`
 		LookWhy    string `json:"look_why,omitempty"`
 		// Watching: how long the bus has been silent, the gap between listens now (0: continuous) and when the next listen is due.
 		SilentS      int64 `json:"silent_s"`
@@ -236,6 +240,7 @@ func (e *Engine) StatusJSON() string {
 	if !s.SessionStart.IsZero() {
 		out.SessionStartMs = s.SessionStart.UnixMilli()
 	}
+	out.OdoPlanned = e.odoPlanned
 	if s.State == recorder.Watching {
 		out.SilentS, out.ListenGapS = int64(s.SilentFor.Seconds()), int64(s.WatchGap.Seconds())
 		if !s.NextListen.IsZero() {

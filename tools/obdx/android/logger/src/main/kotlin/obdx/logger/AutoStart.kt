@@ -55,6 +55,10 @@ object AutoStart {
         return e to p.getLong("event_ms", 0)
     }
 
+    /** The person pressed Stop: ignore the adapter appearing until it has been away for 5 minutes (it can flap in and out of range) or Start is pressed. */
+    fun holdOff(ctx: Context) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("held_ms", System.currentTimeMillis()).apply() }
+    fun release(ctx: Context) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("held_ms").apply() }
+
     fun armedAt(ctx: Context): Long = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("armed_ms", 0)
 
     /** True when Android still has the association we saved the address for (it can drop it: the adapter was unpaired, app data cleared). */
@@ -81,7 +85,14 @@ class AdapterPresenceService : CompanionDeviceService() {
     override fun onDeviceAppeared(associationInfo: AssociationInfo) {
         AppState.adapterInRange = true
         getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "appeared").putLong("event_ms", System.currentTimeMillis()).apply()
-        if (AppState.engine != null) { AppState.add("adapter in range; recorder already running"); return }
+        if (AppState.engine != null) { AppState.add("adapter in range; recorder already running"); LookSoon.now("the adapter appeared", force = true); return }
+        val own = getSharedPreferences("autostart", MODE_PRIVATE)
+        val held = own.getLong("held_ms", 0)
+        if (held > 0) {
+            val gone = own.getLong("gone_ms", 0)
+            if (gone > held && System.currentTimeMillis() - gone >= 5 * 60_000) AutoStart.release(this)
+            else { AppState.add("adapter in range; not starting: you stopped the recorder by hand (press Start, or take the phone away for 5 min)"); return }
+        }
         val prefs = getSharedPreferences("MainActivity", MODE_PRIVATE) // the main screen's own choices
         val vehicle = prefs.getString("vehicle", "") ?: ""
         AppState.add("adapter in range: starting the recorder for ${vehicle.ifEmpty { "the default car" }}")
@@ -96,7 +107,7 @@ class AdapterPresenceService : CompanionDeviceService() {
 
     override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
         AppState.adapterInRange = false
-        getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "disappeared").putLong("event_ms", System.currentTimeMillis()).apply()
+        getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "disappeared").putLong("event_ms", System.currentTimeMillis()).putLong("gone_ms", System.currentTimeMillis()).apply()
         if (!AppState.autoStarted) return
         AppState.autoStarted = false
         AppState.add("adapter out of range: stopping the recorder")
