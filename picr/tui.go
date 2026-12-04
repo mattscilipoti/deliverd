@@ -194,7 +194,7 @@ var fieldHints = [numFields]string{
 	"4550, 45.50, $45.50", "", "1h:30m, 1 30, 90m, 90", "", "e/t/n/?", "when checked", "y, n",
 	"city, ST", "city, ST",
 	"how many", "45, 45lb, 20kg", "310, 310lb, 140kg",
-	"52, 52in, 132cm", "15:45, 11/2 3:45pm", "blank=open; ^x=now", "8.5 1:05, 8.5mi 65m", "8.5 1:05, 8.5mi 65m", "set on the costs screen (g)", "where you are now", "h measures it", "h measures it", "anything to remember",
+	"52, 52in, 132cm", "15:45, 11/2 3:45pm", "blank=open; ^x=now", "8.5 1:05, 8.5mi 65m", "8.5 1:05, 8.5mi 65m", "set on the costs screen (g)", "where you are now", "measured from Here", "measured from Here", "anything to remember",
 }
 
 type mode int
@@ -219,73 +219,79 @@ const (
 type model struct {
 	// The origin and vendor of the last route added, which a new form starts with: several in a row
 	// are often from one vendor. prefilled marks a field still holding that, which typing replaces.
-	lastOrigin, lastVendor string
-	entered                Route           // the route the form just added or updated, for saying what an autosave saved
-	enteredAt              int             // its number in the set (from 1)
-	flash                  int             // frames of the autosave indicator's flash left
-	flashTicking           bool            // the flash clock is running: a new flash rides on it, not on a clock of its own
-	flashTickAt            time.Time       // when the flash clock last ticked or was started, to restart one that was lost
-	flashAsk               bool            // a flash was just started: the clock for it is not yet
-	alertsInPanel          bool            // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
-	added                  addedAlerts     // the alerts about the route just added, after the Alerts count
-	saidNoHome             bool            // the "set your home" note has been shown
-	keyChecking            int             // saved keys still being checked: the costs screen stays up until they are
-	keyFailed              bool            // one of them was rejected or could not be checked
-	keyLine                string          // what the check said, shown on the costs screen
-	costsAsk               bool            // the costs screen is asking whether to keep a loosely matched home address
-	savePending            bool            // Enter was pressed on the costs screen; saving waits for the home lookup
-	homeAck                map[string]bool // home addresses you said y to, so they are not asked about again
-	originSuggest          string          // the origin shown gray in an empty Origin field, taken (and saved) only by Tab
-	gigs                   *GigLog         // the exchange file for accepted gigs, nil when off
-	gigNote                string          // what the exchange file last said, until it is put on the status line
-	askedHome              map[string]bool // drive-home lookups sent (in flight, done or failed), by destination
-	hiddenAdded            bool            // the route just added is hidden by the filter, so there is nothing to point at
-	pointer                bool            // the table points at the route just added while the form waits for the next
-	activity               []Entry         // the messages, oldest first, kept between runs
-	activitySeen           int             // how many of them were showing when the Activity tab was last in view
-	tabFlash               int             // frames of the unread mark's blink left
-	askFlash               int             // frames of the input area\'s pencil blink left
-	panelTab               panelTab        // the tab the panel shows
-	cmpA, cmpB             cmpPick         // the two routes marked for comparison (c)
-	panelTop               int             // the first line of its body shown
-	confirmContext         string          // the status line when a question was asked, shown above it
-	autosaveOff            bool            // A turned autosave off: saving is up to you
-	lastCarrier            string          // the carrier of the last route added, or else of the latest saved
-	history                History         // the carriers, vendors and places used before, for suggesting
-	savedCarriers          []string        // the carriers in the saved sets, for suggesting
-	savedVendors           []string        // the vendors in the saved sets, for suggesting
-	changeFlash            int             // frames left of the pencil blinking in the dots before the value of changeField (change.go)
-	changeField            int
-	savedPlaces            []string  // and the origins and destinations
-	clipboard              []Route   // routes copied or cut, for pasting here or into another set
-	herePlace              string    // where you are now (the Here field), kept in .here.json, never saved with a set
-	hereSetAt              time.Time // when it was set
-	hereIdx                int       // the route (an index into routes) the "route + from here" miles were engaged on
-	recalcHere             bool      // a new Here was entered while the miles use it: Update measures that row again
-	markHere               bool      // a new Here was entered: Update looks up how exactly it is located
-	homeMark, hereMark     string    // the icons for how exactly Home and Here were located, once looked up (here.go)
-	hereMarkFor            string    // the Here that hereMark is for
-	prefilled              [numFields]bool
-	routes                 []Route
-	sort                   SortKey
-	filter                 Filter
-	settings               Settings
-	norm                   normView          // what the typical-values row shows (mean, range or off)
-	width                  int               // the terminal width, once known
-	alertsAll              bool              // the panel is made taller (v)
-	routeMode              routeMode         // the Route column layout (a prototype)
-	now                    func() time.Time  // the clock; tests replace it
-	costInputs             []textinput.Model // mpg, gas $/gal, IRS $/mile, wear $/mile, home state
-	costFocus              int
-	inTable                bool // the cursor is in the periodic table (below the cost fields), on row tableSel of the table as drawn
-	tableSel               int
-	mode                   mode
-	inputs                 []textinput.Model
-	focus                  int
-	sel                    int // selected row in ranked order
-	editing                int // index into routes of the route being edited, or -1
-	err                    error
-	status                 string
+	lastOrigin, lastVendor  string
+	entered                 Route           // the route the form just added or updated, for saying what an autosave saved
+	enteredAt               int             // its number in the set (from 1)
+	flash                   int             // frames of the autosave indicator's flash left
+	flashTicking            bool            // the flash clock is running: a new flash rides on it, not on a clock of its own
+	flashTickAt             time.Time       // when the flash clock last ticked or was started, to restart one that was lost
+	flashAsk                bool            // a flash was just started: the clock for it is not yet
+	alertsInPanel           bool            // the table leaves the alerts to the panel's Alerts tab (set for the screen, not the tests)
+	added                   addedAlerts     // the alerts about the route just added, after the Alerts count
+	saidNoHome              bool            // the "set your home" note has been shown
+	keyChecking             int             // saved keys still being checked: the costs screen stays up until they are
+	keyFailed               bool            // one of them was rejected or could not be checked
+	keyLine                 string          // what the check said, shown on the costs screen
+	costsAsk                bool            // the costs screen is asking whether to keep a loosely matched home address
+	savePending             bool            // Enter was pressed on the costs screen; saving waits for the home lookup
+	homeAck                 map[string]bool // home addresses you said y to, so they are not asked about again
+	originSuggest           string          // the origin shown gray in an empty Origin field, taken (and saved) only by Tab
+	gigs                    *GigLog         // the exchange file for accepted gigs, nil when off
+	gigNote                 string          // what the exchange file last said, until it is put on the status line
+	askedHome               map[string]bool // drive-home lookups sent (in flight, done or failed), by destination
+	hiddenAdded             bool            // the route just added is hidden by the filter, so there is nothing to point at
+	pointer                 bool            // the table points at the route just added while the form waits for the next
+	activity                []Entry         // the messages, oldest first, kept between runs
+	activitySeen            int             // how many of them were showing when the Activity tab was last in view
+	tabFlash                int             // frames of the unread mark's blink left
+	askFlash                int             // frames of the input area\'s pencil blink left
+	panelTab                panelTab        // the tab the panel shows
+	cmpA, cmpB              cmpPick         // the two routes marked for comparison (c)
+	panelTop                int             // the first line of its body shown
+	confirmContext          string          // the status line when a question was asked, shown above it
+	autosaveOff             bool            // A turned autosave off: saving is up to you
+	lastCarrier             string          // the carrier of the last route added, or else of the latest saved
+	history                 History         // the carriers, vendors and places used before, for suggesting
+	savedCarriers           []string        // the carriers in the saved sets, for suggesting
+	savedVendors            []string        // the vendors in the saved sets, for suggesting
+	changeFlash             int             // frames left of the pencil blinking in the dots before the value of changeField (change.go)
+	changeField             int
+	savedPlaces             []string                                // and the origins and destinations
+	clipboard               []Route                                 // routes copied or cut, for pasting here or into another set
+	herePlace               string                                  // where you are now (the Here field), kept in .here.json, never saved with a set
+	hereSetAt               time.Time                               // when it was set
+	hereAsked               map[string]bool                         // measurements from Here started (or done, or failed), by hereKey
+	hereBusy                int                                     // measurements from Here still out; the home lookups wait until it is 0
+	hereOK, hereFailed      int                                     // the finished ones since the last summary
+	hereLimited             int                                     // measurements the map service refused for going too fast, this session
+	hereLowered, hereRaised int                                     // verdicts the drives from Here changed since the last summary
+	hereHoldUntil           time.Time                               // a rate limit asked picr to wait until then before measuring more
+	hereSource              string                                  // "phone" when Here came from the phone
+	phoneRead               func(context.Context) (PhoneFix, error) // reads the phone's location over USB; nil in tests
+	markHere                bool                                    // a new Here was entered: Update looks up how exactly it is located
+	homeMark, hereMark      string                                  // the icons for how exactly Home and Here were located, once looked up (here.go)
+	hereMarkFor             string                                  // the Here that hereMark is for
+	prefilled               [numFields]bool
+	routes                  []Route
+	sort                    SortKey
+	filter                  Filter
+	settings                Settings
+	norm                    normView          // what the typical-values row shows (mean, range or off)
+	width                   int               // the terminal width, once known
+	alertsAll               bool              // the panel is made taller (v)
+	routeMode               routeMode         // the Route column layout (a prototype)
+	now                     func() time.Time  // the clock; tests replace it
+	costInputs              []textinput.Model // mpg, gas $/gal, IRS $/mile, wear $/mile, home state
+	costFocus               int
+	inTable                 bool // the cursor is in the periodic table (below the cost fields), on row tableSel of the table as drawn
+	tableSel                int
+	mode                    mode
+	inputs                  []textinput.Model
+	focus                   int
+	sel                     int // selected row in ranked order
+	editing                 int // index into routes of the route being edited, or -1
+	err                     error
+	status                  string
 
 	store         Store
 	setName       string // saved set currently open, or ""
@@ -376,11 +382,6 @@ func newModel(store Store) model {
 	if m.taxChecks, err = store.LoadTaxChecks(); err != nil {
 		m.status = "ignoring the tax checks: " + err.Error()
 	}
-	if h, err := store.LoadHere(); err != nil {
-		m.status = "ignoring the saved Here: " + err.Error()
-	} else {
-		m.herePlace, m.hereSetAt = h.Place, h.SetAt
-	}
 	m.activity = store.LoadActivity()
 	m.activitySeen = len(m.activity)
 	m.paletteInput = newPaletteInput()
@@ -459,7 +460,7 @@ func newCostInputs() []textinput.Model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(textinput.Blink, m.autoGas(), m.autoTax(), m.autoPayLimits(), m.markCmds(), dayTick())
+	return tea.Batch(textinput.Blink, m.autoGas(), m.autoTax(), m.autoPayLimits(), m.markCmds(), m.phoneCmd(true), dayTick())
 }
 
 func (m *model) setFocus(i int) tea.Cmd {
@@ -984,8 +985,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		nm.logActivity(nm.err.Error(), true)
 	}
 	nm.clearStaleAdded()
-	nm.leaveHereRow() // the "route + from here" miles are for one row only
-	if nm.markHere {  // a new Here: how exactly it is located is looked up (the geo cache keeps it)
+	if nm.markHere { // a new Here: how exactly it is located is looked up (the geo cache keeps it)
 		nm.markHere = false
 		if ex, ok := nm.travel.(Explainer); ok && strings.TrimSpace(nm.herePlace) != "" {
 			place := nm.herePlace
@@ -994,12 +994,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 		}
 	}
-	if nm.recalcHere { // a new Here while the miles use it: the row they are on is measured again
-		nm.recalcHere = false
-		if c := nm.hereCmd(nm.hereIdx); c != nil && nm.settings.Miles == MilesHere {
-			cmd = tea.Batch(cmd, c)
-			nm.status = info("Here is now " + nm.herePlace + ": measuring this row again…")
-		}
+	if c := nm.startHereMeasurements(); c != nil { // Here is set: every available route is measured from it
+		cmd = tea.Batch(cmd, c)
 	}
 	if nm.panelTab == tabAlerts && (nm.sel != m.sel || nm.mode != m.mode || len(nm.routes) != len(m.routes)) {
 		nm.panelTop = 0
@@ -1039,7 +1035,11 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if hm, ok := msg.(hereMsg); ok {
-		m.applyHere(hm)
+		retry := m.applyHere(hm)
+		return m, tea.Batch(retry, m.estimateTravel(), m.estimateHomeLegs()) // the home lookups were waiting for these
+	}
+	if pm, ok := msg.(phoneMsg); ok {
+		m.applyPhone(pm)
 		return m, nil
 	}
 	if pm, ok := msg.(payLimitsMsg); ok {
@@ -1497,9 +1497,9 @@ func (m model) formViewAt(level int) string {
 			r, _ := m.shownRoute()
 			switch m.hereState(r) {
 			case HereUnset:
-				ins[i].Placeholder = "set Here first"
+				ins[i].Placeholder = "set Here, or H"
 			case HereNotCalculated:
-				ins[i].Placeholder = "h measures it"
+				ins[i].Placeholder = "measuring, or h"
 			case HereFailed:
 				ins[i].Placeholder = "could not be measured"
 			}
@@ -2146,10 +2146,8 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.keepRow(order, func() { m.settings.Miles = m.settings.Scope().Next() })
 		n, of := m.settings.Scope().Position()
 		m.status = fmt.Sprintf("Miles(%d/%d): %s: %s  (m next)", n, of, m.settings.Scope(), scopeSentence(m.settings))
-		if m.settings.Miles == MilesHere { // for this row only: the row is remembered, and what is wrong with the legs said
+		if m.settings.Miles == MilesHere {
 			if len(order) > 0 {
-				m.hereIdx = order[m.sel]
-				m.follow(m.hereIdx)
 				if note := m.hereNote(m.routes[order[m.sel]]); note != "" {
 					m.status += "  " + info("Here: "+note)
 				}
@@ -2158,8 +2156,15 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if err := m.store.SaveSettings(m.settings); err != nil {
 			m.err = err
 		}
-	case "h": // Here: measure the drive from where you are to this row's origin and back from its destination
+	case "h": // Here: measure this row again, from where you are to its origin and back from its destination
 		return m.measureHere(order)
+	case "H": // Here: ask the phone, over USB, where it is
+		if m.phoneRead == nil {
+			m.status = info("The phone's location is not available here")
+			return m, nil
+		}
+		m.status = info("Asking the phone for its location…")
+		return m, m.phoneCmd(false)
 	case "p":
 		if m.gas == nil {
 			m.status = info("Gas price lookup is off")
@@ -2700,6 +2705,7 @@ func (m model) tableIn(room int) string {
 	tops, affected := m.tableMarks(order)
 	cols := tableColumnsAt(m.settings, m.now())
 	fitPostedColumn(cols, m.routes, order, m.now())
+	hc := m.fromHereColumn(order) // the From Here column, when Here is set: its width and what each row says
 	var b strings.Builder
 	titleHead := fmt.Sprintf("Routes (%s): ranked by ", m.shown())
 	titleSort := titleStyle.Render(m.sort.String())
@@ -2771,6 +2777,7 @@ func (m model) tableIn(room int) string {
 				line += " " + padLeft(text, c.w) + " "
 			}
 		}
+		line += hc.blank()
 		normLine = line
 	}
 	adviceHead, adviceBefore, adviceArrow := "A ", "", "" // the advice column's heading: A, or, while it is the sort, A with the small arrow squeezed into the space after it
@@ -2793,6 +2800,7 @@ func (m model) tableIn(room int) string {
 		}
 		head += cell
 	}
+	head += hc.head()
 	head += "  Notes"
 	// A blank line above the table, then the typical values and the headings as one reversed band.
 	band := lipgloss.NewStyle().Reverse(true)
@@ -2944,6 +2952,7 @@ func (m model) tableIn(room int) string {
 			line += pad + cell
 			line += rankMark(tops[c.key][i])
 		}
+		line += hc.cell(i, renderAs)
 		line += render("  ", false)
 		for i, n := range notesIn(r.ForVehicle(m.settings.Vehicle), m.settings.Units) {
 			if i > 0 {
@@ -3163,10 +3172,14 @@ Esc switches to command mode (a or Enter goes back to the form):
   m      miles scope, apart from the basis: route only (the default), route + longer leg, route +
          from home, route + to home, route + from here (the route's own miles and time, plus the drive
          that is named)
-  h      Here: measure the drive from Here (set in the form) to the highlighted row's origin and from its
-         destination back, and use route + from here for that row; leaving the row puts the miles back.
-         In the form, Ctrl+G does the same for the route being edited. A new Here clears the measurements;
-         if route + from here is on, the row it is on is measured again
+  H      Here from the phone: read its location over USB (adb, on this computer) and use it. picr also
+         does this at startup when Here is empty. A fix over 10 minutes old is reported, not used
+  h      Here: measure the highlighted row again, the drive from Here to its origin and from its
+         destination back. While Here is set (typed, or from the phone) the routes that could still
+         be a pick are measured from it at once (every available Take, and the top three rows when
+         Take or Fair; a Skip only by h) and net, verdict and alerts count the drive to the pickup; with no Here they count the route's own miles and there is no
+         travel alert. In the form, Ctrl+G measures the route being edited. A new Here clears the
+         measurements and measures them again. Here is kept in memory only
   A      analysis of every saved offer: summary with taxes, what to take, what to watch for, the
          best time to look, whether short or long routes pay better (per vendor too), and a
          breakdown by carrier, vendor, origin, hour, weekday and length

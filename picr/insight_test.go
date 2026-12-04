@@ -98,7 +98,8 @@ func TestTheVerdictFollowsTheGoodLineAndNotBeingMateriallyUnderWhatIsUsual(t *te
 
 func TestAlertsStopLowerOrOnlyNoteTheVerdict(t *testing.T) {
 	s := simpleSettings()
-	s.NetHrTarget = 10 // so the money alone is a Take
+	s.Miles = MilesFrom // so the travel alert has a drive to measure
+	s.NetHrTarget = 10  // so the money alone is a Take
 	insightDay = 1
 	vendor := insightOffers("V", "C", 50, 52, 54, 56)
 	advice := func(mod func(*Route), kinds ...AlertKind) RowAdvice {
@@ -136,7 +137,7 @@ func TestAlertsStopLowerOrOnlyNoteTheVerdict(t *testing.T) {
 		{"fit not known", unknown, AlertFitUnsure, "fit not known"},
 		{"fit contradicts", nil, AlertFit, "fit contradicts the load"},
 		{"many deliveries", nil, AlertMany, "many deliveries"},
-		{"travel", func(r *Route) { r.TravelMiles, r.TravelDuration = 100, 5*time.Hour }, AlertTravel, "travel eats the pay"},
+		{"travel", func(r *Route) { r.Pay, r.TravelMiles, r.TravelDuration = 900, 100, 5*time.Hour }, AlertTravel, "travel eats the pay"}, // the pay is high so the money stays over the line with the drive counted
 		{"very heavy", func(r *Route) { r.HeaviestLb = 120 }, AlertHeavy, "an item over 100 lb"},
 	} {
 		a := advice(c.mod, c.kind)

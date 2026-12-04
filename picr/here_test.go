@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/mattn/go-runewidth"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +37,21 @@ func hereModel(t *testing.T) (model, *fakeTravel) {
 		m.routes = append(m.routes, r)
 	}
 	m.herePlace, m.hereSetAt = "Odenton, MD", m.now().Add(-20*time.Minute)
+	m.settings.Miles = MilesHere // Here is set, so the miles are route + from here
+	m.hereAsked = map[string]bool{}
+	for _, r := range m.routes { // a baseline that has not been measured; autoHereModel is the one that measures at once
+		m.hereAsked[hereKey(m.herePlace, r)] = true
+	}
 	m = press(m, tea.KeyEsc)
+	return m, ft
+}
+
+// autoHereModel is the same table with Here set the way the form sets it, so every route is measured in the background.
+func autoHereModel(t *testing.T) (model, *fakeTravel) {
+	t.Helper()
+	m, ft := hereModel(t)
+	m.herePlace, m.hereAsked, m.settings.Miles = "", nil, DefaultMiles
+	m.setHerePlace("Odenton, MD")
 	return m, ft
 }
 
@@ -57,7 +74,7 @@ func finish(t *testing.T, m model, cmd tea.Cmd) model {
 	return m
 }
 
-func TestHereIsKeptBetweenRunsAndNeverSavedWithASet(t *testing.T) {
+func TestHereIsKeptInMemoryOnlyAndNeverSavedAnywhere(t *testing.T) {
 	dir := t.TempDir()
 	store := Store{Dir: dir}
 	m := newModel(store)
@@ -65,12 +82,14 @@ func TestHereIsKeptBetweenRunsAndNeverSavedWithASet(t *testing.T) {
 	m.setFocus(fHere)
 	m.inputs[fHere].SetValue("  Odenton, MD ")
 	m.setFocus(fNotes) // leaving the field keeps it
-	if m.herePlace != "Odenton, MD" || m.hereSetAt.IsZero() {
-		t.Fatalf("here %q set %v", m.herePlace, m.hereSetAt)
+	if m.herePlace != "Odenton, MD" || m.hereSetAt.IsZero() || m.settings.Miles != MilesHere {
+		t.Fatalf("here %q set %v miles %v: want it kept and the miles on Here", m.herePlace, m.hereSetAt, m.settings.Miles)
 	}
-	again := newModel(store)
-	if again.herePlace != "Odenton, MD" || again.inputs[fHere].Value() != "Odenton, MD" || !again.hereSetAt.Equal(m.hereSetAt) {
-		t.Errorf("not kept: %q %q %v", again.herePlace, again.inputs[fHere].Value(), again.hereSetAt)
+	if again := newModel(store); again.herePlace != "" || again.inputs[fHere].Value() != "" {
+		t.Errorf("Here was kept on disk: %q", again.herePlace)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".here.json")); err == nil {
+		t.Errorf("a Here file was written")
 	}
 	// Retyping the same place keeps the time it was set; a new place resets it; a blank clears it.
 	later := m
@@ -89,8 +108,8 @@ func TestHereIsKeptBetweenRunsAndNeverSavedWithASet(t *testing.T) {
 	later.inputs[fHere].SetValue("")
 	later.setFocus(fHere)
 	later.setFocus(fNotes)
-	if cleared := newModel(store); cleared.herePlace != "" || !later.hereSetAt.IsZero() {
-		t.Errorf("a blank Here is not cleared: %q", cleared.herePlace)
+	if later.herePlace != "" || !later.hereSetAt.IsZero() || later.settings.Miles != DefaultMiles {
+		t.Errorf("a blank Here is not cleared: %q, miles %v", later.herePlace, later.settings.Miles)
 	}
 	// Nothing about Here, or the legs from it, goes in a set.
 	r := Route{Pay: 40, Miles: 10, Duration: time.Hour, Origin: "A", Destination: "B"}
@@ -116,22 +135,18 @@ func TestHereStaysInTheFormWhenARouteIsAddedAndEnterInItDoesNotAdd(t *testing.T)
 	}
 }
 
-func TestPressingHMeasuresTheHighlightedRowAndSwitchesToRoutePlusFromHere(t *testing.T) {
+func TestPressingHMeasuresTheHighlightedRowAgain(t *testing.T) {
 	m, ft := hereModel(t)
-	if m.settings.Scope() != MilesRoute {
-		t.Fatalf("starts on %v", m.settings.Scope())
-	}
 	row0 := m.routeAtRow(0)
 	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
-	m = nm.(model)
-	if m.settings.Scope() != MilesHere || m.hereIdx != row0 {
-		t.Fatalf("scope %v, row %d", m.settings.Scope(), m.hereIdx)
+	m = finish(t, nm.(model), cmd)
+	if m.settings.Scope() != MilesHere {
+		t.Fatalf("scope %v", m.settings.Scope())
 	}
-	m = finish(t, m, cmd)
 	if m.routeAtRow(m.sel) != row0 {
 		t.Errorf("the highlight left the measured route: row %d shows route %d, not %d", m.sel, m.routeAtRow(m.sel), row0)
 	}
-	r := m.routes[m.hereIdx]
+	r := m.routes[row0]
 	if !r.Here.Calculated() || r.Here.FromMiles == 0 || r.Here.ToMiles == 0 || r.Here.Place != "Odenton, MD" {
 		t.Fatalf("not measured: %+v (calls %v)", r.Here, ft.calls)
 	}
@@ -144,9 +159,9 @@ func TestPressingHMeasuresTheHighlightedRowAndSwitchesToRoutePlusFromHere(t *tes
 	if with.Net(r) >= route.Net(r) || with.DrivenMiles(r) != r.Miles+r.Here.FromMiles {
 		t.Errorf("net %v vs %v, driven %v", with.Net(r), route.Net(r), with.DrivenMiles(r))
 	}
-	// Only the pressed row was measured: the others have nothing, and the lookups were the two legs and no more.
+	// Only the pressed row was measured, with the two legs and no more.
 	for i, o := range m.routes {
-		if i != m.hereIdx && o.Here.Calculated() {
+		if i != row0 && o.Here.Calculated() {
 			t.Errorf("row %d was measured too", i)
 		}
 	}
@@ -155,44 +170,113 @@ func TestPressingHMeasuresTheHighlightedRowAndSwitchesToRoutePlusFromHere(t *tes
 	}
 }
 
+func TestEveryAvailableRouteIsMeasuredFromHereAtOnceAndOthersAreNot(t *testing.T) {
+	m, ft := autoHereModel(t)
+	m.routes[1].ClosedAt = m.now().Add(-time.Minute)    // closed: not available
+	m.routes[2].BidDeniedAt = m.now().Add(-time.Minute) // denied: gone
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})  // any message starts them
+	m = finishAll(t, nm.(model), cmd)
+	if !m.routes[0].Here.Calculated() {
+		t.Errorf("the available route was not measured")
+	}
+	if m.routes[1].Here.Calculated() || m.routes[2].Here.Calculated() {
+		t.Errorf("a closed or denied route was measured: %+v %+v", m.routes[1].Here, m.routes[2].Here)
+	}
+	if m.hereBusy != 0 {
+		t.Errorf("%d measurements still out", m.hereBusy)
+	}
+	if !strings.Contains(m.status, "Measured") {
+		t.Errorf("status = %q: one line says what was measured", m.status)
+	}
+	// Measured once: another message starts nothing.
+	n := len(ft.calls)
+	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m = finishAll(t, nm.(model), cmd)
+	if len(ft.calls) != n {
+		t.Errorf("measured again: %v", ft.calls[n:])
+	}
+}
+
+func TestTheHomeLookupsWaitForTheMeasurementsFromHere(t *testing.T) {
+	m, ft := autoHereModel(t)
+	m.settings.HomeCity = "Glen Burnie, MD"
+	m.routes[0].Destination = "York, PA" // wants the drive home
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = nm.(model)
+	if m.hereBusy == 0 || cmd == nil {
+		t.Fatalf("the measurements from Here did not start: busy %d", m.hereBusy)
+	}
+	if c := m.estimateTravel(); c != nil {
+		t.Errorf("the lookups from home started while Here is being measured")
+	}
+	if c := m.estimateHomeLegs(); c != nil {
+		t.Errorf("the drive home started while Here is being measured")
+	}
+	m = finishAll(t, m, cmd)
+	if m.hereBusy != 0 {
+		t.Fatalf("busy %d", m.hereBusy)
+	}
+	released := false
+	for _, call := range ft.calls {
+		if call == "York, PA > Glen Burnie, MD" {
+			released = true
+		}
+	}
+	if !released {
+		t.Errorf("once Here is measured the drive home is looked up: %v", ft.calls)
+	}
+}
+
+// finishAll runs a command and everything it leads to (measurements and the lookups they release), for tests that
+// want the table settled.
+func finishAll(t *testing.T, m model, cmd tea.Cmd) model {
+	t.Helper()
+	for _, msg := range drainMsgs(cmd) {
+		switch msg.(type) {
+		case hereMsg, homeLegMsg, travelMsg:
+			nm, next := m.Update(msg)
+			m = finishAll(t, nm.(model), next)
+		}
+	}
+	return m
+}
+
 // routeAtRow is the index in routes of the route shown at row n of the table.
 func (m model) routeAtRow(n int) int { return m.ranked()[n] }
 
-func TestTheScopeGoesBackToTheDefaultWhenYouLeaveTheRow(t *testing.T) {
-	m, _ := hereModel(t)
-	m = typeInto(m, "h")
-	m = typeInto(m, "x") // another key on the same row: the scope stays
+func TestTheMilesFollowHereAndAreNeverSaved(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	if m.settings.Scope() != DefaultMiles {
+		t.Fatalf("starts on %v", m.settings.Scope())
+	}
+	m.setHerePlace("Odenton, MD")
 	if m.settings.Scope() != MilesHere {
-		t.Fatalf("left the row without moving: %v", m.settings.Scope())
+		t.Errorf("Here is set: %v", m.settings.Scope())
 	}
-	m = typeInto(m, "j")
-	if m.settings.Scope() != DefaultMiles || !strings.Contains(m.status, "Left that row") {
-		t.Errorf("after moving: %v, status %q", m.settings.Scope(), m.status)
+	m.setHerePlace("")
+	if m.settings.Scope() != DefaultMiles {
+		t.Errorf("Here is cleared: %v", m.settings.Scope())
 	}
-	// m reaches it too, as the fifth scope, and it goes the same way.
+	// m reaches it as the fifth scope, with Here or not (with none it adds nothing).
+	m.enterCommandMode()
 	for i := 0; i < 5 && m.settings.Scope() != MilesHere; i++ {
 		m = typeInto(m, "m")
 	}
 	if m.settings.Scope() != MilesHere || !strings.Contains(m.status, "Miles(5/5): route + from here") {
 		t.Fatalf("m did not reach it: %v %q", m.settings.Scope(), m.status)
 	}
-	m = typeInto(m, "k")
-	if m.settings.Scope() != DefaultMiles {
-		t.Errorf("after moving: %v", m.settings.Scope())
-	}
 	// It is never saved, whatever saves the settings.
-	m.settings.Miles = MilesHere
 	if err := m.store.SaveSettings(m.settings); err != nil {
 		t.Fatal(err)
 	}
 	if again := newModel(Store{Dir: m.store.Dir}); again.settings.Scope() != DefaultMiles {
-		t.Errorf("saved the temporary scope: %v", again.settings.Scope())
+		t.Errorf("saved the Here scope: %v", again.settings.Scope())
 	}
 }
 
 func TestTheBasisLineAndTheFieldsSayWhatIsWrongWithTheLegs(t *testing.T) {
 	m, _ := hereModel(t)
-	m.settings.Miles, m.hereIdx = MilesHere, m.routeAtRow(0)
+	m.settings.Miles = MilesHere
 	line := func(m model) string {
 		for _, l := range strings.Split(plainText(m.View()), "\n") {
 			if strings.HasPrefix(l, "Basis(") {
@@ -201,7 +285,7 @@ func TestTheBasisLineAndTheFieldsSayWhatIsWrongWithTheLegs(t *testing.T) {
 		}
 		return ""
 	}
-	if l := line(m); !strings.Contains(l, "[route + from here · not calculated for this route (h)]") {
+	if l := line(m); !strings.Contains(l, "[route + from here · not calculated for this route (h)") {
 		t.Errorf("not calculated: %q", l)
 	}
 	m.herePlace = ""
@@ -211,7 +295,7 @@ func TestTheBasisLineAndTheFieldsSayWhatIsWrongWithTheLegs(t *testing.T) {
 	m.herePlace = "Odenton, MD"
 	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
 	m = finish(t, nm.(model), cmd)
-	if l := line(m); !strings.Contains(l, "[route + from here]") {
+	if l := line(m); !strings.Contains(l, "[route + from here") || strings.Contains(l, "stale") || strings.Contains(l, "not calculated") {
 		t.Errorf("fresh: %q", l)
 	}
 	if v := plainText(m.View()); !strings.Contains(v, "From here") || strings.Contains(v, "stale") {
@@ -233,7 +317,7 @@ func TestTheBasisLineAndTheFieldsSayWhatIsWrongWithTheLegs(t *testing.T) {
 	}
 	// A leg the map could not give.
 	m.herePlace = "Odenton, MD"
-	m.routes[m.hereIdx].Here.ToErr = "to here: no route"
+	m.routes[m.ranked()[m.sel]].Here.ToErr = "to here: no route"
 	if l := line(m); !strings.Contains(l, "could not be measured: to here: no route") {
 		t.Errorf("failed: %q", l)
 	}
@@ -418,59 +502,44 @@ func TestTheLegThatTheMilesScopeUsesIsMarked(t *testing.T) {
 	}
 }
 
-func TestANewHereClearsTheLegsAndMeasuresTheActiveRowAgainOnlyWhenTheMilesUseIt(t *testing.T) {
-	m, ft := hereModel(t)
+func TestANewHereClearsTheLegsAndMeasuresEveryAvailableRouteAgain(t *testing.T) {
+	m, ft := autoHereModel(t)
 	for _, r := range m.routes { // from Bowie: 15 mi to each origin, 20 mi back from each destination
 		ft.miles["Bowie, MD > "+r.Origin] = 15
 		ft.miles[r.Destination+" > Bowie, MD"] = 20
 	}
-	// Measure row 0 from Odenton, and give another row legs too.
-	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
-	m = finish(t, nm.(model), cmd)
-	idx := m.hereIdx
-	other := (idx + 1) % len(m.routes)
-	m.routes[other].Here = HereLegs{Place: "Odenton, MD", At: m.now(), FromMiles: 3}
-	if !m.routes[idx].Here.Calculated() {
-		t.Fatal("not measured")
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	for i, r := range m.routes {
+		if !r.Here.Calculated() || r.Here.Place != "Odenton, MD" {
+			t.Fatalf("route %d not measured from Odenton: %+v", i, r.Here)
+		}
 	}
 	// The same place again changes nothing.
 	m.mode = modeForm
 	m.setFocus(fHere)
 	m.inputs[fHere].SetValue("Odenton, MD")
 	m.setFocus(fNotes)
-	if !m.routes[idx].Here.Calculated() || m.recalcHere {
-		t.Errorf("the same Here cleared or restarted the measurement")
+	if !m.routes[0].Here.Calculated() {
+		t.Errorf("the same Here cleared the measurement")
 	}
-	// A new place clears every row, and with the miles on Here the row is measured again when the field is left.
+	// A new place clears every row, and measures them all again.
 	m.inputs[fHere].SetValue("Bowie, MD")
 	m.setFocus(fHere)
 	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyTab}) // leaving the field, through Update as a key does
 	m = nm.(model)
-	if m.routes[other].Here.Calculated() || m.routes[idx].Here.Calculated() {
-		t.Errorf("a new Here left old legs: %+v %+v", m.routes[idx].Here, m.routes[other].Here)
+	for i, r := range m.routes {
+		if r.Here.Calculated() {
+			t.Errorf("route %d kept old legs: %+v", i, r.Here)
+		}
 	}
-	if cmd == nil || !strings.Contains(m.status, "measuring this row again") {
-		t.Fatalf("no new measurement: cmd %v status %q", cmd, m.status)
+	if cmd == nil {
+		t.Fatalf("no new measurement")
 	}
-	m = finish(t, m, cmd)
-	if h := m.routes[idx].Here; h.Place != "Bowie, MD" || h.FromMiles != 15 || h.ToMiles != 20 {
-		t.Errorf("measured from the new place: %+v", h)
-	}
-	if m.routes[other].Here.Calculated() {
-		t.Errorf("another row was measured too")
-	}
-	// With the miles not on Here, a new place only clears.
-	m.settings.Miles = MilesRoute
-	m.setFocus(fHere)
-	m.inputs[fHere].SetValue("Odenton, MD")
-	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m = nm.(model)
-	if m.routes[idx].Here.Calculated() {
-		t.Errorf("not cleared")
-	}
-	for _, msg := range drainMsgs(cmd) {
-		if _, ok := msg.(hereMsg); ok {
-			t.Errorf("a measurement started with the miles on route only")
+	m = finishAll(t, m, cmd)
+	for i, r := range m.routes {
+		if h := r.Here; h.Place != "Bowie, MD" || h.FromMiles != 15 || h.ToMiles != 20 {
+			t.Errorf("route %d measured from the new place: %+v", i, h)
 		}
 	}
 }
@@ -513,11 +582,10 @@ func TestCtrlGInTheFormMeasuresTheRouteBeingEdited(t *testing.T) {
 	m.mode = modeForm
 	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyCtrlG})
 	m = finish(t, nm.(model), cmd)
-	if m.settings.Scope() != MilesHere || !m.routes[i].Here.Calculated() || m.hereIdx != i {
-		t.Errorf("scope %v, measured %v, row %d (want %d)", m.settings.Scope(), m.routes[i].Here.Calculated(), m.hereIdx, i)
+	if !m.routes[i].Here.Calculated() {
+		t.Errorf("not measured")
 	}
 	// Typing a new Here and pressing Ctrl+G in the field uses it at once.
-	m.settings.Miles = MilesRoute
 	m.setFocus(fHere)
 	m.inputs[fHere].SetValue("Odenton, MD") // unchanged from the model's: nothing to clear
 	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyCtrlG})
@@ -603,6 +671,340 @@ func TestNoIconsFollowFromHereAndToHere(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// limitedTravel refuses its first n drives as a rate limit, then answers like fakeTravel.
+type limitedTravel struct {
+	*fakeTravel
+	refuse int
+	until  time.Time
+}
+
+func (l *limitedTravel) Drive(ctx context.Context, from, to Place) (Leg, error) {
+	if l.refuse > 0 {
+		l.refuse--
+		return Leg{}, &RateLimitedError{Host: "nominatim.openstreetmap.org", Until: l.until}
+	}
+	return l.fakeTravel.Drive(ctx, from, to)
+}
+
+func TestARateLimitIsNotAFailureItIsSaidAndCountedAndTriedAgain(t *testing.T) {
+	m, ft := autoHereModel(t)
+	start := m.now()
+	lt := &limitedTravel{fakeTravel: ft, refuse: 1, until: start.Add(30 * time.Second)}
+	m.travel = lt
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = nm.(model)
+	var retry tea.Cmd
+	for _, msg := range drainMsgs(cmd) {
+		if hm, ok := msg.(hereMsg); ok {
+			nm, c := m.Update(hm)
+			m = nm.(model)
+			if c != nil {
+				retry = c
+			}
+		}
+	}
+	if m.hereLimited != 1 || !strings.Contains(m.status, "wait for the map service") {
+		t.Errorf("limited %d status %q: want it counted, and the waiting said", m.hereLimited, m.status)
+	}
+	logged := false
+	for _, a := range m.activity {
+		if strings.Contains(a.Text, "slow down") && strings.Contains(a.Text, "1 so far") {
+			logged = true
+		}
+	}
+	if !logged {
+		t.Errorf("it is in the activity log, so its frequency can be seen: %+v", m.activity)
+	}
+	limited := 0
+	for _, r := range m.routes {
+		if r.Here.Calculated() && r.Here.FromErr != "" {
+			t.Errorf("a rate limit was filed as a failure: %+v", r.Here)
+		}
+		if !r.Here.Calculated() {
+			limited++
+		}
+	}
+	if limited == 0 || retry == nil {
+		t.Fatalf("the refused route should be waiting to be measured again: %d unmeasured, retry %v", limited, retry != nil)
+	}
+	// Until the wait is over nothing is started, whatever else lands.
+	nm, cmd = m.Update(hereRetryMsg{})
+	held := nm.(model)
+	if c := held.startHereMeasurements(); c != nil {
+		t.Errorf("a measurement was started during the wait")
+	}
+	// When the wait is over it is measured, with the others, and nothing failed.
+	m.now = func() time.Time { return start.Add(31 * time.Second) }
+	nm, cmd = m.Update(hereRetryMsg{})
+	m = finishAll(t, nm.(model), cmd)
+	for i, r := range m.routes {
+		if !r.Here.Calculated() || r.Here.FromErr != "" {
+			t.Errorf("route %d after the retry: %+v", i, r.Here)
+		}
+	}
+}
+
+// tierModel is a table of routes at the given pays (one hour, 20 miles each), with Here set the way the form sets
+// it and a fake map that answers every leg with legMiles[i] miles (the default 5), so what is measured can be seen.
+func tierModel(t *testing.T, pays []float64, legMiles map[int]float64) (model, *fakeTravel) {
+	t.Helper()
+	m, ft := hereModel(t)
+	m.routes = nil
+	ft.miles = map[string]float64{}
+	for k, pay := range pays {
+		o, d := "O"+string(rune('A'+k)), "D"+string(rune('A'+k))
+		m.routes = append(m.routes, Route{Pay: pay, Miles: 20, Duration: time.Hour, Deliveries: 2, Fit: FitEasy,
+			Origin: o, Destination: d, PostedAt: m.now().Add(-time.Hour)})
+		miles := 5.0
+		if l, ok := legMiles[k]; ok {
+			miles = l
+		}
+		ft.miles["Odenton, MD > "+o] = miles
+		ft.miles[d+" > Odenton, MD"] = miles
+	}
+	m.herePlace, m.hereAsked, m.settings.Miles = "", nil, DefaultMiles
+	m.setHerePlace("Odenton, MD")
+	return m, ft
+}
+
+func measured(m model) map[int]bool {
+	out := map[int]bool{}
+	for i, r := range m.routes {
+		if r.Here.Calculated() {
+			out[i] = true
+		}
+	}
+	return out
+}
+
+func TestOnlyTakesAndTheTopRowsThatAreTakeOrFairAreMeasuredAndASkipOnlyByH(t *testing.T) {
+	// Seven Takes, a Fair and a Skip.
+	m, _ := tierModel(t, []float64{300, 250, 200, 150, 100, 60, 30, 10, 200}, nil)
+	m.routes[8].Fit = FitNo // does not fit: a stop, so a Skip
+	m.hereAsked, m.herePlace = nil, ""
+	m.setHerePlace("Odenton, MD")
+	verdicts := m.verdictState().verdicts
+	if verdicts[6].v != verdictTake || verdicts[7].v != verdictFair || verdicts[8].v != verdictSkip {
+		t.Fatalf("setup: the tiers are %v %v %v", verdicts[6].v, verdicts[7].v, verdicts[8].v)
+	}
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	got := measured(m)
+	for i := 0; i <= 6; i++ {
+		if !got[i] {
+			t.Errorf("Take route %d was not measured", i)
+		}
+	}
+	if got[7] || got[8] {
+		t.Errorf("the Fair below the top rows or the Skip was measured: %v", got)
+	}
+	// h on the Skip measures it, as asked.
+	m = typeInto(m, "G") // the bottom row
+	for m.ranked()[m.sel] != 8 {
+		m = typeInto(m, "j")
+	}
+	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
+	m = finishAll(t, nm.(model), cmd)
+	if !m.routes[8].Here.Calculated() {
+		t.Errorf("h did not measure the Skip row")
+	}
+}
+
+func TestTheTopRowsThatAreFairAreMeasuredToo(t *testing.T) {
+	// One Take, then Fairs: the top three rows are measured, the Fairs below are not.
+	m, _ := tierModel(t, []float64{300, 10, 9, 8, 7}, map[int]float64{0: 0.1, 1: 0.1, 2: 0.1, 3: 0.1, 4: 0.1}) // short drives: the order holds
+	verdicts := m.verdictState().verdicts
+	if verdicts[0].v != verdictTake || verdicts[1].v != verdictFair || verdicts[4].v == verdictTake {
+		t.Fatalf("setup: tiers %v %v %v", verdicts[0].v, verdicts[1].v, verdicts[4].v)
+	}
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	got := measured(m)
+	if !got[0] || !got[1] || !got[2] {
+		t.Errorf("the top three rows were not all measured: %v", got)
+	}
+	if got[3] || got[4] {
+		t.Errorf("a Fair below the top three was measured: %v", got)
+	}
+}
+
+func TestMeasuringCanLowerARouteAndSoLiftAnotherIntoTheTopRowsWhichIsThenMeasured(t *testing.T) {
+	// The Take has a long drive and falls; the Fairs rise and the one that reaches the top three is measured next.
+	m, _ := tierModel(t, []float64{300, 10, 9, 8, 7}, map[int]float64{0: 400})
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	got := measured(m)
+	if !got[0] || !got[1] || !got[2] || !got[3] {
+		t.Errorf("after the Take fell, the Fair that rose into the top three was not measured: %v", got)
+	}
+	if got[4] {
+		t.Errorf("one too many was measured: %v", got)
+	}
+	// And the top three rows now are all measured: whatever you might pick has its drive counted.
+	for pos, i := range m.ranked() {
+		if pos < HereTopRows && !m.routes[i].Here.Calculated() && m.verdictState().verdicts[i].v != verdictSkip {
+			t.Errorf("row %d (route %d) is in the top rows and not measured", pos+1, i)
+		}
+	}
+}
+
+func TestTheRoutesAreMeasuredBestFirst(t *testing.T) {
+	m, _ := tierModel(t, []float64{100, 300, 200}, nil)
+	var order []string
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = nm.(model)
+	for _, msg := range drainMsgs(cmd) {
+		if hm, ok := msg.(hereMsg); ok {
+			order = append(order, hm.origin)
+		}
+	}
+	if strings.Join(order, ",") != "OB,OC,OA" {
+		t.Errorf("measured in the order %v, want the best row first (pays 300, 200, 100)", order)
+	}
+}
+
+func TestTheFromHereColumnShowsDriveTimeThenDistanceAndABarWhileARowAwaitsItsLookup(t *testing.T) {
+	m, _ := tierModel(t, []float64{300, 250, 200, 10, 2}, map[int]float64{1: 40})
+	m.routes[4].Fit = FitNo // a Skip: never measured on its own
+	m.width, m.height = 140, 40
+	rowText := func(m model, route string) string {
+		for _, l := range strings.Split(plainText(m.tableIn(0)), "\n") {
+			if strings.Contains(l, route) {
+				return l
+			}
+		}
+		return ""
+	}
+	// Before anything lands: the Takes wait (a bar left of the column), the Fair and the Skip do not.
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = nm.(model)
+	head := ""
+	for _, l := range strings.Split(plainText(m.tableIn(0)), "\n") {
+		if strings.Contains(l, HereColumnHead) {
+			head = l
+		}
+	}
+	if head == "" || !strings.HasSuffix(strings.TrimRight(head, " "), "Notes") {
+		t.Fatalf("no From Here heading before Notes:\n%s", plainText(m.tableIn(0)))
+	}
+	col := strings.Index(head, HereColumnHead) // where its text starts; the bar stands one cell left
+	for route, wantBar := range map[string]bool{"O→DA": true, "O→DB": true, "O→DC": true, "O→DD": false, "O→DE": false} {
+		l := rowText(m, route)
+		if l == "" {
+			t.Fatalf("no row for %s", route)
+		}
+		if has := strings.Contains(l, HereWaitMark); has != wantBar {
+			t.Errorf("%s: bar %v, want %v: %q", route, has, wantBar, l)
+		}
+	}
+	if !strings.Contains(plainText(m.tableIn(0)), "measuring 0 of 3…") {
+		t.Errorf("the line under the title says how far it has got")
+	}
+	// Once they land: time then distance, no bars, and the Fair and the Skip stay blank.
+	m = finishAll(t, m, cmd)
+	out := plainText(m.tableIn(0))
+	if strings.Contains(out, HereWaitMark) || strings.Contains(out, "measuring") {
+		t.Errorf("nothing is waiting any more:\n%s", out)
+	}
+	for route, want := range map[string]string{"O→DA": "5m 5mi", "O→DB": "40m 40mi", "O→DC": "5m 5mi"} {
+		if l := rowText(m, route); !strings.Contains(l, want) {
+			t.Errorf("%s: want %q in %q", route, want, l)
+		}
+	}
+	for _, route := range []string{"O→DD", "O→DE"} {
+		l := rowText(m, route)
+		if i := strings.Index(l, "mi"); i >= 0 && i > col-3 {
+			t.Errorf("%s should have no drive: %q", route, l)
+		}
+	}
+	_ = col
+}
+
+func TestThereIsNoFromHereColumnWithoutHereAndTheHeadingAndRowsLineUp(t *testing.T) {
+	m, _ := tierModel(t, []float64{300, 250}, nil)
+	m.width, m.height = 140, 40
+	m.setHerePlace("")
+	if strings.Contains(plainText(m.tableIn(0)), HereColumnHead) {
+		t.Errorf("a From Here column with no Here")
+	}
+	m.setHerePlace("Odenton, MD")
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	// The values end under the end of the heading.
+	endOf := func(l, text string) int { return runewidth.StringWidth(l[:strings.Index(l, text)+len(text)]) }
+	var head, row string
+	for _, l := range strings.Split(plainText(m.tableIn(0)), "\n") {
+		switch {
+		case strings.Contains(l, HereColumnHead):
+			head = l
+		case strings.Contains(l, "5m 5mi") && row == "":
+			row = l
+		}
+	}
+	if head == "" || row == "" || endOf(head, HereColumnHead) != endOf(row, "5m 5mi") {
+		t.Errorf("the drive does not end under the heading:\n%s\n%s", head, row)
+	}
+	if !strings.Contains(plainText(m.tableIn(0)), HereColumnHead) {
+		t.Errorf("no From Here column with Here set")
+	}
+}
+
+func TestHereCompactIsTimeThenDistance(t *testing.T) {
+	for _, c := range []struct {
+		h    HereLegs
+		want string
+	}{
+		{HereLegs{FromMiles: 5.34, FromDuration: 12 * time.Minute}, "12m 5.3mi"},
+		{HereLegs{FromMiles: 40, FromDuration: 65 * time.Minute}, "1h:05m 40mi"},
+		{HereLegs{FromErr: "from here: no route"}, "n/a"},
+	} {
+		if got := hereCompact(c.h); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.h, got, c.want)
+		}
+	}
+}
+
+func TestAVerdictThatADriveChangesIsSaidInTheActivityLogAndCountedInTheSummary(t *testing.T) {
+	// The first route is a Take on its own; its 400 mile drive from Here sinks it.
+	m, _ := tierModel(t, []float64{300, 250, 200}, map[int]float64{0: 400})
+	before := m.verdictState().verdicts
+	if before[0].v != verdictTake {
+		t.Fatalf("setup: %v", before[0].v)
+	}
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = finishAll(t, nm.(model), cmd)
+	after := m.verdictState().verdicts
+	if after[0].v >= verdictTake {
+		t.Fatalf("setup: the long drive did not lower the verdict: %v", after[0].v)
+	}
+	var said []string
+	for _, a := range m.activity {
+		if strings.Contains(a.Text, ": verdict lowered") {
+			said = append(said, a.Text)
+		}
+	}
+	if len(said) != 1 {
+		t.Fatalf("%d verdict messages, want one (the others did not change): %q", len(said), said)
+	}
+	for _, want := range []string{"O→DA", "from Take to " + after[0].v.String(), "due to the drive from Here (", "400mi", "net $", "was $"} {
+		if !strings.Contains(said[0], want) {
+			t.Errorf("the message lacks %q: %q", want, said[0])
+		}
+	}
+	if !strings.Contains(m.status, "1 verdict lowered") || !strings.Contains(m.status, "Activity says which") {
+		t.Errorf("the summary does not count it: %q", m.status)
+	}
+	// Measuring again with nothing changed says nothing more.
+	n := len(m.activity)
+	nm, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
+	m = finishAll(t, nm.(model), cmd)
+	for _, a := range m.activity[n:] {
+		if strings.Contains(a.Text, "verdict") {
+			t.Errorf("a verdict message with no change: %q", a.Text)
 		}
 	}
 }

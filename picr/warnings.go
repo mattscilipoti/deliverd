@@ -342,10 +342,7 @@ func (t travelFacts) milesKept() float64 {
 
 // netNote says the drive is, or is not, in the net $/hr.
 func (t travelFacts) netNote() string {
-	if t.inNet {
-		return "The drive " + t.name + " is in your net."
-	}
-	return "The drive " + t.name + " is the longest leg, and it is not in your net (route only)."
+	return "The drive " + t.name + " is in your net." // a drive is only warned about when the miles scope adds it
 }
 
 // quarters says a share rounded to the nearest quarter as a fraction: 57% is "1/2", 31% "1/4".

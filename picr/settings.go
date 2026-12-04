@@ -111,8 +111,8 @@ const (
 	MilesTo
 	// MilesLonger adds whichever of those two drives is longer in miles.
 	MilesLonger
-	// MilesHere adds the drive from Here (where you are now, here.go) to the pickup. It is temporary: it is
-	// engaged for one row by the h key (or m) and put back to DefaultMiles on leaving the row, so it is never saved.
+	// MilesHere adds the drive from Here (where you are now, here.go) to the pickup. It is in force while Here is
+	// set (setting Here switches to it, clearing Here switches back to DefaultMiles) and is never saved.
 	MilesHere
 )
 
@@ -189,9 +189,9 @@ func (s Settings) Leg(r Route) (miles float64, d time.Duration, name string) {
 	return 0, 0, ""
 }
 
-// TravelLeg is the drive the travel alert measures: the one the miles scope adds to the net (inNet), or, on "route only", which
-// adds none, the longer of the drive from home and the drive home, which the net leaves out. name is "from home", "to home" or
-// "from here"; it is "" when there is no drive.
+// TravelLeg is the drive the travel alert measures: the one the miles scope adds to the net. On "route only", which adds
+// none (it is what there is while Here is not set), there is no drive and so no travel alert. name is "from home", "to home"
+// or "from here"; it is "" when there is no drive.
 func (s Settings) TravelLeg(r Route) (miles float64, d time.Duration, name string, inNet bool) {
 	switch s.Scope() {
 	case MilesFrom:
@@ -206,10 +206,7 @@ func (s Settings) TravelLeg(r Route) (miles float64, d time.Duration, name strin
 		}
 		return r.TravelMiles, r.TravelDuration, "from home", true
 	}
-	if r.HomeMiles > r.TravelMiles { // route only: the longer leg, to warn about
-		return r.HomeMiles, r.HomeDuration, "to home", false
-	}
-	return r.TravelMiles, r.TravelDuration, "from home", false
+	return 0, 0, "", false // route only (no Here): no travel is calculated, so none is warned about
 }
 
 // TravelKept is the share of the route's hourly and per-mile pay left once TravelLeg is driven: the smaller of the two, 1 when

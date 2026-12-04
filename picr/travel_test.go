@@ -150,7 +150,7 @@ func TestSetsWithTheOldStartAndEndKeysLoadAndAreSavedWithTheNewOnes(t *testing.T
 	}
 }
 
-func TestTheTravelAlertFollowsTheScopeAndOnRouteOnlyUsesTheLongestLegAndSaysItIsNotInTheNet(t *testing.T) {
+func TestTheTravelAlertFollowsTheScopeAndOnRouteOnlyThereIsNone(t *testing.T) {
 	r := Route{Pay: 1213, Miles: 13, Duration: 34 * time.Minute, Deliveries: 1, Fit: FitEasy, PostedAt: time.Now(),
 		TravelMiles: 13.9, TravelDuration: 26 * time.Minute, HomeMiles: 13.7, HomeDuration: 28 * time.Minute}
 	text := func(s Settings) string {
@@ -163,8 +163,8 @@ func TestTheTravelAlertFollowsTheScopeAndOnRouteOnlyUsesTheLongestLegAndSaysItIs
 	}
 	s := DefaultSettings()
 	s.Miles = MilesRoute
-	if got := text(s); !strings.Contains(got, "(57%)") || !strings.Contains(got, "from home is the longest leg, and it is not in your net") {
-		t.Errorf("route only: the longer leg in miles is from home (13.9 mi against 13.7): %q", got)
+	if got := text(s); got != "" {
+		t.Errorf("route only (no Here): no travel is calculated, so no travel alert: %q", got)
 	}
 	s.Miles = MilesFrom
 	if got := text(s); !strings.Contains(got, "(57%)") || !strings.Contains(got, "from home is in your net") {
@@ -200,8 +200,10 @@ func TestAltVFiltersByTheHighlightedVendorAndAgainShowsAll(t *testing.T) {
 
 func TestTheTravelAlertSaysTheFractionsToTheNearestQuarterWithThePercents(t *testing.T) {
 	r := Route{Pay: 1213, Miles: 13, Duration: 34 * time.Minute, Deliveries: 1, TravelMiles: 13.9, TravelDuration: 26 * time.Minute}
-	got := travelText(r, DefaultSettings())
-	want := "travel eats the pay. You are paid for about 1/2 of your time (57%) and 1/2 of your miles (48%). The drive from home is the longest leg, and it is not in your net (route only)."
+	s := DefaultSettings()
+	s.Miles = MilesFrom
+	got := travelText(r, s)
+	want := "travel eats the pay. You are paid for about 1/2 of your time (57%) and 1/2 of your miles (48%). The drive from home is in your net."
 	if got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}

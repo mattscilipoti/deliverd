@@ -1,0 +1,206 @@
+// Tests for the phone's location: reading the dumpsys text (written from its usual shape, not checked on a device),
+// ageing a fix, and what Here does with it: set at startup only when empty, by H always, never when too old.
+
+package main
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+const sampleDumpsys = `Location Manager State:
+  Providers:
+    gps provider:
+      last location=Location[gps 39.067100,-76.582200 hAcc=5.0 et=+3d4h5m6s789ms alt=12.5 vel=0.0]
+    network provider:
+      last location=Location[network 39.070000,-76.590000 hAcc=40.0 et=+3d4h2m6s789ms]
+    fused provider:
+      last location=Location[fused 39.067150,-76.582250 hAcc=8.0 et=+3d4h7m6s789ms]
+    passive provider:
+      last location=null
+`
+
+func TestTheNewestFixIsReadWithItsAgeFromTheDumpAndTheUptime(t *testing.T) {
+	uptime := 3*24*time.Hour + 4*time.Hour + 8*time.Minute + 6*time.Second + 789*time.Millisecond
+	fix, err := parsePhoneFix(sampleDumpsys, uptime, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// fused is the newest (et 4h7m): 1 minute old; gps is 3 min old; network 6 min old.
+	if fix.Provider != "fused" || fix.Lat != 39.06715 || fix.Lon != -76.58225 || fix.AccuracyM != 8 || !fix.AgeKnown || fix.Age != time.Minute {
+		t.Errorf("fix = %+v", fix)
+	}
+	if got := fix.Describe(); got != "39.0671, -76.5823, ±8 m, fused, 1 min ago" {
+		t.Errorf("described as %q", got)
+	}
+	if fix.Text() != "39.06715,-76.58225" {
+		t.Errorf("text %q", fix.Text())
+	}
+}
+
+func TestWithoutAnUptimeTheFixIsTheBestProviderAndItsAgeIsUnknown(t *testing.T) {
+	fix, err := parsePhoneFix(sampleDumpsys, 0, false)
+	if err != nil || fix.Provider != "gps" || fix.AgeKnown {
+		t.Errorf("fix = %+v, err %v: want gps, age unknown", fix, err)
+	}
+	if strings.Contains(fix.Describe(), "ago") {
+		t.Errorf("an unknown age is not described: %q", fix.Describe())
+	}
+}
+
+func TestAPhoneWithNoLocationOrGarbageSaysSo(t *testing.T) {
+	for _, dump := range []string{"", "last location=null", "last location=Location[gps 0.000000,0.000000 hAcc=5.0]", "Location[gps 99.0,200.0]"} {
+		if _, err := parsePhoneFix(dump, time.Hour, true); err == nil || !strings.Contains(err.Error(), "no location") {
+			t.Errorf("%q: err %v", dump, err)
+		}
+	}
+}
+
+func TestCoordinatesAreAPlaceTheMapDoesNotLookUp(t *testing.T) {
+	p := hereToPlace(" 39.06715,-76.58225 ")
+	if !p.Coord || p.Lat != 39.06715 || p.Lon != -76.58225 || p.String() != "39.06715,-76.58225" || p.Empty() {
+		t.Fatalf("place = %+v", p)
+	}
+	for _, in := range []string{"Odenton, MD", "21061", "975 Waterview Dr, Crownsville", "91.0,10.0", "10.0,181.0", "a,b"} {
+		if hereToPlace(in).Coord {
+			t.Errorf("%q read as coordinates", in)
+		}
+	}
+	res := (&Geo{}).resolve(context.Background(), p)
+	if res.Used != 0 || res.Candidates[0].Kind != "GPS" || res.Candidates[0].Point.Lat != 39.06715 || resolutionMark(res) != AddressMark {
+		t.Errorf("resolution = %+v", res)
+	}
+	if hereKindMark(p) != AddressMark {
+		t.Errorf("the icon for a fix is the exact-place one")
+	}
+}
+
+// phoneModel is a model whose phone reader gives fix (or err), with a fake map.
+func phoneModel(t *testing.T, fix PhoneFix, err error) (model, *int) {
+	t.Helper()
+	m, _ := hereModel(t)
+	m.herePlace, m.hereSetAt, m.hereAsked, m.settings.Miles = "", time.Time{}, nil, DefaultMiles
+	reads := 0
+	m.phoneRead = func(context.Context) (PhoneFix, error) { reads++; return fix, err }
+	return m, &reads
+}
+
+func runPhone(t *testing.T, m model, cmd tea.Cmd) model {
+	t.Helper()
+	for _, msg := range drainMsgs(cmd) {
+		if pm, ok := msg.(phoneMsg); ok {
+			nm, _ := m.Update(pm)
+			m = nm.(model)
+		}
+	}
+	return m
+}
+
+func TestHAsksThePhoneAndSetsHereWhateverWasThere(t *testing.T) {
+	fresh := PhoneFix{Lat: 39.0671, Lon: -76.5822, AccuracyM: 5, Provider: "gps", Age: 2 * time.Minute, AgeKnown: true}
+	m, reads := phoneModel(t, fresh, nil)
+	m.setHerePlace("Bowie, MD") // typed: H is a request, so it replaces it
+	for _, r := range m.routes {
+		m.hereAsked[hereKey(m.herePlace, r)] = true // (already measured)
+	}
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = runPhone(t, nm.(model), cmd)
+	if *reads != 1 || m.herePlace != "39.06710,-76.58220" || m.hereSource != "phone" || m.settings.Miles != MilesHere {
+		t.Fatalf("reads %d here %q source %q miles %v", *reads, m.herePlace, m.hereSource, m.settings.Miles)
+	}
+	if !strings.Contains(m.status, "phone's location") || !strings.Contains(m.status, "2 min ago") {
+		t.Errorf("status = %q", m.status)
+	}
+	if m.hereBusy != len(m.routes) { // started as Here was set, from the coordinates
+		t.Errorf("the routes are measured from the phone's location: busy %d of %d", m.hereBusy, len(m.routes))
+	}
+}
+
+func TestAtStartupThePhoneSetsHereOnlyWhenItIsEmptyAndFailuresAreQuiet(t *testing.T) {
+	fresh := PhoneFix{Lat: 39.0671, Lon: -76.5822, Provider: "gps", Age: time.Minute, AgeKnown: true}
+	m, _ := phoneModel(t, fresh, nil)
+	m = runPhone(t, m, m.phoneCmd(true))
+	if m.herePlace == "" {
+		t.Fatalf("an empty Here is set from the phone at startup")
+	}
+	typed, _ := phoneModel(t, fresh, nil)
+	typed.herePlace = "Odenton, MD"
+	typed = runPhone(t, typed, typed.phoneCmd(true))
+	if typed.herePlace != "Odenton, MD" {
+		t.Errorf("a typed Here was overwritten at startup: %q", typed.herePlace)
+	}
+	absent, _ := phoneModel(t, PhoneFix{}, errors.New("no phone found over USB"))
+	absent = runPhone(t, absent, absent.phoneCmd(true))
+	if absent.herePlace != "" || strings.Contains(absent.status, "Phone") {
+		t.Errorf("no phone at startup says nothing: here %q status %q", absent.herePlace, absent.status)
+	}
+	// By H it says why.
+	nm, cmd := absent.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	absent = runPhone(t, nm.(model), cmd)
+	if !strings.Contains(absent.status, "no phone found over USB") {
+		t.Errorf("status = %q", absent.status)
+	}
+}
+
+func TestAFixThatIsTooOldIsReportedNotUsed(t *testing.T) {
+	old := PhoneFix{Lat: 39.0671, Lon: -76.5822, Provider: "network", Age: 47 * time.Minute, AgeKnown: true}
+	m, _ := phoneModel(t, old, nil)
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'H'}})
+	m = runPhone(t, nm.(model), cmd)
+	if m.herePlace != "" || !strings.Contains(m.status, "47 min ago") || !strings.Contains(m.status, "fresh fix") {
+		t.Errorf("here %q status %q", m.herePlace, m.status)
+	}
+	auto, _ := phoneModel(t, old, nil)
+	auto = runPhone(t, auto, auto.phoneCmd(true))
+	if auto.herePlace != "" || strings.Contains(auto.status, "Phone") {
+		t.Errorf("a stale fix at startup is skipped quietly: %q %q", auto.herePlace, auto.status)
+	}
+}
+
+func TestNoPhoneReaderMeansHSaysItIsNotAvailable(t *testing.T) {
+	m, _ := hereModel(t)
+	m.phoneRead = nil
+	if m.phoneCmd(true) != nil || m.phoneCmd(false) != nil {
+		t.Errorf("a model with no reader starts nothing")
+	}
+	m = typeInto(m, "H")
+	if !strings.Contains(m.status, "not available") {
+		t.Errorf("status = %q", m.status)
+	}
+}
+
+func TestWithNoHereNothingIsMeasuredAndThereIsNoTravelAlert(t *testing.T) {
+	m, ft := hereModel(t)
+	m.herePlace, m.hereAsked, m.settings.Miles = "", nil, DefaultMiles
+	for i := range m.routes {
+		m.routes[i].TravelMiles, m.routes[i].TravelDuration = 100, 5*time.Hour // looked up from home: not used without Here
+	}
+	nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = nm.(model)
+	for _, msg := range drainMsgs(cmd) {
+		if _, ok := msg.(hereMsg); ok {
+			t.Errorf("a measurement started with no Here")
+		}
+	}
+	for _, c := range ft.calls {
+		if strings.Contains(c, "Odenton") {
+			t.Errorf("a lookup from Here with none set: %v", ft.calls)
+		}
+	}
+	order := m.ranked()
+	for _, w := range Warnings(m.routes, order, m.settings) {
+		if w.Kind == AlertTravel {
+			t.Errorf("a travel alert with no Here: %+v", w)
+		}
+	}
+	for _, r := range m.routes {
+		if m.settings.DrivenMiles(r) != r.Miles {
+			t.Errorf("travel counted with no Here: %v", m.settings.DrivenMiles(r))
+		}
+	}
+}

@@ -429,8 +429,8 @@ func TestAlertsDemoSet(t *testing.T) {
 		"Elkridge, MD > Hunt Valley Warehouse":      {AlertMany, AlertFit, AlertDeviation}, // 75 deliveries: a lot of stops, more than a Prius v holds, and far from the rest
 		"Frederick, MD > Gaithersburg":              {AlertSpeed, AlertLowNet, AlertDeviation},
 		"Arlington, VA > Arlington Virginia":        {AlertHeavy, AlertSpeed, AlertLowNet, AlertPace, AlertMany, AlertFit, AlertDeviation, AlertLoop},
-		"Bowie, MD > Camp Springs":                  {AlertTravel},                            // travel keeps 41% of the pay per mile: red
-		"Laurel, MD > Savage Mill":                  {AlertTravel},                            // 64%: yellow
+		"Bowie, MD > Camp Springs":                  nil,                                      // travel keeps 41% of the pay per mile, but route only calculates no travel: no alert (below, with the drive from home on)
+		"Laurel, MD > Savage Mill":                  nil,                                      // 64%: the same
 		"Waldorf, MD > Charlotte Hall":              {AlertLowNet, AlertDeviation},            // about $13.50 an hour: under the $14 minimum, over the $10 red line; and 2.5 hours is long
 		"Severn, MD > Glen Burnie Mall":             {AlertHeavy, AlertInconsistent},          // an 80 lb item but 40 lb in all
 		"Annapolis, MD > Wholesale Club":            {AlertHeavy, AlertDeviation, AlertNoFit}, // 70 items, 800 lb (over 740) and a 100 in item (over 89): cannot fit the Prius v, so its Fit is No and the fit contradictions go; and 3 hours is far from the typical route
@@ -460,12 +460,28 @@ func TestAlertsDemoSet(t *testing.T) {
 		}
 	}
 	for k := AlertKind(0); k < numAlertKinds; k++ {
-		if !seen[k] && k != AlertRequired { // the demo's routes get posted times, and so an example, when its dates are worked out
+		if !seen[k] && k != AlertRequired && k != AlertTravel { // the demo's routes get posted times, and so an example, when its dates are worked out; travel needs the drive from home or Here on (below)
 			t.Errorf("the demo set has no %v example", k)
 		}
 	}
 	if most < 4 {
 		t.Errorf("the busiest demo route has %d alerts, want several", most)
+	}
+	// With the drive from home counted, the two routes with a long drive get the travel alert (red, then yellow).
+	from := s
+	from.Miles = MilesFrom
+	orderFrom := Ranked(routes, SortNetPerHour, Filter{}, from)
+	rowsFrom := RowAlerts(Warnings(routes, orderFrom, from))
+	travel := map[string]bool{}
+	for p, i := range orderFrom {
+		for _, k := range rowsFrom[p+1] {
+			if k == AlertTravel {
+				travel[routes[i].Origin+" > "+routes[i].Destination] = true
+			}
+		}
+	}
+	if !travel["Bowie, MD > Camp Springs"] || !travel["Laurel, MD > Savage Mill"] {
+		t.Errorf("the travel alerts with the drive from home on: %v", travel)
 	}
 }
 
@@ -556,6 +572,7 @@ func TestHeavyIsABarbellOneCellWide(t *testing.T) {
 
 func TestLevelForIsYellowUnlessThereIsAReasonToBeRed(t *testing.T) {
 	s := routeOnlySettings()
+	s.Miles = MilesFrom                      // so the travel alert has a drive to measure
 	pays := func(netPerHour float64) Route { // a one-hour, ten-mile route netting about this much an hour
 		r := Route{Miles: 10, Duration: time.Hour, Deliveries: 2}
 		r.Pay = netPerHour + s.Cost(10)

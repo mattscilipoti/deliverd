@@ -151,6 +151,7 @@ func main() {
 	SetClock(m.settings.TimeFormat)
 	m.periodicOn = true
 	m.travel = NewGeo(storeDir)
+	m.phoneRead = readPhoneFix
 	eia := NewEIA()
 	eia.Lookup = func() string { v, _ := m.store.SecretValue(EIAKey); return v }
 	m.gas = eia

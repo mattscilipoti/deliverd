@@ -1,19 +1,19 @@
 // Here: where you are right now, for working out the drive to a route's origin and back from its destination.
-// It is separate from home, temporary and local: the place you type in the form's Here field is kept in
-// .here.json beside the saved sets (with when you set it) until you change it, and it is never saved in a set.
-// The legs measured from it live on the route in memory only (Route.Here, not saved) and only for the route you
-// pressed h on, since a drive measured from where you stood is stale as soon as you move. h also switches the
-// miles scope to "route + from here" for that row; leaving the row puts the scope back to the default.
+// It is separate from home, temporary and kept in memory only: the place you type in the form's Here field, or
+// the phone gives (phone.go), lives until you quit or change it, and is never saved. While Here is set, every
+// route that could still be a pick (an available Take, or a Take or Fair in the top rows; see hereWanted) is measured
+// from it in the background, best first, and the miles scope is "route + from here", so net, verdict and alerts count the drive to the
+// pickup. With no Here nothing is measured, the miles are the route's own and there is no travel alert. The legs
+// live on the route in memory only (Route.Here, not saved) and go stale when Here changes. h measures a row again.
+// The home lookups wait until the measurements from Here are done: where you are matters more than home.
 
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -42,7 +42,7 @@ const AddressMark = "📍"
 // hereKindMark is the icon for what a place is resolved to: a street address, a ZIP's centre or a city's centre.
 func hereKindMark(p Place) string {
 	switch {
-	case strings.TrimSpace(p.Street) != "":
+	case p.Coord, strings.TrimSpace(p.Street) != "":
 		return AddressMark
 	case strings.TrimSpace(p.Zip) != "":
 		return ZipMark
@@ -113,6 +113,9 @@ func hereLegText(r Route, from bool) string {
 // address (the street, then the city after its first comma), anything else a city or any text the map takes.
 func hereToPlace(text string) Place {
 	t := strings.TrimSpace(text)
+	if lat, lon, ok := parseCoordinates(t); ok {
+		return Place{Coord: true, Lat: lat, Lon: lon}
+	}
 	if len(t) == 5 && strings.Trim(t, "0123456789") == "" {
 		return Place{Zip: t}
 	}
@@ -135,7 +138,15 @@ type hereMsg struct {
 	at          time.Time
 }
 
-// measureHere is the h key: measure the highlighted row (measureHereRow).
+// routeAvailable is true for a route that can still be taken: not closed and not denied. Only these are measured.
+func routeAvailable(r Route) bool { return !r.Closed() && !r.Denied() }
+
+// hereKey names one measurement, so it is made once: from this Here, for this origin, vendor and destination.
+func hereKey(place string, r Route) string {
+	return place + " | " + r.Origin + " | " + r.Vendor + " | " + r.Destination
+}
+
+// measureHere is the h key: measure the highlighted row again (measureHereRow).
 func (m model) measureHere(order []int) (tea.Model, tea.Cmd) {
 	if len(order) == 0 {
 		return m, nil
@@ -143,19 +154,16 @@ func (m model) measureHere(order []int) (tea.Model, tea.Cmd) {
 	return m.measureHereRow(order[m.sel])
 }
 
-// measureHereRow switches the miles scope to "route + from here" for route idx and, if Here is set, measures the
-// drive from Here to its origin and from its destination back to Here. It is the h key in the table and Ctrl+G in
-// the form.
+// measureHereRow measures route idx from Here now, even when it was measured before or is not available. It is
+// the h key in the table and Ctrl+G in the form.
 func (m model) measureHereRow(idx int) (tea.Model, tea.Cmd) {
 	if idx < 0 || idx >= len(m.routes) {
 		return m, nil
 	}
 	r := m.routes[idx]
-	m.settings.Miles, m.hereIdx = MilesHere, idx
-	m.follow(idx) // the scope changes the ranking: the highlight stays on this route
 	switch {
 	case strings.TrimSpace(m.herePlace) == "":
-		m.status = info("Basis is route + from here for this row, but Here is not set: Tab to Here in the form")
+		m.status = info("Here is not set: Tab to Here in the form, or H asks the phone")
 		return m, nil
 	case m.travel == nil:
 		m.status = info("Travel lookups are off, so nothing can be measured from Here")
@@ -164,8 +172,72 @@ func (m model) measureHereRow(idx int) (tea.Model, tea.Cmd) {
 		m.status = info("This route needs an origin and a destination to measure from Here")
 		return m, nil
 	}
+	m.routes[idx].Here = HereLegs{}
 	m.status = info("Measuring from Here (" + m.herePlace + ") for this row…")
-	return m, m.hereCmd(idx)
+	return m, m.startHere(idx)
+}
+
+// startHere starts route idx's measurement and counts it as out.
+func (m *model) startHere(idx int) tea.Cmd {
+	c := m.hereCmd(idx)
+	if c == nil {
+		return nil
+	}
+	if m.hereAsked == nil {
+		m.hereAsked = map[string]bool{}
+	}
+	m.hereAsked[hereKey(m.herePlace, m.routes[idx])] = true
+	m.hereBusy++
+	return c
+}
+
+// HereTopRows is how many rows from the top of the current sort are measured from Here (when they are Take or Fair).
+var HereTopRows = 3
+
+// hereWanted is the routes worth measuring from Here, best first. Measuring can only lower a route (the drive to the
+// pickup is a cost), so a route is measured only when it could still be a pick: every available Take, and the top
+// HereTopRows rows of the current sort that are Take or Fair. A Skip is never measured on its own (h does it when
+// asked). The measurements can lower the ones that were measured, which lifts others into the top rows, which are then
+// measured too; each route is measured once, so this ends, and what is left on top is always measured.
+func (m model) hereWanted() []int {
+	order := m.ranked()
+	verdicts := m.verdictState().verdicts
+	wanted := map[int]bool{}
+	for pos, i := range order {
+		v, ok := verdicts[i]
+		if !ok || !routeAvailable(m.routes[i]) {
+			continue
+		}
+		if v.v == verdictTake || pos < HereTopRows && v.v == verdictFair {
+			wanted[i] = true
+		}
+	}
+	var out []int
+	for _, i := range order { // in the order shown, the best first
+		if wanted[i] {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// startHereMeasurements measures the routes worth measuring (hereWanted) that have not been measured from this Here.
+// It runs after every message, so it is cheap and never repeats a measurement, even one that failed.
+func (m *model) startHereMeasurements() tea.Cmd {
+	if strings.TrimSpace(m.herePlace) == "" || m.travel == nil || m.now().Before(m.hereHoldUntil) {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for _, i := range m.hereWanted() {
+		r := m.routes[i]
+		if r.Origin == "" || r.Destination == "" || r.Here.Calculated() || m.hereAsked[hereKey(m.herePlace, r)] {
+			continue
+		}
+		if c := m.startHere(i); c != nil {
+			cmds = append(cmds, c)
+		}
+	}
+	return tea.Batch(cmds...)
 }
 
 // hereCmd is the measurement of route idx from Here, run in the background: nil when there is nothing to measure.
@@ -189,11 +261,32 @@ func (m model) hereCmd(idx int) tea.Cmd {
 }
 
 // applyHere files a finished measurement on the route it was made for, if that route is still where it was.
-func (m *model) applyHere(msg hereMsg) {
+// The highlight stays on the route it was on: the legs change the nets, so the ranking.
+//
+// A leg the map service refused for going too fast (a rate limit) is not a failure: the measurement is dropped, the
+// time to wait is said on the status line (and so goes in the activity log, which is how to see how often it
+// happens), and it is started again when the wait is over.
+func (m *model) applyHere(msg hereMsg) tea.Cmd {
+	m.hereBusy = max(m.hereBusy-1, 0)
 	i := msg.idx
-	if i < 0 || i >= len(m.routes) || m.routes[i].Origin != msg.origin || m.routes[i].Destination != msg.end {
-		return
+	if msg.place != m.herePlace || i < 0 || i >= len(m.routes) || m.routes[i].Origin != msg.origin || m.routes[i].Destination != msg.end {
+		return nil
 	}
+	for _, err := range []error{msg.fromErr, msg.toErr} {
+		var rl *RateLimitedError
+		if errors.As(err, &rl) {
+			delete(m.hereAsked, hereKey(msg.place, m.routes[i]))
+			m.hereLimited++
+			m.hereHoldUntil = rl.Until // nothing new is started before the wait is over, not even by other results landing
+			m.status = info(fmt.Sprintf("Here: %s asked picr to slow down (rate limit, %d so far this session); measuring again at %s", rl.Host, m.hereLimited, rl.Until.Format(clockLayout())))
+			return tea.Tick(time.Until(rl.Until)+time.Second, func(time.Time) tea.Msg { return hereRetryMsg{} })
+		}
+	}
+	cur := -1
+	if order := m.ranked(); m.mode == modeCommand && m.sel >= 0 && m.sel < len(order) {
+		cur = order[m.sel]
+	}
+	before := m.verdictState().verdicts[i] // the route's verdict as it stood, to say if the drive changed it
 	h := HereLegs{Place: msg.place, At: msg.at, FromMiles: msg.from.Miles, FromDuration: msg.from.Time, ToMiles: msg.to.Miles, ToDuration: msg.to.Time}
 	if msg.fromErr != nil {
 		h.FromErr = "from here: " + travelErr(msg.fromErr)
@@ -202,114 +295,105 @@ func (m *model) applyHere(msg hereMsg) {
 		h.ToErr = "to here: " + travelErr(msg.toErr)
 	}
 	m.routes[i].Here = h
-	if m.settings.Miles == MilesHere && m.hereIdx == i {
-		m.follow(i) // the legs change its net, so its rank: the highlight stays on it
+	if h.FromErr != "" || h.ToErr != "" {
+		m.hereFailed++
+	} else {
+		m.hereOK++
 	}
-	switch {
-	case h.FromErr != "" || h.ToErr != "":
-		m.status = info("Here: " + strings.TrimSpace(h.FromErr+" "+h.ToErr))
-	default:
-		m.status = info(fmt.Sprintf("From here %s, to here %s (Here: %s)", FormatLeg(h.FromMiles, h.FromDuration), FormatLeg(h.ToMiles, h.ToDuration), msg.place))
+	m.sayVerdictChange(i, before)
+	if cur >= 0 && m.settings.Miles == MilesHere {
+		m.follow(cur)
 	}
+	if m.hereBusy == 0 { // all that were out are in: one line for them
+		m.status = info(m.hereSummary(msg.place))
+		m.hereOK, m.hereFailed, m.hereLowered, m.hereRaised = 0, 0, 0, 0
+	}
+	return nil
 }
 
-// setHerePlace is what leaving the Here field does: a changed place is kept (with the time), every measurement made
-// from the old one is cleared (it answers another question, not an old one), and, when the miles scope is "route +
-// from here", the row it is on is measured again (recalcHere; Update starts it). A blank clears Here.
+// hereRetryMsg wakes the model when a rate-limited measurement may be tried again; Update starts it with the rest.
+type hereRetryMsg struct{}
+
+// sayVerdictChange puts in the activity log (and counts for the summary) a verdict that the drive from Here has
+// changed: "O→DB: verdict lowered from Take to Fair due to the drive from Here (40m 40mi): net $97.70/hr, was $174.02/hr".
+// Measuring only adds a cost, so it is nearly always lowered; raised happens when a shorter drive replaces a longer one.
+func (m *model) sayVerdictChange(i int, before rowVerdict) {
+	after := m.verdictState().verdicts[i]
+	if !before.ok || !after.ok || before.v == after.v {
+		return
+	}
+	r := m.routes[i]
+	word := "lowered"
+	if after.v > before.v {
+		word = "raised"
+		m.hereRaised++
+	} else {
+		m.hereLowered++
+	}
+	without := r
+	without.Here = HereLegs{}
+	m.logActivity(fmt.Sprintf("%s: verdict %s from %s to %s due to the drive from Here (%s): net $%.2f/hr, was $%.2f/hr",
+		routeName(r, i+1, m.routeMode, m.settings.HomeState), word, before.v, after.v, hereCompact(r.Here), m.settings.NetPerHour(r), m.settings.NetPerHour(without)), false)
+}
+
+// hereSummary says what the measurements from Here found, for the status line.
+func (m model) hereSummary(place string) string {
+	return m.hereSummaryCounts(place) + m.verdictChangeNote()
+}
+
+// verdictChangeNote is the end of the summary when drives changed verdicts: "; 2 verdicts lowered (Activity says which)".
+func (m model) verdictChangeNote() string {
+	var parts []string
+	if m.hereLowered > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s lowered", m.hereLowered, plural(m.hereLowered, "verdict", "verdicts")))
+	}
+	if m.hereRaised > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s raised", m.hereRaised, plural(m.hereRaised, "verdict", "verdicts")))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "; " + strings.Join(parts, ", ") + " (Activity says which)"
+}
+
+func (m model) hereSummaryCounts(place string) string {
+	if m.now().Before(m.hereHoldUntil) { // some are waiting out a rate limit, and will be measured after it
+		return fmt.Sprintf("Measured %d %s from Here (%s); the rest wait for the map service until %s", m.hereOK, plural(m.hereOK, "route", "routes"), place, m.hereHoldUntil.Format(clockLayout()))
+	}
+	switch {
+	case m.hereFailed == 0:
+		return fmt.Sprintf("Measured %d %s from Here (%s)", m.hereOK, plural(m.hereOK, "route", "routes"), place)
+	case m.hereOK == 0:
+		return fmt.Sprintf("Here (%s): %d %s could not be measured", place, m.hereFailed, plural(m.hereFailed, "route", "routes"))
+	}
+	return fmt.Sprintf("Measured %d from Here (%s); %d could not be measured", m.hereOK, place, m.hereFailed)
+}
+
+// setHerePlace is what leaving the Here field (or the phone) does: a changed place is kept in memory (with the
+// time), every measurement made from the old one is cleared (it answers another question, not an old one), and,
+// since Here counts for the verdict while it is set, the miles are "route + from here"; Update then measures every
+// available route. A blank clears Here and the miles go back to the route's own.
 func (m *model) setHerePlace(text string) {
 	text = strings.TrimSpace(text)
 	if text == m.herePlace {
 		return
 	}
-	m.herePlace, m.hereSetAt = text, m.now()
+	m.herePlace, m.hereSetAt, m.hereSource = text, m.now(), ""
 	if text == "" {
 		m.hereSetAt = time.Time{}
 	}
 	for i := range m.routes {
 		m.routes[i].Here = HereLegs{}
 	}
-	m.recalcHere = text != "" && m.settings.Miles == MilesHere
+	m.hereAsked, m.hereOK, m.hereFailed = map[string]bool{}, 0, 0
+	switch {
+	case text != "":
+		m.settings.Miles = MilesHere
+	case m.settings.Miles == MilesHere:
+		m.settings.Miles = DefaultMiles
+	}
 	m.hereMark, m.hereMarkFor = "", ""
 	m.markHere = text != ""
-	if err := m.store.SaveHere(Here{Place: m.herePlace, SetAt: m.hereSetAt}); err != nil && m.store.Dir != "" {
-		m.err = err
-	}
-}
-
-// leaveHereRow puts the miles scope back to the default once the highlighted row is no longer the one h was
-// pressed on. It runs after every key.
-func (m *model) leaveHereRow() {
-	if m.settings.Miles != MilesHere || m.mode != modeCommand {
-		return
-	}
-	order := m.ranked()
-	if m.sel >= 0 && m.sel < len(order) && order[m.sel] == m.hereIdx {
-		return
-	}
-	m.settings.Miles = DefaultMiles
-	m.status = info("Left that row: miles are back to " + DefaultMiles.String())
-}
-
-// Here is what is kept of it between runs.
-type Here struct {
-	Place string    `json:"place"`
-	SetAt time.Time `json:"setAt,omitzero"`
-}
-
-const hereFile = ".here.json"
-
-func (s Store) herePath() string { return filepath.Join(s.Dir, hereFile) }
-
-// LoadHere reads the kept Here; none kept is empty.
-func (s Store) LoadHere() (Here, error) {
-	var h Here
-	if s.Dir == "" {
-		return h, nil
-	}
-	data, err := os.ReadFile(s.herePath())
-	if errors.Is(err, os.ErrNotExist) {
-		return h, nil
-	}
-	if err != nil {
-		return h, err
-	}
-	if err := json.Unmarshal(data, &h); err != nil {
-		return Here{}, fmt.Errorf("%s is not valid: %w", hereFile, err)
-	}
-	return h, nil
-}
-
-// SaveHere writes it, through a temporary file like the settings. A blank Here removes the file.
-func (s Store) SaveHere(h Here) error {
-	if s.Dir == "" {
-		return errors.New("saving is unavailable: no config directory (use --dir)")
-	}
-	if strings.TrimSpace(h.Place) == "" {
-		if err := os.Remove(s.herePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(h, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(s.Dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), s.herePath())
 }
 
 // resolutionMark is the icon for how exactly a place was located, from what the map lookup used: an exact street
@@ -317,7 +401,7 @@ func (s Store) SaveHere(h Here) error {
 func resolutionMark(res Resolution) string {
 	if res.Used >= 0 && res.Used < len(res.Candidates) {
 		switch res.Candidates[res.Used].Kind {
-		case "Address":
+		case "Address", "GPS":
 			return AddressMark
 		case "ZIP":
 			return ZipMark
@@ -389,4 +473,18 @@ func (m *model) applyMark(msg markMsg) {
 	case !msg.home && msg.key == m.herePlace:
 		m.hereMark, m.hereMarkFor = resolutionMark(msg.res), msg.key
 	}
+}
+
+// parseCoordinates reads "39.0671,-76.5822" (latitude, then longitude, in degrees) as a place on the map.
+func parseCoordinates(s string) (lat, lon float64, ok bool) {
+	a, b, found := strings.Cut(s, ",")
+	if !found {
+		return 0, 0, false
+	}
+	la, err1 := strconv.ParseFloat(strings.TrimSpace(a), 64)
+	lo, err2 := strconv.ParseFloat(strings.TrimSpace(b), 64)
+	if err1 != nil || err2 != nil || la < -90 || la > 90 || lo < -180 || lo > 180 {
+		return 0, 0, false
+	}
+	return la, lo, true
 }

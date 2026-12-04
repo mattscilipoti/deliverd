@@ -38,15 +38,22 @@ type Place struct {
 	Street string // a street address ("123 Main St"), which with the city and ZIP is the most exact
 	City   string
 	Zip    string
+	// Coord says Lat and Lon are the place: a GPS fix, such as the phone's. It is exact, so nothing is looked up
+	// for it and the street, city and ZIP are not used.
+	Coord    bool
+	Lat, Lon float64
 }
 
 func (p Place) Empty() bool {
-	return strings.TrimSpace(p.Street) == "" && strings.TrimSpace(p.City) == "" && strings.TrimSpace(p.Zip) == ""
+	return !p.Coord && strings.TrimSpace(p.Street) == "" && strings.TrimSpace(p.City) == "" && strings.TrimSpace(p.Zip) == ""
 }
 
 // String is the place as shown: "Glen Burnie, MD 21061", with the street first when there is one
 // ("123 Main St, Glen Burnie, MD 21061"), so a drive is looked up again when the address is added or changed.
 func (p Place) String() string {
+	if p.Coord {
+		return fmt.Sprintf("%.5f,%.5f", p.Lat, p.Lon)
+	}
 	base := strings.TrimSpace(strings.TrimSpace(p.City) + " " + strings.TrimSpace(p.Zip))
 	if s := strings.TrimSpace(p.Street); s != "" {
 		return s + ", " + base
@@ -59,10 +66,13 @@ const (
 	srcCensus = "Census" // the embedded ZIP table
 	srcCache  = "cache"  // an earlier lookup, saved in .geo.json
 	srcOSM    = "OSM"    // Nominatim, just now
+	srcGPS    = "GPS"    // a fix given as coordinates (the phone's): nothing was looked up
 )
 
 // Local reports a point found without the network.
-func (p Point) Local() bool { return p.Source == srcCensus || p.Source == srcCache }
+func (p Point) Local() bool {
+	return p.Source == srcCensus || p.Source == srcCache || p.Source == srcGPS
+}
 
 // SourceLabel says where the point came from and whether the network was used.
 func (p Point) SourceLabel() string {
@@ -364,6 +374,11 @@ func (g *Geo) Explain(ctx context.Context, pl Place) Resolution {
 // resolve looks up the address, the ZIP and the city of a place; the smallest area is used.
 func (g *Geo) resolve(ctx context.Context, pl Place) Resolution {
 	res := Resolution{Used: -1}
+	if pl.Coord { // a fix is the place: no lookup, and the smallest area there is
+		res.Candidates = []Candidate{{Kind: "GPS", Text: pl.String(), Point: Point{Lat: pl.Lat, Lon: pl.Lon, Area: 1e-12, Source: srcGPS}}}
+		res.Used = 0
+		return res
+	}
 	for _, c := range []struct{ kind, text string }{{"Address", ""}, {"ZIP", strings.TrimSpace(pl.Zip)}, {"City", strings.TrimSpace(pl.City)}} {
 		var p Point
 		var err error

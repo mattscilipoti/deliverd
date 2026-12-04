@@ -25,6 +25,9 @@ func basisLineRender(m model) string {
 			}
 		}
 	}
+	if p := m.hereProgress(); p != "" {
+		scope += warnStyle.Render(" · " + p)
+	}
 	scope += infoStyle.Render("]")
 	return dimStyle.Render(fmt.Sprintf("Basis(%d/%d),", n, of)) + " " + titleStyle.Render(s.Basis.String()) + " " + scope + titleStyle.Render(":") + " " + dimStyle.Render(detail) // the label dim, the basis bold
 }
@@ -39,7 +42,7 @@ func scopeSentence(s Settings) string {
 	case MilesLonger:
 		return "the route plus the longer of the drive to the pickup and the drive home"
 	case MilesHere:
-		return "the route plus the drive from Here to the pickup, for the row h was pressed on"
+		return "the route plus the drive from Here to the pickup (Here is set, and every available route is measured from it)"
 	}
 	return "the route's own miles and time only"
 }

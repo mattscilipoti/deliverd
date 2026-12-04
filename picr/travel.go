@@ -78,7 +78,7 @@ func wantsTravel(r Route, from string, vendors bool) bool {
 // after every key, so it must be cheap and must not repeat a lookup in flight
 // or one that already failed.
 func (m *model) estimateTravel() tea.Cmd {
-	if m.travel == nil {
+	if m.travel == nil || m.hereBusy > 0 { // the drives from Here come first; these wait until they are in
 		return nil
 	}
 	from, ok := m.travelFrom()

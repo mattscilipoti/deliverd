@@ -51,7 +51,7 @@ func wantsHomeLeg(r Route) bool {
 // cheap and never repeats a lookup in flight or already tried.
 func (m *model) estimateHomeLegs() tea.Cmd {
 	home := m.settings.Home()
-	if m.travel == nil {
+	if m.travel == nil || m.hereBusy > 0 { // the drives from Here come first; these wait until they are in
 		return nil
 	}
 	if home.Empty() {
