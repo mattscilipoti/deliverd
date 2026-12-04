@@ -31,6 +31,10 @@
             android:name=".GarageActivity"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity
+            android:name=".DatabasesActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <provider
             android:name=".OdometerProvider"
             android:authorities="obdx.logger.odometer"

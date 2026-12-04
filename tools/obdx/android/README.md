@@ -165,3 +165,7 @@ Wi-Fi loss fires when you leave, not when you sit down, since the home Wi-Fi rea
 banner says "COULD NOT READ THE CAR'S VIN … Choose the car in the Vehicle list, then press Start", and auto start is held off so the adapter
 appearing again does not retry in a loop. (The Vehicle list is locked while recording, so a run that carried on as a guessed car left no way to
 choose; that fallback, which had recorded the Miata as the Prius, is gone.) Pressing Start clears the banner.
+
+2026-12-04, Databases (☰ menu): `DatabasesActivity` lists every `db` / `db-…` folder in the app's private files: the car it belongs to (garage by VIN,
+or the profile the folder name says; `db-sim` is the simulated car, `db-unidentified` an old run Auto could not identify), size, months held and
+when last written, with a confirmed, permanent Delete per folder. The folder being recorded now cannot be deleted. Not run on a phone yet.

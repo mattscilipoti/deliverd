@@ -163,7 +163,6 @@ class MainActivity : Activity() {
         col.addView(autoRow)
         autoLine = TextView(this).apply { textSize = 13f; setPadding(0, 0, 0, 8) }
         col.addView(autoLine)
-        col.addView(button("Cars (garage)") { startActivity(Intent(this, GarageActivity::class.java)) })
         status = TextView(this).apply { textSize = 16f; setPadding(0, 24, 0, 24) }
         col.addView(status)
         report = TextView(this).apply { textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE; setTextIsSelectable(true); visibility = android.view.View.GONE }
@@ -315,11 +314,15 @@ class MainActivity : Activity() {
         pm.menu.add(0, 1, 0, "Simulate car (no Bluetooth; separate database)").apply { isCheckable = true; isChecked = simulateOn; isEnabled = !running }
         pm.menu.add(0, 2, 1, "Check car (codes, VIN, readiness)").apply { isEnabled = !running && !checking }
         pm.menu.add(0, 3, 2, if (allowed) "✓ Background use allowed" else "Allow background use…").apply { isEnabled = !allowed }
+        pm.menu.add(0, 5, 3, "Cars (garage, by VIN)")
+        pm.menu.add(0, 4, 4, "Databases (sizes, delete)")
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> { simulateOn = !simulateOn; true }
                 2 -> { checkCar(); true }
                 3 -> { batteryExemption(); true }
+                5 -> { startActivity(Intent(this, GarageActivity::class.java)); true }
+                4 -> { startActivity(Intent(this, DatabasesActivity::class.java)); true }
                 else -> false
             }
         }
