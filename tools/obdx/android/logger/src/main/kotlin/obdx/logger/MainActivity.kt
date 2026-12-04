@@ -80,7 +80,8 @@ class MainActivity : Activity() {
         col.addView(checkButton)
         // Which car the recorder is for: it picks the channels read and the database folder (one per car).
         val cars = mobile.Mobile.vehicles().lines().filter { it.contains('\t') }.map { it.split('\t', limit = 2) }
-        vehicleIds = cars.map { it[0] }; vehicleNames = cars.map { it[1] }
+        vehicleIds = listOf(RecorderService.AUTO) + cars.map { it[0] }
+        vehicleNames = listOf("Auto: identify the car by its VIN") + cars.map { it[1] }
         col.addView(TextView(this).apply { text = "Vehicle (database folder per car)"; setPadding(0, 16, 0, 0) })
         vehicle = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, vehicleNames)
@@ -103,6 +104,7 @@ class MainActivity : Activity() {
         battery = button("Allow background use (battery)") { batteryExemption() }
         col.addView(battery)
         col.addView(autoBox())
+        col.addView(button("Cars (garage)") { startActivity(Intent(this, GarageActivity::class.java)) })
         status = TextView(this).apply { textSize = 16f; setPadding(0, 24, 0, 24) }
         col.addView(status)
         report = TextView(this).apply { textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE; setTextIsSelectable(true); visibility = android.view.View.GONE }

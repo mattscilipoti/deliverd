@@ -24,6 +24,7 @@ object AppState {
     @Volatile var error: String? = null
     @Volatile var vehicle = "" // the profile id the engine runs for (the car whose database it writes)
     @Volatile var autoStarted = false // the recorder was started by the adapter coming into range (AutoStart), so going out of range stops it
+    @Volatile var folder = "" // the database folder (inside the app files) the engine writes: the garage marks that car
     @Volatile var simulated = false // true while the engine runs against the simulated car
     private val lines = ConcurrentLinkedDeque<String>()
 
@@ -59,11 +60,32 @@ class RecorderService : Service() {
                     mobile.Mobile.touch()
                     // One database folder per car, and one for the simulated car: readings of different cars, or
                     // simulated ones, must never mix. The simulated car is a Prius, whatever vehicle is chosen.
-                    val dir = File(filesDir, if (sim) "db-sim" else mobile.Mobile.dbFolder(vehicle)).apply { mkdirs() }
+                    val bt = BleTransport(this, AppState::add)
+                    var car = vehicle // the profile id to run
+                    var vin = ""
+                    var folder = if (sim) "db-sim" else mobile.Mobile.dbFolder(vehicle)
+                    if (!sim && vehicle == AUTO) {
+                        // "Auto": read the VIN from the car and use that car's profile and its own database folder. If
+                        // the car does not answer, record on the default profile in a folder of its own, so nothing mixes.
+                        try {
+                            val c = JSONObject(mobile.Mobile.identify(filesDir.path, bt))
+                            car = c.getString("profile"); folder = c.getString("folder"); vin = c.getString("vin")
+                            AppState.add("VIN ${c.getString("vin")}: ${c.getString("name")}, folder $folder")
+                        } catch (e: Exception) {
+                            car = ""; folder = "db-unidentified" // never into a known car's database: it may be another car
+                            AppState.add("could not identify the car (${e.message}): recording on the default profile in its own folder, $folder")
+                        }
+                    }
+                    // One database folder per car, and one for the simulated car: readings of different cars, or
+                    // simulated ones, must never mix. The simulated car is a Prius, whatever vehicle is chosen.
+                    val dir = File(filesDir, folder).apply { mkdirs() }
                     val log = mobile.Logger { AppState.add(it) }
                     AppState.engine = if (sim) mobile.Mobile.startSimulated(dir.path, "", "", 0, 0, 0, log)
-                    else mobile.Mobile.start(dir.path, "", vehicle, BleTransport(this, AppState::add), log)
-                    AppState.vehicle = if (sim) "" else vehicle
+                    else mobile.Mobile.start(dir.path, "", car, bt, log)
+                    AppState.folder = folder
+                    // A marker that says which car this recording belongs to (the garage knows it by folder too).
+                    if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin")
+                    AppState.vehicle = if (sim) "" else car.ifEmpty { mobile.Mobile.vehicles().lines().first().substringBefore('\t') }
                     AppState.simulated = sim
                     AppState.error = null
                     AppState.add((if (sim) "SIMULATED car: " else "") + "recorder started, database ${dir.path}")
@@ -124,5 +146,6 @@ class RecorderService : Service() {
         private const val NOTE_ID = 1
         const val EXTRA_SIMULATE = "simulate"
         const val EXTRA_VEHICLE = "vehicle"
+        const val AUTO = "auto" // as a vehicle: identify the car from its VIN
     }
 }
