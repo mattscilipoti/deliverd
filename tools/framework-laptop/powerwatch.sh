@@ -5,7 +5,7 @@
 # MARK line, so the log shows what changed just before and after it.
 # Also logged, with the time: power events from the kernel (udev: charger and battery changes) and, if you may read it,
 # kernel messages about USB-C / power. Nothing here changes any setting; it only reads.
-#   tools/powerwatch.sh [--out FILE]          default FILE: tools/powerwatch-results/powerwatch-DATE.log (appended to)
+#   tools/framework-laptop/powerwatch.sh [--out FILE]          default FILE: tools/framework-laptop/results/powerwatch-DATE.log (appended to)
 # Stop it with Ctrl-C. Test overrides: PW_SYS (the /sys/class folder), PW_TICK (seconds between looks, default 1).
 SYS=${PW_SYS:-/sys/class}
 TICK=${PW_TICK:-1}
@@ -18,7 +18,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 here=$(cd "$(dirname "$0")" && pwd)
-[ -n "$OUT" ] || { mkdir -p "$here/powerwatch-results"; OUT="$here/powerwatch-results/powerwatch-$(date +%Y%m%d).log"; }
+[ -n "$OUT" ] || { mkdir -p "$here/results"; OUT="$here/results/powerwatch-$(date +%Y%m%d).log"; }
 read1() { head -1 "$1" 2> /dev/null; }
 log() { local l; l="$(date '+%F %T') $*"; echo "$l" | tee -a "$OUT"; }
 

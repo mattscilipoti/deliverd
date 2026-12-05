@@ -1,0 +1,224 @@
+=== PASTE THIS ===
+perfcheck 2026-12-01 13:43  on AC: yes
+
+== Machine
+INFO Laptop                     Framework Laptop (12th Gen Intel Core) A6  (look up its charger rating (watts) and which USB-C ports charge at full power)
+INFO CPU                        12th Gen Intel(R) Core(TM) i7-1260P  (12 cores, 16 threads, kernel 7.0.0-44-generic)
+INFO Top clock                  4700 MHz  (the most one core can reach)
+
+== Power
+OK   Power source               on the charger
+INFO Battery                    85% Charging
+OK   Battery health             81% of its design capacity  (a worn battery can cut the power the CPU may draw)
+INFO Battery flow               charging at 14.3 W  (power going into the battery, on top of what the laptop uses)
+INFO Charger (ACAD)             online=1  ( )
+INFO Charger wattage            not reported by this laptop  (read it from the charger label; the load test below shows whether it keeps up)
+
+== What else may limit it
+INFO Service                    thermald is running  (it can set clock or power limits)
+INFO Service                    power-profiles-daemon is running  (it can set clock or power limits)
+INFO intel_pstate mode          active
+INFO Clock floor                400 MHz
+OK   Kernel messages            no throttling or limit messages  (dmesg may need sudo to read)
+INFO Thermal zones              acpitz 106 F; acpitz 91 F; TCPU 106 F; TCPU_PCI 106 F; iwlwifi_1 72 F; x86_pkg_temp 104 F; acpitz 108 F; acpitz 93 F; acpitz 68 F; INT3400 Thermal 68 F; SEN2 93 F; SEN3 91 F; SEN4 68 F; SEN5 108 F;   (F only here, to save room)
+WARN Cooling devices active     PCIe_Port_Link_Speed_0000:00:1d.0 1/2;  (something is holding the clock or power down (thermald or the kernel))
+INFO Link slowed at 00:1d.0     PCI bridge: Intel Corporation Alder Lake PCI Express Root Port #9 (rev  (link now 5.0 GT/s PCIe x1 (up to 8.0 GT/s PCIe), slowed to step 1 of 2 to shed heat or power; behind it: Network controller: Intel Corporation Wi-Fi 6E(802.11ax) AX210/AX1675*;)
+INFO Busiest now                qemu-system-x86 16.3%; zoom 2.1%; bash 1.9%;   (before the load test)
+INFO Most in swap               ZoomWebviewHost 173 MB;zoom 156 MB;Docker 110 MB;Xwayland 52 MB;gnome-shell 51 MB;  (programs with over 50 MB in swap, added up by name)
+
+== Thread-count test
+INFO Threads 16                 81% speed (8.00 tokens/s), 3074 MHz, 0 W, 185 F at the end (hottest 189 F)  (model qwen2.5vl:7b)
+INFO Threads 12                 100% speed (9.87 tokens/s), 2991 MHz, 0 W, 187 F at the end (hottest 190 F)  (model qwen2.5vl:7b)
+WARN Threads 8                  82% speed (8.10 tokens/s), 2597 MHz, 0 W, 190 F at the end (hottest 194 F)  (model qwen2.5vl:7b)
+WARN Threads 6                  77% speed (7.66 tokens/s), 2669 MHz, 0 W, 205 F at the end (hottest 205 F)  (144 heat-throttle events; model qwen2.5vl:7b)
+BAD  Threads 4                  90% speed (8.92 tokens/s), 2343 MHz, 0 W, 205 F at the end (hottest 212 F)  (35782 heat-throttle events; model qwen2.5vl:7b)
+INFO Best trade                 Threads 16 is the setting to keep  (no other case kept 95% of its speed and was clearly cooler or cheaper (2 C or 5% less power))
+
+== Embedded controller (framework_tool)
+INFO EC                         not read: framework_tool needs root  (run this script with sudo, or with --sudo to be asked for your password)
+=== END ===
+
+=== RAW OUTPUT (for a closer look) ===
+
+--- lscpu
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           39 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  16
+On-line CPU(s) list:                     0-15
+Vendor ID:                               GenuineIntel
+Model name:                              12th Gen Intel(R) Core(TM) i7-1260P
+CPU family:                              6
+Model:                                   154
+Thread(s) per core:                      2
+Core(s) per socket:                      12
+Socket(s):                               1
+Stepping:                                3
+CPU(s) scaling MHz:                      47%
+CPU max MHz:                             4700.0000
+CPU min MHz:                             400.0000
+BogoMIPS:                                4992.00
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx smx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+Virtualization:                          VT-x
+L1d cache:                               448 KiB (12 instances)
+L1i cache:                               640 KiB (12 instances)
+L2 cache:                                9 MiB (6 instances)
+L3 cache:                                18 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-15
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Mitigation; Clear Register File
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+
+--- uptime
+ 13:43:20 up 3 days,  2:54,  1 user,  load average: 1.76, 1.67, 1.25
+
+--- free -h
+               total        used        free      shared  buff/cache   available
+Mem:            30Gi        16Gi       5.6Gi       8.2Gi        16Gi        13Gi
+Swap:           71Gi        13Gi        57Gi
+
+--- frequencies now (MHz, fastest 6)
+cpu MHz		: 3202.396
+cpu MHz		: 3271.092
+cpu MHz		: 3272.920
+cpu MHz		: 3280.797
+cpu MHz		: 3299.341
+cpu MHz		: 3317.296
+
+--- powerprofilesctl list
+  performance:
+    CpuDriver:	intel_pstate
+    Degraded:   no
+
+* balanced:
+    CpuDriver:	intel_pstate
+    PlatformDriver:	placeholder
+
+  power-saver:
+    CpuDriver:	intel_pstate
+    PlatformDriver:	placeholder
+
+--- power supplies
+== /sys/class/power_supply/ACAD
+type=Mains
+online=1
+== /sys/class/power_supply/BAT1
+type=Battery
+status=Discharging
+capacity=88
+voltage_now=16408000
+current_now=331000
+
+--- busiest processes
+%CPU %MEM   RSS COMMAND
+ 350 19.2 6157188 llama-server
+16.3 20.5 6598620 qemu-system-x86
+ 2.1  0.7 252384 zoom
+ 1.0  0.6 211344 gnome-shell
+ 1.0  0.1 42884 aomhost
+ 0.7  0.4 152020 com.docker.back
+ 0.5  0.0 18644 Xwayland
+
+--- thermal zones and trip points
+== thermal_zone0 acpitz temp=77800 policy=user_space
+   trip trip_point_0_temp 170000 critical
+   trip trip_point_1_temp 160000 hot
+== thermal_zone1 acpitz temp=55800 policy=user_space
+   trip trip_point_0_temp 170000 critical
+   trip trip_point_1_temp 160000 hot
+== thermal_zone10 TCPU temp=75050 policy=user_space
+   trip trip_point_0_temp 110050 critical
+   trip trip_point_1_temp 110050 hot
+   trip trip_point_2_temp 110050 passive
+   trip trip_point_3_temp 109050 active
+   trip trip_point_4_temp 107050 active
+   trip trip_point_5_temp 106050 active
+   trip trip_point_6_temp 104550 active
+   trip trip_point_7_temp 103050 active
+== thermal_zone11 TCPU_PCI temp=74000 policy=user_space
+   trip trip_point_0_temp -274000 passive
+== thermal_zone12 iwlwifi_1 temp=23000 policy=user_space
+   trip trip_point_0_temp -274000 passive
+   trip trip_point_1_temp -274000 passive
+   trip trip_point_2_temp -274000 passive
+   trip trip_point_3_temp -274000 passive
+   trip trip_point_4_temp -274000 passive
+   trip trip_point_5_temp -274000 passive
+   trip trip_point_6_temp -274000 passive
+   trip trip_point_7_temp -274000 passive
+== thermal_zone13 x86_pkg_temp temp=74000 policy=user_space
+   trip trip_point_0_temp -274000 passive
+   trip trip_point_1_temp -274000 passive
+== thermal_zone2 acpitz temp=73800 policy=user_space
+   trip trip_point_0_temp 170000 critical
+   trip trip_point_1_temp 160000 hot
+== thermal_zone3 acpitz temp=58800 policy=user_space
+   trip trip_point_0_temp 170000 critical
+   trip trip_point_1_temp 160000 hot
+== thermal_zone4 acpitz temp=25800 policy=user_space
+   trip trip_point_0_temp 170000 critical
+   trip trip_point_1_temp 160000 hot
+== thermal_zone5 INT3400 Thermal temp=20000 policy=user_space
+== thermal_zone6 SEN2 temp=58850 policy=user_space
+   trip trip_point_0_temp 80050 critical
+   trip trip_point_1_temp 75050 hot
+   trip trip_point_2_temp 65050 passive
+   trip trip_point_3_temp 60050 active
+   trip trip_point_4_temp 50050 active
+   trip trip_point_5_temp 40050 active
+== thermal_zone7 SEN3 temp=55850 policy=user_space
+   trip trip_point_0_temp 80050 critical
+   trip trip_point_1_temp 75050 hot
+   trip trip_point_2_temp 65050 passive
+== thermal_zone8 SEN4 temp=25850 policy=user_space
+   trip trip_point_0_temp 80050 critical
+   trip trip_point_1_temp 75050 hot
+   trip trip_point_2_temp 65050 passive
+   trip trip_point_3_temp 60050 active
+   trip trip_point_4_temp 50050 active
+   trip trip_point_5_temp 40050 active
+== thermal_zone9 SEN5 temp=73850 policy=user_space
+   trip trip_point_0_temp 80050 critical
+   trip trip_point_1_temp 75050 hot
+   trip trip_point_2_temp 65050 passive
+   trip trip_point_3_temp 60050 active
+   trip trip_point_4_temp 50050 active
+   trip trip_point_5_temp 40050 active
+
+--- cooling devices (type cur/max)
+cooling_device0 PCIe_Port_Link_Speed_0000:00:06.0 0/3
+cooling_device1 PCIe_Port_Link_Speed_0000:00:1d.0 1/2
+cooling_device10 Processor 0/3
+cooling_device11 Processor 0/3
+cooling_device12 Processor 0/3
+cooling_device13 Processor 0/3
+cooling_device14 Processor 0/3
+cooling_device15 Processor 0/3
+cooling_device16 Processor 0/3
+cooling_device17 Processor 0/3
+cooling_device18 intel_powerclamp 0/100
+cooling_device2 Processor 0/3
+cooling_device3 Processor 0/3
+cooling_device4 Processor 0/3
+cooling_device5 Processor 0/3
+cooling_device6 Processor 0/3
+cooling_device7 Processor 0/3
+cooling_device8 Processor 0/3
+cooling_device9 Processor 0/3
+
+=== framework_tool (the controller) ===
+--- framework_tool --power
+sudo: interactive authentication is required

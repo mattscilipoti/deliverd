@@ -1,0 +1,287 @@
+=== PASTE THIS ===
+perfcheck 2026-12-02 08:15  on AC: yes
+
+== Machine
+INFO Laptop                     Framework Laptop (12th Gen Intel Core) A6  (look up its charger rating (watts) and which USB-C ports charge at full power)
+INFO CPU                        12th Gen Intel(R) Core(TM) i7-1260P  (12 cores, 16 threads, kernel 7.0.0-44-generic)
+INFO Top clock                  4700 MHz  (the most one core can reach)
+
+== Power
+OK   Power source               on the charger
+INFO Battery                    88% Not charging
+OK   Battery health             83% of its design capacity  (a worn battery can cut the power the CPU may draw)
+INFO Battery flow               Not charging, 6.4 W
+INFO Charger (ACAD)             online=1  ( )
+INFO Charger wattage            not reported by this laptop  (read it from the charger label; the load test below shows whether it keeps up)
+INFO CPU power limit            26 W over 1 s  (sustained limit now set)
+
+== What else may limit it
+INFO Service                    thermald is running  (it can set clock or power limits)
+INFO Service                    power-profiles-daemon is running  (it can set clock or power limits)
+INFO intel_pstate mode          active
+INFO Clock floor                400 MHz
+OK   Kernel messages            no throttling or limit messages  (dmesg may need sudo to read)
+INFO Thermal zones              acpitz 115 F; acpitz 99 F; TCPU 113 F; TCPU_PCI 115 F; iwlwifi_1 68 F; x86_pkg_temp 115 F; acpitz 117 F; acpitz 99 F; acpitz 61 F; INT3400 Thermal 68 F; SEN2 99 F; SEN3 99 F; SEN4 61 F; SEN5 117 F;   (F only here, to save room)
+WARN Cooling devices active     PCIe_Port_Link_Speed_0000:00:1d.0 1/2;  (something is holding the clock or power down (thermald or the kernel))
+INFO Link slowed at 00:1d.0     PCI bridge: Intel Corporation Alder Lake PCI Express Root Port #9 (rev  (link now 5.0 GT/s PCIe x1 (up to 8.0 GT/s PCIe), slowed to step 1 of 2 to shed heat or power; behind it: Network controller: Intel Corporation Wi-Fi 6E(802.11ax) AX210/AX1675*;)
+INFO Busiest now                qemu-system-x86 14.1%; bash 2.0%; zoom 1.5%;   (before the load test)
+INFO Most in swap               Isolated 317 MB;zoom 258 MB;code 196 MB;ZoomWebviewHost 189 MB;Docker 113 MB;WebExtensions 72 MB;  (programs with over 50 MB in swap, added up by name)
+
+== Thread-count test
+INFO Threads 12                 100% speed (9.13 tokens/s), 2492 MHz, 26.0 W, 167 F at the end (hottest 167 F)  (model qwen2.5vl:7b)
+INFO Threads 10                 88% speed (8.04 tokens/s), 2503 MHz, 25.7 W, 163 F at the end (hottest 167 F)  (model qwen2.5vl:7b)
+INFO Threads 8                  83% speed (7.61 tokens/s), 2450 MHz, 25.0 W, 181 F at the end (hottest 181 F)  (model qwen2.5vl:7b)
+INFO Best trade                 Threads 12 is the setting to keep  (it was the fastest, and no other case kept 95% of its speed while clearly cooler or cheaper (2 C or 5% less power))
+
+== Embedded controller (framework_tool)
+OK   Charger (EC)               connected
+INFO Charger input limit        2280 mA (about 45 W at 20 V)  (the most the controller lets the charger supply; a low figure with a good charger points at the cable or port)
+OK   Hottest sensor (EC)        160 F (71 C)  (PECI)
+INFO Fan                        6372 RPM
+INFO Charge limit (EC)          stops at 90%  ('Not charging' on the charger at or above it is normal)
+INFO EC image                   RO  (RO was seen on this model both while the CPU was stuck at 400 MHz and after it was fixed, so it is not the cause)
+INFO USB-C ports                controller does not answer  (seen on the 12th Gen model even when it ran normally; the input limit above is what it allows)
+=== END ===
+
+=== RAW OUTPUT (for a closer look) ===
+
+--- lscpu
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           39 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  16
+On-line CPU(s) list:                     0-15
+Vendor ID:                               GenuineIntel
+Model name:                              12th Gen Intel(R) Core(TM) i7-1260P
+CPU family:                              6
+Model:                                   154
+Thread(s) per core:                      2
+Core(s) per socket:                      12
+Socket(s):                               1
+Stepping:                                3
+CPU(s) scaling MHz:                      54%
+CPU max MHz:                             4700.0000
+CPU min MHz:                             400.0000
+BogoMIPS:                                4992.00
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx smx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+Virtualization:                          VT-x
+L1d cache:                               448 KiB (12 instances)
+L1i cache:                               640 KiB (12 instances)
+L2 cache:                                9 MiB (6 instances)
+L3 cache:                                18 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-15
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Mitigation; Clear Register File
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+
+--- uptime
+ 08:15:09 up 3 days, 21:25,  1 user,  load average: 4.64, 2.55, 1.63
+
+--- free -h
+               total        used        free      shared  buff/cache   available
+Mem:            30Gi        19Gi       6.1Gi       5.6Gi        10Gi        11Gi
+Swap:           71Gi        22Gi        48Gi
+
+--- frequencies now (MHz, fastest 6)
+cpu MHz		: 2087.771
+cpu MHz		: 2190.328
+cpu MHz		: 2198.468
+cpu MHz		: 3107.308
+cpu MHz		: 3140.446
+cpu MHz		: 3223.855
+
+--- powerprofilesctl list
+  performance:
+    CpuDriver:	intel_pstate
+    Degraded:   no
+
+* balanced:
+    CpuDriver:	intel_pstate
+    PlatformDriver:	placeholder
+
+  power-saver:
+    CpuDriver:	intel_pstate
+    PlatformDriver:	placeholder
+
+--- power supplies
+== /sys/class/power_supply/ACAD
+type=Mains
+online=1
+== /sys/class/power_supply/BAT1
+type=Battery
+status=Discharging
+capacity=84
+voltage_now=15075000
+current_now=2429000
+
+--- busiest processes
+%CPU %MEM   RSS COMMAND
+ 524 19.1 6132144 llama-server
+14.1  6.1 1955640 qemu-system-x86
+ 1.5  0.2 81484 zoom
+ 1.0  0.6 210152 gnome-shell
+ 0.8  0.0  6004 aomhost
+ 0.7  2.0 643432 firefox
+ 0.6  1.9 636896 Isolated Web Co
+
+--- thermal zones and trip points
+== thermal_zone0 acpitz temp=70800 policy=user_space
+   trip trip_point_0_temp 170000 critical
+   trip trip_point_1_temp 160000 hot
+== thermal_zone1 acpitz temp=54800 policy=user_space
+   trip trip_point_0_temp 170000 critical
+   trip trip_point_1_temp 160000 hot
+== thermal_zone10 TCPU temp=68050 policy=user_space
+   trip trip_point_0_temp 110050 critical
+   trip trip_point_1_temp 110050 hot
+   trip trip_point_2_temp 110050 passive
+   trip trip_point_3_temp 109050 active
+   trip trip_point_4_temp 107050 active
+   trip trip_point_5_temp 106050 active
+   trip trip_point_6_temp 104550 active
+   trip trip_point_7_temp 103050 active
+== thermal_zone11 TCPU_PCI temp=68000 policy=user_space
+   trip trip_point_0_temp -274000 passive
+== thermal_zone12 iwlwifi_1 temp=23000 policy=user_space
+   trip trip_point_0_temp -274000 passive
+   trip trip_point_1_temp -274000 passive
+   trip trip_point_2_temp -274000 passive
+   trip trip_point_3_temp -274000 passive
+   trip trip_point_4_temp -274000 passive
+   trip trip_point_5_temp -274000 passive
+   trip trip_point_6_temp -274000 passive
+   trip trip_point_7_temp -274000 passive
+== thermal_zone13 x86_pkg_temp temp=69000 policy=user_space
+   trip trip_point_0_temp -274000 passive
+   trip trip_point_1_temp -274000 passive
+== thermal_zone2 acpitz temp=65800 policy=user_space
+   trip trip_point_0_temp 170000 critical
+   trip trip_point_1_temp 160000 hot
+== thermal_zone3 acpitz temp=55800 policy=user_space
+   trip trip_point_0_temp 170000 critical
+   trip trip_point_1_temp 160000 hot
+== thermal_zone4 acpitz temp=22800 policy=user_space
+   trip trip_point_0_temp 170000 critical
+   trip trip_point_1_temp 160000 hot
+== thermal_zone5 INT3400 Thermal temp=20000 policy=user_space
+== thermal_zone6 SEN2 temp=55850 policy=user_space
+   trip trip_point_0_temp 80050 critical
+   trip trip_point_1_temp 75050 hot
+   trip trip_point_2_temp 65050 passive
+   trip trip_point_3_temp 60050 active
+   trip trip_point_4_temp 50050 active
+   trip trip_point_5_temp 40050 active
+== thermal_zone7 SEN3 temp=54850 policy=user_space
+   trip trip_point_0_temp 80050 critical
+   trip trip_point_1_temp 75050 hot
+   trip trip_point_2_temp 65050 passive
+== thermal_zone8 SEN4 temp=22850 policy=user_space
+   trip trip_point_0_temp 80050 critical
+   trip trip_point_1_temp 75050 hot
+   trip trip_point_2_temp 65050 passive
+   trip trip_point_3_temp 60050 active
+   trip trip_point_4_temp 50050 active
+   trip trip_point_5_temp 40050 active
+== thermal_zone9 SEN5 temp=65850 policy=user_space
+   trip trip_point_0_temp 80050 critical
+   trip trip_point_1_temp 75050 hot
+   trip trip_point_2_temp 65050 passive
+   trip trip_point_3_temp 60050 active
+   trip trip_point_4_temp 50050 active
+   trip trip_point_5_temp 40050 active
+
+--- cooling devices (type cur/max)
+cooling_device0 PCIe_Port_Link_Speed_0000:00:06.0 0/3
+cooling_device1 PCIe_Port_Link_Speed_0000:00:1d.0 1/2
+cooling_device10 Processor 0/3
+cooling_device11 Processor 0/3
+cooling_device12 Processor 0/3
+cooling_device13 Processor 0/3
+cooling_device14 Processor 0/3
+cooling_device15 Processor 0/3
+cooling_device16 Processor 0/3
+cooling_device17 Processor 0/3
+cooling_device18 intel_powerclamp 0/100
+cooling_device2 Processor 0/3
+cooling_device3 Processor 0/3
+cooling_device4 Processor 0/3
+cooling_device5 Processor 0/3
+cooling_device6 Processor 0/3
+cooling_device7 Processor 0/3
+cooling_device8 Processor 0/3
+cooling_device9 Processor 0/3
+
+=== framework_tool (the controller) ===
+--- framework_tool --power
+Battery Cutoff:     Unknown
+Charger Status
+  AC is:            connected
+  Charger Voltage:  17400mV
+  Charger Current:  2856mA
+                    0.80C
+  Chg Input Current:2280mA
+  Battery SoC:      83%
+Battery Status
+  AC is:            connected
+  Battery is:       connected
+  Battery LFCC:     2994 mAh (Last Full Charge Capacity)
+  Battery Capacity: 2513 mAh
+                    36.702 Wh
+  Charge level:     83%
+  Battery discharging
+--- framework_tool --thermal
+  F75303_Local: 45 C
+  F75303_CPU:   66 C
+  F75303_DDR:   55 C
+  Battery:      23 C
+  PECI:         71 C
+  F75397_VCCGT: 56 C
+  APU Fan:      6372 RPM
+  AP Throttle Status
+    Unknown
+--- framework_tool --charge-limit
+Minimum 0%, Maximum 90%
+--- framework_tool --versions
+Tool Version:     0.6.7
+OS Version:       Linux 7.0.0-44-generic #44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026 x86_64
+Mainboard Hardware
+  Type:           Laptop (12th Gen Intel Core)
+  Revision:       MassProduction
+UEFI BIOS
+  Version:        03.20
+  Release Date:   06/10/2026
+EC Firmware
+  Build version:  hx30_v0.0.1-e12d9a6 2026-06-02 10:46:23 runner@runnervm3jyl0
+  Current image:  RO
+PD Controllers
+  Right (01):       0.1.2E (MainFw)
+  Left  (23):       0.1.2E (MainFw)
+Intel Retimers
+  Left:           0xCF (207)
+  Right:          0xCF (207)
+CSME
+  Firmware Version: 0:16.0.15.1810
+Touchpad
+  Firmware Version: v0704
+NVMe Device: /dev/nvme0 (nvme)
+  Model Number:     SHPP41-1000GM
+  Serial Number:    SSB6N827810707219
+  Firmware Version: 51060A20
+--- framework_tool --pdports
+[ERROR] EC Response Code: InvalidCommand
+[ERROR] EC Response Code: InvalidCommand
+[ERROR] EC Response Code: InvalidCommand
+[ERROR] EC Response Code: InvalidCommand

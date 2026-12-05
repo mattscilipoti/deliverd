@@ -1,0 +1,137 @@
+framework-check 2026-11-28 10:38
+
+== Machine
+   Framework Laptop (12th Gen Intel Core) A6
+   CPU: 12th Gen Intel(R) Core(TM) i7-1260P   kernel 7.0.0-44-generic
+   BIOS 03.20 (06/10/2026)
+  ✓ the BIOS is 171 days old
+
+== Power as Linux sees it
+   ACAD: Mains, online=1
+   BAT1: 90% Not charging, 16.81 V, cycles 97
+   power profile: balanced
+   energy preference: performance, governor powersave
+   service running: thermald
+   service running: power-profiles-daemon
+
+== CPU clock right now
+   all cores at about 400 MHz while busy means the CPU is being held to its lowest speed
+   16 threads, slowest 399 MHz, fastest 400 MHz
+   load average 29.85; busiest: llama-server 635%; ps 350%; gjs 107%; 
+  ✗ every core is at its lowest clock (400 MHz at most)
+
+== Temperatures and cooling devices in Linux
+   a cooling device above 0 means a temperature rule is holding something down
+   acpitz: 46 °C
+   acpitz: 42 °C
+   SEN4: 27 °C
+   SEN5: 46 °C
+   iwlwifi_1: 32 °C
+   x86_pkg_temp: 45 °C
+   acpitz: 46 °C
+   acpitz: 41 °C
+   acpitz: 27 °C
+   INT3400 Thermal: 20 °C
+   SEN2: 41 °C
+   TCPU: 47 °C
+   TCPU_PCI: 46 °C
+   SEN3: 42 °C
+  ! cooling device active: PCIe_Port_Link_Speed_0000:00:1d.0 1 of 2
+
+== Firmware versions
+   BIOS, embedded controller and USB-C power controller versions
+   Tool Version:     0.6.7
+   OS Version:       Linux 7.0.0-44-generic #44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026 x86_64
+   Mainboard Hardware
+     Type:           Laptop (12th Gen Intel Core)
+     Revision:       MassProduction
+   UEFI BIOS
+     Version:        03.20
+     Release Date:   06/10/2026
+   EC Firmware
+     Build version:  hx30_v0.0.1-e12d9a6 2026-06-02 10:46:23 runner@runnervm3jyl0
+     Current image:  RO
+   PD Controllers
+     Right (01):       0.1.2E (MainFw)
+     Left  (23):       0.1.2E (MainFw)
+   Intel Retimers
+     Left:           0xCF (207)
+     Right:          0xCF (207)
+   CSME
+     Firmware Version: 0:16.0.15.1810
+   Touchpad
+     Firmware Version: v0704
+   NVMe Device: /dev/nvme0 (nvme)
+     Model Number:     SHPP41-1000GM
+     Serial Number:    SSB6N827810707219
+     Firmware Version: 51060A20
+
+== USB-C ports and the charger
+   find the port the charger is on: its voltage, current and watts; a 60 W or larger charger is recommended
+   [ERROR] EC Response Code: InvalidCommand
+   [ERROR] EC Response Code: InvalidCommand
+   [ERROR] EC Response Code: InvalidCommand
+   [ERROR] EC Response Code: InvalidCommand
+
+== Power
+   battery state, whether a charger is present, charge or discharge rate
+   Battery Cutoff:     Unknown
+   Charger Status
+     AC is:            connected
+     Charger Voltage:  16816mV
+     Charger Current:  0mA
+                       0.00C
+     Chg Input Current:2848mA
+     Battery SoC:      89%
+   Battery Status
+     AC is:            connected
+     Battery is:       connected
+     Battery LFCC:     3086 mAh (Last Full Charge Capacity)
+     Battery Capacity: 2779 mAh
+                       46.712 Wh
+     Charge level:     90%
+
+== Temperatures and fans (controller)
+   any sensor near its limit, and whether the fan is spinning
+     F75303_Local: 40 C
+     F75303_CPU:   48 C
+     F75303_DDR:   43 C
+     Battery:      28 C
+     PECI:         47 C
+     F75397_VCCGT: 42 C
+     APU Fan:      3819 RPM
+     AP Throttle Status
+       Unknown
+
+== Battery charge limit
+   the percent the battery stops charging at (a 90% limit explains Not charging at 90%)
+   Minimum 0%, Maximum 90%
+
+== Power-delivery controller details
+   what each USB-C port negotiated with its partner
+   Right / Ports 01
+     Silicon ID:     0x3000
+     Mode:           MainFw
+     Flash Row Size: 128 B
+     Ports Enabled:  0, 1
+     Bootloader Version:   Base: 3.4.0.1A4,  App: 0.0.02
+     FW1 (Backup) Version: Base: 3.4.0.1A9,  App: 0.1.2E
+     FW2 (Main)   Version: Base: 3.4.0.1A9,  App: 0.1.2E
+   Left / Ports 23
+     Silicon ID:     0x3000
+     Mode:           MainFw
+     Flash Row Size: 128 B
+     Ports Enabled:  0, 1
+     Bootloader Version:   Base: 3.4.0.1A4,  App: 0.0.02
+     FW1 (Backup) Version: Base: 3.4.0.1A9,  App: 0.1.2E
+     FW2 (Main)   Version: Base: 3.4.0.1A9,  App: 0.1.2E
+   Back
+     Failed to read Silicon ID/Family
+
+== How to read this
+   1. Charger: in the USB-C ports section, the charger port should show 20 V and a power of 60 W or more. A lower
+      wattage, or a port that shows no charger, points at the charger or cable; try another port and cable.
+   2. Temperatures: a hot sensor in the controller's list (not only the CPU) can make it hold the CPU down.
+   3. BIOS and firmware versions: old versions have had power and fan fixes; update from fwupd or Framework's site.
+   4. If the clock is stuck near 400 MHz while the temperatures are low, paste this whole report: the charger,
+      charge-limit and controller sections are what show whether the controller is limiting the CPU.

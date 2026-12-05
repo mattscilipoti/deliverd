@@ -9,14 +9,14 @@
 # on the laptop is held to about 26 W once the 2 s average is passed, so long builds and video calls run a little slower.
 # For a looser setting raise the window (e.g. 10000000 = 10 s) or the limit (26000000 = 26 W); both are microseconds / microwatts.
 #
-# To install (on the host, after reading it; the checker script and timer are in tools/ beside this file):
-#   sudo install -m 755 tools/cpu-power-cap-check.sh /usr/local/sbin/cpu-power-cap-check
-#   sudo cp tools/cpu-power-cap.service tools/cpu-power-cap-check.service tools/cpu-power-cap-check.timer /etc/systemd/system/
+# To install (on the host, after reading it; the checker script and timer are in tools/framework-laptop/ beside this file):
+#   sudo install -m 755 tools/framework-laptop/cpu-power-cap-check.sh /usr/local/sbin/cpu-power-cap-check
+#   sudo cp tools/framework-laptop/cpu-power-cap.service tools/framework-laptop/cpu-power-cap-check.service tools/framework-laptop/cpu-power-cap-check.timer /etc/systemd/system/
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now cpu-power-cap.service
 #   sudo systemctl enable --now cpu-power-cap-check.timer
 # To check:   cat /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw      (26000000)
-#             sudo tools/perfcheck.sh --cap-test 26 --model qwen2.5vl:7b             ("cap did not hold" shows if something resets it)
+#             sudo tools/framework-laptop/perfcheck.sh --cap-test 26 --model qwen2.5vl:7b             ("cap did not hold" shows if something resets it)
 # To undo:    sudo systemctl disable --now cpu-power-cap-check.timer cpu-power-cap.service, then reboot (or write 200000000 and 27983000 back by hand).
 #
 # thermald, a power profile or a resume may rewrite the limit. cpu-power-cap-check.timer looks once a minute and, if the limit or
