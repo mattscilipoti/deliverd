@@ -1,3 +1,6 @@
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
 // logger/build.gradle.kts: the obdx logger app. It embeds the Go core (libs/obdx-core.aar, built by
 // ../build-core.sh) and adds what only Android can do: Bluetooth, the foreground service, the screen.
 //
@@ -34,7 +37,11 @@ android {
         versionCode = 1
         versionName = "0.1+core.$coreHash"
         ndk { abiFilters += "arm64-v8a" }
+        // When the app (Kotlin and resources) was built. The core's own stamp only changes when the Go code does, so this line is
+        // the one that shows an install is the newest build.
+        buildConfigField("String", "APP_BUILT", "\"" + Instant.now().truncatedTo(ChronoUnit.SECONDS) + "\"")
     }
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -169,3 +169,15 @@ choose; that fallback, which had recorded the Miata as the Prius, is gone.) Pres
 2026-12-04, Databases (☰ menu): `DatabasesActivity` lists every `db` / `db-…` folder in the app's private files: the car it belongs to (garage by VIN,
 or the profile the folder name says; `db-sim` is the simulated car, `db-unidentified` an old run Auto could not identify), size, months held and
 when last written, with a confirmed, permanent Delete per folder. The folder being recorded now cannot be deleted. Not run on a phone yet.
+
+2026-12-05, one start at a time: while Auto read the VIN there was no engine yet, so every "adapter in range" event started a second start thread. One
+failed (banner, service stopped), another read the VIN once the car was on and published an engine for a service that no longer existed: the screen
+said Recording, Stop had no service to stop and the car list stayed locked. Now `AppState.startGen/startingGen/publish/stopEngine` allow one start in
+flight, a start that finishes after a stop stops its own engine instead of publishing it, and Stop stops the engine directly even without a service.
+The "STARTING…" state also ends when Auto asks for a car. Not run on a phone yet.
+
+2026-12-05, two build lines on the main screen: "app: built <time>" (Kotlin and resources, changes on every build; `BuildConfig.APP_BUILT`) and "core: …
+built <time>" (the Go core, changes only when the Go code does, so a Kotlin-only build leaves it alone, by design).
+
+2026-12-05, readable start-up: each stage of the big bar (its headline) now stays on screen at least 3 s (`STAGE_HOLD_MS`) before the next replaces it, and the
+explanation under it changes with it; the timer and clock inside a stage still update every second. RECORDING and NOT RECORDING are never held.

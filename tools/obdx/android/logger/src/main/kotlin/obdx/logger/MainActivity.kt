@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private lateinit var odoButton: Button // shown only when the odometer has to be typed
     private var odoTyped = false // typed during this run
     private lateinit var banner: TextView
+    private lateinit var carBar: TextView // which car the recorder is for: its name, big, in a colour of its own
     private lateinit var stateBar: TextView
     private lateinit var waitLine: TextView // when the recorder will look again, while it is searching
     private lateinit var lookNow: Button
@@ -98,9 +99,14 @@ class MainActivity : Activity() {
             setOnClickListener { batteryExemption() }
         }
         col.addView(bgWarning, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8; bottomMargin = 8 })
+        carBar = TextView(this).apply {
+            textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = android.view.Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt()); setPadding(16, 16, 16, 16)
+        }
+        col.addView(carBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 })
         // Which Go source this app's core was built from (see ../../../../../core-stamp.sh): if it is not what you expect,
         // the phone is behind the code: run check-installed.sh on the host.
-        col.addView(TextView(this).apply { text = "core: " + mobile.Mobile.build(); textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, 0, 0, 16) })
+        col.addView(TextView(this).apply { text = "app: built ${BuildConfig.APP_BUILT}\ncore: " + mobile.Mobile.build() + " (the core changes only when the Go code does)"; textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, 0, 0, 16) })
         // The big bar says, in one glance, whether anything is being recorded: grey off, amber on and waiting for the
         // car, green recording (with how long), red when the last start failed.
         stateBar = TextView(this).apply {
@@ -125,6 +131,7 @@ class MainActivity : Activity() {
                 starting = false
                 AutoStart.holdOff(this) // you stopped it: the adapter flapping in and out of range must not start it again
                 stopService(Intent(this, RecorderService::class.java))
+                AppState.stopEngine() // also when the service is already gone and only an engine is left
             } else start()
         }
         row.addView(toggle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
@@ -382,12 +389,56 @@ class MainActivity : Activity() {
     // next Start is the real car unless the person ticks it again.
     // The state bar and the Start/Stop button. The recorder's own state (searching, watching, recording, paused) is
     // read from its status; "recording" means a session is open, that is, readings are being stored right now.
+    // Each stage (the headline) stays on screen at least STAGE_HOLD_MS before another replaces it, so a fast start-up can be read: the bar and
+    // the explanation under it change together, and the stage that was waiting is shown as soon as the hold ends. Within one stage the
+    // timer and clock still update every second. Recording and "not recording" are never held: they answer a button or a real change.
+    private var shownStage = ""
+    private var shownStageAt = 0L
+    private var held = false
+    private var waitPending: String? = null
+
+    // The active car, big, under the title: its name, in a colour that is the same for that car every time (so the Miata and the Prius are told
+    // apart at a glance), and how the app knows it: read from the VIN, chosen from the list, or only selected (nothing recording yet).
+    // Colours are never the state bar's green, amber, orange or red; red is for the simulated car and for "no car chosen".
+    private fun showCar(e: mobile.Engine?) {
+        val palette = longArrayOf(0xFF6A1B9A, 0xFF4E342E, 0xFF0277BD, 0xFFAD1457, 0xFF37474F, 0xFF00838F)
+        fun colour(id: String) = palette[vehicleIds.indexOf(id).coerceAtLeast(0) % palette.size].toInt()
+        fun nameOf(id: String) = vehicleNames.getOrNull(vehicleIds.indexOf(id)) ?: id
+        val sel = vehicleIds.getOrElse(vehicle.selectedItemPosition) { "" }
+        val (title, sub, bg) = when {
+            e != null && AppState.simulated -> Triple("SIMULATED CAR", "not a real car", 0xFFC62828.toInt())
+            e != null -> Triple(nameOf(AppState.vehicle).uppercase(),
+                if (AppState.vin.isNotEmpty()) "identified by its VIN …${AppState.vin.takeLast(6)}" else "chosen from the list", colour(AppState.vehicle))
+            AppState.needCar.isNotEmpty() -> Triple("NO CAR CHOSEN", "the VIN could not be read: choose the car in the list", 0xFFC62828.toInt())
+            sel == RecorderService.AUTO -> Triple("CAR: AUTO", "the VIN is read when recording starts", 0xFF455A64.toInt())
+            else -> Triple(nameOf(sel).uppercase(), "selected, not recording yet", colour(sel))
+        }
+        val sb = android.text.SpannableStringBuilder(title).append("\n").append(sub)
+        sb.setSpan(android.text.style.RelativeSizeSpan(0.65f), title.length + 1, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.NORMAL), title.length + 1, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        carBar.text = sb; carBar.setBackgroundColor(bg)
+    }
+
     private fun showState(e: mobile.Engine?) {
+        held = false; waitPending = null
+        showStateNow(e)
+        if (held) return // the old stage, with its own explanation, stays
+        val w = waitPending
+        if (w == null) waitLine.visibility = android.view.View.GONE else { waitLine.text = w; waitLine.visibility = android.view.View.VISIBLE }
+    }
+
+    private fun showStateNow(e: mobile.Engine?) {
         // The big bar: a headline and, under it, the timer and the clock time of the next look or listen. The colour says what kind
         // of waiting it is: grey off, amber starting or trying right now, orange the adapter was not found (a wait before the next
         // try), blue connected and listening for the car, indigo connected but the car has been quiet a while (listening less
         // often), green recording, red a failed start.
         fun bar(headline: String, sub: String, bg: Long, fg: Long) {
+            val t = System.currentTimeMillis()
+            val immediate = headline.startsWith("●") || headline.startsWith("NOT RECORDING")
+            if (headline != shownStage) {
+                if (shownStage.isNotEmpty() && !immediate && t - shownStageAt < STAGE_HOLD_MS) { held = true; return }
+                shownStage = headline; shownStageAt = t
+            }
             val sb = android.text.SpannableStringBuilder(headline)
             if (sub.isNotEmpty()) {
                 sb.append("\n").append(sub)
@@ -400,10 +451,10 @@ class MainActivity : Activity() {
         toggle.text = if (on) "■  Stop recording" else "▶  Start recording"
         toggle.setBackgroundColor((if (on) 0xFFC62828 else 0xFF2E7D32).toInt())
         toggle.setTextColor(0xFFFFFFFF.toInt())
-        waitLine.visibility = android.view.View.GONE
         lookNow.isEnabled = false // only while searching: anywhere else it would do nothing (or, in the recorder, drop a live link)
         if (e == null) {
             if (starting) bar("STARTING…", "", 0xFFF9A825, 0xFF000000)
+            else if (AppState.needCar.isNotEmpty()) bar("NOT RECORDING", "choose the car in the list, then Start", 0xFF8E0000, 0xFFFFFFFF)
             else if (AppState.error != null) bar("NOT RECORDING", "could not start", 0xFF8E0000, 0xFFFFFFFF)
             else bar("NOT RECORDING", "", 0xFF616161, 0xFFFFFFFF)
             return
@@ -448,7 +499,7 @@ class MainActivity : Activity() {
         } catch (x: Exception) { bar("ON", "status unreadable", 0xFFF9A825, 0xFF000000) }
     }
 
-    private fun showWait(text: String) { waitLine.text = text; waitLine.visibility = android.view.View.VISIBLE }
+    private fun showWait(text: String) { waitPending = text }
 
     // 30 -> "30 s", 60 -> "1 min", 3600 -> "1 h".
     private fun waitText(s: Long) = when { s > 0 && s % 3600 == 0L -> "${s / 3600} h"; s > 0 && s % 60 == 0L -> "${s / 60} min"; else -> "$s s" }
@@ -467,8 +518,9 @@ class MainActivity : Activity() {
         } else banner.visibility = android.view.View.GONE
         if (wasRunning && e == null) simulateOn = false
         wasRunning = e != null
-        if (e != null || AppState.error != null) starting = false
+        if (e != null || AppState.error != null || AppState.needCar.isNotEmpty()) starting = false
         showState(e)
+        showCar(e)
         showAuto()
         showOdometer(e)
         showOdometerLine()
@@ -492,3 +544,6 @@ class MainActivity : Activity() {
         log.text = AppState.log().takeLast(120).joinToString("\n")
     }
 }
+
+// How long a stage of the big bar stays on screen before the next one may replace it (see showState).
+private const val STAGE_HOLD_MS = 3000L

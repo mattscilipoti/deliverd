@@ -30,6 +30,27 @@ object AppState {
     @Volatile var needCar = "" // Auto could not read the VIN: why. Nothing is recorded; the screen asks the person to choose the car
     @Volatile var simulated = false // true while the engine runs against the simulated car
     private val lines = ConcurrentLinkedDeque<String>()
+    private val lock = Any()
+    @Volatile var startGen = 0 // bumped by every stop: a start that finishes under an older number is stale and must not publish its engine
+    @Volatile var startingGen = -1 // the startGen of the start thread that is working (reading the VIN, connecting), or -1: a second start must not begin beside it, but one after a stop may
+
+    /** Stops whatever engine there is, whether or not the service still exists (a stale start can leave an engine behind). Idempotent. */
+    fun stopEngine() {
+        val e = synchronized(lock) { startGen++; val x = engine; engine = null; x }
+        vin = ""
+        if (e != null) thread(name = "obdx-stop") {
+            try { e.stop(); add("recorder stopped") } catch (x: Exception) { add("stop: $x") }
+        }
+    }
+
+    /** Publishes a started engine unless a stop came while it was starting: then the engine is stopped at once and false is returned. */
+    fun publish(gen: Int, e: mobile.Engine): Boolean {
+        synchronized(lock) {
+            if (gen == startGen) { engine = e; return true }
+        }
+        thread(name = "obdx-stop-stale") { try { e.stop() } catch (x: Exception) { } }
+        return false
+    }
 
     fun add(s: String) {
         Log.i("obdx", s)
@@ -57,7 +78,9 @@ class RecorderService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Recorder", NotificationManager.IMPORTANCE_LOW))
         startForeground(NOTE_ID, build("starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        if (AppState.engine == null) {
+        if (AppState.engine == null && AppState.startingGen != AppState.startGen) {
+            val gen = AppState.startGen
+            AppState.startingGen = gen
             val sim = intent?.getBooleanExtra(EXTRA_SIMULATE, false) ?: false
             val vehicle = intent?.getStringExtra(EXTRA_VEHICLE) ?: ""
             thread(name = "obdx-start") {
@@ -90,8 +113,9 @@ class RecorderService : Service() {
                     // simulated ones, must never mix. The simulated car is a Prius, whatever vehicle is chosen.
                     val dir = File(filesDir, folder).apply { mkdirs() }
                     val log = mobile.Logger { AppState.add(it) }
-                    AppState.engine = if (sim) mobile.Mobile.startSimulated(dir.path, "", "", 0, 0, 0, log)
+                    val started = if (sim) mobile.Mobile.startSimulated(dir.path, "", "", 0, 0, 0, log)
                     else mobile.Mobile.start(dir.path, "", car, bt, log)
+                    if (!AppState.publish(gen, started)) { AppState.add("stopped while starting: that engine was stopped, nothing records"); return@thread }
                     AppState.folder = folder
                     // A marker that says which car this recording belongs to (the garage knows it by folder too).
                     if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin")
@@ -104,6 +128,8 @@ class RecorderService : Service() {
                     AppState.error = e.toString()
                     AppState.add("could not start: $e")
                     stopSelf() // do not leave an idle foreground service behind
+                } finally {
+                    if (AppState.startingGen == gen) AppState.startingGen = -1
                 }
             }
         }
@@ -116,14 +142,9 @@ class RecorderService : Service() {
     override fun onDestroy() {
         ui.removeCallbacks(refresh)
         triggers.unregister()
-        val e = AppState.engine
-        AppState.engine = null
-        AppState.vin = ""
         // The "Simulate car" box is for one run only (MainActivity keeps it in its own preferences file).
         getSharedPreferences("MainActivity", MODE_PRIVATE).edit().putBoolean("simulate", false).apply()
-        if (e != null) thread(name = "obdx-stop") {
-            try { e.stop(); AppState.add("recorder stopped") } catch (x: Exception) { AppState.add("stop: $x") }
-        }
+        AppState.stopEngine()
         super.onDestroy()
     }
 
