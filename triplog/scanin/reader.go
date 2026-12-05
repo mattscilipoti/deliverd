@@ -248,6 +248,8 @@ func actionOf(t string) string {
 		return "break"
 	case "o", "office":
 		return "office"
+	case "business", "biz", "meeting", "mtg":
+		return "business"
 	case "a", "accepted", "accepted bid", "offer", "offer accepted":
 		return "accepted"
 	case "g", "gas":

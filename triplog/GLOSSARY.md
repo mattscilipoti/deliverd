@@ -32,6 +32,7 @@ Earlier proposals PlaceType, Place and Type were dropped: the values mix events 
 |---|---|---|
 | **staging_zone** (shown **Staging**) | S | In the staging zone, waiting for orders (or driving between staging zones, which is business). Optional: write it when it changes a tax answer. |
 | **office** | O | Parked at the place of business (the garage or office where the vehicle is kept). A trip from or to it is business. If you and your preparer decide your home is your principal place of business, a setting tells analysis to treat **home** the same way from a date on; until then trips from home are commute, questionable. O in the Act column is office; O in the Carrier column is other. |
+| **business** | | Business other than the delivery work itself: a meeting, an errand for the business. A trip to or from it is business. The note says what it was. No paper letter yet: write the word. |
 | **accepted** | A | **Accepted Bid** (A): the bid on a gig was accepted; business starts here. Optional, usually only a time. The one value that is an event, not a place. |
 | **pickup** | P | At the pickup location. |
 | **delivery** | D | At the delivery location. |

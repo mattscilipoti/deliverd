@@ -76,11 +76,11 @@ type CategoryGuess struct {
 
 // businessAction says an entry is clearly business: it is the delivery work itself.
 func businessAction(a string) bool {
-	return a == ActionAccepted || a == ActionPickup || a == ActionDelivery || a == ActionCancel || a == ActionReturn
+	return a == ActionAccepted || a == ActionPickup || a == ActionDelivery || a == ActionCancel || a == ActionReturn || a == ActionBusiness
 }
 
 // GuessSessionCategory guesses a session's category. It is business when its first and last entries are
-// clearly business (a pickup, delivery, cancel or return), almost all the others are (at least 90% of
+// clearly business (a pickup, delivery, cancel, return or business), almost all the others are (at least 90% of
 // those that are neither a break nor gas), and none is clearly not business (home). A home entry as the
 // very last one is only where the day ended. Anything else is unknown, left for analysis.
 func GuessSessionCategory(entries []Entry) CategoryGuess {
