@@ -189,3 +189,25 @@ func TestSpeedGapsAndClearedCodes(t *testing.T) {
 		t.Errorf("distance dropped (codes cleared) but delta = %v", *s.DistClearedDeltaKm)
 	}
 }
+
+// A gas car (the Miata) has no hybrid ECU: ambient comes from the engine ECU's channel, and the Prius channel wins when both exist.
+func TestAmbientFallsBackToTheEngineECU(t *testing.T) {
+	gas := fake{"coolant": {20, 40}, "rpm": {0, 800}, "ambient_ecu": {7, 7}}
+	sm, err := Compute(gas, t0, t0.Add(10*time.Second))
+	if err != nil || sm.AmbientC == nil || *sm.AmbientC != 7 {
+		t.Fatalf("ambient from the engine ECU: %v, %v", sm.AmbientC, err)
+	}
+	both := fake{"coolant": {20, 40}, "ambient": {11, 11}, "ambient_ecu": {7, 7}}
+	sm, _ = Compute(both, t0, t0.Add(10*time.Second))
+	if sm.AmbientC == nil || *sm.AmbientC != 11 {
+		t.Errorf("the hybrid ECU's ambient should win when present: %v", sm.AmbientC)
+	}
+}
+
+// Engine starts on a gas car without stop-start: the start is the rpm going from 0 up; a stall and restart is a second start.
+func TestGasEngineStarts(t *testing.T) {
+	sm, _ := Compute(fake{"rpm": {0, 0, 850, 900, 0, 0, 800}, "coolant": {20, 20, 21, 22, 23, 23, 24}}, t0, t0.Add(10*time.Second))
+	if sm.EngineStarts != 2 || sm.JoinedRunning {
+		t.Errorf("starts %d joined %v, want 2 and false", sm.EngineStarts, sm.JoinedRunning)
+	}
+}

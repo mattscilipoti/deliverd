@@ -160,7 +160,11 @@ func renderScreen(st recorder.Status, logs []string, now time.Time, width int) s
 		}
 	}
 	line("adapter voltage", volts)
-	line("ambient / intake", num("ambient", "%s", units.Full)+" / "+num("intake_air", "%s", units.Full))
+	ambient := "ambient"
+	if _, ok := val("ambient"); !ok {
+		ambient = "ambient_ecu" // a gas car reads ambient from the engine ECU
+	}
+	line("ambient / intake", num(ambient, "%s", units.Full)+" / "+num("intake_air", "%s", units.Full))
 	line("run time", num("run_time", "%s s", plain))
 	line("odometer", num("odometer", "%s mi", plain))
 	codes := "-"

@@ -170,3 +170,31 @@ func TestRpmGapIsNotAStart(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+// Load reads a gas car's ambient from the engine ECU's channel when there is no hybrid-ECU reading.
+func TestLoadFallsBackToAmbientECU(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Round(0)
+	st.Add(now, "rpm", []byte{0x41, 0x0C, 0x0B, 0xB8})
+	st.Add(now, "ambient_ecu", []byte{0x41, 0x46, 0x2F}) // 7 C
+	if err := st.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	rd, err := store.OpenReader(dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	in, err := Load(rd, now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.Ambient) != 1 || in.Ambient[0].Value != 7 {
+		t.Errorf("ambient = %v, want one reading of 7 C from ambient_ecu", in.Ambient)
+	}
+}

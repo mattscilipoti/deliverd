@@ -59,7 +59,7 @@ type Summary struct {
 	SpeedMaxKmh *float64 `json:"speed_max_kmh,omitempty"`
 	VoltageMinV *float64 `json:"voltage_min_v,omitempty"`
 
-	EngineStarts int `json:"engine_starts"` // rpm going from 0 to above 0 inside the session
+	EngineStarts int `json:"engine_starts"` // rpm going from 0 to above 0 inside the session. Right for the Prius and for a gas car without stop-start (the Miata): a stall and restart count as two. A stop-start car (the Encore, unverified) would count every restart too; that needs its own rule once captured
 	// JoinedRunning is true when the engine was already running at the session's first rpm
 	// reading: the recorder joined mid-drive and saw no start, so EngineStarts undercounts.
 	JoinedRunning bool `json:"joined_running"`
@@ -138,7 +138,7 @@ func Compute(src Source, start, end time.Time) (Summary, error) {
 		return &v
 	}
 	series := map[string][]store.Reading{}
-	for _, n := range []string{"coolant_hybrid", "run_time", "load", "dtc_permanent", "odometer", "coolant", "ambient", "mg1_inv_max", "mg2_inv_max", "inv_coolant", "rpm", "speed", "voltage", "dtc_stored", "dtc_pending", "dist_cleared"} {
+	for _, n := range []string{"coolant_hybrid", "run_time", "load", "dtc_permanent", "odometer", "coolant", "ambient", "ambient_ecu", "mg1_inv_max", "mg2_inv_max", "inv_coolant", "rpm", "speed", "voltage", "dtc_stored", "dtc_pending", "dist_cleared"} {
 		rs, err := get(n)
 		if err != nil {
 			return Summary{}, err
@@ -162,7 +162,12 @@ func Compute(src Source, start, end time.Time) (Summary, error) {
 	}
 	s.CoolantFirstC, s.CoolantMaxC, s.CoolantEndC = first(series["coolant"]), max(series["coolant"]), last(series["coolant"])
 	s.CoolantRows = len(series["coolant"])
-	s.AmbientC = first(series["ambient"])
+	// Ambient: the Prius reads it from the hybrid ECU ("ambient"); a gas car has one engine ECU and reads it from there.
+	if len(series["ambient"]) > 0 {
+		s.AmbientC = first(series["ambient"])
+	} else {
+		s.AmbientC = first(series["ambient_ecu"])
+	}
 	s.InvMG1MaxC, s.InvMG2MaxC, s.InvCoolantMaxC = max(series["mg1_inv_max"]), max(series["mg2_inv_max"]), max(series["inv_coolant"])
 	s.RPMMax, s.SpeedMaxKmh, s.VoltageMinV = max(series["rpm"]), max(series["speed"]), min(series["voltage"])
 	rpm := series["rpm"]

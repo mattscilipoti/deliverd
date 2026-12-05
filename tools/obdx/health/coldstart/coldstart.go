@@ -77,6 +77,11 @@ func Load(r *store.Reader, since time.Time) (Input, error) {
 			return Input{}, err
 		}
 	}
+	if len(in.Ambient) == 0 { // a gas car has no hybrid ECU: its ambient reading is the engine ECU's
+		if in.Ambient, err = r.Series("ambient_ecu", since); err != nil {
+			return Input{}, err
+		}
+	}
 	return in, nil
 }
 
