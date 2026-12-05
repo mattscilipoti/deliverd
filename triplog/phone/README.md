@@ -23,6 +23,7 @@ Dead-simple trip logging on the Pixel: pick an action, check, confirm. Tapping a
 - GPS: taken at the tap (Android's last fix, under 2 minutes old; with none, a current fix is added while the panel is open or after Save). No permission or fix leaves the location blank.
 
 ## Build (in the devcontainer)
+`./build.sh` does all of it (Go tests, core, APK; `--logger` adds the obdx logger APK, `--install` runs adb on the host, `--no-test` skips the tests). On the host (phone on USB), `./install.sh` installs the built APKs (`--triplog` or `--logger` for one). By hand:
 ```
 triplog/phone/android/build-core.sh                    # Go side -> app/libs/triplog-core.aar (after any Go change)
 cd triplog/phone/android && ./gradlew :app:assembleDebug
