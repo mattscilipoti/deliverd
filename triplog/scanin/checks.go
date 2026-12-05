@@ -76,8 +76,8 @@ func EnsureChecks(doc obj) {
 			m["id"] = fmt.Sprintf("r%d", i+1)
 		}
 	}
-	if _, ok := doc["checks"]; ok {
-		return
+	if c, ok := doc["checks"].([]any); ok && len(c) > 0 {
+		return // built already (an empty list means none was built: a reference written by hand has one)
 	}
 	checks := []any{}
 	add := func(row, kind, text string, fields []string) obj {
@@ -117,9 +117,12 @@ func EnsureChecks(doc obj) {
 			if text == "" {
 				text = "Check " + strings.Join(doubts, ", ")
 			}
-			c := add(id, "doubt", text, doubts)
-			if allBlank(m, doubts) {
-				c["auto"] = true
+			// one check per field doubted, so each is ticked on its own
+			for _, f := range doubts {
+				c := add(id, "doubt", text, []string{f})
+				if allBlank(m, []string{f}) {
+					c["auto"] = true
+				}
 			}
 		}
 		for _, f := range strList(m, "flags") {
@@ -131,6 +134,20 @@ func EnsureChecks(doc obj) {
 				} else {
 					add(id, f, t, nil)
 				}
+			}
+		}
+	}
+	// A page that was reviewed and verified has had its doubts looked at: its checks start ticked.
+	if ref, _ := doc["reference"].(obj); ref != nil && ref["reviewed"] == true {
+		byID := map[string]obj{}
+		for _, r := range rows {
+			if m, ok := r.(obj); ok {
+				byID[str(m, "id")] = m
+			}
+		}
+		for _, c := range checks {
+			if m := byID[str(c.(obj), "row")]; m != nil && m["verified"] == true {
+				c.(obj)["resolved"] = true
 			}
 		}
 	}

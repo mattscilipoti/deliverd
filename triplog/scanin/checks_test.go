@@ -117,3 +117,37 @@ func TestEnsureOriginalsKeepsThePagesFirstReadingToo(t *testing.T) {
 		t.Errorf("orig_page = %+v", o)
 	}
 }
+
+func TestEnsureChecksBuildsWhenTheListIsEmpty(t *testing.T) {
+	doc := obj{"checks": []any{}, "rows": []any{obj{"id": "r1", "doubt": []any{"time"}, "doubt_note": "12:28 or 12:29"}}}
+	EnsureChecks(doc)
+	cs, _ := doc["checks"].([]any)
+	if len(cs) != 1 || str(cs[0].(obj), "text") != "12:28 or 12:29" {
+		t.Fatalf("checks = %v", doc["checks"])
+	}
+}
+
+func TestADoubtNamingTwoFieldsMakesTwoChecks(t *testing.T) {
+	doc := obj{"rows": []any{obj{"id": "r1", "time": "14:16", "odometer": float64(1), "doubt": []any{"time", "odometer"}, "doubt_note": "small writing"}}}
+	EnsureChecks(doc)
+	cs, _ := doc["checks"].([]any)
+	if len(cs) != 2 {
+		t.Fatalf("want one check per field, got %v", cs)
+	}
+	for i, f := range []string{"time", "odometer"} {
+		if fs := strList(cs[i].(obj), "fields"); len(fs) != 1 || fs[0] != f {
+			t.Fatalf("check %d fields = %v", i, fs)
+		}
+	}
+}
+
+func TestChecksOfAVerifiedRowOnAReviewedPageStartTicked(t *testing.T) {
+	doc := obj{"reference": obj{"reviewed": true}, "rows": []any{
+		obj{"id": "r1", "verified": true, "doubt": []any{"time"}},
+		obj{"id": "r2", "doubt": []any{"time"}}}}
+	EnsureChecks(doc)
+	cs, _ := doc["checks"].([]any)
+	if len(cs) != 2 || cs[0].(obj)["resolved"] != true || cs[1].(obj)["resolved"] != false {
+		t.Fatalf("checks = %v", cs)
+	}
+}

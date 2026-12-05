@@ -70,6 +70,9 @@ button:disabled { cursor:not-allowed }
 .row.verified { opacity:.5 }
 .row.verified.sel, .row.verified:hover { opacity:1 }
 .row .warn { color:var(--warn); font-size:12px }
+.row .issue { color:var(--warn); font-size:12px; margin-top:2px }
+.row .issue b { font-weight:600 }
+.row .issue .done { color:#888 }
 .dateline { border-style:dashed; background:transparent; display:flex; gap:10px; align-items:center; flex-wrap:wrap }
 .dateline .raw { color:var(--dim); font-size:12px }
 .mark.datemark { background:var(--panel); color:var(--dim); border:1px dashed var(--dim) }
@@ -383,7 +386,7 @@ function validate() {
       lastO = r.odometer;
     }
     if (r._bad && Object.values(r._bad).some(Boolean)) add(id, "pay/expense must be a number >= 0");
-    if (r.confidence != null && r.confidence < LOW_CONF) ask(id, `low confidence reading (${r.confidence})`);
+    if (r.confidence != null && r.confidence < LOW_CONF && !(r.doubt || []).length) ask(id, `low confidence reading (${r.confidence})`);
     if (typeof r.odometer === "number" && tmin(r.time) != null) { // a trip too fast or too far for a delivery drive
       if (prevPt) { const c = tripCheck(prevPt, r); if (c.status === "check") ask(id, c.why); }
       prevPt = r;
@@ -665,6 +668,7 @@ function renderRows() {
           h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS), inp("vendor", "vendor", 14)),
           h("div", { class: "line" }, money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), sel("reason", "cancel reason", REASONS), inp("note", "note", 28)),
           h("div", { class: "line" }, inp("follow_up", "follow up (decide later in triplog)", 40)),
+          h("div", { class: "issue", id: "iss-" + r.id }),
           h("div", { class: "err", id: "err-" + r.id }),
           h("div", { class: "warn", id: "warn-" + r.id })),
         h("div", { class: "side" },
@@ -760,6 +764,18 @@ function placeMarks() {
 // about reading the handwriting; the others (a toll, an X, a cancel) are for the trip log.
 const READING = new Set(["doubt", "review", "date", "legend", "time_missing", "odometer_missing", "expense_missing"]);
 const readingChecks = () => doc.checks.filter((c) => READING.has(c.kind));
+// Checks of one entry that give the same reason (a doubt naming several fields) read as one line, with every field;
+// each keeps its own tick box below the entry.
+function groupChecks(list) {
+  const out = [];
+  for (const c of list) {
+    const g = out.find((x) => x.text === c.text && !!x.auto === !!c.auto);
+    if (g) { g.list.push(c); g.fields.push(...fieldsOf(c).filter((f) => !g.fields.includes(f))); }
+    else out.push({ text: c.text, auto: c.auto, kind: c.kind, list: [c], fields: [...fieldsOf(c)] });
+  }
+  return out;
+}
+const groupLead = (g) => (g.fields.length ? g.fields.join(", ") + ": " : "");
 function refresh() {
   const { errs, warns, page } = validate();
   const checks = readingChecks(), open = checks.filter((c) => !c.resolved);
@@ -769,11 +785,11 @@ function refresh() {
   for (const r of doc.rows) {
     for (const m of errs[r.id] || []) items.push([r.id, "!", m, false, false, "error"]);
     for (const m of warns[r.id] || []) items.push([r.id, "?", m, !!r.verified, false, "question"]); // Verify answers a question
-    for (const c of checks) if (c.row === r.id) items.push([r.id, "" + ++n, c.text, c.resolved, c.auto, "reading"]);
+    for (const g of groupChecks(checks.filter((c) => c.row === r.id))) items.push([r.id, g.list.map(() => ++n).join("+"), groupLead(g) + g.text, g.list.every((c) => c.resolved) || !!r.verified, g.auto, "reading"]);
   }
   const info = (it) => h("div", { class: "check info" + (it[3] ? " done" : ""), onclick() { select(it[0], true); } },
     h("span", { class: "num", textContent: it[1] }), it[4] ? h("span", { class: "tag", title: "filled in by the app once the field has a value", textContent: "auto" }) : "",
-    h("div", { class: "t" }, h("div", { textContent: it[2] }), h("div", { class: "where", textContent: `row ${rowIdx(it[0]) + 1} · ${rowSummary(it[0])}${it[5] === "error" ? " · stops the import" : it[5] === "question" ? " · imported flagged" : ""}` })));
+    h("div", { class: "t" }, h("div", {}, h("b", { textContent: "#" + (rowIdx(it[0]) + 1) + "  " }), it[2]), h("div", { class: "where", textContent: `entry ${rowIdx(it[0]) + 1} · ${rowSummary(it[0])}${it[5] === "error" ? " · stops the import" : it[5] === "question" ? " · imported flagged" : ""}` })));
   $("checks").replaceChildren(...items.map(info));
   // A tickable item: the checkbox and its text are one click target.
   const num = new Map(); let k = 0;
@@ -783,12 +799,12 @@ function refresh() {
     if (c.auto) {
       return h("div", { class: "check autoline " + (c.resolved ? "done" : "need") },
         nn ? h("span", { class: "num", textContent: nn }) : "", h("span", { class: "tag", textContent: "auto" }),
-        h("div", { class: "t", textContent: (c.resolved ? "filled in: " : "fill in: ") + c.text }));
+        h("div", { class: "t", textContent: (c.resolved ? "filled in: " : "fill in: ") + (fieldsOf(c).length ? fieldsOf(c).join(", ") + " \u2014 " : "") + c.text }));
     }
     return h("div", { class: "check" + (c.resolved ? " done" : "") },
       nn ? h("span", { class: "num", textContent: nn }) : "",
       h("input", { type: "checkbox", id, checked: c.resolved, onchange(e) { c.resolved = e.target.checked; changed(); } }),
-      h("label", { class: "t", htmlFor: id, textContent: c.text }),
+      h("label", { class: "t", htmlFor: id, textContent: (fieldsOf(c).length ? fieldsOf(c).join(", ") + ": " : "") + c.text }),
       h("input", { type: "text", placeholder: "note (optional)", value: c.answer || "", onchange(e) { c.answer = e.target.value; changed(); } }));
   };
   const pc = $("pagechecks"); pc.replaceChildren();
@@ -802,6 +818,11 @@ function refresh() {
   for (const r of doc.rows) {
     const card = $("row-" + r.id); if (!card) continue;
     for (const el of card.querySelectorAll("[data-f]")) el.classList.toggle("doubt", !!doubtFields[r.id]?.has(el.dataset.f));
+    // what to check on this entry, on its own form, with the field it is about (the tick boxes stay below the card)
+    $("iss-" + r.id).replaceChildren(...groupChecks(checks.filter((c) => c.row === r.id && !c.auto)).map((g) => {
+      const done = g.list.every((c) => c.resolved) || r.verified;
+      return h("div", { class: done ? "done" : "" }, h("b", { textContent: (done ? "\u2713 " : "\u25B8 ") + (groupLead(g) || g.kind + ": ") }), g.text);
+    }));
     $("err-" + r.id).textContent = (errs[r.id] || []).join("; ");
     $("warn-" + r.id).textContent = r.verified ? "" : (warns[r.id] || []).map((w) => "? " + w).join("; ");
     card.classList.toggle("sel", r.id === selected);
