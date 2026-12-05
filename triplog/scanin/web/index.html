@@ -181,7 +181,7 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
   </div>
   <div id="work">
     <div id="dayTabs"></div>
-    <div class="tabs"><button id="tabOverview" data-tab="overview">Overview</button><button id="tabTrips" data-tab="trips">Trips</button><button id="tabImport" data-tab="import">Import</button></div>
+    <div class="tabs"><button id="tabOverview" data-tab="overview">Overview</button><button id="tabTrips" data-tab="trips">Trips</button><button id="tabImport" data-tab="import">Import</button><button id="nextOpen2" title="Go to the next entry that needs a look" style="margin-left:auto">Next open \u25B6</button></div>
     <div id="overviewTab"></div>
     <div id="tripsTab" hidden></div>
     <div id="importTab" hidden>
@@ -764,6 +764,8 @@ function placeMarks() {
 // about reading the handwriting; the others (a toll, an X, a cancel) are for the trip log.
 const READING = new Set(["doubt", "review", "date", "legend", "time_missing", "odometer_missing", "expense_missing"]);
 const readingChecks = () => doc.checks.filter((c) => READING.has(c.kind));
+// A check is open until it is ticked or its entry is verified (Verify says the reading was checked against the scan).
+const checkOpen = (c) => !c.resolved && !(c.row && doc.rows.find((x) => x.id === c.row)?.verified);
 // Checks of one entry that give the same reason (a doubt naming several fields) read as one line, with every field;
 // each keeps its own tick box below the entry.
 function groupChecks(list) {
@@ -778,7 +780,7 @@ function groupChecks(list) {
 const groupLead = (g) => (g.fields.length ? g.fields.join(", ") + ": " : "");
 function refresh() {
   const { errs, warns, page } = validate();
-  const checks = readingChecks(), open = checks.filter((c) => !c.resolved);
+  const checks = readingChecks(), open = checks.filter(checkOpen);
   const rowIdx = (id) => doc.rows.findIndex((r) => r.id === id);
   const items = []; // [row id, badge, text, done, auto]
   let n = 0;
@@ -801,9 +803,9 @@ function refresh() {
         nn ? h("span", { class: "num", textContent: nn }) : "", h("span", { class: "tag", textContent: "auto" }),
         h("div", { class: "t", textContent: (c.resolved ? "filled in: " : "fill in: ") + (fieldsOf(c).length ? fieldsOf(c).join(", ") + " \u2014 " : "") + c.text }));
     }
-    return h("div", { class: "check" + (c.resolved ? " done" : "") },
+    return h("div", { class: "check" + (checkOpen(c) ? "" : " done") },
       nn ? h("span", { class: "num", textContent: nn }) : "",
-      h("input", { type: "checkbox", id, checked: c.resolved, onchange(e) { c.resolved = e.target.checked; changed(); } }),
+      h("input", { type: "checkbox", id, checked: !checkOpen(c), onchange(e) { c.resolved = e.target.checked; changed(); } }),
       h("label", { class: "t", htmlFor: id, textContent: (fieldsOf(c).length ? fieldsOf(c).join(", ") + ": " : "") + c.text }),
       h("input", { type: "text", placeholder: "note (optional)", value: c.answer || "", onchange(e) { c.answer = e.target.value; changed(); } }));
   };
@@ -811,6 +813,7 @@ function refresh() {
   for (const c of checks) if (!c.row) pc.append(item(c));
   const nQ = doc.rows.reduce((n, r) => n + (r.verified ? 0 : (warns[r.id] || []).length), 0), nErr = Object.values(errs).flat().length + page.length;
   $("openCount").textContent = `(${nErr} errors, ${nQ} questions, ${open.length} doubts open)`;
+  $("nextOpen2").textContent = `Next open (${nErr + nQ + open.length}) \u25B6`;
   const doubtFields = {};
   for (const c of open) if (c.row) for (const f of fieldsOf(c)) (doubtFields[c.row] ||= new Set()).add(f);
   let nVer = 0;
@@ -1198,8 +1201,9 @@ function placeByTime(r) {
   renderRows(); changed(); select(r.id, true);
   document.querySelector("#row-" + r.id + ' [data-f="odometer"]')?.focus();
 }
+$("nextOpen2").onclick = () => { setTab("import"); $("nextOpen").onclick(); };
 $("nextOpen").onclick = () => {
-  const { errs, warns } = validate(), open = readingChecks().filter((c) => !c.resolved);
+  const { errs, warns } = validate(), open = readingChecks().filter(checkOpen);
   const r = doc.rows.find((x) => (errs[x.id] || []).length || open.some((c) => c.row === x.id) || (warns[x.id] || []).length || !x.verified);
   if (r) select(r.id, true); else $("checks").scrollIntoView({ behavior: "smooth" });
 };
