@@ -13,10 +13,19 @@ state="$(adb get-state 2>/dev/null)"
 installed="$(adb shell dumpsys package obdx.logger 2>/dev/null | tr -d '\r' | sed -n 's/^ *versionName=//p' | head -1)"
 [ -n "$installed" ] || { echo "check-installed: obdx.logger is not installed on the phone"; echo "  install: cd $apk_dir && adb install -r logger-debug.apk"; exit 2; }
 have="${installed##*core.}"
-want="$("$here/core-stamp.sh" --hash 2>/dev/null)" || { echo "check-installed: cannot compute the tree's stamp (needs go in the PATH; in the container: $here/core-stamp.sh --hash)"; exit 2; }
-echo "phone:  core $have (versionName $installed)"
-echo "source: core $want ($("$here/core-stamp.sh" | sed 's/^src [0-9a-f]*, //'))"
-if [ "$have" = "$want" ]; then echo "CURRENT: the phone runs this Go source."; exit 0; fi
+# Without Go (the host) the tree's hash cannot be computed: use the one the last build wrote (logger/build/core-hash.txt). That says whether the phone
+# has the newest BUILD; whether the build itself is current with the Go source is checked where Go exists (the container) when it is built.
+if want="$("$here/core-stamp.sh" --hash 2>/dev/null)"; then
+  echo "phone:  core $have (versionName $installed)"
+  echo "source: core $want ($("$here/core-stamp.sh" | sed 's/^src [0-9a-f]*, //'))"
+elif want="$(cat "$here/logger/build/core-hash.txt" 2>/dev/null)" && [ -n "$want" ]; then
+  echo "phone:  core $have (versionName $installed)"
+  fallback=1
+  echo "last build: core $want (no Go here, so this is the hash the last build used, not a fresh look at the source)"
+else
+  echo "check-installed: cannot compute the tree's stamp (needs go in the PATH; in the container: $here/core-stamp.sh --hash)"; exit 2
+fi
+if [ "$have" = "$want" ]; then if [ "${fallback:-0}" = 1 ]; then echo "CURRENT: the phone has the last build (Go source not compared: no Go on this machine)."; else echo "CURRENT: the phone runs this Go source."; fi; exit 0; fi
 echo "BEHIND: the phone's core is not built from the current Go source."
 echo "  1. rebuild (in the container): cd $here && ./gradlew :logger:assembleDebug   (rebuilds the core when needed)"
 echo "  2. install on the host:        cd $apk_dir && adb install -r logger-debug.apk   (press Stop in the app first)"

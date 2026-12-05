@@ -1,8 +1,5 @@
 # Prompt for a new session: review and update the obdx logger's functionality and UI
 
-Paste everything below the line into a new Claude Code session started in `/workspaces/deliverd/tools/obdx`.
-
----
 
 You are reviewing and then improving the **obdx logger**, an Android app that records a car's OBD-II data in the
 background on the owner's Pixel 10. The app grew one request at a time over about a week, so its screen and its
@@ -51,17 +48,29 @@ docs true. Do not just polish what is there; some of it should be removed, merge
    whether it was read, typed or estimated, and when.
 7. **Readability.** Messages under the big bar changed faster than they could be read; stages now hold 3 s. Multi-sentence
    explanations were the main complaint. Prefer short, specific text; one thing per line.
+7b. **VIN reads can fail early.** The Miata did not give its VIN on the first attempt of a cold start and did on a later one
+   (the car may not be ready, or in accessory mode). Today one failure ends the attempt and asks for a choice. A short
+   retry before giving up is an open idea. The Bluetooth link opened for the VIN read is not closed explicitly (the Link
+   type has no close); check whether that matters.
 8. **Battery and car drain.** A phone that stays connected to a parked car's adapter all night is a real cost; the silent-bus
    back-off exists for that. Do not undo it, and keep any number shown on screen in step with the setting that produces it
    (some wording still hardcodes 10 min / 5 s / 30 min / 10 s: pass them through the status instead).
 
-## The screen today (top to bottom)
+## The screen today (top to bottom), as of commit bb7208c
 
-Title and a ☰ menu (Simulate car, Check car, Background use, Cars (garage), Databases); an orange background-use warning;
-a coloured car bar (which car); two build lines (app, core); the big state bar (headline, timer, clock time) and a
-multi-sentence explanation under it; Start/Stop (one toggle), Look now, Mark; the odometer line and a conditional
-"Type odometer" button; the Vehicle list (Auto, then each profile); the auto-start checkbox, a coloured dot and a
-line; a status text with the latest readings; a log box.
+Title and a ☰ menu (Simulate car, Check car, Background use, Cars (garage, by VIN), Databases); an orange background-use
+warning; a red banner for the simulated car or for "could not read the VIN"; a coloured **car bar** (the active car's
+name in a colour of its own, and how it is known: VIN, chosen, selected, simulated, none chosen); two build lines (app
+build time, core stamp); the big **state bar** (headline, timer, clock time; each stage held at least 3 s,
+`STAGE_HOLD_MS`) and a multi-sentence explanation under it; Start/Stop (one toggle), Look now, Mark; the odometer line
+and a conditional "Type odometer" button; the Vehicle list (Auto, then each profile; locked while recording); the
+auto-start checkbox, a coloured dot and a line; a status text with the latest readings; a log box.
+
+Known weak spots, from the owner's use: the explanation under the state bar is several sentences and is the text that
+could not be read; the car is named in three places (car bar, Vehicle list, status text) and the auto-start line adds a
+fourth mention of the VIN; the Vehicle list and the auto-start choice are two controls for what is really one decision
+(which car, and whether it starts by itself); the status text and the log box duplicate each other during a run; the main
+screen carries both the controls and a lot of diagnostics.
 
 ## What to do
 
@@ -80,6 +89,15 @@ line; a status text with the latest readings; a log box.
 4. **Keep the docs true.** Update `android/README.md` (a dated note), `TODO.md`, and `OBD-NOTES.md` where facts change. Give
    every new `.go` file a purpose header at the top and keep existing headers current. Use the project's one
    vocabulary, and call out any term you rename.
+
+## Decisions the owner has already made (do not re-open without a reason)
+
+- Background use is the default; warn loudly when it is off. Rarely used items live in the ☰ menu.
+- The owner's home Wi-Fi reaches the car, so a "home mode" based on Wi-Fi would not work; leaving a Wi-Fi network is only one
+  of several triggers that make a searching recorder look at once.
+- Pressing Stop holds auto-start off until the adapter has been away 5 minutes or Start is pressed.
+- Auto never guesses the car; without a VIN it records nothing and asks for a choice.
+- Temperatures: °F first, °C in parentheses. Every number shows its source.
 
 ## Rules of this workspace
 

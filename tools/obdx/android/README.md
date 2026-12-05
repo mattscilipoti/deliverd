@@ -181,3 +181,11 @@ built <time>" (the Go core, changes only when the Go code does, so a Kotlin-only
 
 2026-12-05, readable start-up: each stage of the big bar (its headline) now stays on screen at least 3 s (`STAGE_HOLD_MS`) before the next replaces it, and the
 explanation under it changes with it; the timer and clock inside a stage still update every second. RECORDING and NOT RECORDING are never held.
+
+2026-12-05, `./install-pixel-debug.sh` (in this folder, run on the HOST with the phone on USB): installs the debug APK that was built in the dev container
+(`./gradlew -q :logger:assembleDebug`; the build is done in the container, JDK 17, not on the host). It shows the APK (age, app build time) and what is on the phone, asks
+first if the recorder is running (installing ends it without a clean stop), runs `adb install -r` (data is kept), then `check-installed.sh`. `--dry-run` changes
+nothing; `--yes` does not ask. Tested here with a fake `adb`; not run against the phone.
+
+2026-12-05, check on a host without Go: the Gradle build writes `logger/build/core-hash.txt` (the hash the core was made from); `check-installed.sh` uses it when it cannot run
+`core-stamp.sh` (no Go on the host) and then says only that the phone has the last build, not that it matches the source (the container's build already rebuilds the core when the source changed).

@@ -15,6 +15,9 @@ plugins {
 val coreScript = file("../core-stamp.sh").path
 fun script(vararg args: String) = providers.exec { commandLine("bash", coreScript, *args) }.standardOutput.asText.get().trim()
 val coreHash = script("--hash")
+// For hosts without Go (check-installed.sh, install-pixel-debug.sh): the hash this build's core was made from, as of the last build.
+file("build").mkdirs()
+file("build/core-hash.txt").writeText(coreHash + "\n")
 
 val buildCore by tasks.registering(Exec::class) {
     description = "Builds the Go core (libs/obdx-core.aar) when the Go source it is built from has changed."
