@@ -32,7 +32,8 @@ const (
 )
 
 var (
-	Actions  = []string{ActionPickup, ActionDelivery, ActionBreak, ActionGas, ActionHome, ActionCancel, ActionReturn, ActionAccepted, ActionStagingZone, ActionOffice, ActionBusiness}
+	// pickup and delivery first, then the rest alphabetically
+	Actions  = []string{ActionPickup, ActionDelivery, ActionAccepted, ActionBreak, ActionBusiness, ActionCancel, ActionGas, ActionHome, ActionOffice, ActionReturn, ActionStagingZone}
 	Carriers = []string{"roadie", "doordash", "other"} // the delivery company
 	// reasons a delivery is canceled. "other" means say why in the note.
 	Reasons = []string{"customer", "no-show", "unavailable", "closed", "address", "other"}

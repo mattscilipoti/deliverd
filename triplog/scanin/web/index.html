@@ -197,7 +197,7 @@ button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
 </main>
 <script>
 "use strict";
-const ACTIONS = ["", "pickup", "delivery", "break", "gas", "home", "cancel", "return", "accepted", "staging_zone", "office", "business"];
+const ACTIONS = ["", "pickup", "delivery", "-", "accepted", "break", "business", "cancel", "gas", "home", "office", "return", "staging_zone"]; // "-" is a separator line
 const REASONS = ["", "customer", "no-show", "unavailable", "closed", "address", "other"]; // why a cancel was canceled
 const CARRIERS = ["", "roadie", "doordash", "other"];
 let doc = null, full = null, curDay = null, dayRows = {}, name = null, selected = null, saveTimer = null, natH = 3510;
@@ -367,7 +367,7 @@ function validate() {
   for (const r of doc.rows) {
     const id = r.id, isStart = (r.flags || []).includes("session_start");
     if (!r.action && !isStart) need(id, "no action");
-    if (r.action && !ACTIONS.includes(r.action)) add(id, "unknown action");
+    if (r.action && !ACTIONS.includes(r.action) && r.action !== "-") add(id, "unknown action");
     if (r.time == null || r.time === "") { if (!isStart) need(id, "no time"); }
     else {
       const t0 = tmin(r.time), t = t0 == null ? null : t0 + dayMin(r);
@@ -655,7 +655,7 @@ function renderRows() {
       const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); edited(r, key); },
       onchange() { if (key === "time" && r.added) placeByTime(r); } }));
     const sel = (key, label, list) => field(label, h("select", { "data-f": key, onchange(e) { r[key] = e.target.value || null; edited(r, key); } },
-      ...list.map((o) => h("option", { value: o, textContent: o || "—", selected: (r[key] || "") === o }))));
+      ...list.map((o) => o === "-" ? h("option", { disabled: true, textContent: "\u2500\u2500\u2500\u2500\u2500\u2500" }) : h("option", { value: o, textContent: o || "—", selected: (r[key] || "") === o }))));
     const money_ = (key, field_, label) => field(label, h("input", { value: r[key] ? money(r[key]) : "", size: 7, "data-f": field_, oninput(e) {
       const c = cents(e.target.value); r._bad = r._bad || {}; r._bad[key] = Number.isNaN(c); if (!Number.isNaN(c)) r[key] = c; e.target.classList.toggle("bad", Number.isNaN(c)); edited(r, key); } }));
     const raw = r.raw ? Object.entries(r.raw).map(([k, v]) => `${k}: ${v}`).join("  ·  ") : "";

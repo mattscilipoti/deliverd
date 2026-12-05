@@ -220,7 +220,7 @@ class MainActivity : Activity() {
         }
         actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         actions.addView(grid(listOf("pickup", "delivery", "break", "gas", "home", "staging_zone")))
-        more = grid(listOf("accepted", "office", "cancel", "return")).apply { visibility = View.GONE }
+        more = grid(listOf("accepted", "business", "cancel", "office", "return")).apply { visibility = View.GONE }
         actions.addView(Button(this).apply {
             text = "More…"; isAllCaps = false
             setOnClickListener { more.visibility = if (more.visibility == View.GONE) View.VISIBLE else View.GONE }
