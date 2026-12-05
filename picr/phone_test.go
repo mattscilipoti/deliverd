@@ -322,3 +322,100 @@ func TestAPhoneAwayFromHomeIsItsCoordinatesAndTypingHomeIsHome(t *testing.T) {
 		t.Errorf("another place: %+v", p)
 	}
 }
+
+// phoneHereModel is a table with a Here that came from the phone, set 20 minutes ago (so it has gone old), a phone that
+// answers with fix, and the measurements from that Here done.
+func phoneHereModel(t *testing.T, fix PhoneFix) (model, *int) {
+	t.Helper()
+	m, _ := hereModel(t)
+	m.herePlace, m.hereSource, m.hereSetAt = "39.06700,-76.58200", "phone", m.now().Add(-20*time.Minute)
+	reads := 0
+	m.phoneRead = func(context.Context) (PhoneFix, error) { reads++; return fix, nil }
+	return m, &reads
+}
+
+// tick delivers the minute tick (the handler asks for the read of the phone) and runs that read, not the next tick.
+func tick(t *testing.T, m model) model {
+	t.Helper()
+	nm, _ := m.Update(dayTickMsg{})
+	m = nm.(model)
+	if !m.hereRefreshing {
+		return m
+	}
+	nm, c := m.Update(m.phoneCmdFor(true, true)())
+	return finishAll(t, nm.(model), c)
+}
+
+func TestAnOldPhoneHereIsReadAgainAndRenewedWhenThePhoneHasNotMoved(t *testing.T) {
+	m, reads := phoneHereModel(t, PhoneFix{Lat: 39.0672, Lon: -76.5822, Provider: "gps", Age: time.Minute, AgeKnown: true}) // 0.02 mi away
+	m.routes[0].Here = HereLegs{Place: m.herePlace, At: m.now(), FromMiles: 5}                                              // a measurement that must survive
+	m = tick(t, m)
+	if *reads != 1 || m.herePlace != "39.06700,-76.58200" || m.hereAge() != 0 || !m.routes[0].Here.Calculated() {
+		t.Errorf("reads %d here %q age %v measured %v: want it read, still there, renewed, nothing measured again", *reads, m.herePlace, m.hereAge(), m.routes[0].Here.Calculated())
+	}
+	if strings.Contains(plainText(basisLineText(m)), "old") {
+		t.Errorf("the warning stays after the refresh: %q", basisLineText(m))
+	}
+	// Young again: another minute reads nothing.
+	m = tick(t, m)
+	if *reads != 1 {
+		t.Errorf("a Here under %v old was read again: %d reads", HereOldAfter, *reads)
+	}
+}
+
+func TestAnOldPhoneHereMovesWhenThePhoneHasMovedAndIsMeasuredAgain(t *testing.T) {
+	m, reads := phoneHereModel(t, PhoneFix{Lat: 39.12, Lon: -76.62, Provider: "gps", Age: time.Minute, AgeKnown: true}) // miles away
+	m = tick(t, m)
+	if *reads != 1 || m.herePlace == "39.06700,-76.58200" || !strings.Contains(m.herePlace, "39.12") || m.hereSource != "phone" {
+		t.Fatalf("reads %d here %q: want Here moved to the phone's place", *reads, m.herePlace)
+	}
+	if !strings.Contains(m.status, "Here moved with the phone") && !strings.Contains(m.status, "Measured") {
+		t.Errorf("status = %q", m.status)
+	}
+	for _, r := range m.routes {
+		if r.Here.Calculated() && r.Here.Place != m.herePlace {
+			t.Errorf("a measurement from the old place is kept: %+v", r.Here)
+		}
+	}
+}
+
+func TestATypedHereOrAnUnreachablePhoneOrAStaleFixIsLeftAlone(t *testing.T) {
+	fresh := PhoneFix{Lat: 39.12, Lon: -76.62, Provider: "gps", Age: time.Minute, AgeKnown: true}
+	typed, reads := phoneHereModel(t, fresh)
+	typed.hereSource = "" // typed: you said where you were
+	typed = tick(t, typed)
+	if *reads != 0 || typed.herePlace != "39.06700,-76.58200" {
+		t.Errorf("a typed Here was refreshed from the phone: reads %d here %q", *reads, typed.herePlace)
+	}
+	gone, _ := phoneHereModel(t, fresh)
+	gone.phoneRead = func(context.Context) (PhoneFix, error) { return PhoneFix{}, errors.New("no phone found over USB") }
+	gone = tick(t, gone)
+	if gone.herePlace != "39.06700,-76.58200" || gone.hereRefreshing {
+		t.Errorf("an unreachable phone changed Here or left the read pending: %q %v", gone.herePlace, gone.hereRefreshing)
+	}
+	if !strings.Contains(plainText(basisLineText(gone)), "Here is 20m old") {
+		t.Errorf("the warning should stay when it cannot be refreshed: %q", basisLineText(gone))
+	}
+	stale, _ := phoneHereModel(t, PhoneFix{Lat: 39.12, Lon: -76.62, Age: time.Hour, AgeKnown: true})
+	stale = tick(t, stale)
+	if stale.herePlace != "39.06700,-76.58200" {
+		t.Errorf("a stale fix moved Here: %q", stale.herePlace)
+	}
+}
+
+func TestATypedHomeWithNoHomeSetSaysSoOnTheStatusLineAndTheBasisLine(t *testing.T) {
+	m := newModel(Store{Dir: t.TempDir()})
+	m.setHerePlace("home")
+	if !strings.Contains(m.status, "no Home is set") || !strings.Contains(m.status, "(g)") {
+		t.Errorf("status = %q", m.status)
+	}
+	if line := plainText(basisLineText(m)); !strings.Contains(line, "Here is Home but no Home is set (g)") {
+		t.Errorf("basis line = %q", line)
+	}
+	m.settings.HomeCity = "Crownsville, MD" // with a home it is fine
+	if line := plainText(basisLineText(m)); strings.Contains(line, "no Home") {
+		t.Errorf("basis line = %q", line)
+	}
+}
+
+func basisLineText(m model) string { return basisLineRender(m) }

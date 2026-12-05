@@ -22,6 +22,8 @@ func basisLineRender(m model) string {
 		switch {
 		case strings.TrimSpace(m.herePlace) == "":
 			scope += warnStyle.Render(" · no Here: travel is not counted (H, l, or type one)")
+		case m.herePlaceOf(m.herePlace).Empty(): // Here is Home and there is no Home to be at
+			scope += warnStyle.Render(" · Here is Home but no Home is set (g)")
 		default:
 			if age := m.hereAge(); age > HereOldAfter {
 				scope += warnStyle.Render(fmt.Sprintf(" · Here is %s old (H refreshes it)", ageShort(age)))

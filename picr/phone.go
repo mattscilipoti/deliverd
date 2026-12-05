@@ -202,17 +202,41 @@ func readPhoneFix(ctx context.Context) (PhoneFix, error) {
 
 // phoneMsg is a finished reading of the phone.
 type phoneMsg struct {
-	fix  PhoneFix
-	err  error
-	auto bool // asked at startup, not by H: an unavailable phone is not worth a message
+	fix     PhoneFix
+	err     error
+	auto    bool // asked at startup, not by H: an unavailable phone is not worth a message
+	refresh bool // asked because a phone's Here has gone old: it keeps Here fresh, quietly
 	// atHome says the fix is within HereAtHomeMiles of Home (homeMiles away), found by looking up the home's point
 	// (the map cache has it); then Here is Home, and the drives from home are used.
 	atHome    bool
 	homeMiles float64
 }
 
+// HereMoveMiles is how far the phone must be from a phone's Here before an old Here moves to it: nearer, it is the same
+// place (GPS wanders), so only its age is renewed and nothing is measured again.
+var HereMoveMiles = 0.25
+
+// hereNeedsRefresh is true for a Here that came from the phone and has gone old (HereOldAfter). A Here you typed is
+// never refreshed from the phone: you said where you were.
+func (m model) hereNeedsRefresh() bool {
+	return m.phoneRead != nil && !m.hereRefreshing && m.hereSource == "phone" && strings.TrimSpace(m.herePlace) != "" && m.hereAge() > HereOldAfter
+}
+
+// refreshHereCmd reads the phone again when its Here has gone old, so an hour in the same place does not leave a
+// warning, and a drive somewhere else does not leave the old place counting. nil when there is nothing to refresh.
+func (m *model) refreshHereCmd() tea.Cmd {
+	if !m.hereNeedsRefresh() {
+		return nil
+	}
+	m.hereRefreshing = true
+	return m.phoneCmdFor(true, true)
+}
+
 // phoneCmd reads the phone in the background (nil when this model has no phone reader).
-func (m model) phoneCmd(auto bool) tea.Cmd {
+func (m model) phoneCmd(auto bool) tea.Cmd { return m.phoneCmdFor(auto, false) }
+
+// phoneCmdFor is phoneCmd, for a read that is also (refresh) the one that keeps a phone's Here fresh.
+func (m model) phoneCmdFor(auto, refresh bool) tea.Cmd {
 	read := m.phoneRead
 	if read == nil {
 		return nil
@@ -221,7 +245,7 @@ func (m model) phoneCmd(auto bool) tea.Cmd {
 	home := m.settings.Home()
 	return func() tea.Msg {
 		fix, err := read(context.Background())
-		msg := phoneMsg{fix: fix, err: err, auto: auto}
+		msg := phoneMsg{fix: fix, err: err, auto: auto, refresh: refresh}
 		if err == nil && ex != nil && !home.Empty() {
 			if pt, perr := ex.Explain(context.Background(), home).point(); perr == nil {
 				if d := milesBetween(fix.Lat, fix.Lon, pt.Lat, pt.Lon); d <= HereAtHomeMiles {
@@ -236,6 +260,10 @@ func (m model) phoneCmd(auto bool) tea.Cmd {
 // applyPhone sets Here from a finished reading: at startup only when Here is empty (a typed Here is never
 // overwritten), by H always; a fix older than PhoneFixMaxAge is reported, not used.
 func (m *model) applyPhone(msg phoneMsg) {
+	if msg.refresh {
+		m.applyPhoneRefresh(msg)
+		return
+	}
 	switch {
 	case msg.err != nil:
 		if !msg.auto {
@@ -259,4 +287,36 @@ func (m *model) applyPhone(msg phoneMsg) {
 	m.setHerePlace(msg.fix.Text())
 	m.hereSource = "phone"
 	m.status = info("Here is now the phone's location (" + msg.fix.Describe() + ")")
+}
+
+// applyPhoneRefresh is applyPhone for the quiet read that keeps a phone's Here fresh: nothing is said unless Here
+// moves. A phone that cannot be reached, or whose fix is too old, leaves Here as it is (the basis line still says how old
+// it is); a fix near the Here that is set only renews its age; a fix farther than HereMoveMiles moves Here, which
+// clears the measurements and measures them again.
+func (m *model) applyPhoneRefresh(msg phoneMsg) {
+	m.hereRefreshing = false
+	if msg.err != nil || msg.fix.AgeKnown && msg.fix.Age > PhoneFixMaxAge || m.hereSource != "phone" || strings.TrimSpace(m.herePlace) == "" {
+		return
+	}
+	newText := msg.fix.Text()
+	if msg.atHome {
+		newText = HereHome
+	}
+	same := newText == m.herePlace
+	if !same && !msg.atHome {
+		if lat, lon, ok := parseCoordinates(m.herePlace); ok && milesBetween(msg.fix.Lat, msg.fix.Lon, lat, lon) <= HereMoveMiles {
+			same = true // the same place, as far as GPS can tell
+		}
+	}
+	if same {
+		m.hereSetAt = m.now() // still there: Here is as fresh as the phone says
+		return
+	}
+	m.setHerePlace(newText)
+	m.hereSource = "phone"
+	if msg.atHome {
+		m.status = info(fmt.Sprintf("Here moved: you are at Home (the phone is %.2f mi from it); measuring again", msg.homeMiles))
+		return
+	}
+	m.status = info("Here moved with the phone (" + msg.fix.Describe() + "); measuring again")
 }

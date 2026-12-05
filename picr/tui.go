@@ -265,6 +265,7 @@ type model struct {
 	hereBusy                int                                     // measurements from Here still out; the home lookups wait until it is 0
 	hereOK, hereFailed      int                                     // the finished ones since the last summary
 	hereLimited             int                                     // measurements the map service refused for going too fast, this session
+	hereRefreshing          bool                                    // a read of the phone to refresh an old Here is out
 	hereRecalc              map[string]bool                         // routes that had a measurement when Here last changed: measured again whatever their verdict
 	hereLowered, hereRaised int                                     // verdicts the drives from Here changed since the last summary
 	hereHoldUntil           time.Time                               // a rate limit asked picr to wait until then before measuring more
@@ -1089,7 +1090,7 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if n := m.autoClose(); n > 0 {
 			m.status = fmt.Sprintf("The day ended: %d %s auto-closed", n, plural(n, "route", "routes"))
 		}
-		return m, dayTick()
+		return m, tea.Batch(dayTick(), m.refreshHereCmd()) // once a minute: a phone's Here that has gone old is read again
 	}
 	if tm, ok := msg.(travelMsg); ok {
 		retry := m.applyTravel(tm)

@@ -468,6 +468,9 @@ func (m *model) setHerePlace(text string) {
 	}
 	m.hereMark, m.hereMarkFor = "", ""
 	m.markHere = text != ""
+	if strings.EqualFold(text, HereHome) && m.settings.Home().Empty() {
+		m.status = info("Here is Home, but no Home is set: set one on the costs screen (g); nothing can be measured until then")
+	}
 }
 
 // resolutionMark is the icon for how exactly a place was located, from what the map lookup used: an exact street
