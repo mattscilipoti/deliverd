@@ -25,6 +25,7 @@ object AppState {
     @Volatile var vehicle = "" // the profile id the engine runs for (the car whose database it writes)
     @Volatile var autoStarted = false // the recorder was started by the adapter coming into range (AutoStart), so going out of range stops it
     @Volatile var adapterInRange = false // the system last told us the watched adapter appeared (true) or went away (false)
+    @Volatile var carName = "" // the garage's name for the car Auto identified (the nickname when there is one), "" when not identified
     @Volatile var vin = "" // the VIN the "Auto" choice read from the car for this run ("" when not identified by VIN)
     @Volatile var folder = "" // the database folder (inside the app files) the engine writes: the garage marks that car
     @Volatile var needCar = "" // Auto could not read the VIN: why. Nothing is recorded; the screen asks the person to choose the car
@@ -37,7 +38,7 @@ object AppState {
     /** Stops whatever engine there is, whether or not the service still exists (a stale start can leave an engine behind). Idempotent. */
     fun stopEngine() {
         val e = synchronized(lock) { startGen++; val x = engine; engine = null; x }
-        vin = ""
+        vin = ""; carName = ""
         if (e != null) thread(name = "obdx-stop") {
             try { e.stop(); add("recorder stopped") } catch (x: Exception) { add("stop: $x") }
         }
@@ -82,7 +83,8 @@ class RecorderService : Service() {
             val gen = AppState.startGen
             AppState.startingGen = gen
             val sim = intent?.getBooleanExtra(EXTRA_SIMULATE, false) ?: false
-            val vehicle = intent?.getStringExtra(EXTRA_VEHICLE) ?: ""
+            // No choice saved yet (a start before the screen was ever opened) means Auto, never the default car: nothing is guessed.
+            val vehicle = intent?.getStringExtra(EXTRA_VEHICLE).orEmpty().ifEmpty { AUTO }
             thread(name = "obdx-start") {
                 try {
                     mobile.Mobile.touch()
@@ -91,6 +93,7 @@ class RecorderService : Service() {
                     val bt = BleTransport(this, AppState::add)
                     var car = vehicle // the profile id to run
                     var vin = ""
+                    var carName = ""
                     var folder = if (sim) "db-sim" else mobile.Mobile.dbFolder(vehicle)
                     if (!sim && vehicle == AUTO) {
                         // "Auto": read the VIN from the car and use that car's profile and its own database folder. If
@@ -98,6 +101,7 @@ class RecorderService : Service() {
                         try {
                             val c = JSONObject(mobile.Mobile.identify(filesDir.path, bt))
                             car = c.getString("profile"); folder = c.getString("folder"); vin = c.getString("vin")
+                            carName = c.optString("nickname").ifEmpty { c.getString("name") }
                             AppState.add("VIN ${c.getString("vin")}: ${c.getString("name")}, folder $folder")
                         } catch (e: Exception) {
                             // Never guess: a Prius profile on a Miata (or the reverse) records the wrong channels under the wrong car.
@@ -120,6 +124,7 @@ class RecorderService : Service() {
                     // A marker that says which car this recording belongs to (the garage knows it by folder too).
                     if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin")
                     AppState.vin = vin
+                    AppState.carName = carName
                     AppState.vehicle = if (sim) "" else car.ifEmpty { mobile.Mobile.vehicles().lines().first().substringBefore('\t') }
                     AppState.simulated = sim
                     AppState.error = null

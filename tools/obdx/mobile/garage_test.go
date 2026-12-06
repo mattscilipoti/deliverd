@@ -1,10 +1,15 @@
 package mobile
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"obdx/profile"
 )
 
 func TestRegisterAdoptsOldFolderOnce(t *testing.T) {
@@ -51,5 +56,61 @@ func TestPriusYearsAndUnknown(t *testing.T) {
 	cars, _ := loadGarage(dir)
 	if cars[2].Nickname != "Civic" {
 		t.Fatalf("%+v", cars[2])
+	}
+}
+
+// vinLink answers the VIN request with a fixed VIN (as a car on 11-bit CAN does) and nothing else.
+type vinLink struct{ vin string }
+
+func (l vinLink) Send(cmd string, _ int64) (string, error) {
+	if cmd != "0902" {
+		return "OK", nil
+	}
+	var sb strings.Builder
+	b := append([]byte{0x49, 0x02, 0x01}, l.vin...)
+	frames := [][]byte{append([]byte{0x10, byte(len(b))}, b[:6]...)}
+	for i, n := 6, 0x21; i < len(b); i, n = i+7, n+1 {
+		end := i + 7
+		if end > len(b) {
+			end = len(b)
+		}
+		frames = append(frames, append([]byte{byte(n)}, b[i:end]...))
+	}
+	for _, f := range frames {
+		sb.WriteString("7E8")
+		for _, x := range f {
+			sb.WriteString(fmt.Sprintf(" %02X", x))
+		}
+		sb.WriteString(" \n")
+	}
+	return sb.String(), nil
+}
+func (l vinLink) Listen(int64) (string, error) { return "", nil }
+
+type vinTransport struct{ vin string }
+
+func (t vinTransport) Connect() (Link, error) { return vinLink{t.vin}, nil }
+
+// A car with no profile is recorded on the generic profile, never on the default (the Prius).
+func TestIdentifyUnknownCarIsGenericNotPrius(t *testing.T) {
+	dir := t.TempDir()
+	out, err := Identify(dir, vinTransport{"KMHDH4AE8EU123456"}) // a 2014 Hyundai Elantra's kind of VIN
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Car
+	if err := json.Unmarshal([]byte(out), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Profile != profile.Generic || c.Matched || c.Year != 2014 || c.Folder != "db-123456" || !strings.Contains(c.Name, "Unknown") {
+		t.Fatalf("unknown car: %+v", c)
+	}
+	cars, _ := loadGarage(dir)
+	if cars[0].Profile != "" {
+		t.Fatalf("the garage file must keep no profile, so a later profile takes over: %+v", cars[0])
+	}
+	p, _ := profile.Get(c.Profile)
+	if p.Plan().Has("odometer") || p.Plan().Has("hv_soc") {
+		t.Fatalf("the generic plan must not read hybrid or odometer channels")
 	}
 }

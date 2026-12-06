@@ -189,3 +189,12 @@ nothing; `--yes` does not ask. Tested here with a fake `adb`; not run against th
 
 2026-12-05, check on a host without Go: the Gradle build writes `logger/build/core-hash.txt` (the hash the core was made from); `check-installed.sh` uses it when it cannot run
 `core-stamp.sh` (no Go on the host) and then says only that the phone has the last build, not that it matches the source (the container's build already rebuilds the core when the source changed).
+
+2026-12-06: a car whose VIN matches no profile (a 2014 Hyundai Elantra was the first) was recorded on the default profile, the Prius, and the car bar
+said "2013 Toyota Prius" while its folder was `db-<last 6 of VIN>`. It now records on the new `generic-obd2` profile (standard SAE J1979
+channels only, the adapter finds the protocol itself: `ATSP0`; no hybrid blocks, no odometer), and the car bar shows the garage's name
+for the car ("Unknown car (VIN ...)", or its nickname) with the model year from the VIN. The garage file keeps no profile for it, so a
+profile added later takes over. A start with no vehicle saved (before the screen was ever opened) is Auto, never the default car.
+Data already recorded for the Elantra under the Prius plan holds Toyota channels with nothing in them: delete its folder in Databases. Not
+done: the VIN read still starts the adapter as `ATSP6` (11-bit CAN), so a car on another protocol will not give its VIN; naming the make
+and model needs a lookup (NHTSA vPIC) that would send the VIN out, not done without the owner's approval. Rename the car in Cars.

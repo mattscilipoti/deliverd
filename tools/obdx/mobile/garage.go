@@ -2,7 +2,8 @@
 // car here, and records into that car's own database folder, so two cars of one model (or a car being looked at
 // before buying) never share data, and nobody has to choose the vehicle by hand. A VIN's first digits say which
 // profile (the adapter start-up, the channels, the thresholds) fits; a VIN that matches none is still kept, with
-// its own folder, and starts on the default profile (or the one chosen on screen) until a profile is added.
+// its own folder, and records on the generic profile (standard channels only) until a profile is added. It is never
+// recorded as the default car: a Prius profile on another make reads the wrong channels under the wrong name.
 // The file is garage.json in the app's files folder. Nothing is ever deleted from it.
 package mobile
 
@@ -154,6 +155,9 @@ func Identify(dir string, t Transport) (string, error) {
 	c, err := register(dir, vin, ok, year, time.Now())
 	if err != nil {
 		return "", err
+	}
+	if c.Profile == "" {
+		c.Profile = profile.Generic // for this run; the file keeps "" (no profile matched) so a profile added later takes over
 	}
 	b, err := json.Marshal(c)
 	return string(b), err

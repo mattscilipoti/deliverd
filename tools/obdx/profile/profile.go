@@ -42,6 +42,9 @@ var initCAN11 = []string{"ATZ", "ATE0", "ATL0", "ATH1", "ATSP6"}
 // Default is the profile used when none is chosen: the Prius v, so nothing changes for existing users.
 const Default = "prius-v"
 
+// Generic is the profile for a car whose VIN matches no profile: standard channels only, nothing assumed.
+const Generic = "generic-obd2"
+
 // Data comes in three layers. Shared by every car of a family (all Prius v): the adapter start-up, the voltage
 // guesses, the channel plan and how the replies decode (package decode). Particular to a model year: what has been
 // verified for that year and anything found to differ (a year's own plan or thresholds, noted in Note). Unique to one
@@ -81,6 +84,15 @@ var all = []Profile{
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
 		Plan: gasPlan,
 		Note: "protocol, VIN and all 14 plan PIDs verified on the car (OBD-NOTES.md 11.1, 2026-12-02); voltage thresholds are still a guess and the odometer source is not found",
+	},
+	{
+		// A car with no profile of its own (its VIN matched none). Records only the standard SAE J1979 channels, with the
+		// adapter finding the protocol by itself, so nothing is assumed about the car: no hybrid blocks, no odometer.
+		// Its data goes in the car's own folder (by VIN). A profile of its own comes once a capture shows what it answers.
+		ID: Generic, Name: "Unknown car (standard OBD-II only)", Family: Generic, Powertrain: Gas,
+		Init: []string{"ATZ", "ATE0", "ATL0", "ATH1", "ATSP0"}, VoltsLow: 12.25, VoltsHigh: 13.5,
+		Plan: gasPlan,
+		Note: "not verified on any car: the standard channels the car answers are found out while recording",
 	},
 	{
 		ID: "buick-encore", Name: "2018 Buick Encore Essence (1.4 L turbo)", Family: "buick-encore", Year: 2018, Powertrain: Gas,

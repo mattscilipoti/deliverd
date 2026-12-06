@@ -407,8 +407,9 @@ class MainActivity : Activity() {
         val sel = vehicleIds.getOrElse(vehicle.selectedItemPosition) { "" }
         val (title, sub, bg) = when {
             e != null && AppState.simulated -> Triple("SIMULATED CAR", "not a real car", 0xFFC62828.toInt())
-            e != null -> Triple(nameOf(AppState.vehicle).uppercase(),
-                if (AppState.vin.isNotEmpty()) "identified by its VIN …${AppState.vin.takeLast(6)}" else "chosen from the list", colour(AppState.vehicle))
+            e != null -> Triple((AppState.carName.ifEmpty { nameOf(AppState.vehicle) }).uppercase(),
+                if (AppState.vin.isNotEmpty()) "identified by its VIN …${AppState.vin.takeLast(6)}" + (if (AppState.vehicle == "generic-obd2") ": no profile for this car, standard channels only" else "")
+                else "chosen from the list", colour(AppState.vehicle))
             AppState.needCar.isNotEmpty() -> Triple("NO CAR CHOSEN", "the VIN could not be read: choose the car in the list", 0xFFC62828.toInt())
             sel == RecorderService.AUTO -> Triple("CAR: AUTO", "the VIN is read when recording starts", 0xFF455A64.toInt())
             else -> Triple(nameOf(sel).uppercase(), "selected, not recording yet", colour(sel))
