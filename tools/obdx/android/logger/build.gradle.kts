@@ -45,6 +45,17 @@ android {
         buildConfigField("String", "APP_BUILT", "\"" + Instant.now().truncatedTo(ChronoUnit.SECONDS) + "\"")
     }
     buildFeatures { buildConfig = true }
+    // One debug key kept in the repo (a debug key is not a secret), so a rebuilt container signs with the same key and
+    // the phone accepts the update. Android refuses an update signed with another key unless the app is uninstalled,
+    // which deletes its recordings.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("../debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
