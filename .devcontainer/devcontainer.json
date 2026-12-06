@@ -58,7 +58,8 @@
     "vscode": {
       "extensions": [
         "golang.go",
-        "Anthropic.claude-code"
+        "Anthropic.claude-code",
+        "ms-vscode.vscode-speech"
       ],
       "settings": {
         // Hide the built-in Copilot Chat view and disable its AI features (Claude Code is unaffected).
