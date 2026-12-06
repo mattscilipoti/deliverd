@@ -47,13 +47,16 @@
     "source=deliverd-go-cache,target=/home/vscode/.cache/go-build,type=volume",
     // Persist the npm cache across container rebuilds.
     "source=deliverd-npm-cache,target=/home/vscode/.npm,type=volume",
+    // Persist the Android SDK/NDK (several GB) and the Gradle cache across container rebuilds.
+    "source=deliverd-android-sdk,target=/home/vscode/android-sdk,type=volume",
+    "source=deliverd-gradle-cache,target=/home/vscode/.gradle,type=volume",
     // Claude Code sign-in, history and memory live in a plain host folder (a bind mount, not a
     // volume), so rebuilds, volume prunes and a changed devcontainerId cannot lose them.
     "source=${localEnv:HOME}/.claude-devcontainers/deliverd,target=/home/vscode/.claude,type=bind",
     // Persist deliverd's saved loads (~/.config/deliverd/loads) across container rebuilds.
     "source=deliverd-saved-loads,target=/home/vscode/.config/deliverd,type=volume"
   ],
-  "postCreateCommand": "sudo chown -R vscode:vscode /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config /home/vscode/.npm && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest",
+  "postCreateCommand": "sudo chown -R vscode:vscode /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config /home/vscode/.npm /home/vscode/android-sdk /home/vscode/.gradle && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest && bash .devcontainer/install-android.sh",
   "customizations": {
     "vscode": {
       "extensions": [
