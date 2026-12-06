@@ -763,7 +763,7 @@ function placeMarks() {
 // suspected; the row goes in flagged) and the reader's own doubts. READING are the checklist items that are
 // about reading the handwriting; the others (a toll, an X, a cancel) are for the trip log.
 const READING = new Set(["doubt", "review", "date", "legend", "time_missing", "odometer_missing", "expense_missing"]);
-const readingChecks = () => doc.checks.filter((c) => READING.has(c.kind));
+const readingChecks = () => doc.checks.filter((c) => READING.has(c.kind) && (!c.row || doc.rows.some((x) => x.id === c.row))); // not the checks of another date's entries
 // A check is open until it is ticked or its entry is verified (Verify says the reading was checked against the scan).
 const checkOpen = (c) => !c.resolved && !(c.row && doc.rows.find((x) => x.id === c.row)?.verified);
 // Checks of one entry that give the same reason (a doubt naming several fields) read as one line, with every field;
@@ -1203,8 +1203,8 @@ function placeByTime(r) {
 }
 $("nextOpen2").onclick = () => { setTab("import"); $("nextOpen").onclick(); };
 $("nextOpen").onclick = () => {
-  const { errs, warns } = validate(), open = readingChecks().filter(checkOpen);
-  const r = doc.rows.find((x) => (errs[x.id] || []).length || open.some((c) => c.row === x.id) || (warns[x.id] || []).length || !x.verified);
+  const { errs } = validate(), open = readingChecks().filter(checkOpen);
+  const r = doc.rows.find((x) => (errs[x.id] || []).length || open.some((c) => c.row === x.id) || !x.verified); // a question on a verified entry is answered by Verify
   if (r) select(r.id, true); else $("checks").scrollIntoView({ behavior: "smooth" });
 };
 $("tripsOn").onchange = (e) => {

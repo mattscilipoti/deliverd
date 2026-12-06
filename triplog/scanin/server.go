@@ -127,11 +127,18 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		EnsureChecks(doc) // deterministic, so the ids match what getDraft stores
 		open, total := 0, 0
 		cs, _ := doc["checks"].([]any)
+		verified := map[string]bool{} // Verify says the entry was checked against the scan: its doubts are closed
+		rows, _ := doc["rows"].([]any)
+		for _, r := range rows {
+			if m, ok := r.(obj); ok && m["verified"] == true {
+				verified[str(m, "id")] = true
+			}
+		}
 		for _, c := range cs {
 			total++
 			// Only doubts about reading the handwriting count: a toll or a cancel is for analysis, and the page
-			// does not list it, so nothing here could tick it off.
-			if m, ok := c.(obj); ok && m["resolved"] != true && readingKinds[str(m, "kind")] {
+			// does not list it, so nothing here could tick it off. Same rule as the review page (checkOpen).
+			if m, ok := c.(obj); ok && m["resolved"] != true && readingKinds[str(m, "kind")] && !verified[str(m, "row")] {
 				open++
 			}
 		}

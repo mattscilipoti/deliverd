@@ -119,3 +119,24 @@ func TestNextStartIsTheNextDraftsStartOrNothing(t *testing.T) {
 		t.Errorf("a bad page name gave %d", resp.StatusCode)
 	}
 }
+
+func TestListOpenCountSkipsDoubtsOfVerifiedEntries(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "pages"), 0o755)
+	os.MkdirAll(filepath.Join(dir, "drafts"), 0o755)
+	os.WriteFile(filepath.Join(dir, "pages", "p1.json"), []byte(`{"name":"p1"}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "drafts", "p1.json"), []byte(`{"status":"draft","rows":[
+	 {"id":"r1","verified":true,"doubt":["time"]},{"id":"r2","doubt":["time"]}]}`), 0o644)
+	srv := httptest.NewServer((&Server{Scans: filepath.Join(dir, "scans"), Pages: filepath.Join(dir, "pages"), Drafts: filepath.Join(dir, "drafts")}).Handler())
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/api/pages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var list []obj
+	json.NewDecoder(resp.Body).Decode(&list)
+	if len(list) != 1 || list[0]["open"] != float64(1) || list[0]["total"] != float64(2) {
+		t.Fatalf("list = %v, want 1 open of 2 (the verified entry's doubt is closed)", list)
+	}
+}
