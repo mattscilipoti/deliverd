@@ -100,6 +100,12 @@ var all = []Profile{
 		Plan: encorePlan,
 		Note: "unverified, and not started: nothing captured from this car yet",
 	},
+	{
+		ID: "hyundai-elantra", Name: "2014 Hyundai Elantra", Family: "hyundai-elantra", Year: 2014, Powertrain: Gas,
+		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
+		Plan: gasPlan,
+		Note: "unverified: first driven 2026-12-06 with the phone logger; the gas plan's standard PIDs are assumed, protocol (CAN 11/500) is a guess, and there is no odometer source",
+	},
 }
 
 // gasPlan is the standard-PID plan for a gas car with a single engine ECU on 7E0. There is no

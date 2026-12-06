@@ -35,8 +35,12 @@ if [ "$logger" = 1 ]; then
   apks+=("$(cd "$here/../../tools/obdx/android/logger/build/outputs/apk/debug" && pwd)/logger-debug.apk")
 fi
 echo
+version() {  # the version stamp inside an APK, or "?"
+  local aapt; aapt="$(ls "${ANDROID_HOME:-$HOME/android-sdk}"/build-tools/*/aapt2 2>/dev/null | tail -1)"
+  [ -n "$aapt" ] && "$aapt" dump badging "$1" 2>/dev/null | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1 || echo "?"
+}
 echo "built:"
-for f in "${apks[@]}"; do ls -l "$f" | awk '{print "  " $5 " bytes  " $NF}'; done
+for f in "${apks[@]}"; do echo "  $(basename "$f")  version $(version "$f")  ($(ls -l "$f" | awk '{print $5}') bytes)"; done
 if [ "$install" = 1 ]; then
   command -v adb >/dev/null || { echo "install: adb not found (run with --install on the host)"; exit 1; }
   for f in "${apks[@]}"; do adb install -r "$f"; done

@@ -4,6 +4,7 @@
 #   ./install.sh              triplog and the obdx logger
 #   ./install.sh --triplog    triplog only
 #   ./install.sh --logger     the obdx logger only
+#   ./install.sh --restore [tar]  put the newest backup in ~/triplog-backups (or the tar given) back into the installed triplog
 # adb install -r keeps each app's data. A running logger is stopped by the install: start it again afterwards.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -13,6 +14,10 @@ want_triplog=1; want_logger=1
 case "${1:-}" in
   --triplog) want_logger=0 ;;
   --logger) want_triplog=0 ;;
+  --restore) # put the newest backup (or the tar given as $2) back into the installed triplog, then stop
+    t="${2:-$(ls -t "$HOME"/triplog-backups/*.tar 2>/dev/null | head -1)}"
+    command -v adb >/dev/null && [ "$(adb get-state 2>/dev/null)" = device ] || { echo "install.sh: no phone on USB"; exit 1; }
+    RESTORE_ONLY="$t" ;;
   "") ;;
   *) echo "install.sh: unknown option $1 (--triplog or --logger)"; exit 2 ;;
 esac
@@ -20,11 +25,46 @@ command -v adb >/dev/null || { echo "install.sh: adb not found. Run this on the 
 state="$(adb get-state 2>/dev/null)"
 [ "$state" = "device" ] || { echo "install.sh: no phone on USB (adb says: ${state:-nothing}). Plug it in, allow USB debugging."; exit 1; }
 fail=0
+# The installed triplog was signed with another debug key (the container was rebuilt): the phone refuses the update, and
+# the only way in is to uninstall, which deletes the trip database. So: copy the database off the phone first (the debug
+# build allows run-as), uninstall, install, put the database back, and check it is there. Asks before doing anything.
+# Puts a backup tar's database files into the installed triplog (the app is stopped first; it must not hold the database).
+restore_triplog() {  # tar
+  [ -s "$1" ] || { echo "   no backup at $1"; return 1; }
+  adb shell am force-stop triplog.phone
+  # The device shell parses the quoted string once, so the inner quotes survive.
+  adb shell "run-as triplog.phone sh -c 'mkdir -p files && cd files && rm -f triplog.db triplog.db-shm triplog.db-wal && tar xf -'" < "$1" \
+    || { echo "   restore failed; your data is in $1"; return 1; }
+  if adb shell "run-as triplog.phone ls files" 2>/dev/null | grep -q '^triplog.db'; then echo "   data restored from $1."
+  else echo "   restore not confirmed; your data is in $1"; return 1; fi
+}
+reinstall_triplog() {  # apk
+  local bdir="$HOME/triplog-backups" ts tar
+  ts="$(date +%Y%m%d-%H%M%S)"; tar="$bdir/triplog-$ts.tar"; mkdir -p "$bdir"
+  echo "   The installed triplog has a different signing key. It can only be replaced by uninstalling it first."
+  read -r -p "   Back up its data to $tar, uninstall, install this one and restore the data? [y/N] " ans
+  [ "$ans" = y ] || [ "$ans" = Y ] || { echo "   left alone."; return 1; }
+  adb exec-out "run-as triplog.phone sh -c 'cd files && tar cf - \$(ls | grep -E ^triplog.db)'" > "$tar" 2>/dev/null
+  if ! tar tf "$tar" 2>/dev/null | grep -q '^triplog\.db$'; then
+    echo "   backup failed (no triplog.db in $tar): NOT uninstalling. Is the installed app a debug build?"; return 1
+  fi
+  echo "   backed up: $(tar tf "$tar" | tr '\n' ' ')($(wc -c < "$tar") bytes)"
+  adb uninstall triplog.phone >/dev/null || return 1
+  adb install "$1" || { echo "   INSTALL FAILED after uninstall; your data is in $tar"; return 1; }
+  restore_triplog "$tar" || return 1
+}
 install() {  # name apk
   if [ ! -f "$2" ]; then echo "$1: no APK at $2 (build it in the container: ./build.sh --logger)"; fail=1; return; fi
   echo "== $1  ($(date -r "$2" '+built %Y-%m-%d %H:%M'))"
-  adb install -r "$2" || fail=1
+  out="$(adb install -r "$2" 2>&1)"; echo "$out"
+  if echo "$out" | grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' && [ "$1" = triplog ]; then
+    reinstall_triplog "$2" || fail=1
+  elif ! echo "$out" | grep -q '^Success'; then fail=1; fi
+  # what the phone reports now (the triplog screen shows the same stamp at the bottom)
+  pkg=triplog.phone; [ "$1" != triplog ] && pkg=obdx.logger
+  echo "   on the phone: $(adb shell dumpsys package $pkg 2>/dev/null | tr -d '\r' | sed -n 's/^ *versionName=//p' | head -1)"
 }
+if [ -n "${RESTORE_ONLY:-}" ]; then restore_triplog "$RESTORE_ONLY"; exit $?; fi
 [ "$want_triplog" = 1 ] && install triplog "$triplog_apk"
 [ "$want_logger" = 1 ] && install "obdx logger" "$logger_apk"
 [ "$fail" = 0 ] && echo "done." || { echo "something failed (above)."; exit 1; }

@@ -1,20 +1,45 @@
 // app/build.gradle.kts: the triplog phone app. It embeds the Go side (libs/triplog-core.aar, built by
 // ../build-core.sh) and adds what only Android can do: the screen, GPS and the odometer from the obdx logger.
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+// The version says which build is installed: "0.1+<git commit>[-dirty].<UTC build time>". It is shown at the bottom of the
+// app's screen and by `adb shell dumpsys package triplog.phone | grep versionName`. -dirty: triplog had uncommitted changes.
+fun git(vararg args: String): String = try {
+    val p = ProcessBuilder(listOf("git") + args).directory(rootDir).redirectErrorStream(true).start()
+    p.inputStream.bufferedReader().readText().trim().also { p.waitFor() }
+} catch (e: Exception) { "" }
+val stamp: String = run {
+    val commit = git("rev-parse", "--short", "HEAD").ifEmpty { "nogit" }
+    val dirty = if (git("status", "--porcelain", "--", "../../../triplog").isNotEmpty()) "-dirty" else ""
+    val time = ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
+    "0.1+$commit$dirty.$time"
 }
 
 android {
     namespace = "triplog.phone"
     compileSdk = 36
 
+    // A fixed debug key (../debug.keystore, password "android", not a secret): the container's own ~/.android key changes
+    // when the container is rebuilt, and then the phone refuses the update ("signatures do not match").
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("../debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android"
+        }
+    }
+
     defaultConfig {
         applicationId = "triplog.phone"
         minSdk = 33
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1"
+        versionName = stamp
         ndk { abiFilters += "arm64-v8a" }
     }
     compileOptions {

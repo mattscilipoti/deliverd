@@ -94,7 +94,7 @@ func (t vinTransport) Connect() (Link, error) { return vinLink{t.vin}, nil }
 // A car with no profile is recorded on the generic profile, never on the default (the Prius).
 func TestIdentifyUnknownCarIsGenericNotPrius(t *testing.T) {
 	dir := t.TempDir()
-	out, err := Identify(dir, vinTransport{"KMHDH4AE8EU123456"}) // a 2014 Hyundai Elantra's kind of VIN
+	out, err := Identify(dir, vinTransport{"1HGCR2F3XEA123456"}) // a 2014 Honda: no profile for it
 	if err != nil {
 		t.Fatal(err)
 	}

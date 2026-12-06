@@ -44,6 +44,8 @@ var vinModels = []struct {
 	{"JTDZN3EU", "prius-v", map[int]string{2012: "prius-v-2012"}},
 	{"JM1NC", "mazda-nc", nil},
 	{"KL4", "buick-encore", nil},
+	{"5NPDH", "hyundai-elantra", nil}, // Elantra sedan built in Alabama; a guess, not read from the car
+	{"KMHDH", "hyundai-elantra", nil}, // built in Korea
 }
 
 func matchProfile(vin string, year int) string {

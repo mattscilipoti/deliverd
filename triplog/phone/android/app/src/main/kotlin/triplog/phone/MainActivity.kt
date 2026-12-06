@@ -243,6 +243,11 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply { text = "End shift"; isAllCaps = false; setOnClickListener { endShift() } })
         addressLine = TextView(this).apply { textSize = 12f; setTextColor(Color.GRAY); gravity = Gravity.CENTER; setPadding(0, px(2), 0, 0) }
         root.addView(addressLine)
+        // Which build this is (commit, uncommitted changes, UTC build time): compare with what build.sh printed.
+        root.addView(TextView(this).apply {
+            textSize = 11f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
+            text = "triplog " + try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
+        })
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
 
         // Back closes an open draft instead of leaving the app.
@@ -300,7 +305,7 @@ class MainActivity : Activity() {
         val want = vehicles.firstOrNull { it.first == vehicle }?.second
         val has = vehicles.firstOrNull { it.second == st.vehicle }?.first ?: st.vehicle
         if (want != null && st.vehicle != want) return "The logger is recording $has, not $vehicle: stop it and start it for $vehicle, or type the odometer"
-        if (vehicle == "Miata") return "The Miata has no odometer source yet: type it"
+        if (vehicle == "Miata" || vehicle == "Elantra") return "The $vehicle has no odometer source yet: type it"
         return null
     }
 

@@ -46,7 +46,7 @@ func Actions() string {
 // Vehicles lists the cars as JSON [{"name","logger"}]: name is the short name written on the shift ("Prius v"), logger
 // is the obdx logger's vehicle id for that car (what its status call reports). The first is the default.
 func Vehicles() string {
-	return `[{"name":"Prius v","logger":"prius-v-2012"},{"name":"Miata","logger":"mazda-nc"}]`
+	return `[{"name":"Prius v","logger":"prius-v-2012"},{"name":"Miata","logger":"mazda-nc"},{"name":"Elantra","logger":"hyundai-elantra"}]`
 }
 
 // SetVehicle changes the car of the open shift (a no-op with none open): the driver picked another car.

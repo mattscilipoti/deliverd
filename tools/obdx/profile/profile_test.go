@@ -44,7 +44,7 @@ func TestEveryPlanIsValidAndDecodable(t *testing.T) {
 }
 
 func TestGasProfilesHaveNoHybridChannels(t *testing.T) {
-	for _, id := range []string{"mazda-nc", "buick-encore"} {
+	for _, id := range []string{"mazda-nc", "buick-encore", "hyundai-elantra"} {
 		p, _ := Get(id)
 		if p.Powertrain != Gas {
 			t.Errorf("%s: powertrain %s", id, p.Powertrain)
