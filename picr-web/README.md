@@ -39,7 +39,7 @@ Everything is kept in IndexedDB in this browser, per address (so `localhost:8080
 - **Entry numbers** (`№`) are given pool-wide, in the order routes were added or imported, since two files' own numbers would clash; a route keeps its number when it is edited or sorted.
 - A first version of picr-web kept named sets; on first start any such sets are merged into the pool the same way.
 
-Inside, every route and settings field has an id and a change stamp, and deleting leaves a tombstone, which is what syncing needs (below). Durations are milliseconds and times epoch milliseconds in the browser; the files picr reads and writes have nanoseconds and RFC 3339, converted in `js/core/picrjson.js`. Keeping routes in groups would not help storage here (a few thousand small records in one IndexedDB store), so there is no grouping.
+Inside, every route and settings field has an id and a change stamp, and deleting leaves a tombstone, which is what syncing needs (below). Durations are milliseconds and times epoch milliseconds in the browser; the files picr reads and writes have nanoseconds and RFC 3339, converted in `js/core/picrjson.js`. Keeping routes in groups would not help storage here (a few thousand small records in one IndexedDB store), so there is no grouping. The Go picr keeps one JSON file per set instead; its README ("Saved sets", for developers) says what files are good for and when a database (here, IndexedDB already; there, SQLite as a rebuildable index) is worth considering.
 
 ## Not yet in picr-web
 
