@@ -13,6 +13,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -40,6 +41,10 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : Activity() {
+    private companion object {
+        val INFO = Color.parseColor("#4A4A4A") // secondary text: 8.9:1 on white (the stock grey was 3.5:1, below the 4.5:1 minimum)
+    }
+
     private lateinit var app: App
     private lateinit var summary: TextView
     private lateinit var carrierRow: LinearLayout
@@ -149,7 +154,11 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
-        fun caption(t: String) = TextView(this).apply { text = t; textSize = 13f; setTextColor(Color.GRAY); setPadding(px(4), px(10), 0, 0) }
+        fun caption(t: String) = TextView(this).apply {
+            text = t; setPadding(px(4), px(10), 0, 0)
+            if (t == "Odometer") { textSize = 22f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.BLACK) } // the figure that matters most
+            else { textSize = 16f; setTextColor(INFO) }
+        }
         fun row(f: F, title: String, vararg v: View) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; addView(caption(title)); v.forEach { addView(it) }; rows[f] = this
         }
@@ -163,7 +172,9 @@ class MainActivity : Activity() {
         }
         timeBox = bigBox("HH:mm", InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME) { timeEdited = true }
         odoBox = bigBox("Odometer", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL) { odoEdited = true; waitingOdo = false; showOdoStatus("Odometer typed") }
-        odoStatus = TextView(this).apply { textSize = 14f }
+        odoBox.textSize = 48f; odoBox.setTypeface(odoBox.typeface, Typeface.BOLD); odoBox.setTextColor(Color.BLACK)
+        odoBox.setBackgroundResource(android.R.drawable.edit_text); odoBox.contentDescription = "Odometer, miles"
+        odoStatus = TextView(this).apply { textSize = 17f; setTextColor(INFO); setPadding(px(4), px(2), px(4), px(4)) }
         vendorBox = AutoCompleteTextView(this).apply {
             hint = "Vendor (store)"; textSize = 22f; threshold = 1; setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
@@ -176,8 +187,8 @@ class MainActivity : Activity() {
         // Touching a field to type stops the voice walk.
         listOf<View>(timeBox, odoBox, vendorBox, payBox, expenseBox, noteBox).forEach { v -> v.setOnFocusChangeListener { _, f -> if (f) stopWalk() } }
 
-        voiceBtn = Button(this).apply { isAllCaps = false; textSize = 14f; setOnClickListener { setVoice(!voiceOn) } }
-        voiceStatus = TextView(this).apply { textSize = 15f; setTextColor(Color.parseColor("#2E7D32")); setPadding(px(4), 0, 0, px(4)) }
+        voiceBtn = Button(this).apply { isAllCaps = false; textSize = 16f; setOnClickListener { setVoice(!voiceOn) } }
+        voiceStatus = TextView(this).apply { textSize = 16f; setTextColor(Color.parseColor("#1B5E20")); setPadding(px(4), 0, 0, px(4)) }
         panelTitle = TextView(this).apply { textSize = 30f; gravity = Gravity.CENTER; setPadding(0, px(8), 0, px(4)) }
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; visibility = View.GONE; isFocusableInTouchMode = true
@@ -241,11 +252,11 @@ class MainActivity : Activity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(list) // the whole page scrolls (below), so no button can ever be pushed off the screen
         root.addView(Button(this).apply { text = "End shift"; isAllCaps = false; setOnClickListener { endShift() } })
-        addressLine = TextView(this).apply { textSize = 12f; setTextColor(Color.GRAY); gravity = Gravity.CENTER; setPadding(0, px(2), 0, 0) }
+        addressLine = TextView(this).apply { textSize = 14f; setTextColor(INFO); gravity = Gravity.CENTER; setPadding(0, px(2), 0, 0) }
         root.addView(addressLine)
         // Which build this is (commit, uncommitted changes, UTC build time): compare with what build.sh printed.
         root.addView(TextView(this).apply {
-            textSize = 11f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
+            textSize = 13f; setTextColor(INFO); gravity = Gravity.CENTER
             text = "triplog " + try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
         })
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
@@ -273,19 +284,26 @@ class MainActivity : Activity() {
         setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.CONFIRM); startDraft(a) }
     }
 
+    /** A chosen chip: filled colour AND a check mark and bold type, so the choice does not depend on seeing colour. */
+    private fun mark(b: Button, on: Boolean, name: String, colour: String) {
+        b.text = if (on) "✓ $name" else name
+        b.setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
+        b.setBackgroundColor(if (on) Color.parseColor(colour) else Color.LTGRAY)
+        b.setTextColor(if (on) Color.WHITE else Color.BLACK)
+        b.contentDescription = if (on) "$name, selected" else name
+    }
+
     private fun paintCarriers() {
         for (i in 0 until carrierRow.childCount) {
             val v = carrierRow.getChildAt(i) as Button
-            v.setBackgroundColor(if (v.tag == carrier) Color.parseColor("#2E7D32") else Color.LTGRAY)
-            v.setTextColor(if (v.tag == carrier) Color.WHITE else Color.BLACK)
+            mark(v, v.tag == carrier, label(v.tag as String), "#2E7D32")
         }
     }
 
     private fun paintVehicles() {
         for (i in 0 until vehicleRow.childCount) {
             val v = vehicleRow.getChildAt(i) as Button
-            v.setBackgroundColor(if (v.tag == vehicle) Color.parseColor("#1565C0") else Color.LTGRAY)
-            v.setTextColor(if (v.tag == vehicle) Color.WHITE else Color.BLACK)
+            mark(v, v.tag == vehicle, v.tag as String, "#1565C0")
         }
     }
 
@@ -356,8 +374,7 @@ class MainActivity : Activity() {
     private fun paintChips() {
         for ((grid, pick) in listOf(kindGrid to kindPick, reasonGrid to reasonPick)) for (i in 0 until grid.childCount) {
             val b = grid.getChildAt(i) as Button
-            b.setBackgroundColor(if (b.tag == pick) Color.parseColor("#2E7D32") else Color.LTGRAY)
-            b.setTextColor(if (b.tag == pick) Color.WHITE else Color.BLACK)
+            mark(b, b.tag == pick, label(b.tag as String), "#2E7D32")
         }
     }
 

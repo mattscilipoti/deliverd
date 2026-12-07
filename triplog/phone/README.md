@@ -32,6 +32,11 @@ cd triplog/phone/android && ./gradlew :app:assembleDebug
 APK: `app/build/outputs/apk/debug/app-debug.apk`; install with the host's `adb install -r`. Data: `files/triplog.db` in the
 app's private folder (debug build: `adb exec-out run-as triplog.phone cat files/triplog.db`).
 
+## Accessibility (reviewed 2026-12-07)
+- Secondary text is `#4A4A4A` (8.9:1 on white; the old grey was 3.5:1, under the 4.5:1 minimum) and at least 13 sp. The odometer label (22 sp bold) and value (48 sp bold, boxed) are the largest items in the panel.
+- A chosen chip (carrier, car, kind, reason) shows a check mark and bold type as well as colour, and says "selected" to TalkBack.
+- Not yet checked with TalkBack on the phone, nor at the largest system font size.
+
 ## Not done yet
 - Never run on the Pixel: first checks are the database opens (modernc sqlite on arm64), GPS fixes, and the provider
   answering while the logger records.
