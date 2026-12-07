@@ -528,7 +528,24 @@ inverter temperatures against Car Scanner; (5) the supported-PID bitmaps (`-prob
 - Same placeholder plan as the Miata. Boost and any GM mode 22 PIDs wait for a capture. It may have stop-start,
   which makes rpm go to 0 and back inside a session.
 
+### 11.4 2014 Hyundai Elantra (MD), `hyundai-elantra`
+First capture 2026-12-06 (`elantra-probe-1.log` ignition on, engine off; `elantra-listen-1.log` engine running, parked; `elantra-canmap-1.log` engine running, parked; dash odometer 56,399 mi for all three). The phone had recorded this car on the generic profile before.
+- **Protocol [verified]:** ISO 15765-4 CAN 11-bit/500 kbaud (`ATSP6`).
+- **VIN [verified]:** `5NPDH4AE8EH545238` (0902): a 2014 Elantra (10th character E), built in the US. The profile matches on the first 8 characters, `5NPDH4AE`; a different engine or body of Elantra would need its own check.
+- **ECUs that answer 0100 [verified]:** the engine ECU on 7E0/7E8 and a second ECU on 7E9 (the transmission, going by the address [guess]). 7E9 supports only PIDs 01, 30 and 31, so the recorder reads everything from 7E0 (the 7E2 header gets nothing: no hybrid ECU). Nothing answered on 7C0, 7C2, 7C4, 7D0, 7B0, 7E2, 7E4 or 7A0.
+- **Supported PIDs, engine ECU [verified, decoded from the bitmaps]:**
+  - 0100: 01 03 04 05 06 07 0B 0C 0D 0E 0F 11 13 15 1C 1F 20
+  - 0120: 21 2E 2F 30 31 32 33 34 3C 3E 40
+  - 0140: 41 42 43 44 45 46 47 49 4A 4C 4D 4E 55 56
+  - 0160 and beyond: NO DATA, so **no `01A6`**: no standard odometer PID.
+- **Plan:** the gas plan minus `maf`: this car has **no PID 10** (mass air flow); it does advertise MAP (0B). Every other plan PID is in the lists above, including `0131` (`dist_cleared`) and ambient (`0146`) on the engine ECU. That they answer with sensible values is not yet checked on a drive.
+- **Mode 21 on 7E0 [verified that it answers, meaning unknown]:** 2101 and 2102 return 40-byte replies (`61 01 ...`, `61 02 ...`) and 2103 an 11-byte one. They are manufacturer data and nothing is decoded (the Prius `hv_*` blocks were raw only until verified; the same rule here). Service 22 is refused (`7F 22 11`, not supported). Service 21 is already allowed in the recorder, so these blocks could be added as raw channels when we want to look for oil, transmission or odometer data in them.
+- **TesterPresent (3E00)** got a reply (`7E 00`) on 7E0: the probe, run with no recorder alive, sends it straight to the adapter (the recorder's control socket refuses it, which is what the Miata run showed). It changes nothing in the car; noted because the notes elsewhere say only read services are sent.
+- **Odometer: not found (2026-12-06, `elantra-canmap-1.log`, complete: all 128 groups).** The unfiltered `-listen` overflowed after 17 frames, so `-canmap` (6 s per ID, engine running, parked, dash 56,399 mi) found 31 active broadcast IDs: 0A0 0A1 153 164 165 18F 1F1 220 260 2A0 2B0 2C0 316 329 350 370 382 430 43F 440 4B1 4F0 4F1 545 59B 5A0 5A2 5E4 5F0 5FA 690. I searched every payload the log prints (at most 10 distinct per ID; 175 in all) for the odometer as miles, km, tenths and hundredths, 2 to 4 bytes either way round, +-3, plus BCD and ASCII digits: **no hit**. The steady IDs (1F1, 2C0, 370, 4B1, 4F1, 5A0, 5A2, 5E4, 5F0, 5FA, 690) hold none either, and neither do the mode 21 blocks 2101 to 2103. Same result as the Miata: not on this bus at 1 frame per 6 s or faster while parked, or in another encoding. The first capture's canmap (`elantra-canmap-1.log`, 1,682 bytes, stopped at group 250) was overwritten by this run. Options left: a drive capture (moving-only IDs), `-scan` for other modules that answer a direct request, the mode 21 blocks over a drive.
+- Voltages: 12.25 V / 13.5 V copied from the Prius, still a guess.
+
 ## Change log
+- 2026-12-07: Elantra (2014) first capture and `hyundai-elantra` profile: CAN 11/500, VIN 5NPDH4AE8EH545238, engine ECU 7E0 plus a second ECU on 7E9, no MAF, no 01A6; canmap complete (31 IDs), odometer not found (section 11.4).
 - 2026-12-03: section 11.3, `prius-v-2012` profile (a used 2012 Prius v being bought), derived from the 2013's; layers: family, year, car.
 - 2026-12-03: gas cars: ambient falls back to `ambient_ecu` (summary, cold-start check, recorder screen); `engine_starts` confirmed right for the Miata (section 11.1).
 - 2026-12-03: Miata (NC) odometer: web research added to section 11.1 (MS-CAN hypothesis, no documented PID, fallbacks planned); nothing tried on the car.

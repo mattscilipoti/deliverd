@@ -82,3 +82,14 @@ func TestPriusV2012InheritsTheFamily(t *testing.T) {
 		t.Error("the 2012 must inherit the family's plan, start-up and thresholds")
 	}
 }
+
+// The Elantra advertises no 0110 (mass air flow); asking for it would only record misses.
+func TestElantraPlanHasNoMAF(t *testing.T) {
+	p, _ := Get("hyundai-elantra")
+	if p.Plan().Has("maf") {
+		t.Error("the Elantra plan must not read maf")
+	}
+	if !p.Plan().Has("map") || !p.Plan().Has("ambient_ecu") || !p.Plan().Has("dist_cleared") {
+		t.Error("the Elantra plan lost a channel it answers")
+	}
+}

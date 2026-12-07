@@ -34,7 +34,7 @@ type Car struct {
 }
 
 // vinModels maps the start of a VIN to a profile id. Verified: the Miata's (JM1NC..., read on the car
-// 2026-12-02). The Prius v prefix is from the 2013 car's VIN family; the 2012 car has not been read yet. The
+// 2026-12-02) and the Elantra's (5NPDH4AE..., 2026-12-06). The Prius v prefix is from the 2013 car's VIN family; the 2012 car has not been read yet. The
 // Buick prefix is a guess from the make's code. A year-specific profile wins when the model year matches.
 var vinModels = []struct {
 	Prefix  string
@@ -43,6 +43,7 @@ var vinModels = []struct {
 }{
 	{"JTDZN3EU", "prius-v", map[int]string{2012: "prius-v-2012"}},
 	{"JM1NC", "mazda-nc", nil},
+	{"5NPDH4AE", "hyundai-elantra", nil}, // read on the car 2026-12-06: a 2014 Elantra sedan (VIN 5NPDH4AE8EH...)
 	{"KL4", "buick-encore", nil},
 	{"5NPDH", "hyundai-elantra", nil}, // Elantra sedan built in Alabama; a guess, not read from the car
 	{"KMHDH", "hyundai-elantra", nil}, // built in Korea

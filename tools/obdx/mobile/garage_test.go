@@ -114,3 +114,18 @@ func TestIdentifyUnknownCarIsGenericNotPrius(t *testing.T) {
 		t.Fatalf("the generic plan must not read hybrid or odometer channels")
 	}
 }
+
+// The Elantra's VIN (the serial digits here are made up) finds its profile and its year.
+func TestIdentifyElantra(t *testing.T) {
+	out, err := Identify(t.TempDir(), vinTransport{"5NPDH4AE8EH000000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Car
+	if err := json.Unmarshal([]byte(out), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Profile != "hyundai-elantra" || !c.Matched || c.Year != 2014 {
+		t.Fatalf("elantra: %+v", c)
+	}
+}

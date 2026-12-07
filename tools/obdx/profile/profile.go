@@ -3,7 +3,7 @@
 // The channel registry (sampling.Registry) is shared by every car; a profile picks from it.
 //
 // prius-v is the original behaviour, unchanged. mazda-nc is the 2012 Miata (NC) Grand Touring;
-// buick-encore is the 2018 Encore (1.4 L turbo). The Miata's plan is verified on the car (2026-12-02);
+// hyundai-elantra is the 2014 Elantra (verified protocol, VIN and supported PIDs 2026-12-06); buick-encore is the 2018 Encore (1.4 L turbo). The Miata's plan is verified on the car (2026-12-02);
 // nothing here is verified on the Encore yet: the channel lists are the standard SAE J1979 ones, and a car is only known to answer a channel
 // after a capture (OBD-NOTES.md has a section per car).
 package profile
@@ -95,6 +95,12 @@ var all = []Profile{
 		Note: "not verified on any car: the standard channels the car answers are found out while recording",
 	},
 	{
+		ID: "hyundai-elantra", Name: "2014 Hyundai Elantra (MD)", Family: "hyundai-elantra", Year: 2014, Powertrain: Gas,
+		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
+		Plan: elantraPlan,
+		Note: "protocol, VIN and the supported-PID lists verified on the car (OBD-NOTES.md 11.4, 2026-12-06); values not yet checked on a drive; voltage thresholds are a guess; no odometer source",
+	},
+	{
 		ID: "buick-encore", Name: "2018 Buick Encore Essence (1.4 L turbo)", Family: "buick-encore", Year: 2018, Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
 		Plan: encorePlan,
@@ -118,6 +124,20 @@ func gasPlan() sampling.Plan {
 			"map", "fuel_trim_st", "fuel_trim_lt", "timing", "maf", "dist_cleared"}},
 		Session: sampling.Group{IntervalS: 3600, Channels: []string{"dtc_stored", "dtc_pending", "dtc_permanent"}},
 	}
+}
+
+// elantraPlan is the gas plan without mass air flow: the 2014 Elantra's 0100 list has no PID 10 (it measures air by
+// manifold pressure, which it does advertise). Everything else in the plan is in its supported lists (OBD-NOTES.md 11.4).
+func elantraPlan() sampling.Plan {
+	p := gasPlan()
+	var slow []string
+	for _, n := range p.Slow.Channels {
+		if n != "maf" {
+			slow = append(slow, n)
+		}
+	}
+	p.Slow.Channels = slow
+	return p
 }
 
 // encorePlan starts as the gas plan; it will gain boost once a capture shows which PID answers.
