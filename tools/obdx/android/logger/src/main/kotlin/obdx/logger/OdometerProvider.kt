@@ -3,7 +3,9 @@
 // Bluetooth connection and this app owns it, so triplog asks here instead of connecting. No rows when the
 // recorder is not running or has not read the odometer yet. call("read_now") asks the engine for one fresh read
 // (it shows up in the next query about 5 s later; ok=false when the recorder is not running). call("status")
-// says whether it is recording, for which car (profile id) and whether that is the simulated car. Nothing else is exposed.
+// says whether it is recording, for which car (profile id) and whether that is the simulated car. The path /estimate gives the guessed
+// odometer for the last car (newest read or typed reading plus the distance driven since, from the speed readings), also when
+// the recorder is off. call("set_odometer", miles) saves a typed reading as the anchor of that guess. Nothing else is exposed.
 package obdx.logger
 
 import android.content.ContentProvider
@@ -17,7 +19,27 @@ import org.json.JSONObject
 class OdometerProvider : ContentProvider() {
     override fun onCreate() = true
 
+    /** The last real run's car: database folder and profile id (also after the recorder stopped or the process restarted). */
+    private fun lastCar(): Pair<String, String> {
+        val p = context!!.getSharedPreferences("lastcar", android.content.Context.MODE_PRIVATE)
+        return Pair(AppState.folder.ifEmpty { p.getString("folder", "") ?: "" }, if (AppState.vehicle.isNotEmpty()) AppState.vehicle else p.getString("vehicle", "") ?: "")
+    }
+
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {
+        if (uri.lastPathSegment == "estimate") {
+            // The guessed odometer for the last car: the newest odometer read from the car or typed in, plus the distance driven
+            // since from the recorded speed (mobile.OdometerInfo). at_ms is now: the guess is for this moment. No row: no base.
+            val c = MatrixCursor(arrayOf("miles", "at_ms", "kind", "base_ms", "driven_mi", "approx", "vehicle"))
+            val (folder, car) = lastCar()
+            if (folder.isEmpty() || AppState.simulated) return c
+            try {
+                val j = JSONObject(mobile.Mobile.odometerInfo(java.io.File(context!!.filesDir, folder).path))
+                if (j.getString("kind") != "none")
+                    c.addRow(arrayOf<Any>(j.getDouble("estimate_mi"), System.currentTimeMillis(), j.getString("kind"), j.getLong("base_ms"),
+                        j.getDouble("driven_mi"), if (j.getBoolean("approx")) 1 else 0, car))
+            } catch (e: Exception) { AppState.add("estimate: $e") }
+            return c
+        }
         val c = MatrixCursor(arrayOf("miles", "at_ms"))
         val odo = try {
             AppState.engine?.statusJSON()?.let { JSONObject(it).getJSONObject("latest").optJSONObject("odometer") }
@@ -35,7 +57,16 @@ class OdometerProvider : ContentProvider() {
                 putBoolean("recording", AppState.engine != null)
                 putString("vehicle", AppState.vehicle)
                 putBoolean("simulated", AppState.simulated)
+                putString("last_vehicle", lastCar().second) // the car of the last real run, for the estimate
             }
+        }
+        if (method == "set_odometer") {
+            // triplog saved an odometer the driver typed: keep it as the logger's anchor (the marker "odometer typed: N mi"), so the
+            // estimate carries on from it. Needs a running recorder (the marker goes in its database); ok=false otherwise.
+            val e = AppState.engine
+            val mi = arg?.toDoubleOrNull()
+            if (e == null || mi == null || AppState.simulated) return Bundle().apply { putBoolean("ok", false) }
+            return try { e.setOdometer(Math.round(mi)); Bundle().apply { putBoolean("ok", true) } } catch (x: Exception) { Bundle().apply { putBoolean("ok", false) } }
         }
         if (method != "read_now") return null
         val e = AppState.engine

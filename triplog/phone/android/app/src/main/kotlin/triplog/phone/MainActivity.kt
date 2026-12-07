@@ -309,6 +309,20 @@ class MainActivity : Activity() {
         return null
     }
 
+    /** The logger's guess for the chosen car, or null: none yet, or it belongs to another car. */
+    private fun estimateForCar(): OdoSource.Estimate? {
+        val want = vehicles.firstOrNull { it.first == vehicle }?.second ?: return null
+        return OdoSource.estimate(this)?.takeIf { it.vehicle == want }
+    }
+
+    private fun fillEstimate(e: OdoSource.Estimate) {
+        setting = true; odoBox.setText(fmtOdo(Math.round(e.miles).toDouble())); setting = false
+        waitingOdo = false
+        val who = if (e.kind == "typed") "typed" else "read from the car"
+        showOdoStatus("ESTIMATED ${fmtOdo(Math.round(e.miles).toDouble())}: $who ${fmtOdo(e.miles - e.drivenMi)} at ${clock.format(Date(e.baseMs))}, plus ${"%.1f".format(e.drivenMi)} mi driven since (from recorded speed). Change it to the real reading if you can.")
+        if (cursor in fields.indices && fields[cursor] == F.ODO) armSilence(2500)
+    }
+
     private fun fmtOdo(v: Double) = if (v == Math.floor(v)) "%.0f".format(v) else "%.1f".format(v)
 
     /** The number in a box, or NaN when it is empty or not a number (a blank stays blank). */
@@ -375,7 +389,11 @@ class MainActivity : Activity() {
         when {
             fresh != null -> fillOdo(fresh)
             asked -> showOdoStatus("Reading the odometer…  (type it if you do not want to wait)")
-            else -> showOdoStatus(why ?: "No odometer from the logger: type one, or save without")
+            else -> {
+                val est = estimateForCar()
+                if (est != null) fillEstimate(est)
+                else showOdoStatus((why ?: "No odometer from the logger") + (if (why != null && why.contains("no odometer source")) ". Type it once: the logger then guesses from it" else ": type one, or save without"))
+            }
         }
         if (fix == null) Gps.current(this) { f -> draft?.let { if (it.lat.isNaN()) { it.lat = f.latitude; it.lon = f.longitude } } }
         fields = fieldsFor(action)
@@ -394,7 +412,11 @@ class MainActivity : Activity() {
         val r = OdoSource.read(this)
         when {
             r != null && r.atMs >= d.tapMs -> fillOdo(r)
-            System.currentTimeMillis() - d.tapMs > 25_000 -> { waitingOdo = false; showOdoStatus("No odometer reading arrived: type one, or save without") }
+            System.currentTimeMillis() - d.tapMs > 25_000 -> {
+                waitingOdo = false
+                val est = estimateForCar()
+                if (est != null && !odoEdited) fillEstimate(est) else showOdoStatus("No odometer reading arrived: type one, or save without")
+            }
         }
     }
 
@@ -584,6 +606,12 @@ class MainActivity : Activity() {
         if (F.PAY in fields) j.put("pay_cents", cents(payBox))
         if (F.EXP_AMOUNT in fields && cents(expenseBox) > 0) j.put("expense_cents", cents(expenseBox)).put("expense_kind", kindPick ?: "")
         if (F.REASON in fields && reasonPick != null) j.put("reason", reasonPick)
+        // A typed odometer is the logger's new anchor for its guess (only when it is recording this car).
+        if (odoEdited && !odo.isNaN()) {
+            val st = OdoSource.status(this)
+            val want = vehicles.firstOrNull { it.first == vehicle }?.second
+            if (st != null && st.recording && st.vehicle == want) OdoSource.setOdometer(this, odo)
+        }
         val id = app.logJSON(j.toString())
         if (d.lat.isNaN()) Gps.current(this) { app.setLocation(id, it.latitude, it.longitude); render() }
         undoId = id

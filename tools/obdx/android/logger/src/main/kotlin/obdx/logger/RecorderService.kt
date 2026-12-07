@@ -121,6 +121,9 @@ class RecorderService : Service() {
                     else mobile.Mobile.start(dir.path, "", car, bt, log)
                     if (!AppState.publish(gen, started)) { AppState.add("stopped while starting: that engine was stopped, nothing records"); return@thread }
                     AppState.folder = folder
+                    // Remembered for the odometer estimate (OdometerProvider), which must work when the recorder is off or this
+                    // process was restarted: which car's database, and which profile, the last real run used.
+                    if (!sim) getSharedPreferences("lastcar", MODE_PRIVATE).edit().putString("folder", folder).putString("vehicle", car.ifEmpty { mobile.Mobile.vehicles().lines().first().substringBefore('\t') }).apply()
                     // A marker that says which car this recording belongs to (the garage knows it by folder too).
                     if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin")
                     AppState.vin = vin
