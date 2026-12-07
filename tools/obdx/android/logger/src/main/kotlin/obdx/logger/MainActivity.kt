@@ -239,7 +239,7 @@ class MainActivity : Activity() {
         val e = AppState.engine
         if (e == null) { AppState.add("start the recorder first: the odometer is saved with the car's database"); return }
         val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; hint = "miles, as shown on the dash" }
-        AlertDialog.Builder(this).setTitle("Odometer now")
+        val dialog = AlertDialog.Builder(this).setTitle("Odometer now")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 val miles = input.text.toString().trim().toLongOrNull()
@@ -248,7 +248,11 @@ class MainActivity : Activity() {
                      AppState.add("odometer typed: $miles mi (saved as a marker)") }
                 catch (x: Exception) { AppState.add("odometer not saved: ${x.message}") }
             }
-            .setNegativeButton("Cancel", null).show()
+            .setNegativeButton("Cancel", null).create()
+        // The cursor starts in the box with the keyboard up, so the person can type at once.
+        input.requestFocus()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
     }
 
     private fun needed() = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS)
