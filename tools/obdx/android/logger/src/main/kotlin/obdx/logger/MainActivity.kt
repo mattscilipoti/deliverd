@@ -88,13 +88,13 @@ class MainActivity : Activity() {
         titleRow.addView(titleDot)
         titleRow.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f)) // pushes the menu to the right
         // The rarely used things (simulate car, check car, background use) are in this menu.
-        val menu = TextView(this).apply { text = "☰"; textSize = 28f; setPadding(24, 0, 8, 0); setOnClickListener { showMenu(it) } }
+        val menu = TextView(this).apply { text = "☰"; contentDescription = "Menu"; textSize = 28f; setPadding(24, 0, 8, 0); setOnClickListener { showMenu(it) } }
         titleRow.addView(menu)
         col.addView(titleRow)
         // Android may stop a recorder it does not know is allowed to run in the background: say so, loudly, and make it tappable.
         bgWarning = TextView(this).apply {
             text = "BACKGROUND USE IS NOT ALLOWED: Android may stop the recording when the screen is off or the phone is idle. Tap here to allow it."
-            setBackgroundColor(0xFFD84315.toInt()); setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0xFFBF360C.toInt()); setTextColor(0xFFFFFFFF.toInt())
             textSize = 15f; setPadding(16, 14, 16, 14); visibility = android.view.View.GONE
             setOnClickListener { batteryExemption() }
         }
@@ -106,7 +106,7 @@ class MainActivity : Activity() {
         col.addView(carBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 })
         // Which Go source this app's core was built from (see ../../../../../core-stamp.sh): if it is not what you expect,
         // the phone is behind the code: run check-installed.sh on the host.
-        col.addView(TextView(this).apply { text = "app: built ${BuildConfig.APP_BUILT}\ncore: " + mobile.Mobile.build() + " (the core changes only when the Go code does)"; textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, 0, 0, 16) })
+        col.addView(TextView(this).apply { text = "app: built ${BuildConfig.APP_BUILT}\ncore: " + mobile.Mobile.build() + " (the core changes only when the Go code does)"; textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, 0, 0, 16); setTextColor(textPrimary()) })
         // The big bar says, in one glance, whether anything is being recorded: grey off, amber on and waiting for the
         // car, green recording (with how long), red when the last start failed.
         stateBar = TextView(this).apply {
@@ -114,7 +114,7 @@ class MainActivity : Activity() {
             setPadding(16, 28, 16, 28)
         }
         col.addView(stateBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        waitLine = TextView(this).apply { textSize = 14f; setPadding(4, 6, 4, 12); visibility = android.view.View.GONE }
+        waitLine = TextView(this).apply { textSize = 15f; setTextColor(textPrimary()); setPadding(4, 6, 4, 12); visibility = android.view.View.GONE }
         col.addView(waitLine)
         // Red banner while the simulated car is running, so simulated data is never mistaken for the real car's.
         banner = TextView(this).apply {
@@ -134,7 +134,7 @@ class MainActivity : Activity() {
         row.addView(lookNow)
         row.addView(button("Mark") { AppState.engine?.mark("mark from the phone") })
         col.addView(row)
-        odoLine = TextView(this).apply { textSize = 15f; setPadding(4, 10, 4, 6) }
+        odoLine = TextView(this).apply { textSize = 15f; setTextColor(textPrimary()); setPadding(4, 14, 4, 10) }
         col.addView(odoLine)
         // Shown only when the recorder cannot read this car's odometer (see showOdometer).
         odoButton = button("Type odometer (from the dash)") { typeOdometer() }.apply { visibility = android.view.View.GONE }
@@ -145,7 +145,12 @@ class MainActivity : Activity() {
         vehicleNames = listOf("Auto: identify the car by its VIN") + cars.map { it[1] }
         col.addView(TextView(this).apply { text = "Vehicle (database folder per car)"; setPadding(0, 16, 0, 0) })
         vehicle = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, vehicleNames)
+            adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, vehicleNames) {
+                // Both the chosen car and the list use the strongest text colour (the defaults are dim) at a readable size.
+                private fun strong(v: android.view.View): android.view.View { (v as? TextView)?.apply { setTextColor(textPrimary()); textSize = 17f }; return v }
+                override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup) = strong(super.getView(position, convertView, parent))
+                override fun getDropDownView(position: Int, convertView: android.view.View?, parent: ViewGroup) = strong(super.getDropDownView(position, convertView, parent))
+            }
             val saved = getPreferences(MODE_PRIVATE).getString("vehicle", vehicleIds.firstOrNull() ?: "")
             setSelection(vehicleIds.indexOf(saved).coerceAtLeast(0))
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -163,20 +168,20 @@ class MainActivity : Activity() {
         autoCheck = autoBox()
         autoRow.addView(autoCheck)
         col.addView(autoRow)
-        autoLine = TextView(this).apply { textSize = 13f; setPadding(0, 0, 0, 8) }
+        autoLine = TextView(this).apply { textSize = 14f; setTextColor(textPrimary()); setPadding(0, 0, 0, 8) }
         col.addView(autoLine)
-        status = TextView(this).apply { textSize = 16f; setPadding(0, 24, 0, 24) }
+        status = TextView(this).apply { textSize = 16f; setTextColor(textPrimary()); setPadding(0, 24, 0, 24) }
         col.addView(status)
-        report = TextView(this).apply { textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE; setTextIsSelectable(true); visibility = android.view.View.GONE }
+        report = TextView(this).apply { textSize = 12f; setTextColor(textPrimary()); typeface = android.graphics.Typeface.MONOSPACE; setTextIsSelectable(true); visibility = android.view.View.GONE }
         col.addView(report)
-        log = TextView(this).apply { textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE }
+        log = TextView(this).apply { textSize = 12f; setTextColor(textPrimary()); typeface = android.graphics.Typeface.MONOSPACE }
         col.addView(ScrollView(this).apply { addView(log) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(col)
     }
 
     // Start by itself when the adapter comes into range (AutoStart). The box is on when an adapter is chosen.
     private fun autoBox() = CheckBox(this).apply {
-        text = "Start when the OBD adapter is in range"
+        text = "Start when the OBD adapter is in range"; setTextColor(textPrimary()); textSize = 16f
         isChecked = AutoStart.address(this@MainActivity) != null
         autoListener = CompoundButton.OnCheckedChangeListener { b, on ->
             if (on && !AutoStart.associated(this@MainActivity)) { // no saved adapter, or Android dropped the link: set it up (again)
@@ -205,12 +210,12 @@ class MainActivity : Activity() {
         val lastEvent = AutoStart.lastEvent(this)?.let { (kind, ms) -> "Last event: the adapter $kind at ${at(ms)}." }
             ?: AutoStart.armedAt(this).takeIf { it > 0 }?.let { "No event yet since it was armed at ${at(it)}." } ?: ""
         val (color, text) = when {
-            addr == null -> 0xFF757575L to "AUTO START OFF: recording starts only when you press Start"
-            !linked -> 0xFFC62828L to "AUTO START LOST: Android no longer watches the adapter. Tick the box to choose the adapter again"
-            e != null && AppState.autoStarted -> 0xFF2E7D32L to "AUTO: the adapter came into range and the recorder started by itself; it stops when the adapter leaves"
-            e != null -> 0xFF1565C0L to "AUTO ARMED, but this run was started by hand, so it will not stop by itself"
-            AppState.adapterInRange -> 0xFF2E7D32L to "AUTO: the adapter is in range, starting the recorder…"
-            else -> 0xFF1565C0L to "AUTO ARMED: waiting for the OBD adapter to come into range (the phone can be locked).\n" +
+            addr == null -> 0xFFBDBDBDL to "AUTO START OFF: recording starts only when you press Start"
+            !linked -> 0xFFEF5350L to "AUTO START LOST: Android no longer watches the adapter. Tick the box to choose the adapter again"
+            e != null && AppState.autoStarted -> 0xFF81C784L to "AUTO: the adapter came into range and the recorder started by itself; it stops when the adapter leaves"
+            e != null -> 0xFF64B5F6L to "AUTO ARMED, but this run was started by hand, so it will not stop by itself"
+            AppState.adapterInRange -> 0xFF81C784L to "AUTO: the adapter is in range, starting the recorder…"
+            else -> 0xFF64B5F6L to "AUTO ARMED: waiting for the OBD adapter to come into range (the phone can be locked).\n" +
                 "There is no timer or countdown here: Android watches for the adapter by itself and wakes this app when it appears or leaves. " +
                 "How often it scans is Android's choice and is not shown. $lastEvent"
         }
@@ -312,6 +317,24 @@ class MainActivity : Activity() {
         bgWarning.visibility = if (backgroundAllowed()) android.view.View.GONE else android.view.View.VISIBLE
     }
 
+    // The theme's strongest text colour (white on the dark theme). A TextView's own default is the dimmer secondary colour, which was
+    // too faint for the information lines.
+    private fun textPrimary(): Int {
+        val a = obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary))
+        try { return a.getColor(0, 0xFFFFFFFF.toInt()) } finally { a.recycle() }
+    }
+
+    // The odometer, big: a small label, the number at twice the size, then how it is known (read, typed or estimated, and when).
+    private fun showOdo(label: String, value: String, detail: String) {
+        val sb = android.text.SpannableStringBuilder(label).append("\n").append(value).append("\n").append(detail)
+        val v0 = label.length + 1; val v1 = v0 + value.length
+        sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, label.length, 0)
+        sb.setSpan(android.text.style.RelativeSizeSpan(0.9f), 0, label.length, 0)
+        sb.setSpan(android.text.style.RelativeSizeSpan(2.2f), v0, v1, 0)
+        sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), v0, v1, 0)
+        odoLine.text = sb
+    }
+
     // Stop, and keep the recorder from starting again by itself. The adapter takes one Bluetooth connection, so this is also how
     // another program (the laptop, Car Scanner) gets it: nothing here holds it afterwards.
     private fun stopRecording() {
@@ -331,7 +354,7 @@ class MainActivity : Activity() {
         val running = AppState.engine != null
         val allowed = backgroundAllowed()
         val pm = PopupMenu(this, anchor)
-        pm.menu.add(0, 7, -1, "Lights (reset a warning light)")
+        pm.menu.add(0, 7, 0, "Lights (reset a warning light)")
         pm.menu.add(0, 1, 0, "Simulate car (no Bluetooth; separate database)").apply { isCheckable = true; isChecked = simulateOn; isEnabled = !running }
         pm.menu.add(0, 2, 1, "Check car (codes, VIN, readiness)").apply { isEnabled = !running && !checking }
         pm.menu.add(0, 3, 2, if (allowed) "✓ Background use allowed" else "Allow background use…").apply { isEnabled = !allowed }
@@ -360,7 +383,7 @@ class MainActivity : Activity() {
         val prefs = getPreferences(MODE_PRIVATE)
         if (AppState.engine != null && AppState.folder.isNotEmpty()) prefs.edit().putString("last_folder", AppState.folder).apply()
         val folder = if (AppState.engine != null && AppState.folder.isNotEmpty()) AppState.folder else prefs.getString("last_folder", "") ?: ""
-        if (folder.isEmpty()) { odoLine.text = "Odometer: no car recorded yet"; return }
+        if (folder.isEmpty()) { showOdo("ODOMETER", "—", "no car recorded yet"); return }
         val now = System.currentTimeMillis()
         if (!odoFetching && (folder != odoFolder || now - odoFetchedAt > 10_000)) {
             odoFetching = true
@@ -371,7 +394,7 @@ class MainActivity : Activity() {
             }.start()
         }
         val j = odoJson
-        if (j == null || odoFolder != folder) { odoLine.text = "Odometer: reading…"; return }
+        if (j == null || odoFolder != folder) { showOdo("ODOMETER", "…", "reading"); return }
         fun mi(v: Double) = "%,d".format(Math.round(v))
         fun at(ms: Long): String {
             val mins = ((now - ms) / 60000).coerceAtLeast(0)
@@ -379,12 +402,13 @@ class MainActivity : Activity() {
             return "${java.text.SimpleDateFormat("MMM d HH:mm", java.util.Locale.US).format(java.util.Date(ms))} ($ago)"
         }
         val kind = j.optString("kind", "none")
-        if (kind == "none") { odoLine.text = "Odometer: none yet. Not read from this car and not typed in."; return }
+        if (kind == "none") { showOdo("ODOMETER", "none yet", "not read from this car and not typed in"); return }
         val base = j.getDouble("base_mi"); val baseMs = j.getLong("base_ms")
         val who = if (kind == "read") "read from the car" else "typed by you"
-        odoLine.text = if (j.optBoolean("approx")) {
-            "Odometer ≈ ${mi(j.getDouble("estimate_mi"))} mi (ESTIMATED).\n${mi(base)} mi $who at ${at(baseMs)}, plus ${"%.1f".format(j.getDouble("driven_mi"))} mi driven since, worked out from the recorded speed."
-        } else "Odometer ${mi(base)} mi: $who at ${at(baseMs)}."
+        if (j.optBoolean("approx")) {
+            showOdo("ODOMETER · ESTIMATED", "≈ ${mi(j.getDouble("estimate_mi"))} mi",
+                "${mi(base)} mi $who at ${at(baseMs)}, plus ${"%.1f".format(j.getDouble("driven_mi"))} mi driven since, worked out from the recorded speed.")
+        } else showOdo(if (kind == "read") "ODOMETER · READ FROM THE CAR" else "ODOMETER · TYPED BY YOU", "${mi(base)} mi", at(baseMs))
     }
 
     // "Type odometer" appears only when it is needed: while recording a car whose plan does not read the odometer (a gas car has no
@@ -506,7 +530,7 @@ class MainActivity : Activity() {
                     val tries = j.optInt("look_try", 0)
                     val why = j.optString("look_why", "")
                     if (next <= 0) bar("LOOKING FOR THE ADAPTER…", if (tries == 0) "trying now" else "trying again now  ·  try ${tries + 1}", 0xFFF9A825, 0xFF000000)
-                    else bar("ADAPTER NOT FOUND", "next look in ${dur((next - now + 999) / 1000)}  ·  at ${clock(next)}  ·  try ${tries + 1}", 0xFFE65100, 0xFFFFFFFF)
+                    else bar("ADAPTER NOT FOUND", "next look in ${dur((next - now + 999) / 1000)}  ·  at ${clock(next)}  ·  try ${tries + 1}", 0xFFBF360C, 0xFFFFFFFF)
                     val text = StringBuilder()
                     if (tries > 0) text.append("Try $tries failed${if (why.isNotEmpty()) ": $why" else ""}. The wait after it is ${waitText(j.optLong("look_wait_s"))}; if the next try fails too it will be ${waitText(j.optLong("look_next_wait_s"))} (up to ${waitText(j.optLong("look_max_wait_s"))}).\n")
                     text.append("Press \"Look now\" to try at once and reset the back-off timer. It also looks at once when the adapter appears, the phone connects to a car's Bluetooth, starts charging, loses a Wi-Fi network, or you open this app.")
