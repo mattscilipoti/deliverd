@@ -93,3 +93,14 @@ func TestElantraPlanHasNoMAF(t *testing.T) {
 		t.Error("the Elantra plan lost a channel it answers")
 	}
 }
+
+// Two profiles with one id made Get return the first and hid the second (the Elantra was added twice by two sessions).
+func TestProfileIDsAreUnique(t *testing.T) {
+	seen := map[string]bool{}
+	for _, p := range all {
+		if seen[p.ID] {
+			t.Errorf("profile id %q is used twice", p.ID)
+		}
+		seen[p.ID] = true
+	}
+}
