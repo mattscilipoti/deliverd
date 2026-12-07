@@ -127,12 +127,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         // One button: Start when nothing runs, Stop when it does (or is starting).
         toggle = button("Start recording") {
-            if (AppState.engine != null || starting) {
-                starting = false
-                AutoStart.holdOff(this) // you stopped it: the adapter flapping in and out of range must not start it again
-                stopService(Intent(this, RecorderService::class.java))
-                AppState.stopEngine() // also when the service is already gone and only an engine is left
-            } else start()
+            if (AppState.engine != null || starting) stopRecording() else start()
         }
         row.addView(toggle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
         lookNow = button("Look now") { LookSoon.now("you pressed Look now", force = true) }
@@ -317,21 +312,39 @@ class MainActivity : Activity() {
         bgWarning.visibility = if (backgroundAllowed()) android.view.View.GONE else android.view.View.VISIBLE
     }
 
+    // Stop, and keep the recorder from starting again by itself. The adapter takes one Bluetooth connection, so this is also how
+    // another program (the laptop, Car Scanner) gets it: nothing here holds it afterwards.
+    private fun stopRecording() {
+        starting = false
+        AutoStart.holdOff(this) // you stopped it: the adapter flapping in and out of range must not start it again
+        stopService(Intent(this, RecorderService::class.java))
+        AppState.stopEngine() // also when the service is already gone and only an engine is left
+    }
+
+    private fun releaseAdapter() {
+        stopRecording()
+        AppState.add("adapter released: recorder stopped, no connection held, auto-start held off (press Start, or take the phone away for 5 min, to record again)")
+    }
+
     // The menu at the top right: what is rarely used.
     private fun showMenu(anchor: android.view.View) {
         val running = AppState.engine != null
         val allowed = backgroundAllowed()
         val pm = PopupMenu(this, anchor)
+        pm.menu.add(0, 7, -1, "Lights (reset a warning light)")
         pm.menu.add(0, 1, 0, "Simulate car (no Bluetooth; separate database)").apply { isCheckable = true; isChecked = simulateOn; isEnabled = !running }
         pm.menu.add(0, 2, 1, "Check car (codes, VIN, readiness)").apply { isEnabled = !running && !checking }
         pm.menu.add(0, 3, 2, if (allowed) "✓ Background use allowed" else "Allow background use…").apply { isEnabled = !allowed }
-        pm.menu.add(0, 5, 3, "Cars (garage, by VIN)")
-        pm.menu.add(0, 4, 4, "Databases (sizes, delete)")
+        pm.menu.add(0, 6, 3, "Release the adapter (for another program)")
+        pm.menu.add(0, 5, 4, "Cars (garage, by VIN)")
+        pm.menu.add(0, 4, 5, "Databases (sizes, delete)")
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> { simulateOn = !simulateOn; true }
                 2 -> { checkCar(); true }
                 3 -> { batteryExemption(); true }
+                7 -> { startActivity(Intent(this, LightsActivity::class.java)); true }
+                6 -> { releaseAdapter(); true }
                 5 -> { startActivity(Intent(this, GarageActivity::class.java)); true }
                 4 -> { startActivity(Intent(this, DatabasesActivity::class.java)); true }
                 else -> false
