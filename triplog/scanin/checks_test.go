@@ -151,3 +151,11 @@ func TestChecksOfAVerifiedRowOnAReviewedPageStartTicked(t *testing.T) {
 		t.Fatalf("checks = %v", cs)
 	}
 }
+
+func TestADoubtNamedTwiceMakesOneCheck(t *testing.T) {
+	doc := obj{"rows": []any{obj{"id": "r1", "doubt": []any{"time", "time"}}}}
+	EnsureChecks(doc)
+	if cs, _ := doc["checks"].([]any); len(cs) != 1 {
+		t.Fatalf("checks = %v", cs)
+	}
+}

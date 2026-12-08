@@ -96,9 +96,11 @@ func runLab(p paths, args []string, out io.Writer) error {
 		fs := flag.NewFlagSet("lab score", flag.ContinueOnError)
 		reader := fs.String("reader", "", "score only this reader (default: every reader)")
 		page := fs.String("page", "", "score only this log (default: every reference)")
+		misses := fs.Bool("misses", false, "also list the wrong values the reader had not flagged as doubts")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
+		showMisses = *misses
 		return labScore(l, *reader, *page, out)
 	}
 	return fmt.Errorf("unknown lab command %q", args[0])
@@ -258,6 +260,7 @@ func labScore(l labPaths, only, onlyPage string, out io.Writer) error {
 			if r, _ := ref["reference"].(obj); r != nil && r["reviewed"] == true {
 				sc = reviewed
 			}
+			sc.page = page
 			sc.add(rowsOf(ref), rowsOf(got))
 			sc.pages++
 		}
@@ -270,6 +273,11 @@ func labScore(l labPaths, only, onlyPage string, out io.Writer) error {
 			continue
 		}
 		reviewed.write(&b, "against reviewed references")
+		if showMisses {
+			for _, m := range reviewed.misses {
+				fmt.Fprintln(&b, "      not flagged: "+m)
+			}
+		}
 		unreviewed.write(&b, "against UNREVIEWED references (read by Claude: not independent evidence)")
 
 	}
@@ -279,6 +287,9 @@ func labScore(l labPaths, only, onlyPage string, out io.Writer) error {
 	}
 	return os.WriteFile(filepath.Join(l.reports, "score-"+time.Now().Format("20060102-150405")+".txt"), []byte(b.String()), 0o644)
 }
+
+// showMisses is set by lab score -misses.
+var showMisses bool
 
 func readJSONObj(path string) (obj, error) {
 	raw, err := os.ReadFile(path)

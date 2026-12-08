@@ -27,7 +27,9 @@ type score struct {
 	invented       int // reader rows with no reference row
 	exactRows      int // matched rows with every scored field equal
 	field          map[string]*fieldScore
-	wrong, flagged int // wrong values on matched rows, and how many of those the reader had marked as a doubt
+	wrong, flagged int      // wrong values on matched rows, and how many of those the reader had marked as a doubt
+	page           string   // the log being added: it names the misses
+	misses         []string // wrong values the reader did not flag, one line each (shown by lab score -misses)
 }
 
 type fieldScore struct {
@@ -144,6 +146,12 @@ func (sc *score) add(ref, got []obj) {
 			sc.wrong++
 			if flaggedAsDoubt(g, f.doubt) {
 				sc.flagged++
+			} else {
+				conf := "-"
+				if c, ok := g["confidence"].(float64); ok {
+					conf = fmt.Sprint(int(c))
+				}
+				sc.misses = append(sc.misses, fmt.Sprintf("%s row %s %s: reference %v, read %v (confidence %s)", sc.page, str(r, "id"), f.key, r[f.key], g[f.key], conf))
 			}
 		}
 		if exact {

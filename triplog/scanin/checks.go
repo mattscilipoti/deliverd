@@ -118,7 +118,12 @@ func EnsureChecks(doc obj) {
 				text = "Check " + strings.Join(doubts, ", ")
 			}
 			// one check per field doubted, so each is ticked on its own
+			seen := map[string]bool{}
 			for _, f := range doubts {
+				if seen[f] {
+					continue // a reader may name a field twice: one box
+				}
+				seen[f] = true
 				c := add(id, "doubt", text, []string{f})
 				if allBlank(m, []string{f}) {
 					c["auto"] = true
