@@ -12,6 +12,7 @@ package triplog.phone
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -47,6 +48,7 @@ class MainActivity : Activity() {
 
     private lateinit var app: App
     private lateinit var summary: TextView
+    private lateinit var panelSummary: TextView // the shift's total time and miles, just below the Save row of the review panel
     private lateinit var carrierRow: LinearLayout
     private lateinit var actions: LinearLayout // the action buttons: hidden while a draft is open
     private lateinit var panel: LinearLayout   // the review panel for the draft
@@ -121,7 +123,20 @@ class MainActivity : Activity() {
         }
 
         summary = TextView(this).apply { textSize = 20f }
-        root.addView(summary)
+        // The summary on the left, the menu (☰) on the right.
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(summary, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(TextView(this).apply {
+            text = "☰"; textSize = 30f; setTextColor(Color.BLACK); gravity = Gravity.CENTER; setPadding(px(14), px(4), px(10), px(4))
+            minimumWidth = px(48); minimumHeight = px(48); contentDescription = "Menu"
+            setOnClickListener { v ->
+                val pm = android.widget.PopupMenu(this@MainActivity, v)
+                pm.menu.add(0, 1, 0, "History (shifts and summaries)")
+                pm.setOnMenuItemClickListener { if (it.itemId == 1) { startActivity(Intent(this@MainActivity, HistoryActivity::class.java)); true } else false }
+                pm.show()
+            }
+        })
+        root.addView(top)
 
         carrierRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         carriers.forEach { c ->
@@ -216,6 +231,8 @@ class MainActivity : Activity() {
                     setBackgroundColor(Color.parseColor("#2E7D32")); setTextColor(Color.WHITE); setOnClickListener { saveDraft() } },
                     LinearLayout.LayoutParams(0, px(64), 2f))
             })
+            panelSummary = TextView(this@MainActivity).apply { textSize = 22f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.BLACK); gravity = Gravity.CENTER; setPadding(0, px(4), 0, px(12)) }
+            addView(panelSummary)
         }
         voiceOn = getPreferences(MODE_PRIVATE).getBoolean("voice", true)
         paintVoice()
@@ -718,6 +735,10 @@ class MainActivity : Activity() {
         s.optString("vehicle").takeIf { it.isNotEmpty() && it != vehicle && vehicles.any { v -> v.first == it } }?.let { vehicle = it; paintVehicles() }
         paintCarriers()
         val shift = s.optJSONObject("shift")
+        panelSummary.text = if (shift == null) "No shift yet" else {
+            val mins = (System.currentTimeMillis() - shift.getLong("started_ms")) / 60000
+            "Shift ${mins / 60}h${"%02d".format(mins % 60)}  ·  " + if (s.isNull("miles")) "— mi" else "%.1f mi".format(s.getDouble("miles"))
+        }
         summary.text = if (shift == null) "No shift open: pick an action to start" else {
             val mins = (System.currentTimeMillis() - shift.getLong("started_ms")) / 60000
             val miles = if (s.isNull("miles")) "" else " · %.1f mi".format(s.getDouble("miles"))
@@ -730,12 +751,14 @@ class MainActivity : Activity() {
         for (i in 0 until es.length()) {
             val e = es.getJSONObject(i)
             val odoTxt = if (e.isNull("odometer")) "—" else "%,.0f".format(e.getDouble("odometer"))
-            val pay = if (e.getInt("pay_cents") > 0) "  $%.2f".format(e.getInt("pay_cents") / 100.0) else ""
+            val moneyTxt = (if (e.getInt("pay_cents") > 0) "  $%.2f".format(e.getInt("pay_cents") / 100.0) else "") +
+                (if (e.getInt("expense_cents") > 0) "  ${e.optString("expense_kind", "exp")} $%.2f".format(e.getInt("expense_cents") / 100.0) else "")
             list.addView(TextView(this).apply {
-                text = "${clock.format(Date(e.getLong("at_ms")))}  ${label(e.getString("action"))}  $odoTxt$pay" +
-                    (if (e.optString("reason").isNotEmpty()) "  (${e.getString("reason")})" else "") +
-                    (if (e.getInt("expense_cents") > 0) "  ${e.optString("expense_kind", "exp")} $%.2f".format(e.getInt("expense_cents") / 100.0) else "") +
-                    (if (e.getBoolean("has_location")) "  📍" else "") + (if (e.optString("note").isNotEmpty()) "  ✎" else "")
+                // time, odometer, action, vendor, money, notes
+                text = "${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${label(e.getString("action"))}" +
+                    (if (e.optString("reason").isNotEmpty()) " (${e.getString("reason")})" else "") +
+                    (if (e.optString("vendor").isNotEmpty()) "  ·  ${e.getString("vendor")}" else "") + moneyTxt +
+                    (if (e.getBoolean("has_location")) "  📍" else "") + (if (e.optString("note").isNotEmpty()) "  ✎ ${e.getString("note")}" else "")
                 textSize = 17f; setPadding(8, 16, 8, 16)
                 setOnClickListener { edit(e) }
             })

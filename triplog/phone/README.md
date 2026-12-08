@@ -32,6 +32,9 @@ cd triplog/phone/android && ./gradlew :app:assembleDebug
 APK: `app/build/outputs/apk/debug/app-debug.apk`; install with the host's `adb install -r`. Data: `files/triplog.db` in the
 app's private folder (debug build: `adb exec-out run-as triplog.phone cat files/triplog.db`).
 
+## History
+The ☰ menu (top right of the main screen) has **History**: every shift, newest first, with totals on top (shifts, time, miles, deliveries, pay, expenses, net), and one card per shift (date, time, car, carrier, duration, miles, pay, expenses, deliveries, cancels). Tap a card for the detail: start and end, breaks, odometer start and end, net, per hour and per mile, and every entry in order (vendor, odometer, pay, expense, reason, note). Read-only; the figures come from the core's `Summarize` (`App.History`, `App.SessionDetail`). Miles are the odometer range, so a shift with fewer than two readings shows "— mi".
+
 ## Accessibility (reviewed 2026-12-07)
 - Secondary text is `#4A4A4A` (8.9:1 on white; the old grey was 3.5:1, under the 4.5:1 minimum) and at least 13 sp. The odometer label (22 sp bold) and value (48 sp bold, boxed) are the largest items in the panel.
 - A chosen chip (carrier, car, kind, reason) shows a check mark and bold type as well as colour, and says "selected" to TalkBack.

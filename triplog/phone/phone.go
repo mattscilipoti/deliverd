@@ -262,6 +262,28 @@ type entryJSON struct {
 	Note         string   `json:"note,omitempty"`
 }
 
+// toJSON is one entry as the screen shows it.
+func toJSON(e core.Entry) entryJSON {
+	j := entryJSON{ID: e.ID, AtMs: e.OccurredAt.UnixMilli(), Action: e.Action, Odometer: e.Odometer,
+		HasLocation: e.Latitude != nil, PayCents: e.PayCents, ExpenseCents: e.ExpenseCents}
+	if e.Carrier != nil {
+		j.Carrier = *e.Carrier
+	}
+	if e.Reason != nil {
+		j.Reason = *e.Reason
+	}
+	if e.ExpenseKind != nil {
+		j.ExpenseKind = *e.ExpenseKind
+	}
+	if e.Vendor != nil {
+		j.Vendor = *e.Vendor
+	}
+	if e.Note != nil {
+		j.Note = *e.Note
+	}
+	return j
+}
+
 // State is what the screen shows, as JSON: the open shift (null when none), its entries newest first, the
 // miles so far (nil until two readings exist), the last odometer reading and the carrier to preselect.
 func (a *App) State() (string, error) {
@@ -316,23 +338,7 @@ func (a *App) State() (string, error) {
 			see(e.Odometer)
 			out.Gross += e.PayCents
 			out.Expenses += e.ExpenseCents
-			j := entryJSON{ID: e.ID, AtMs: e.OccurredAt.UnixMilli(), Action: e.Action, Odometer: e.Odometer,
-				HasLocation: e.Latitude != nil, PayCents: e.PayCents, ExpenseCents: e.ExpenseCents}
-			if e.Carrier != nil {
-				j.Carrier = *e.Carrier
-			}
-			if e.Reason != nil {
-				j.Reason = *e.Reason
-			}
-			if e.ExpenseKind != nil {
-				j.ExpenseKind = *e.ExpenseKind
-			}
-			if e.Vendor != nil {
-				j.Vendor = *e.Vendor
-			}
-			if e.Note != nil {
-				j.Note = *e.Note
-			}
+			j := toJSON(e)
 			out.Entries = append(out.Entries, j)
 		}
 		if hi > lo {
@@ -423,4 +429,135 @@ func (a *App) Vendors() string {
 	}
 	b, _ := json.Marshal(names)
 	return string(b)
+}
+
+type sessionJSON struct {
+	ID           string   `json:"id"`
+	StartedMs    int64    `json:"started_ms"`
+	EndedMs      *int64   `json:"ended_ms"` // nil: still open
+	Vehicle      string   `json:"vehicle,omitempty"`
+	Carrier      string   `json:"carrier,omitempty"`
+	DurationSec  int64    `json:"duration_sec"`
+	BreakSec     int64    `json:"break_sec"`
+	Miles        float64  `json:"miles"` // odometer range; 0 with fewer than two readings
+	GrossCents   int64    `json:"gross_cents"`
+	ExpenseCents int64    `json:"expense_cents"`
+	NetCents     int64    `json:"net_cents"`
+	Entries      int      `json:"entries"`
+	Deliveries   int      `json:"deliveries"`
+	Cancels      int      `json:"cancels"`
+	GrossPerHour *float64 `json:"gross_per_hour"`
+	NetPerHour   *float64 `json:"net_per_hour"`
+	GrossPerMile *float64 `json:"gross_per_mile"`
+	StartOdo     *float64 `json:"start_odometer"`
+	EndOdo       *float64 `json:"end_odometer"`
+}
+
+func (a *App) sessionRow(s core.Session, now time.Time) (sessionJSON, []core.Entry, error) {
+	es, err := a.st.Entries(s.ID)
+	if err != nil {
+		return sessionJSON{}, nil, err
+	}
+	sm := core.Summarize(s, es, now)
+	j := sessionJSON{ID: s.ID, StartedMs: s.StartedAt.UnixMilli(), DurationSec: sm.DurationSec, BreakSec: sm.BreakSec, Miles: sm.Miles,
+		GrossCents: sm.GrossCents, ExpenseCents: sm.ExpenseCents, NetCents: sm.NetCents, Entries: len(es),
+		GrossPerHour: sm.GrossPerHour, NetPerHour: sm.NetPerHour, GrossPerMile: sm.GrossPerMile, StartOdo: s.StartOdometer, EndOdo: s.EndOdometer}
+	if s.EndedAt != nil {
+		ms := s.EndedAt.UnixMilli()
+		j.EndedMs = &ms
+	}
+	if s.Vehicle != nil {
+		j.Vehicle = *s.Vehicle
+	}
+	if s.Carrier != nil {
+		j.Carrier = *s.Carrier
+	}
+	for _, e := range es {
+		switch e.Action {
+		case core.ActionDelivery:
+			j.Deliveries++
+		case core.ActionCancel:
+			j.Cancels++
+		}
+	}
+	return j, es, nil
+}
+
+// History lists every shift, open and ended, newest first, each with its summary, and the totals of all of them, as JSON:
+// {"sessions":[...], "totals":{sessions, duration_sec, miles, gross_cents, expense_cents, net_cents, deliveries}}.
+func (a *App) History() (string, error) {
+	now := a.now()
+	var all []core.Session
+	open, err := a.st.OpenSessions()
+	if err != nil {
+		return "", err
+	}
+	ended, err := a.st.EndedSessions()
+	if err != nil {
+		return "", err
+	}
+	all = append(open, ended...)
+	out := struct {
+		Sessions []sessionJSON `json:"sessions"`
+		Totals   struct {
+			Sessions     int     `json:"sessions"`
+			DurationSec  int64   `json:"duration_sec"`
+			Miles        float64 `json:"miles"`
+			GrossCents   int64   `json:"gross_cents"`
+			ExpenseCents int64   `json:"expense_cents"`
+			NetCents     int64   `json:"net_cents"`
+			Deliveries   int     `json:"deliveries"`
+		} `json:"totals"`
+	}{Sessions: []sessionJSON{}}
+	for _, s := range all {
+		j, _, err := a.sessionRow(s, now)
+		if err != nil {
+			return "", err
+		}
+		out.Sessions = append(out.Sessions, j)
+		t := &out.Totals
+		t.Sessions++
+		t.DurationSec += j.DurationSec
+		t.Miles += j.Miles
+		t.GrossCents += j.GrossCents
+		t.ExpenseCents += j.ExpenseCents
+		t.NetCents += j.NetCents
+		t.Deliveries += j.Deliveries
+	}
+	sort.Slice(out.Sessions, func(i, k int) bool { return out.Sessions[i].StartedMs > out.Sessions[k].StartedMs })
+	b, err := json.Marshal(out)
+	return string(b), err
+}
+
+// SessionDetail is one shift's summary and all its entries (oldest first) as JSON: {"session":{...}, "entries":[...]}.
+func (a *App) SessionDetail(id string) (string, error) {
+	now := a.now()
+	var found *core.Session
+	for _, list := range []func() ([]core.Session, error){a.st.OpenSessions, a.st.EndedSessions} {
+		ss, err := list()
+		if err != nil {
+			return "", err
+		}
+		for i := range ss {
+			if ss[i].ID == id {
+				found = &ss[i]
+			}
+		}
+	}
+	if found == nil {
+		return "", errors.New("no such shift")
+	}
+	j, es, err := a.sessionRow(*found, now)
+	if err != nil {
+		return "", err
+	}
+	out := struct {
+		Session sessionJSON `json:"session"`
+		Entries []entryJSON `json:"entries"`
+	}{Session: j, Entries: []entryJSON{}}
+	for _, e := range es {
+		out.Entries = append(out.Entries, toJSON(e))
+	}
+	b, err := json.Marshal(out)
+	return string(b), err
 }

@@ -248,3 +248,69 @@ func TestVehicleStartsShiftAndCanChange(t *testing.T) {
 		t.Fatalf("after change %q", st.Vehicle)
 	}
 }
+
+func TestHistoryAndDetail(t *testing.T) {
+	a := open(t)
+	id1, err := a.LogJSON(`{"action":"pickup","carrier":"roadie","vendor":"Walmart","odometer":1000,"at_ms":1700000000000,"pay_cents":1200,"vehicle":"Prius v"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.LogJSON(`{"action":"delivery","carrier":"roadie","odometer":1012,"at_ms":1700003600000}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.EndShift(1015); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.LogJSON(`{"action":"pickup","odometer":1020,"at_ms":1700100000000}`); err != nil { // a second shift, left open
+		t.Fatal(err)
+	}
+	j, err := a.History()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h struct {
+		Sessions []struct {
+			ID         string
+			StartedMs  int64  `json:"started_ms"`
+			EndedMs    *int64 `json:"ended_ms"`
+			Vehicle    string
+			Deliveries int
+			Entries    int
+			GrossCents int64 `json:"gross_cents"`
+			Miles      float64
+		}
+		Totals struct {
+			Sessions   int
+			GrossCents int64 `json:"gross_cents"`
+		}
+	}
+	if err := json.Unmarshal([]byte(j), &h); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.Sessions) != 2 || h.Totals.Sessions != 2 || h.Totals.GrossCents != 1200 {
+		t.Fatalf("history: %s", j)
+	}
+	if h.Sessions[0].EndedMs != nil || h.Sessions[0].StartedMs < h.Sessions[1].StartedMs {
+		t.Fatalf("newest first, open one first: %s", j)
+	}
+	old := h.Sessions[1]
+	if old.Vehicle != "Prius v" || old.Deliveries != 1 || old.Entries != 2 || old.GrossCents != 1200 || old.Miles < 11.9 {
+		t.Fatalf("old shift: %+v", old)
+	}
+	d, err := a.SessionDetail(old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var det struct {
+		Entries []struct {
+			Action, Vendor string
+		}
+	}
+	if err := json.Unmarshal([]byte(d), &det); err != nil || len(det.Entries) != 2 || det.Entries[0].Action != "pickup" || det.Entries[0].Vendor != "Walmart" {
+		t.Fatalf("detail: %s %v", d, err)
+	}
+	_ = id1
+	if _, err := a.SessionDetail("nope"); err == nil {
+		t.Fatal("unknown id must fail")
+	}
+}
