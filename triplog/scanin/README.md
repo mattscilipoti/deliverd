@@ -371,6 +371,27 @@ Wrong values the reader had flagged as doubts: 159 of 181 (88%) across the 8 log
 vendor and pay were often written where the reference has nothing (30, 35 and 14). 11/05 (unreviewed, 20 rows) scores apart
 and is not independent evidence. Weakest fields: vendor and carrier; then time.
 
+**Other readers, same 7 logs** (10/25, 10/26, 10/29, 11/02, 11/03, 11/08, 11/10; 173 reference rows; scored 2026-12-08).
+`glm-text` is `glm-ocr` (0.9B) on text bands; `qwen3b-v2` is `qwen7-v2` with qwen2.5vl:3b. Speed: glm-text about 7 minutes
+a page, the 3B about 15 to 30 minutes, the 7B about 50.
+
+| Field | qwen7-v2 | qwen3b-v2 | glm-text |
+|---|---|---|---|
+| Rows found | **86%** (149) | 72% (126) | 68% (119) |
+| Time | 69% | 68% | **80%** |
+| Odometer | **87%** | 47% | 46% |
+| Action | **79%** | 75% | 78% |
+| Carrier | 46% | **53%** | 41% |
+| Vendor | 29% | 5% | **34%** |
+| Pay | **57%** | 50% | 34% |
+| Rows invented | **13** | 30 | 44 |
+| Wrong values flagged as doubts | 158 of 180 (88%) | 163 of 215 (76%) | 73 of 185 (39%) |
+
+`qwen7-v2` stays the reader: the smaller models are faster but lose the odometer and invent rows. Odometer and vendor
+separate the readers; vendor is weak for all (5 to 34%). A merge that takes the time from glm-text for rows that match
+(by odometer) lifted the 7B's time from 69% to 71% only, and matching by position made it worse (65%): not worth a step.
+11/04 is left out of scoring (messy page). The glm-text 11/10 read stopped at band 8, which came back empty.
+
 ### Reader lab: to do
 
 - [ ] Read a few more logs, in preparation for training and scoring. Only 8 logs (180 rows) are reviewed, one of them
