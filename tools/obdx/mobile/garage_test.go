@@ -129,3 +129,35 @@ func TestIdentifyElantra(t *testing.T) {
 		t.Fatalf("elantra: %+v", c)
 	}
 }
+
+func TestSaveDecodedNamesAnUnknownCarButNotAProfileCar(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	u, _ := register(dir, "1HGCM82633A004352", true, 2003, now)
+	if !strings.Contains(u.Name, "Unknown") {
+		t.Fatalf("%+v", u)
+	}
+	body := `{"Results":[{"Make":"HONDA","Model":"Accord","ModelYear":"2003","DisplacementL":"2.4","FuelTypePrimary":"Gasoline"}]}`
+	out, err := SaveDecoded(dir, u.VIN, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Car
+	json.Unmarshal([]byte(out), &c)
+	if c.Name != "2003 Honda Accord" || c.Decoded == nil || c.Decoded.Engine != "2.4 L gasoline" || c.Profile != "" {
+		t.Fatalf("%+v", c)
+	}
+	// a car with a profile keeps the profile's name and profile
+	p, _ := register(dir, "JTDZN3EU0D3123456", true, 2013, now)
+	out, _ = SaveDecoded(dir, p.VIN, `{"Results":[{"Make":"TOYOTA","Model":"Prius v","ModelYear":"2013"}]}`)
+	json.Unmarshal([]byte(out), &c)
+	if c.Name != p.Name || c.Profile != "prius-v" || c.Decoded == nil {
+		t.Fatalf("%+v", c)
+	}
+	if _, err := SaveDecoded(dir, "NOPE", body); err == nil {
+		t.Fatal("unknown VIN must fail")
+	}
+	if u, err := LookupURL("1HGCM82633A004352"); err != nil || strings.Contains(u, "123456") {
+		t.Fatalf("the URL must not carry the individual part: %q %v", u, err)
+	}
+}

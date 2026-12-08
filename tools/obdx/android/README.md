@@ -198,3 +198,12 @@ profile added later takes over. A start with no vehicle saved (before the screen
 Data already recorded for the Elantra under the Prius plan holds Toyota channels with nothing in them: delete its folder in Databases. Not
 done: the VIN read still starts the adapter as `ATSP6` (11-bit CAN), so a car on another protocol will not give its VIN; naming the make
 and model needs a lookup (NHTSA vPIC) that would send the VIN out, not done without the owner's approval. Rename the car in Cars.
+
+2026-12-07: "Look up model" on each car in Cars (☰): the make, model, year and engine from NHTSA's free vPIC decoder, kept in `garage.json` (`decoded`). Only the
+model part of the VIN is sent: positions 1-8 and 10, with the check digit, plant and serial (9, 11-17) replaced by `*`, so the request is the same for every car
+of that model and year (`vindecode.Pattern`; a test checks that the serial is not in the URL). The person sees the exact text and confirms before anything is
+sent. The request is made by the app (Android's own networking, so DNS works), the reply is parsed in Go (`vindecode.Parse`, `mobile.SaveDecoded`). A car no
+profile matched is then named by its model ("2014 Hyundai Elantra" in place of "Unknown car (VIN ...)"); a car with a profile keeps the profile's name. The lookup
+never chooses a profile (naming a car is not choosing how to record it). The app gained the INTERNET permission for this, and only this: the recorder does not
+use the network. `vindecode.Lookup` does the same over an `http.Client` for the laptop tools. Not run on a phone; the live decoder has not been called (a test
+server stands in). The cards in Cars were light grey with the theme's light text; the text is dark now.

@@ -1,7 +1,9 @@
 // GarageActivity.kt: the cars this phone has met, by VIN (mobile.Garage, garage.json in the app's files folder).
 // One card per car: the person's nickname (tap Rename), the profile it runs on, the VIN, model year, when it was
 // first and last seen, and how much recording it holds. The car being recorded now is marked. Read-mostly: the
-// only edit is the nickname. Nothing here deletes data.
+// edits are the nickname and "Look up model" (the make, model and year from NHTSA's decoder, asked with the VIN's model part only:
+// the individual part of the VIN, check digit, plant and serial, is replaced by "*" before anything is sent; the person sees the
+// exact text and must confirm). Nothing here deletes data.
 package obdx.logger
 
 import android.app.Activity
@@ -16,6 +18,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -62,17 +65,55 @@ class GarageActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 16, 20, 16)
             setBackgroundColor(if (now) Color.parseColor("#E8F5E9") else Color.parseColor("#F2F2F2")) }
         box.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 20 }
-        box.addView(TextView(this).apply { textSize = 18f; text = (if (nick.isNotEmpty()) nick else c.getString("name")) + if (now) "   ● recording now" else "" })
-        if (nick.isNotEmpty()) box.addView(TextView(this).apply { textSize = 14f; text = c.getString("name") })
+        // The cards are light, so their text is dark (the theme's own text colour is for the dark window).
+        val ink = Color.parseColor("#1B1B1B")
+        box.addView(TextView(this).apply { textSize = 18f; setTextColor(ink); text = (if (nick.isNotEmpty()) nick else c.getString("name")) + if (now) "   ● recording now" else "" })
+        if (nick.isNotEmpty()) box.addView(TextView(this).apply { textSize = 14f; setTextColor(ink); text = c.getString("name") })
+        val d = c.optJSONObject("decoded")
+        if (d != null) box.addView(TextView(this).apply { textSize = 14f; setTextColor(ink)
+            text = "model (NHTSA): " + listOf("${d.optInt("year")} ${d.optString("make")} ${d.optString("model")}", d.optString("trim"), d.optString("engine"), d.optString("body")).filter { it.isNotBlank() }.joinToString(" · ") })
         val dir = File(filesDir, folder)
         val data = if (dir.isDirectory) fmtSize(size(dir)) else "no data yet"
-        box.addView(TextView(this).apply { textSize = 13f; typeface = android.graphics.Typeface.MONOSPACE
+        box.addView(TextView(this).apply { textSize = 13f; setTextColor(ink); typeface = android.graphics.Typeface.MONOSPACE
             text = "VIN ${c.getString("vin")}${if (c.optBoolean("check_ok")) "" else "  (check digit does not match)"}\n" +
                 "year ${c.optInt("year")}  profile ${c.optString("profile").ifEmpty { "none matched (default used)" }}\n" +
                 "first seen ${day(c.getString("first_seen"))} UTC\nlast seen  ${day(c.getString("last_seen"))} UTC\n" +
                 "folder $folder: $data" })
-        box.addView(Button(this).apply { text = "Rename"; isAllCaps = false; setOnClickListener { rename(c.getString("vin"), nick) } })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(Button(this).apply { text = "Rename"; isAllCaps = false; setOnClickListener { rename(c.getString("vin"), nick) } })
+        if (d == null) row.addView(Button(this).apply { text = "Look up model"; isAllCaps = false; setOnClickListener { lookUp(c.getString("vin")) } })
+        box.addView(row)
         return box
+    }
+
+    // Asks NHTSA's vPIC decoder (free, no account) for the car's make, model and year. Only the model part of the VIN goes in the
+    // request (mobile.Mobile.lookupURL replaces the check digit, plant and serial with "*"), and the person sees it first.
+    private fun lookUp(vin: String) {
+        val url = try { mobile.Mobile.lookupURL(vin) } catch (e: Exception) { AppState.add("model lookup: ${e.message}"); return }
+        AlertDialog.Builder(this).setTitle("Look up the model?")
+            .setMessage("This sends the model part of the VIN to the US government's vehicle decoder (vpic.nhtsa.dot.gov), and nothing else:\n\n" +
+                url.substringAfter("DecodeVinValues/").substringBefore("?") + "\n\nThe * stand for the check digit, plant and serial number, which tell one car from another. It needs a network connection.")
+            .setPositiveButton("Send") { _, _ ->
+                Toast.makeText(this, "Looking up…", Toast.LENGTH_SHORT).show()
+                Thread {
+                    val result = try {
+                        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                        c.connectTimeout = 10_000; c.readTimeout = 10_000
+                        if (c.responseCode != 200) throw java.io.IOException("the decoder answered ${c.responseCode}")
+                        val body = c.inputStream.bufferedReader().use { it.readText() }
+                        mobile.Mobile.saveDecoded(filesDir.path, vin, body)
+                        "ok"
+                    } catch (e: Exception) { e.message ?: e.toString() }
+                    runOnUiThread {
+                        if (result == "ok") AppState.add("model looked up for …${vin.takeLast(6)}") else {
+                            AppState.add("model lookup failed: $result")
+                            Toast.makeText(this, "Lookup failed: $result", Toast.LENGTH_LONG).show()
+                        }
+                        render()
+                    }
+                }.start()
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun rename(vin: String, current: String) {

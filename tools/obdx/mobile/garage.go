@@ -17,20 +17,22 @@ import (
 
 	"obdx/carcheck"
 	"obdx/profile"
+	"obdx/vindecode"
 )
 
 // Car is one VIN's entry.
 type Car struct {
-	VIN       string `json:"vin"`
-	Profile   string `json:"profile"`  // the profile id that fits it; "" when no profile matched
-	Name      string `json:"name"`     // the profile's name, or "Unknown car (VIN ...)"
-	Nickname  string `json:"nickname"` // the person's own name for it (optional)
-	Year      int    `json:"year"`     // model year from the VIN
-	Folder    string `json:"folder"`   // this car's database folder inside the app's files
-	CheckOK   bool   `json:"check_ok"` // the VIN's check digit matched
-	FirstSeen string `json:"first_seen"`
-	LastSeen  string `json:"last_seen"`
-	Matched   bool   `json:"matched"` // true when the VIN's first digits matched a known model
+	VIN       string          `json:"vin"`
+	Profile   string          `json:"profile"`  // the profile id that fits it; "" when no profile matched
+	Name      string          `json:"name"`     // the profile's name, or "Unknown car (VIN ...)"
+	Nickname  string          `json:"nickname"` // the person's own name for it (optional)
+	Year      int             `json:"year"`     // model year from the VIN
+	Folder    string          `json:"folder"`   // this car's database folder inside the app's files
+	CheckOK   bool            `json:"check_ok"` // the VIN's check digit matched
+	FirstSeen string          `json:"first_seen"`
+	LastSeen  string          `json:"last_seen"`
+	Decoded   *vindecode.Info `json:"decoded,omitempty"` // make, model, year, engine from NHTSA's decoder (see LookupURL); nil until looked up
+	Matched   bool            `json:"matched"`           // true when the VIN's first digits matched a known model
 }
 
 // vinModels maps the start of a VIN to a profile id. Verified: the Miata's (JM1NC..., read on the car
@@ -192,4 +194,38 @@ func SetNickname(dir, vin, nick string) error {
 		}
 	}
 	return errors.New("no car with that VIN")
+}
+
+// LookupURL is the request that names the car's model: the VIN with its individual part (check digit, plant, serial) replaced by
+// "*" (package vindecode). The app makes the request with Android's own networking and gives the reply to SaveDecoded.
+func LookupURL(vin string) (string, error) { return vindecode.URL(vin) }
+
+// SaveDecoded reads the decoder's reply body for the car with this VIN and keeps what it says in the garage. A car no profile
+// matched (so it was called "Unknown car (VIN ...)") is now called by its model, for example "2014 Hyundai Elantra"; a car that
+// has a profile keeps the profile's name. It never changes the profile: naming a car is not choosing how to record it.
+// It returns the car's entry as JSON.
+func SaveDecoded(dir, vin, body string) (string, error) {
+	info, err := vindecode.Parse([]byte(body))
+	if err != nil {
+		return "", err
+	}
+	cars, err := loadGarage(dir)
+	if err != nil {
+		return "", err
+	}
+	for i := range cars {
+		if cars[i].VIN != vin {
+			continue
+		}
+		cars[i].Decoded = &info
+		if !cars[i].Matched {
+			cars[i].Name = info.Name()
+		}
+		if err := saveGarage(dir, cars); err != nil {
+			return "", err
+		}
+		b, err := json.Marshal(cars[i])
+		return string(b), err
+	}
+	return "", errors.New("no car with that VIN")
 }
