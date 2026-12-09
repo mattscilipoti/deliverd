@@ -232,7 +232,7 @@ A program built by `build.sh` (what lands in `dist/`, and what the service and c
 - The recorder's database folder is `<data folder>/db`, so `go run . -record` records into `tools/obdx/devdata/db`, and the same command from `dist/` records into `~/.local/share/obdx/db`. The control socket (`obdx.sock`) lives in that folder, so `-ctl`, `-dbstatus` and borrowed runs find the recorder for the folder they resolve to. To talk to the service from `go run`, add `-prod`.
 - The experiment logs (`obdx-logs/` in the folder you run from) are separate from all of this.
 - The folder a recorder writes to is reported: the live screen shows `recording to …`, `obdx -ctl status` has `DBDir`, and tab 6 of `obdx-tui` shows it and warns when it is reading a different one. `obdx -dbstatus` prints the full path of the file it read.
-- The first week's database (2026-11-12 to 2026-11-16, the evidence behind `OBD-NOTES.md`) is kept at `tools/obdx/archive/db-2026-11/obdx-2026-11.db`, not in `devdata/`, because it cannot be recorded again. Treat it as read-only; to work on it, copy it into `devdata/db/` first.
+- The first week's database (2026-11-12 to 2026-11-16, the evidence behind `OBD-NOTES.md`) is kept at `tools/obdx/archive/db-2026-11/obdx-2026-11.db`, not in `devdata/`, because it cannot be recorded again. **It is not in git** (`archive/` is gitignored: the readings show when the car was driven, so it is kept off GitHub); keep a copy of it somewhere else too, since this is the only one. Treat it as read-only; to work on it, copy it into `devdata/db/` first.
 
 
 ## Session summaries

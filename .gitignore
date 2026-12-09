@@ -9,3 +9,6 @@ tools/obdx/devdata/
 picr/devdata/
 loadcheck/devdata/
 common/devdata/
+
+# The first week of Prius v recordings: raw readings show when the car was driven, so they stay off GitHub
+tools/obdx/archive/
