@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -157,5 +158,22 @@ func TestADoubtNamedTwiceMakesOneCheck(t *testing.T) {
 	EnsureChecks(doc)
 	if cs, _ := doc["checks"].([]any); len(cs) != 1 {
 		t.Fatalf("checks = %v", cs)
+	}
+}
+
+func TestAPickupWithoutAVendorIsAQuestion(t *testing.T) {
+	doc := obj{"date": "2026-10-29", "session": obj{"started_at": "09:00", "ended_at": "18:00"}, "rows": []any{
+		obj{"id": "r1", "time": "10:00", "odometer": float64(100), "action": "pickup"},
+		obj{"id": "r2", "time": "10:30", "odometer": float64(105), "action": "pickup", "vendor": "Lowes"},
+		obj{"id": "r3", "time": "11:00", "odometer": float64(110), "action": "delivery"}}}
+	EnsureChecks(doc)
+	var got []string
+	for _, q := range CheckPage(doc).Questions {
+		if strings.Contains(q.Text, "no vendor on a pickup") {
+			got = append(got, q.Row)
+		}
+	}
+	if len(got) != 1 || got[0] != "r1" {
+		t.Fatalf("vendor questions on %v, want r1 only", got)
 	}
 }

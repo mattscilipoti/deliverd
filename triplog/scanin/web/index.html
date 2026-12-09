@@ -367,6 +367,7 @@ function validate() {
   for (const r of doc.rows) {
     const id = r.id, isStart = (r.flags || []).includes("session_start");
     if (!r.action && !isStart) need(id, "no action");
+    if (r.action === "pickup" && !r.vendor) need(id, "no vendor on a pickup");
     if (r.action && !ACTIONS.includes(r.action) && r.action !== "-") add(id, "unknown action");
     if (r.time == null || r.time === "") { if (!isStart) need(id, "no time"); }
     else {

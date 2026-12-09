@@ -7,8 +7,8 @@ import (
 
 func TestVerifyingARowAnswersItsSuspicionsButNotItsErrors(t *testing.T) {
 	doc := obj{"date": "2026-10-29", "session": obj{"started_at": "09:00", "ended_at": "23:00"}, "rows": []any{
-		obj{"id": "r1", "time": "09:30", "action": "pickup", "confidence": 40.0},
-		obj{"id": "r2", "time": "09:40", "action": "pickup", "confidence": 40.0, "verified": true},
+		obj{"id": "r1", "time": "09:30", "action": "pickup", "vendor": "V", "confidence": 40.0},
+		obj{"id": "r2", "time": "09:40", "action": "pickup", "vendor": "V", "confidence": 40.0, "verified": true},
 		obj{"id": "r3", "time": "09:50", "odometer": "9o", "verified": true}, // not a number: an error, whatever was verified
 	}}
 	c := CheckPage(doc)
@@ -22,7 +22,7 @@ func TestVerifyingARowAnswersItsSuspicionsButNotItsErrors(t *testing.T) {
 
 func TestABlankTimeOrActionIsAQuestionToVerifyNotAnError(t *testing.T) {
 	doc := obj{"date": "2026-10-29", "session": obj{"started_at": "09:00", "ended_at": "23:00"}, "rows": []any{
-		obj{"id": "r1", "time": "", "action": "pickup"},
+		obj{"id": "r1", "time": "", "action": "pickup", "vendor": "V"},
 		obj{"id": "r2", "time": "09:40", "action": ""},
 		obj{"id": "r3", "time": "", "action": "", "verified": true}, // verified as blank there
 	}}
@@ -34,9 +34,9 @@ func TestABlankTimeOrActionIsAQuestionToVerifyNotAnError(t *testing.T) {
 
 func TestATripTooFastOrTooFarIsAQuestionAboutTheReading(t *testing.T) {
 	doc := obj{"date": "2026-10-29", "session": obj{"started_at": "09:00", "start_odometer": 100.0, "ended_at": "23:00"}, "rows": []any{
-		obj{"id": "r1", "time": "09:30", "odometer": 110.0, "action": "pickup"},   // 10 mi in 30 min: fine
-		obj{"id": "r2", "time": "09:40", "odometer": 160.0, "action": "delivery"}, // 50 mi in 10 min: 300 mph
-		obj{"id": "r3", "time": "12:00", "odometer": 230.0, "action": "pickup"},   // 70 mi in 140 min: 30 mph, but a long hop
+		obj{"id": "r1", "time": "09:30", "odometer": 110.0, "action": "pickup", "vendor": "V"}, // 10 mi in 30 min: fine
+		obj{"id": "r2", "time": "09:40", "odometer": 160.0, "action": "delivery"},              // 50 mi in 10 min: 300 mph
+		obj{"id": "r3", "time": "12:00", "odometer": 230.0, "action": "pickup", "vendor": "V"}, // 70 mi in 140 min: 30 mph, but a long hop
 	}}
 	c := CheckPage(doc)
 	got := map[string]string{}

@@ -131,6 +131,9 @@ func CheckPage(doc obj) PageCheck {
 		if str(m, "action") == "" {
 			ask("no action: is the scan blank there? (verify it)")
 		}
+		if str(m, "action") == "pickup" && str(m, "vendor") == "" { // 55 of 57 pickups in the reference logs have one
+			ask("no vendor on a pickup: is the scan blank there? (verify it)")
+		}
 		t, ok := hhmm(str(m, "time"))
 		okTime := ok && str(m, "time") != ""
 		off := dayOffsetMin(rowDate(m, pageDate), pageDate) // minutes the row's date is after the page's: the clock continues past a date line

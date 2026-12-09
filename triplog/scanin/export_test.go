@@ -188,13 +188,13 @@ func TestANumberThatWasReadAsTextBlocksTheRowInsteadOfBeingDropped(t *testing.T)
 func TestMeaningIsNotQuestionedButMisreadSuspectsAre(t *testing.T) {
 	// An X, a toll and a missing carrier are for the trip log's analysis: no question here.
 	c := CheckPage(obj{"tax": obj{"status": "verified"}, "date": "2026-10-29", "session": obj{"started_at": "09:00", "ended_at": "23:00"}, "rows": []any{
-		obj{"id": "r1", "time": "10:00", "action": "pickup", "flags": []any{"x", "toll"}, "expense_cents": 300.0}}})
+		obj{"id": "r1", "time": "10:00", "action": "pickup", "vendor": "V", "flags": []any{"x", "toll"}, "expense_cents": 300.0}}})
 	if len(c.Questions) != 0 || len(c.Blocking) != 0 {
 		t.Errorf("questions %+v blocking %+v, want none", c.Questions, c.Blocking)
 	}
 	// A time or odometer out of order looks like a misread digit: asked, not blocking.
 	c = CheckPage(obj{"tax": obj{"status": "verified"}, "date": "2026-10-29", "session": obj{"started_at": "09:00", "ended_at": "12:00"}, "rows": []any{
-		obj{"id": "r1", "time": "10:00", "action": "pickup", "odometer": 500.0},
+		obj{"id": "r1", "time": "10:00", "action": "pickup", "vendor": "V", "odometer": 500.0},
 		obj{"id": "r2", "time": "09:30", "action": "delivery", "odometer": 100.0},
 		obj{"id": "r3", "time": "13:00", "action": "delivery"}}})
 	want := []string{"before the row above: misread?", "odometer 100 is below the row above: misread?", "after the session end: misread?"}
@@ -246,7 +246,7 @@ func TestAPageWithNoEndOrStartGetsThemFromItsEntriesAndSaysSo(t *testing.T) {
 	if s.Entries[1].FollowUp != nil {
 		t.Errorf("the middle entry has nothing to say: %v", s.Entries[1].FollowUp)
 	}
-	if c := CheckPage(obj{"date": "2026-10-29", "session": obj{}, "rows": []any{obj{"id": "r1", "time": "09:30", "action": "pickup"}}}); len(c.Blocking) != 0 || len(c.Questions) != 2 {
+	if c := CheckPage(obj{"date": "2026-10-29", "session": obj{}, "rows": []any{obj{"id": "r1", "time": "09:30", "action": "pickup", "vendor": "V"}}}); len(c.Blocking) != 0 || len(c.Questions) != 2 {
 		t.Errorf("a missing start and end are questions, not blocks: %+v %+v", c.Blocking, c.Questions)
 	}
 	// A page with no entries and no start still cannot be imported.

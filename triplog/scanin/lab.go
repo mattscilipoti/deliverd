@@ -7,7 +7,7 @@
 //	scanin lab serve [-open] [addr]          review and correct the reference drafts (nothing imports)
 //	scanin lab run -reader NAME [-page P]    have a reader (readers/NAME/reader.json) read the lab's scans
 //	scanin lab refine [-reader NAME]         apply the vendor book (scanin/vendors.json) to a reader's drafts again
-//	scanin lab score [-reader NAME] [-page P]          compare each reader's drafts with the reference
+//	scanin lab score [-reader NAME] [-page P] [-lined] [-misses]  compare each reader's drafts with the reference
 
 package main
 
@@ -96,11 +96,12 @@ func runLab(p paths, args []string, out io.Writer) error {
 		fs := flag.NewFlagSet("lab score", flag.ContinueOnError)
 		reader := fs.String("reader", "", "score only this reader (default: every reader)")
 		page := fs.String("page", "", "score only this log (default: every reference)")
+		lined := fs.Bool("lined", false, "score only the logs written on lined paper (reference: {lined: true})")
 		misses := fs.Bool("misses", false, "also list the wrong values the reader had not flagged as doubts")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		showMisses = *misses
+		showMisses, onlyLined = *misses, *lined
 		return labScore(l, *reader, *page, out)
 	}
 	return fmt.Errorf("unknown lab command %q", args[0])
@@ -256,6 +257,9 @@ func labScore(l labPaths, only, onlyPage string, out io.Writer) error {
 					continue
 				}
 			}
+			if r, _ := ref["reference"].(obj); onlyLined && (r == nil || r["lined"] != true) {
+				continue
+			}
 			sc := unreviewed
 			if r, _ := ref["reference"].(obj); r != nil && r["reviewed"] == true {
 				sc = reviewed
@@ -288,8 +292,8 @@ func labScore(l labPaths, only, onlyPage string, out io.Writer) error {
 	return os.WriteFile(filepath.Join(l.reports, "score-"+time.Now().Format("20060102-150405")+".txt"), []byte(b.String()), 0o644)
 }
 
-// showMisses is set by lab score -misses.
-var showMisses bool
+// showMisses and onlyLined are set by lab score -misses and -lined.
+var showMisses, onlyLined bool
 
 func readJSONObj(path string) (obj, error) {
 	raw, err := os.ReadFile(path)
