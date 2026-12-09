@@ -61,7 +61,7 @@ func TestRawOnlyHasNoDecoder(t *testing.T) {
 	}
 }
 
-// The bytes below are real replies from the car (obdx-logs/db), paired with Car Scanner readings
+// The bytes below are real replies from the car (archive/db-2026-11), paired with Car Scanner readings
 // on 2026-11-16 (OBD-NOTES.md, section 9). Byte minus 40 is degrees C.
 func TestInverterDecodersAgainstRealReplies(t *testing.T) {
 	cold2170 := []byte{0x61, 0x70, 0x38, 0x38, 0x38, 0x80}

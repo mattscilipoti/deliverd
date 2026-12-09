@@ -368,7 +368,7 @@ Candidate blocks on 7E2, cold (08:44) against hot (11:37), offset 40 assumed [un
 
 ### Hybrid blocks through a cold start, 2026-11-13 07:08 to 07:37 (recorder, every 30 s; car in READY, mostly idling, parked)
 
-Source: `obdx-logs/db` (`raw` table, channels `hv_2161` and so on). Offset 40 assumed for these bytes [unverified]; values in C. Coolant for reference: 14 C at 07:08, 50 C at 07:12, 78 C at 07:16, 87 C from 07:20.
+Source: `archive/db-2026-11/obdx-2026-11.db` (`raw` table, channels `hv_2161` and so on; see "The November 2026 database" below). Offset 40 assumed for these bytes [unverified]; values in C. Coolant for reference: 14 C at 07:08, 50 C at 07:12, 78 C at 07:16, 87 C from 07:20.
 
 | Block, byte | 07:08 | 07:12 | 07:16 | 07:20 | 07:28 | 07:36 | Behaviour |
 |---|---|---|---|---|---|---|---|
@@ -467,6 +467,34 @@ Source: `obdx-logs/app-readings-20261116.txt`. Offset-40 reading (stored byte mi
 ### A phone app holding the adapter, 2026-11-16
 
 After reading A the user restarted the recorder (07:30:51) while Car Scanner was still connected. The recorder could not connect (the adapter takes one connection) and sat in its search back-off until the user restarted it at 08:12:30. **The first half of the drive, 07:31 to 08:12, was not recorded**; reading B comes from the second half. Fix built the same day: the recorder screen's `w` key looks for the adapter now; `Wake`, a mark and a borrowed turn also end a long back-off sleep immediately (before, a wake during a 15-minute back-off only took effect when the sleep ended). The remedy for the cause is to close the app first.
+
+### The November 2026 database (`archive/db-2026-11/obdx-2026-11.db`; the Prius v, 2026-11-12 to 2026-11-16)
+
+This is the recorder's database from the first week, kept as the evidence behind the findings above. It used to sit in `obdx-logs/db` (the recorder was run with `--dbdir obdx-logs/db`); it was moved on 2026-12-06 because `devdata/` is gitignored and disposable and `obdx-logs/` is for experiment logs. It is **not** the live data: the service records into `~/.local/share/obdx/db`. Treat the archive as read-only.
+
+- **Contents:** 16 sessions, 121 markers, about 8,600 samples each of coolant, rpm, load, throttle and speed, and 297 each of the slow channels (hybrid coolant, ambient, intake air, voltage, run time, the inverter channels) and of the raw hybrid blocks `hv_2101`, `hv_2161`, `hv_2162`, `hv_2170`, `hv_2171` (46,776 raw rows in all, so the inverter decoding can be redone with `-redecode` on a copy). It also has 12 odometer reads and 16 trouble-code reads of each kind. It has no `summaries` table: it was recorded before 2026-11-17.
+- **Summaries** were recomputed, not stored (`obdx -summaries 16`, which reads only the current month's file, so run it on a copy named for the current month; the archive itself is never opened for writing). Times are EST (UTC-5; the program prints local time). Temperatures in F because the table is tight: 57 F is 14 C, 189 F is 87 C, 192 F is 89 C, 135 F is 57 C.
+
+| start (EST) | min | coolant at start | coolant max | inverter max | engine starts | what it was |
+|---|---|---|---|---|---|---|
+| 11-12 21:34 | 16 | 158 F | 190 F | 135 F | 22 | |
+| 11-12 21:51 | 5 | 189 F | 190 F | 135 F | 6 | |
+| 11-13 07:08 | 29 | 57 F | 192 F | 115 F | 16 | the clean cold start |
+| 11-13 07:38 | 17 | 176 F | 176 F | 115 F | 0 | |
+| 11-14 13:52 | 18 | 113 F | 117 F | 91 F | 3 | warm start after the 3 h 50 min soak; joined mid-drive |
+| 11-14 14:11 | 7 | 104 F | 160 F | 100 F | 12 | the short drive and clean turn-off |
+| 11-14 14:24 | 0 | 135 F | 136 F | 72 F | 1 | |
+| 11-14 16:44 | 26 | 171 F | 192 F | 117 F | 27 | the 30 minute drive |
+| 11-14 17:13 | 5 | 181 F | 190 F | 122 F | 10 | |
+| 11-16 07:23 | 2 | 37 F | 37 F | 61 F | 0 | |
+| 11-16 08:12 | 15 | 176 F | 189 F | 100 F | 30 | joined mid-drive; the recorder missed 07:31 to 08:12 (adapter held by a phone app) |
+| 11-16 08:31 | 6 | 172 F | 187 F | 109 F | 3 | |
+| 11-16 08:38 | 1 | 172 F | 172 F | 109 F | 2 | |
+| 11-16 08:55 | 0 | 151 F | 151 F | 109 F | 0 | |
+| 11-16 09:07 | 7 | 180 F | 189 F | 109 F | 19 | |
+| 11-16 09:15 | 0 | 174 F | 174 F | 109 F | 0 | |
+
+- **Not stated by the table:** miles are blank for every session (only 12 odometer reads exist), no session had a stored trouble code, and the "what it was" column is my matching of start times to the entries above, not something the database says. The two "joined mid-drive" sessions count engine starts from after the join, so they undercount.
 
 ### Next experiments (need the user; read-only; car parked safely)
 

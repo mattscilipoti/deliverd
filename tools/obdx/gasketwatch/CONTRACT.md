@@ -1,6 +1,6 @@
 # Recorder data contract, as seen by the head-gasket watch
 
-Step 0 of the head-gasket watch plan. Written 2026-11-16 from `store/store.go`, `sampling/sampling.go`, `decode/decode.go` and the real file `obdx-logs/db/obdx-2026-11.db` (read only). Everything marked [observed] was measured in that file; [code] comes from the source.
+Step 0 of the head-gasket watch plan. Written 2026-11-16 from `store/store.go`, `sampling/sampling.go`, `decode/decode.go` and the real file `archive/db-2026-11/obdx-2026-11.db` (read only). Everything marked [observed] was measured in that file; [code] comes from the source.
 
 ## What the store is
 - One SQLite file per month, `obdx-YYYY-MM.db` [code]. Timestamps are Unix milliseconds, UTC [observed].

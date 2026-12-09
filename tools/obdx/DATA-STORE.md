@@ -176,7 +176,7 @@ Question: the recorder runs on the laptop in the car; is there a sample rate tha
 
 ### First real recordings, 2026-11-12 evening (`obdx -record`, laptop in the car)
 
-Sources: the printed `-dbstatus` of the first run (home directory database) and the database in `obdx-logs/db` (second run, not committed). Times are local.
+Sources: the printed `-dbstatus` of the first run (home directory database) and the database now kept at `archive/db-2026-11/` (second run). Times are local.
 
 - **First run (21:05 to 21:56):** connected after the Bluetooth fix (the adapter lists `fff1` in two services; the recorder first picked the vendor one and enabled notifications failed). Session 1 21:05:53 to 21:06:11 (adapter 14.6 V: ready), ended by the 30 s rule at 21:06:42; session 2 started at once at 11.3 V (ignition on) and ran on with the hybrid system ready. 302 coolant rows in 293 s; odometer 262,283 miles; no trouble codes; voltage 14.5 V ready [verified: the decoded voltage matches the adapter's own reading].
 - **Second run (21:25 on):** bus bursts at 21:27:41 and 21:27:46 (leaving the car), 21:32:41 and 21:33:01 (coming back), 21:33:52 (getting in); session 1 started 21:34:13 at 12.1 V, the voltage reached 14.1 V by 21:34:48 and 14.6 V at 21:35:18; the car moved from 21:35:00. The drive: top speed 71 km/h (44 mph), average 41 km/h, rpm to 3,866, throttle to 82%, load 100% at the peak, coolant 149 to 190 F (65 to 88 C), odometer 262,286 then 262,293 miles.
@@ -185,7 +185,7 @@ Sources: the printed `-dbstatus` of the first run (home directory database) and 
 - **Not yet seen on the real car:** the 30 s session end after the car is turned off with the recorder still running; the `bus-silent` markers.
 - **Laptop power:** idle 10.02 W, recording 9.90 W (see the battery section): not measurable.
 
-### Cold start and a suspend, recorded 2026-11-13 morning (`obdx -record` with marks, database `obdx-logs/db`)
+### Cold start and a suspend, recorded 2026-11-13 morning (`obdx -record` with marks, database `archive/db-2026-11/`)
 
 Times local. Ambient 46 F (8 C).
 - **Marks and wake chain:** `leaving` 07:06:21; bus bursts of 3 to 7 s at 07:06:27, 07:06:45, 07:07:04 and 07:07:09; `door-open` 07:07:11; `acc` 07:07:17 then bus active at 07:07:19 (within one 1.5 s window); a second `acc` 07:07:56 (probably meant IG-ON); session started 07:08:02 with the adapter at 12.2 V; `ready` 07:08:55; voltage 14.6 V at 07:09:02. IG-ON to the first reading took 6 s (the probe waits for the voltage to be at or below 12.25 V and runs at most every 5 s).
