@@ -260,3 +260,13 @@ func TestSaveDecodedNamesAnUnknownCarButNotADialectCar(t *testing.T) {
 		t.Fatalf("the URL must not carry the individual part: %q %v", u, err)
 	}
 }
+
+// The 2013 Prius v's data is in db-prius-v (not db) on the phone: it is the old folder that vehicle takes a copy of.
+func TestPriusOldFolderIsDbDashPriusV(t *testing.T) {
+	dir := t.TempDir()
+	putFile(t, filepath.Join(dir, "db-prius-v", "obdx-2026-11.db"), "prius")
+	v, _ := register(dir, "JTDZN3EU0D3123456", true, 2013, time.Now())
+	if v.Folder != "db-123456" || v.LegacyFolder != "db-prius-v" || getFile(t, filepath.Join(dir, "db-123456", "obdx-2026-11.db")) != "prius" {
+		t.Fatalf("%+v", v)
+	}
+}

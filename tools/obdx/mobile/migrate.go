@@ -37,7 +37,18 @@ func claimLegacy(dir string, vehicles []Vehicle, i int) {
 	if v.Dialect == "" || !v.Matched {
 		return
 	}
-	old := DBFolder(v.Dialect)
+	// The default dialect's data was kept in "db" at first and in "db-<id>" after the folders were renamed per dialect (the 2013 Prius v's
+	// is db-prius-v on the phone), so both names are candidates; the first that exists is the one.
+	old := ""
+	for _, name := range []string{DBFolder(v.Dialect), "db-" + v.Dialect} {
+		if st, err := os.Stat(filepath.Join(dir, name)); err == nil && st.IsDir() && countFiles(filepath.Join(dir, name)) > 0 {
+			old = name
+			break
+		}
+	}
+	if old == "" {
+		return
+	}
 	for j, o := range vehicles {
 		if j == i {
 			continue
@@ -45,9 +56,6 @@ func claimLegacy(dir string, vehicles []Vehicle, i int) {
 		if o.Folder == old || o.LegacyFolder == old || (o.Dialect == v.Dialect && o.Matched) {
 			return
 		}
-	}
-	if st, err := os.Stat(filepath.Join(dir, old)); err != nil || !st.IsDir() {
-		return
 	}
 	_ = copyOver(dir, v, old)
 }
