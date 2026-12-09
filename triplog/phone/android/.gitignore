@@ -1,0 +1,8 @@
+# Outputs of the documented build (README.md).
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+app/libs/triplog-core.aar
+app/libs/triplog-core-sources.jar

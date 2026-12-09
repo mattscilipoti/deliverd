@@ -1,0 +1,8 @@
+# DRAFT, not installed. One check of the CPU power limit (see cpu-power-cap.service); run once a minute by cpu-power-cap-check.timer.
+[Unit]
+Description=Check that the CPU power limit is still what cpu-power-cap.service set
+After=cpu-power-cap.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cpu-power-cap-check check

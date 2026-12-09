@@ -1,0 +1,205 @@
+# triplog TUI
+
+A terminal trip log for gig delivery drivers. Start a session, log entries as you work, end the
+session, and see $/hour and $/mile. Local-first: it keeps its own SQLite database and needs no server.
+
+## Run
+
+    triplog/tui/build.sh          # ../../dist/triplog-linux-amd64
+    triplog -db ~/some.db         # default: <user config dir>/deliverd/triplog/triplog.db
+
+## Keys
+
+- No session: `s` start, `q` quit. The start prompt asks for the session's **carrier** (`←/→`, `tab` to
+  the odometer; it defaults to the last carrier used) and the starting odometer. A session's carrier
+  is the default for its entries; an entry can choose another.
+- Session: `n` next entry (deliver after a pickup, else pickup), `p` `d` `b` `g` `h` `c` open the form
+  for pickup, deliver, break, gas, home, cancel. `e` edits the selected entry (same form, saved over the same entry; its position and address are kept). `S` ends the session. `x` deletes the selected entry (asks
+  first). `↑↓` select, `q` quit.
+- Entry form: opens on Action. `tab`/`↓` and `↑` move between fields; `↑` from Action reaches Time.
+  - Time: defaults to now. Type another (`15:45`, `3:45 PM`, `6/2 15:45`, `2026-11-02 09:05`) to
+    backdate; it must be inside the session and not in the future. A bare time means the latest such
+    moment not in the future.
+  - Action: `←/→`, or press `p d b g h c`.
+  - Reason (cancel only): why the delivery was canceled: `customer`, `no-show`, `unavailable`, `closed`,
+    `address` or `other` (then say why in Note). Optional but encouraged, so `c` opens with the
+    cursor on it. A cancel can carry pay (a cancellation fee). To cancel a delivery you already
+    logged, `e` it and press `c` on Action.
+  - Carrier: the delivery company (`roadie`, `doordash`, `other`, or none), `←/→`. Prefilled from the last entry.
+  - Vendor: the store or place, free text. Grayed suggestions come from vendors you used before, most
+    used first; `tab` takes one, and with none showing it moves on.
+  - Odometer: defaults to the car's OBD reading (see below), else the last recorded one. A reading
+    only replaces a default you haven't touched, and only if it is not below the last record.
+  - Pay (on pickup and deliver, in case you know it at pickup; enter a
+    delivery's pay once, because the totals add up every entry), Note.
+  - Expenses come in two kinds. **Gas** is its own action (`g`) with just an Expense $ row; it is never
+    reimbursed. **Tolls, parking and other expenses** belong to the trip that caused them (a pickup,
+    delivery or cancel), so they can be reimbursed with it: a trip has one pay and any number of
+    expenses, usually none or one. On a trip's form the **Expense** row (kind: `←/→` or `t` `p` `o`,
+    or none) and **Expense $** add the first one: type an amount and it is a toll unless you pick
+    another kind (a kind with no amount is refused). More take a few steps: select the trip (or one of
+    its expenses) in the list and press `E`, which opens on the amount (toll) so the usual one is a
+    number and `enter`. Expenses show under their trip as `↳ toll`. `e` on a trip edits its first
+    expense in the same rows (clear the amount and set the kind to none to remove it, and it says when
+    there are more); `e` on an expense edits that one (time, kind, amount, note), keeping what the
+    Expenses screen recorded. Deleting a trip deletes its expenses.
+  - `enter` saves, `esc` cancels.
+- History: `tab` (from the session screen or the idle screen) opens the review of finished sessions,
+  newest first: start and end time, hours, miles, gross, gross per hour and carrier, with the
+  selected session's detail below (start and end place, expenses, net, break and active time). Above
+  the list, the same totals by carrier and overall. `↑↓` select, `tab` or `esc` goes back. A session
+  counts toward its own carrier; its hours exclude gaps marked off, as on the session screen.
+  The details give the first origin (`Store, City, ST`, from the first pickup) and the final destination
+  (the last delivery's address). The home state (`-home-state`, or `TRIPLOG_HOME_STATE`, default `MD`)
+  is left off, so only places away from home show a state. Addresses show only when entries have one
+  (the TUI does not ask for one yet).
+- Analysis: `tab` from Expenses (`tab` again returns to the session). One session at a time (`←/→`, open
+  first, then newest first): the time split (duration, break, off, waiting, relocating, delay), money and
+  rates, the **gaps** of 90 minutes or more between entries with a guessed kind and its reason, and the
+  **checks** (order, odometer, carrier, tolls). `↑↓` select a gap, `enter` takes the guess, `1-6` set it
+  (worked, waiting, relocating, delay, off, unknown), `u` clears it. An entry the scan left **blank** (no time or
+  no type) is listed under "Blank on the scan" with a suggested value, how sure analysis is and why; `n`/`p`
+  choose one and `a` accepts it, which stores the value as verified. Nothing is filled in until you do. A
+  session with such entries shows a **confidence** (the share of entries that have both time and type): the
+  rollup counts what it can (pay, expense, odometer) and leaves out what needs the missing value. Every time a blank is filled (here
+  or in the entry form) the suggestion is logged next to the value you chose, in the chain of evidence. **Review
+  the suggestion confidences periodically**: `triplog -suggestions` prints each rule's hit rate against the
+  confidence it states, and the median miss for times. The stated numbers are first guesses; change them in
+  `core/suggest.go` when the hit rates say so (a rule with under about 10 decisions is only a hint). The logic is
+  `triplog/core/analysis.go` and `suggest.go`.
+- Expenses: `tab` from History opens the expenses screen (`tab` goes on to Analysis). Almost every
+  expense can be paid back (tolls, parking and other trip expenses are; gas is not, so it only shows with `a`), so each one is tracked: **to request**, **requested** (waiting),
+  **received**, or **not reimbursable**. The summary shows expenses, reimbursed and unreimbursed, and the
+  amounts to request, requested and not reimbursable (plus any short-paid). The list shows the
+  **reimbursable** expenses (any status), oldest first, with a Vendor column (the toll plaza, else the
+  trip's store); `a` switches to every expense, newest first, where a not reimbursable one stays marked `✗`. Keys: `r` requested, `R` received (each asks for the time, defaulting to now; received
+  also asks the amount, defaulting to the whole expense, so a short payment can be entered); received
+  without a request fills the request with the same time. `n` marks an expense not reimbursable (again to
+  undo; it leaves the reimbursable list but still counts against net pay), `u` clears requested and
+  received. With 100 columns or more the list shows Expense, Reimbursed and Owed; narrower shows only
+  Owed (expense less reimbursed). The list scrolls under a fixed header, like History.
+- **Net pay and reimbursement.** Net is gross less expenses, plus what has been reimbursed: once a
+  reimbursement is received it no longer counts against net pay (the session screen and History say
+  "(reimbursed $X)"). A requested expense still counts until it is received; a not reimbursable one always
+  does, and a short payment leaves the shortfall counted.
+- Logging `home` offers to end the session.
+
+## Data model
+
+Matches `triplog/api/types.go` (the contract shared with `mobile/`). Session: id, started_at,
+ended_at, start/end odometer. Entry: id, session_id, occurred_at, odometer, action (`pickup`,
+`deliver`, `break`, `gas`, `home`, `cancel`), reason (cancel only), carrier (`roadie`, `doordash`, `other` or none), vendor (free text), lat/lon, address,
+pay_cents, expense_cents, note. Times are stored in UTC and shown in local 24-hour time. `carrier` is
+called `vendor` in `api/` and `mobile/`, and they have no store field, `cancel` action or reason yet; reconcile when sync is built.
+
+## Where the data lives
+
+The database is `triplog.db` in the **data directory**, which also holds the scanned pages in `scanin/scans/`. The
+directory is chosen by `-dir`, else the `TRIPLOG_DIR` environment variable, else `<user config dir>/deliverd/triplog`;
+`-db` overrides just the database file. Built with `triplog/build.sh` it uses your real data; run with `go run .` it uses development data (`triplog/devdata/`), and `-dev` / `-prod` switch. `triplog -where` prints what it resolved and what is there. The
+data directory is outside the code repository and is backed up separately.
+
+## Optional entry fields
+
+Seven more nullable columns on an entry, none of which an entry logged live needs: `ended_at` (when an
+entry that lasted stopped; none means it ends at the next entry), `gap_kind` (what the stretch since the previous
+entry was: `worked`, `waiting`, `relocating` or `delay`, all worked time, or `off`, not worked; none: undecided), `expense_kind`
+(`gas` or `toll`), `follow_up` (free text: why the entry needs a later look, such as a toll to assign to a
+delivery), and for entries imported from handwritten logs `source` (`scan`), `source_ref` (such as
+`20261102_log#r7`) and `read_confidence` (0-100). Existing databases gain the columns on open.
+The rate math uses `gap_kind` and `ended_at` (see Rate math).
+
+## Import
+
+`triplog -import file.json` reads a file written by `scanin export` (format `triplog-import/1`) and prints
+what it would do: one line per new or changed entry (with the fields that changed), the stored entries the
+file no longer has (kept, never deleted), and any errors. It writes nothing until you add `-apply`, and a
+file with any error imports nothing. Ids come from the file, so importing it again changes nothing, and
+re-exporting a corrected page updates its entries in place. An imported entry that was deleted in triplog
+comes back on the next apply. Unknown fields in the file are refused.
+
+    triplog -db ~/some.db -import ../scanin/export/import.json
+    triplog -db ~/some.db -import ../scanin/export/import.json -apply
+
+## Rate math
+
+`triplog/core/summary.go` ports `triplog/api/summary.go`, and its `summary_test.go` is the same table of cases. There
+are three copies (api, tui, `mobile/src/summary.ts`); the Go test cases are the shared spec.
+Hourly rates use total session time, so breaks count against $/hour. Miles are max minus min
+odometer over the entries plus the session's start and end. A rate with a zero denominator shows `-`.
+
+Two optional fields refine it (the api and mobile copies do not have them yet, so the TUI's cases are
+the spec for them):
+
+- `ended_at` is when an entry stopped. A break with none runs to the next entry, as before; one with an
+  end stops there, and the time after it is ordinary session time. No entry runs past the next one, so no
+  minute counts twice.
+- `gap_kind` says what the stretch from the end of the previous entry (or the session start) to this
+  entry was. `off` is not worked: that time is left out of the hours and the odometer miles driven in it
+  out of the miles, so $/hour and $/mile use what remains. `worked`, `waiting`, `relocating` and `delay`
+  are worked time and stay in; the last three are also totalled and shown ("Waiting … · relocating … ·
+  delay …") so time between jobs can be reported. A gap after a break starts where the break ends; after
+  a break with no end it adds nothing, since the break already ran to it. None (undecided) changes
+  nothing. The session view shows "Left out as gaps" when there is one.
+
+Breaks still count against $/hour. Active time is the session less breaks and gaps.
+
+Net is gross less expenses plus reimbursed (`reimbursed_cents`, set with `reimbursed_at`): an expense that was
+paid back no longer costs anything. `not_reimbursable` and `requested_at` only track the process.
+
+## Sync-ready storage
+
+Every row has a client-generated UUID `id`, an HLC timestamp (`triplog/core/hlc.go`) and a `deleted` tombstone
+flag; nothing is hard-deleted, and writes are upserts by id. Planned sync (not built): union by id,
+last-writer-wins by HLC on editable fields, swappable transport (LAN HTTP or QR/file first, WebRTC
+later), shared with `picr-web`. "One open session" cannot be enforced across offline devices, so
+the TUI shows the newest open session and warns when more are open.
+
+## Layout
+
+The records, validation, rate math, HLC clock, Store interface, SQLite store and import live in the shared
+module `triplog/core` (see its README); `core.go` here aliases them so the TUI reads as before.
+`form.go`, `format.go` input parsing and display · `tui.go` the Bubble Tea model · `import_cli.go` the
+`-import` command · `main.go` flags and startup.
+
+## Reading the odometer from the car
+
+While a session is open, triplog asks the recorder over its control socket (`<db dir>/obdx.sock`) to read the
+odometer every 90 s (`odo-fast`, 30 minute time to live, renewed every 10 minutes); ending the session sends
+`odo-normal`, and if triplog dies the recorder returns to its normal rate by itself. Without a recorder
+nothing happens and the odometer is read live.
+
+When a form opens (new entry, start, end), the TUI first looks in the obdx recorder's database
+(`~/.local/share/obdx/db`, `-obdx-db DIR`, `off` skips it) for an odometer recorded in the last 2 minutes
+(`-odo-age`); the answer is instant. With none that fresh it runs `obdx -odo` in the background
+(`tools/obdx`, BLE to the OBD adapter, about 10 s) and shows "reading OBD…" beside the odometer.
+Only one read runs at a time because the adapter takes one connection. It needs the host's
+Bluetooth and the car awake. `-obdx PATH` names the executable; by default it looks for `obdx` on
+PATH, then beside `triplog`; `-obdx off` disables it. Without it the odometer defaults to the last
+recorded reading, as before.
+
+## Gigs accepted in picr
+
+When you mark a gig Accepted in picr, picr appends a record to the exchange file
+`<user config dir>/deliverd/exchange/gigs.jsonl` (`~/.config/deliverd/exchange/gigs.jsonl` on Linux).
+triplog reads it at start and every few seconds (only when the file changed), through `triplog/core`
+(`gigs.go`). With development data (`go run`) it is off unless `-gigs PATH` is given; `-gigs off` disables it.
+
+- **A recent gig** (accepted within 12 hours) **starts a session for its carrier**, unless the open
+  session already has that carrier, in which case it joins it. An open session with no carrier takes
+  the gig's. A gig for another carrier than the open session starts its own session. The banner says
+  which happened ("A gig accepted in picr STARTED a new roadie session at 09:50"), and **`u` undoes it**
+  (removes the session it started, or takes the carrier back); `esc` keeps it. Undo ends once you log an
+  entry, and is refused if the session has entries. The gig stays recorded, so it is not redone.
+- **An older gig** (for example picr's backfill of past acceptances) is only stored: it starts nothing.
+- **Pay and miles are what the gig quoted.** They are listed under the session header ("Gig 09:50
+  Roadie: CVS, quoted $45.50, 12.5 mi  Largo, MD → Bowie, MD") and never added into gross or miles.
+- **Edits and un-accepting in picr** update or remove the gig. Records merge by id, the highest hlc wins,
+  and a tombstone stops an older live record from bringing a gig back. Importing twice changes nothing.
+- `triplog -import-gigs` prints what the file would do; add `-apply` to write it.
+
+The record is one JSON object per line, appended by picr: `id` (uuid), `hlc` (`%013d-%04x-<node>`,
+as in `core/hlc.go`), `deleted`, `accepted_at` (UTC), `carrier` (required), `vendor`, `pay_cents`,
+`miles`, `deliveries`, `origin`, `destination`, `notes`, `source`. A blank line, a line that does not
+parse, unknown fields and a last line without a newline (still being written) are ignored. Carrier
+names map to `roadie`, `doordash` or `other`. Nothing writes to the file but picr.

@@ -1,0 +1,48 @@
+Paired app readings, 2026-11-16: reading A (cold, at the start) and reading B (warm, after the drive).
+Fill in what you can. Leave a line blank if the app does not show it. Put the unit (F or C) on every number.
+Use your phone's clock for the times, with seconds if you can.
+Same app both times (Car Scanner), so the lists match. Dr. Prius is optional, at the bottom.
+
+== Reading A: cold, before driving ==
+Recorder stopped (q) at (time): Mon Nov 16 12:25:16 PM UTC 2026
+Car state (IG-ON, or READY with engine off or on): IG-ON
+App reading time: Mon Nov 16 12:26:29 PM UTC 2026
+Ambient air: 35.6F
+Engine coolant: 37.4F
+Inverter coolant (unit!): 3
+MG1 inverter: 60.8f
+MG2 inverter: 60.8f
+Boost converter: 60.8f
+Inverter MG1 temp max (if shown): 60.8f
+Inverter MG2 temp max (if shown): 60.8F
+Boost converter max (if shown): 
+MG1 motor:
+MG2 motor:
+Transaxle / ATF:
+Anything else with a temperature (name = value):
+Aux. Battery temp: 2
+HV Intake Air: 39.52
+
+== Reading B: after the drive ==
+Recorder stopped (q) at (time): Mon Nov 16 08:40:05 AM EST 2026
+Car state (READY, engine off or on): READY
+App reading time: Mon Nov 16 08:40:23 AM EST 2026
+Ambient air: 42.8f
+Engine coolant: 159.8f
+Inverter coolant (unit!): 19
+MG1 inverter: 69.8f
+MG2 inverter: 69.8f
+Boost converter: 68f
+Inverter MG1 temp max (if shown): 109.4f
+Inverter MG2 temp max (if shown): 87.8f
+Boost converter max (if shown):
+MG1 motor:
+MG2 motor:
+Transaxle / ATF:
+Anything else with a temperature (name = value):
+
+== Dr. Prius (optional, either time; say which) ==
+
+Notes (anything odd, e.g. a link drop, a suspend, a long stop):
+I forgot to turn off the Car Scanner app for a bit. I placed a Mark and was forced to restart it to connect due to long wait time now.
+I had to stop a few times and turned the car off once (with marks)

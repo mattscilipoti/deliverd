@@ -1,0 +1,1238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scan Review</title>
+<style>
+:root { --bg:#f6f5f2; --panel:#fff; --ink:#1d1d1b; --dim:#6b6a66; --line:#dcdad4; --accent:#2457c5;
+        --doubt:#fff1c2; --doubt-line:#d9a400; --bad:#c0392b; --ok:#1f7a3d; --band:rgba(36,87,197,.22); --warn:#a85d00;
+        --s1:#fff8d6; --s1b:#e6c200; --s2:#ffe3c2; --s2b:#e8830c; --s3:#ffd2cc; --s3b:#c0392b;
+        --k-ok:#187a43; --k-check:#e0a800; --k-bad:#b3261e; --k-none:#666b73;
+        --hi:#5b21d6; --hi-hover:rgba(91,33,214,.12); --hi-on:rgba(91,33,214,.22); --hi-ink:#fff;
+        --c-hi:#cdeed7; --c-hi-t:#14532d; --c-md:#fdf0b8; --c-md-t:#5c4600; --c-lo:#ffd9b0; --c-lo-t:#7a3300; --c-bad:#ffc9c4; --c-bad-t:#7f1d1d; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#171717; --panel:#222; --ink:#ecebe7; --dim:#9a9890; --line:#3a3a38;
+        --accent:#7fa6ff; --doubt:#4a3d10; --doubt-line:#d9a400; --bad:#ff7b6b; --ok:#5fcf86; --band:rgba(127,166,255,.28); --warn:#ffb25c;
+        --s1:#3d3510; --s1b:#e6c200; --s2:#4a2f10; --s2b:#e8830c; --s3:#4d1f1a; --s3b:#ff7b6b;
+        --hi:#c4b0ff; --hi-hover:rgba(196,176,255,.18); --hi-on:rgba(196,176,255,.30); --hi-ink:#1d1d1b;
+        --c-hi:#14391f; --c-hi-t:#9be7b3; --c-md:#4a3d10; --c-md-t:#f3dc7a; --c-lo:#4f2e0c; --c-lo-t:#ffbd7a; --c-bad:#5a1e19; --c-bad-t:#ffa79d; }
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,sans-serif; height:100vh; display:flex; flex-direction:column }
+header { display:flex; gap:12px; align-items:center; padding:8px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap }
+header h1 { font-size:15px; margin:0 8px 0 0 }
+.devbar { background:#c00; color:#fff; font-weight:700; letter-spacing:.04em; padding:3px 12px; border-radius:4px }
+.devbar[hidden] { display:none }
+main { display:grid; grid-template-columns:minmax(300px,42%) 1fr; flex:1; min-height:0 }
+@media (max-width:800px) { body { height:auto } main { grid-template-columns:1fr } #scanpane { height:60vh } }
+/* the zoom bar is outside the scrolling part, so it stays put when the scan is scrolled sideways or down */
+#scanpane { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line) }
+#scan { overflow:auto; flex:1; min-height:0; background:#888; position:relative }
+#zoom { flex:none; z-index:2; display:flex; gap:4px; padding:4px; background:var(--panel); flex-wrap:wrap; border-bottom:1px solid var(--line) }
+#wrap { position:relative; margin:0 auto }
+#wrap img { display:block; width:100%; background:#fff }
+#band { position:absolute; left:0; right:0; background:var(--band); border-top:2px solid var(--accent); border-bottom:2px solid var(--accent); pointer-events:none; display:none }
+#work { overflow:auto; padding:12px 16px 60px }
+button, select, input { font:inherit; color:var(--ink) }
+input[type=checkbox] { width:16px; height:16px; margin:2px 0 0; flex:none }
+button { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:3px 10px; cursor:pointer }
+button:disabled { opacity:.45; cursor:default }
+button.primary { background:var(--accent); color:#fff; border-color:var(--accent) }
+input, select { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:3px 5px; min-width:0 }
+input.doubt, select.doubt { background:var(--doubt); border-color:var(--doubt-line) }
+input.bad { border-color:var(--bad) }
+section.box { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px }
+h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); margin:0 0 8px }
+.check { display:flex; gap:8px; align-items:flex-start; padding:5px 0; border-top:1px solid var(--line) }
+.check:first-of-type { border-top:0 }
+.check .t { flex:1 }
+.check.info { cursor:alias }
+.check.info:hover { background:var(--band) }
+.num { display:inline-block; min-width:2em; text-align:center; font-weight:600; font-variant-numeric:tabular-nums; border-radius:10px; background:var(--line); padding:0 6px; flex:none }
+input[type=checkbox], label[for], button:not(:disabled), select { cursor:pointer }
+button:disabled { cursor:not-allowed }
+.check.done .t { color:var(--dim); text-decoration:line-through }
+.check input[type=text] { width:30%; min-width:100px }
+.where { color:var(--dim); font-size:12px }
+.row { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:8px; background:var(--panel) }
+/* Active entry: blue ring with a soft halo, a 10px blue strip outside the left edge (left of the severity bar, so
+   it hides nothing), and a lift. The strip is a 3px-spread shadow shifted left by 7px so it lines up with the ring. */
+.row.sel { position:relative; z-index:1; outline:none;
+  box-shadow:-7px 0 0 3px var(--accent), 0 0 0 3px var(--accent), 0 0 0 8px color-mix(in srgb, var(--accent) 25%, transparent), 0 6px 18px rgba(0,0,0,.30) }
+.row .line { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; align-items:center }
+.row label { display:flex; flex-direction:column; font-size:11px; color:var(--dim) }
+.row .raw { font-size:12px; color:var(--dim); font-family:ui-monospace,monospace }
+.row .err { color:var(--bad); font-size:12px }
+.cardmain { display:flex; gap:10px }
+.cardmain .fields { flex:1; min-width:0 }
+.cardmain .side { display:flex; flex-direction:column; justify-content:space-between; align-items:stretch; gap:8px }
+.row.verified { opacity:.5 }
+.row.verified.sel, .row.verified:hover { opacity:1 }
+.row .warn { color:var(--warn); font-size:12px }
+.row .issue { color:var(--warn); font-size:12px; margin-top:2px }
+.row .issue b { font-weight:600 }
+.row .issue .done { color:#888 }
+.dateline { border-style:dashed; background:transparent; display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+.dateline .raw { color:var(--dim); font-size:12px }
+.mark.datemark { background:var(--panel); color:var(--dim); border:1px dashed var(--dim) }
+.daytabs { margin:6px 0; display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+.daytabs button.on { border-color:var(--accent); font-weight:600 }
+#dim { position:absolute; inset:0; pointer-events:none }
+.dimband { position:absolute; left:0; right:0; background:rgba(120,120,120,.5); color:#fff; font:600 14px system-ui; padding:6px 10px; box-sizing:border-box }
+.tag { font-size:11px; border:1px solid var(--line); border-radius:8px; padding:0 6px; color:var(--dim); flex:none; align-self:center }
+.autoline { cursor:default }
+.autoline.need .t { color:var(--bad); font-weight:600 }
+.autoline.done .t { color:var(--dim); text-decoration:line-through }
+input.inferred, select.inferred { outline:2px dashed var(--accent); outline-offset:1px }
+.tabs { display:flex; gap:6px; position:sticky; top:-12px; z-index:3; background:var(--bg); padding:8px 0; margin:-12px 0 4px }
+.tabs button { padding:5px 16px; font-weight:600 }
+[hidden] { display:none !important }
+.btn-ver { border-radius:6px; padding:5px 12px; font-weight:600 }
+.ovline .head { align-items:center }
+.was { display:block; font-size:11px; font-weight:600; color:var(--ink); border-left:3px solid var(--warn); padding-left:5px; margin-top:2px }
+.pageinfo { display:flex; gap:4px 18px; flex-wrap:wrap; font-variant-numeric:tabular-nums }
+.hichip { display:inline-flex; gap:5px; align-items:center; min-height:24px; margin:0 10px 0 0; padding:1px 10px; border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink); font:inherit; cursor:pointer }
+.hichip::before { content:"◎"; color:var(--hi) }
+.hichip:hover:not(:disabled) { border-color:var(--hi); background:var(--hi-hover) }
+.hichip.on, .hichip.on:hover:not(:disabled) { background:var(--hi); border-color:var(--hi); color:var(--hi-ink) } .hichip.on::before { content:"◉"; color:var(--hi-ink) }
+.hichip.on:hover:not(:disabled) { box-shadow:inset 0 0 0 2px var(--hi-ink) } /* the hover cue on an active chip: an inner edge, the fill stays */
+.hichip:disabled { opacity:.55; cursor:default }
+.hichip:focus-visible, .pickbtn:focus-visible { outline:3px solid var(--hi); outline-offset:2px }
+/* one entry: a real button, so it works with the keyboard and screen readers. The words stay in the ink colour (the purple is for symbols and borders). */
+.pickbtn { display:flex; flex:1; align-items:center; min-height:24px; text-align:left; cursor:pointer; padding:2px 6px; border-radius:6px; border:1px solid transparent; background:none; color:var(--ink); font:inherit }
+.pickbtn::before { content:"◎"; order:2; margin-left:auto; color:var(--hi) }
+.pickbtn::after { content:"highlight"; order:3; margin-left:5px; color:var(--ink); font-size:12px }
+.pickbtn:hover { background:var(--hi-hover); border-color:var(--hi) }
+.pickbtn.on, .pickbtn.on:hover { background:var(--hi-on); border-color:var(--hi) }
+.pickbtn.on::before { content:"◉" } .pickbtn.on::after { content:"highlighted"; font-weight:700 }
+.row.hi { outline:3px solid var(--hi); outline-offset:1px }
+.mark.hi { box-shadow:0 0 0 4px var(--hi), 0 0 0 6px var(--panel) }
+.ovline .miles { font-weight:700; font-variant-numeric:tabular-nums }
+.ovline .line { margin-top:6px }
+.ovsum { display:grid; grid-template-columns:auto auto; gap:2px 18px; justify-content:start; font-variant-numeric:tabular-nums }
+.rownum { font-weight:700; margin-right:8px; font-variant-numeric:tabular-nums }
+#marks { position:absolute; inset:0; pointer-events:none }
+#trips { position:absolute; inset:0; pointer-events:none }
+.tripseg { position:absolute; left:0; width:12px; border-radius:2px; pointer-events:auto; box-shadow:0 0 0 1px rgba(0,0,0,.35) }
+.k-ok { background:var(--k-ok) } .k-bad { background:var(--k-bad) } .k-none { background:var(--k-none) }
+.k-check { background:repeating-linear-gradient(45deg,var(--k-check) 0 5px,#fff8 5px 8px) }
+.mark.tripend { box-shadow:0 0 0 4px var(--tk), 0 0 0 6px #fff }
+.thl { position:absolute; pointer-events:none }
+.tarrow { width:32px; height:26px; background:var(--tka); clip-path:polygon(0 0,100% 0,50% 100%); transform:translate(-50%,-100%) }
+.tpill.k-check, .milesbar > .k-check, .tstat.k-check { color:#1d1d1b; text-shadow:none } /* white on amber is too faint: dark text, 7.9:1 */
+.tpill.k-check, .tstat.k-check { background:var(--k-check) } /* solid, so the stripes of the hatch do not run under the words */
+.tpill { position:absolute; left:16px; transform:translateY(-50%); padding:1px 8px; border-radius:9px; color:#fff; font-size:12px; font-weight:700; white-space:nowrap; pointer-events:none; box-shadow:0 0 0 1px rgba(0,0,0,.4) }
+.triprow { display:grid; grid-template-columns:2.2em 1fr 9em 7em; gap:4px 10px; align-items:center; padding:5px 6px; border-top:1px solid var(--line); cursor:pointer }
+.triprow:hover, .triprow.sel { background:var(--band) }
+.tstat { justify-self:start; padding:0 8px; border-radius:9px; color:#fff; font-size:12px; font-weight:700 }
+.triprow .why { grid-column:2 / 5; font-size:12px; color:var(--dim) }
+.milesbar { display:flex; height:26px; border-radius:6px; overflow:hidden; box-shadow:0 0 0 1px var(--line); margin:6px 0 }
+.milesbar > div { min-width:3px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:11px; font-weight:700; text-shadow:0 0 3px rgba(0,0,0,.6) }
+.kkey { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; font-variant-numeric:tabular-nums }
+.kkey i { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-2px; margin-right:4px; box-shadow:0 0 0 1px rgba(0,0,0,.35) }
+.mark { position:absolute; right:6px; transform:translateY(-50%); min-width:28px; height:28px; line-height:24px; text-align:center; border-radius:14px;
+        background:rgba(36,87,197,.28); border:2px solid rgba(36,87,197,.7); color:#0b2a6b; font-size:14px; font-weight:700; pointer-events:auto; cursor:alias }
+.mark.verified { background:rgba(31,122,61,.28); border-color:rgba(31,122,61,.7); color:#0d3d1f }
+.mark.sel { background:rgba(255,226,0,.55); border-color:rgba(214,170,0,.95); color:#3d3000; z-index:1 }
+/* Entry buttons. Red marks the destructive one, blue the action to take, green a verified row. */
+.side button { border-radius:6px; padding:5px 12px; font-weight:600 }
+.side button:not(:disabled):active { transform:translateY(1px) }
+.side .btn-del { background:var(--c-bad); border:1px solid #c0392b; color:var(--c-bad-t); box-shadow:0 2px 3px rgba(0,0,0,.20) }
+.btn-ver { background:color-mix(in srgb, #2457c5 20%, var(--panel)); border:1px solid #2457c5; color:var(--accent); box-shadow:0 2px 3px rgba(0,0,0,.20) }
+.btn-ver.on { background:var(--c-hi); border-color:#1f7a3d; color:var(--c-hi-t) }
+/* Disabled Verify stays a blue button, faded, with a lock: it is waiting on the entry's open items. */
+.btn-ver:disabled { background:color-mix(in srgb, #2457c5 20%, var(--panel)); border:1px solid #2457c5; color:var(--accent); opacity:.55; box-shadow:0 2px 3px rgba(0,0,0,.20) }
+.btn-ver:disabled::before { content:"\1F512  " }
+.row .head { display:flex; justify-content:space-between; gap:8px; align-items:baseline }
+.badge { font-size:11px; border-radius:10px; padding:0 7px; background:var(--doubt); border:1px solid var(--doubt-line) }
+#totals { display:flex; gap:4px 14px; flex-wrap:wrap; flex:1; font-size:12px; min-width:0 }
+#totals b { font-variant-numeric:tabular-nums }
+.gap { background:var(--doubt); border:1px dashed var(--doubt-line); border-radius:6px; padding:3px 8px; margin-bottom:6px; font-size:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+.gap.excl { background:transparent; border-style:solid; color:var(--dim) }
+.gap button.guess { outline:2px dashed var(--accent); outline-offset:1px }
+button.on { background:var(--accent); color:#fff; border-color:var(--accent) }
+.row.sev1 { background:var(--s1); border-left:6px solid var(--s1b) }
+.row.sev2 { background:var(--s2); border-left:6px solid var(--s2b) }
+.row.sev3 { background:var(--s3); border-left:6px solid var(--s3b) }
+.conf { display:inline-block; min-width:3.2em; text-align:center; border-radius:10px; padding:0 8px; margin-right:8px; font-weight:600; font-variant-numeric:tabular-nums }
+.c-hi { background:var(--c-hi); color:var(--c-hi-t) } .c-md { background:var(--c-md); color:var(--c-md-t) }
+.c-lo { background:var(--c-lo); color:var(--c-lo-t) } .c-bad { background:var(--c-bad); color:var(--c-bad-t) } .c-na { background:var(--line); color:var(--dim) }
+.rowchecks .check { border-top:1px dashed var(--line) }
+.legend { font-size:12px; color:var(--dim); margin-bottom:8px; display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+.legend span.sw { padding:0 8px; border-radius:4px; color:var(--ink) }
+.ok { color:var(--ok) } .bad { color:var(--bad) } .dim { color:var(--dim) }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scan Review</h1>
+  <span id="devbar" class="devbar" hidden></span>
+  <select id="pages" aria-label="Page"></select>
+  <span id="status" class="dim"></span>
+  <span id="saved" class="dim"></span>
+</header>
+<main>
+  <div id="scanpane">
+    <div id="zoom"><button data-z="100">Fit</button><button data-z="150">150%</button><button data-z="200">200%</button><button data-z="300">300%</button>
+      <label style="color:var(--ink);margin-left:8px"><input type="checkbox" id="marksOn" checked> row numbers</label>
+      <label style="color:var(--ink);margin-left:8px"><input type="checkbox" id="tripsOn" checked> trip colors</label></div>
+    <div id="scan"><div id="wrap"><img id="img" alt="Scanned trip log page"><div id="band"></div><div id="trips"></div><div id="dim"></div><div id="marks"></div></div></div>
+  </div>
+  <div id="work">
+    <div id="dayTabs"></div>
+    <div class="tabs"><button id="tabOverview" data-tab="overview">Overview</button><button id="tabTrips" data-tab="trips">Trips</button><button id="tabImport" data-tab="import">Import</button><button id="nextOpen2" title="Go to the next entry that needs a look" style="margin-left:auto">Next open \u25B6</button></div>
+    <div id="overviewTab"></div>
+    <div id="tripsTab" hidden></div>
+    <div id="importTab" hidden>
+      <section class="box" id="sessionBox"></section>
+      <section class="box"><h2>To check <span id="openCount"></span> <span style="text-transform:none">(click an item to jump to its entry)</span> <button id="nextOpen" style="text-transform:none">Next open ▶</button></h2>
+        <div class="legend">Entry colour = how much it needs you: <span class="sw" style="background:var(--s1)">minor</span><span class="sw" style="background:var(--s2)">check</span><span class="sw" style="background:var(--s3)">likely wrong</span> ·
+          confidence: <span class="conf c-hi">85+</span><span class="conf c-md">65+</span><span class="conf c-lo">40+</span><span class="conf c-bad">&lt;40</span></div><div id="checks"></div></section>
+      <h2>Entries</h2>
+      <div id="rows"></div>
+      <button id="addRow">+ Add entry</button> <span class="where">for an entry that is not on the scan: fill it in like any other; once it has a time it moves to its place in the timeline</span>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const ACTIONS = ["", "pickup", "delivery", "-", "accepted", "break", "business", "cancel", "gas", "home", "office", "return", "staging_zone"]; // "-" is a separator line
+const REASONS = ["", "customer", "no-show", "unavailable", "closed", "address", "other"]; // why a cancel was canceled
+const CARRIERS = ["", "roadie", "doordash", "other"];
+let doc = null, full = null, curDay = null, dayRows = {}, name = null, selected = null, saveTimer = null, natH = 3510;
+
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k.startsWith("data-") || k.startsWith("aria-") || k === "role" || k === "tabindex") e.setAttribute(k, v); else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e[k] = v;
+  }
+  for (const k of kids) e.append(k);
+  return e;
+}
+// A date line (a line of its own with only a date) says "the rows below are on this date": each row below it has a
+// date, and its time continues from the clock above, a day on if the date says so.
+const dayNum = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
+const pageDay = () => dayNum(doc && doc.date) ?? (/^(\d{4})(\d{2})(\d{2})/.exec(typeof name === "string" ? name : "") ? dayNum(typeof name === "string" ? name.replace(/^(\d{4})(\d{2})(\d{2}).*/, "$1-$2-$3") : null) : null); // the lab's drafts have no date of their own: the file name has it
+const dayMin = (r) => { const a = pageDay(), b = dayNum(r && r.date); return a == null || b == null ? 0 : (b - a) * 1440; };
+// ---- days: a page with more than one date has one session, one Overview and one tax check per date ----
+// `full` is the whole draft as saved; `doc` is the view of one date of it (the rows on that date, with that date's session
+// and tax record), so everything below works on one date at a time. Only a written date starts a day: a new shift
+// under a date line with the same date stays in it. A page with one date has one view and nothing else changes.
+const nameIso = () => (typeof name === "string" && /^\d{8}/.test(name) ? name.replace(/^(\d{4})(\d{2})(\d{2}).*/, "$1-$2-$3") : null);
+const pageIso = () => (full && full.date) || nameIso() || "";
+const rowDayOf = (r) => r.date || pageIso();
+function splitDays() { // full.rows -> dayRows; the dates, the page's own first
+  dayRows = {};
+  for (const r of full.rows) (dayRows[rowDayOf(r)] ||= []).push(r);
+  const pd = pageIso(), rest = Object.keys(dayRows).filter((d) => d !== pd).sort();
+  const days = (dayRows[pd] ? [pd] : []).concat(rest);
+  if (!days.length) { dayRows[pd] = []; days.push(pd); }
+  return days;
+}
+function composeFull() { // the current date's rows go back among the others
+  if (!full || !doc) return;
+  dayRows[curDay] = doc.rows;
+  const pd = pageIso();
+  const days = Object.keys(dayRows).filter((d) => d !== pd).sort();
+  full.rows = (dayRows[pd] ? [pd] : []).concat(days).flatMap((d) => dayRows[d].map((r) => { if (d !== pd && !r.date) r.date = d; return r; }));
+}
+const allRows = () => { composeFull(); return full.rows; };
+function makeView(d) {
+  const single = Object.keys(dayRows).length <= 1, isPage = single || d === pageIso();
+  const day = () => ((full.days ||= {})[d] ||= {});
+  const v = Object.create(full);
+  const own = (get, set) => ({ get, set, enumerable: true, configurable: true });
+  Object.defineProperties(v, {
+    rows: { value: dayRows[d] || [], writable: true, enumerable: true, configurable: true },
+    session: own(() => (isPage ? full.session : (full.days || {})[d]?.session), (x) => { if (isPage) full.session = x; else day().session = x; }),
+    tax: own(() => (isPage ? full.tax : (full.days || {})[d]?.tax), (x) => { if (isPage) full.tax = x; else day().tax = x; }),
+    date: own(() => (isPage ? full.date : d), (x) => { if (isPage) full.date = x; }),
+    orig_page: own(() => (isPage ? full.orig_page : undefined), () => {}),
+    checks: own(() => full.checks, (x) => { full.checks = x; }),
+    reference: own(() => full.reference, (x) => { full.reference = x; }),
+    date_lines: own(() => (full.date_lines || []).filter((l) => l.date === d || (isPage && !l.date)), () => {}),
+  });
+  return v;
+}
+function showDay(d) { composeFull(); curDay = d; doc = makeView(d); selected = null; }
+// The dates of a page, as buttons: the one shown is the one being checked and imported; the rest are dimmed on the scan.
+function dayTabs() {
+  const days = Object.keys(dayRows);
+  if (days.length < 2) return "";
+  composeFull();
+  const pd = pageIso(), order = (dayRows[pd] ? [pd] : []).concat(days.filter((d) => d !== pd).sort());
+  return h("div", { class: "daytabs" }, h("b", { textContent: "dates on this page " }),
+    ...order.map((d) => h("button", { class: d === curDay ? "on" : "", title: "check and import this date; the other dates are greyed on the scan",
+      textContent: `${d.slice(5)} · ${dayRows[d].length} ${dayRows[d].length === 1 ? "entry" : "entries"}${dayRows[d].every((r) => r.verified) ? " ✓" : ""}`,
+      onclick() { showDay(d); renderAll(); placeMarks(); } })));
+}
+const tmin = (s) => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ""); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null; };
+const cents = (s) => { if (s === "" || s == null) return 0; const n = Number(s); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN; };
+const money = (c) => (c / 100).toFixed(2);
+
+// ---- load / save ----
+async function loadPages() {
+  const list = await (await fetch("/api/pages")).json();
+  const sel = $("pages"); sel.replaceChildren();
+  for (const p of list) sel.append(h("option", { value: p.name, textContent: `${p.state === "reviewed" ? "✓" : "○"} ${p.name}: ${p.state} (overview ${p.tax || "open"}, ${p.open} ${p.open === 1 ? "doubt" : "doubts"} open)` }));
+  return list;
+}
+async function openPage(n) {
+  name = n; selected = null; imp = null; impMsg = ""; hiKind = null; hiOne = null;
+  try { history.replaceState(null, "", "#page=" + encodeURIComponent(n)); } catch (_) { /* the address stays as it was */ } // a refresh reopens this page
+  full = await (await fetch("/api/pages/" + n)).json();
+  full.rows ||= [];
+  curDay = null; doc = null;
+  { const days = splitDays(); curDay = days[0]; doc = makeView(curDay); }
+  await loadNextDay(n);
+  $("img").src = "/api/pages/" + n + "/image";
+  $("img").onload = () => { natH = $("img").naturalHeight; placeBand(); placeMarks(); };
+  $("pages").value = n;
+  renderAll();
+  if (!$("importTab").hidden) loadImport();
+}
+function changed() {
+  syncAuto();
+  refresh();
+  $("saved").textContent = "unsaved…";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 500);
+}
+async function save() {
+  saveTimer = null;
+  composeFull();
+  const r = await fetch("/api/pages/" + name, { method: "PUT", body: JSON.stringify(full, (k, v) => (k[0] === "_" ? undefined : v)) });
+  $("saved").textContent = r.ok ? "saved" : "SAVE FAILED: " + await r.text();
+  loadPages().then(() => ($("pages").value = name));
+  if (r.ok && !$("importTab").hidden) loadImport();
+}
+
+// ---- validation and totals ----
+// Fill-in ("auto") items: the app, not the reviewer, decides they are done: the item's fields all hold a
+// value. The result is stored on the check (resolved, resolved_by "auto") so it stays in the audit trail.
+const KIND_FIELDS = { x: ["action"], cancel: ["action"], toll: ["expense"], time_missing: ["time"], odometer_missing: ["odometer"], expense_missing: ["expense"], delayed_pickup: ["vendor", "note"] };
+const fieldsOf = (c) => c.fields && c.fields.length ? c.fields : KIND_FIELDS[c.kind] || [];
+function filled(r, f) {
+  switch (f) {
+    case "time": return tmin(r.time) != null;
+    case "odometer": return r.odometer != null;
+    case "action": return !!r.action;
+    case "carrier": return !!r.carrier;
+    case "expense": return (r.expense_cents || 0) > 0;
+    case "vendor": return !!r.vendor;
+    case "note": return !!r.note;
+    default: return false;
+  }
+}
+function syncAuto() {
+  let n = 0;
+  const all = allRows();
+  for (const c of doc.checks) {
+    if (!c.auto) continue;
+    const r = all.find((x) => x.id === c.row), fs = fieldsOf(c);
+    const ok = !!r && fs.length > 0 && fs.every((f) => filled(r, f));
+    if (!!c.resolved !== ok) { c.resolved = ok; c.resolved_by = ok ? "auto" : null; n++; }
+  }
+  return n;
+}
+// Vendor -> carrier memory. If every earlier entry for a vendor (on other pages' saved drafts and on this
+// page, not counting guesses) had the same carrier, an entry for that vendor with no carrier gets it,
+// marked inferred and queued for confirmation. A vendor seen with two carriers is never guessed.
+let nextDay = null; // where the next logged day started, to read last night's arrival home from
+async function loadNextDay(n) {
+  try { nextDay = await (await fetch("/api/next-start?page=" + encodeURIComponent(n))).json(); } catch (_) { nextDay = null; }
+}
+// Does the data say what the handwriting says? Only the translation is checked. Errors stop the import (a
+// value of the wrong type would be lost). Questions do not: sanity checks (a time or odometer out of order, an
+// entry outside the session) and low confidence suggest a misread digit, and the row goes in flagged.
+const LOW_CONF = 65;
+function validate() {
+  const errs = {}, warns = {}, page = [];
+  const add = (id, m) => (errs[id] ||= []).push(m);
+  const ask = (id, m) => (warns[id] ||= []).push(m);
+  // The entries must match the scan exactly, here and in the reader lab: a value that is not written stays empty, so
+  // a missing time or type is a question the reviewer answers by verifying that the scan is blank there, never
+  // something to fill in. It is imported as blank; analysis suggests a value and a person verifies that later.
+  const need = (id, m) => ask(id, m + ": is the scan blank there? (verify the entry)");
+  const s = doc.session || {};
+  const sMin = tmin(s.started_at), eMin0 = tmin(s.ended_at), eMin = eMin0 == null ? null : eMin0 + dayMin(endRow());
+  if (!LAB) {
+  if (sMin == null && (s.started_at || !doc.rows.some((r) => tmin(r.time) != null))) page.push("session start time missing or not HH:MM");
+  if (s.ended_at && eMin0 == null) page.push("session end time is not HH:MM");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(doc.date || "")) page.push("the page date is missing");
+  }
+  let lastT = null, lastO = null, prevPt = null;
+  for (const r of doc.rows) {
+    const id = r.id, isStart = (r.flags || []).includes("session_start");
+    if (!r.action && !isStart) need(id, "no action");
+    if (r.action === "pickup" && !r.vendor) need(id, "no vendor on a pickup");
+    if (r.action && !ACTIONS.includes(r.action) && r.action !== "-") add(id, "unknown action");
+    if (r.time == null || r.time === "") { if (!isStart) need(id, "no time"); }
+    else {
+      const t0 = tmin(r.time), t = t0 == null ? null : t0 + dayMin(r);
+      if (t == null) add(id, "time is not HH:MM");
+      else {
+        if (lastT != null && t < lastT) ask(id, `time ${r.time} is before the row above: misread?`);
+        if (sMin != null && t < sMin) ask(id, "before the session start: misread?");
+        if (eMin != null && t > eMin) ask(id, "after the session end: misread?");
+        lastT = t;
+        if (r.ended_at) { const e = tmin(r.ended_at); if (e == null) add(id, "ended at is not HH:MM"); else if (e + dayMin(r) < t) ask(id, "ended at is before the time: misread?"); }
+      }
+    }
+    for (const f of ["odometer", "pay_cents", "expense_cents"]) if (r[f] != null && typeof r[f] !== "number") add(id, `${f.replace("_cents", "")} was read as text ("${r[f]}") but must be a number`);
+    if (r.odometer != null && typeof r.odometer === "number") {
+      if (lastO != null && r.odometer < lastO) ask(id, `odometer ${r.odometer} is below the row above (${lastO}): misread?`);
+      lastO = r.odometer;
+    }
+    if (r._bad && Object.values(r._bad).some(Boolean)) add(id, "pay/expense must be a number >= 0");
+    if (r.confidence != null && r.confidence < LOW_CONF && !(r.doubt || []).length) ask(id, `low confidence reading (${r.confidence})`);
+    if (typeof r.odometer === "number" && tmin(r.time) != null) { // a trip too fast or too far for a delivery drive
+      if (prevPt) { const c = tripCheck(prevPt, r); if (c.status === "check") ask(id, c.why); }
+      prevPt = r;
+    }
+  }
+  let prevD = pageDay();
+  for (const l of doc.date_lines || []) {
+    const d = dayNum(l.date);
+    if (d == null || l.verified) continue;
+    const below = doc.rows.find((r) => (r.y || 0) > (l.y || 0)) || doc.rows[doc.rows.length - 1];
+    if (!below) continue;
+    const q = (m) => ask(below.id, `date line ${l.raw}: ${m}`);
+    if ((l.doubt || []).includes("year")) q("the year is not the page's: misread?");
+    if (prevD != null && d < prevD) q(`the date goes back ${prevD - d} day(s) from the one above: misread?`);
+    else if (prevD != null && d - prevD > 1) q(`the date jumps ${d - prevD} days from the one above: misread?`);
+    prevD = d;
+  }
+  return { errs, warns, page };
+}
+const hm = (m) => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
+const confClass = (n) => (n == null ? "c-na" : n >= 85 ? "c-hi" : n >= 65 ? "c-md" : n >= 40 ? "c-lo" : "c-bad");
+
+// Pay and expenses on the page: clicking either in the summary (or its line on the Overview) highlights those entries
+// on the scan and in the list; click again to clear.
+let hiKind = null, hiOne = null; // all "pay" or "expenses", or the one entry with this id
+const dollars = (c) => "$" + (c / 100).toFixed(2);
+const hiRows = () => (hiOne ? doc.rows.filter((r) => r.id === hiOne) : hiKind ? doc.rows.filter((r) => (hiKind === "pay" ? r.pay_cents : r.expense_cents) > 0) : []);
+function toggleHi(k) { // all the pay (or expense) entries
+  hiOne = null; hiKind = hiKind === k ? null : k;
+  const first = hiRows()[0];
+  if (first) select_row(first.id); else refresh();
+}
+function showOne(id) { // one entry
+  hiKind = null; hiOne = hiOne === id ? null : id;
+  if (hiOne) select_row(id); else refresh();
+}
+// ---- Overview model: what the Overview tab shows, worked out from the draft (pure) ----
+// The facts of the day that only the page can give: where the dash started and ended, the drive to the work
+// area and home when they happened outside the log (their readings are entered here), and the expenses. Each is
+// verified by the reviewer against the scan. Nothing here decides what a mile counts as for tax (business,
+// commute, personal): that is analysis, in the triplog UIs.
+const PLACES = ["home", "work area"];
+function ensureOverview() { const T = (doc.tax ||= {}); T.ok ||= {}; return T; } // doc.tax is the stored name (core.SessionTax)
+// Is a trip plausible? From one reading to the next: the odometer should not go backwards, time should move
+// forward, and the speed should be one a delivery drive can have. This checks the translation, not the work.
+const MAX_MPH = 80, MAX_HOP = 60; // faster, or farther in one hop, suggests a misread digit or a missing entry
+const TRIP_STATUS = { ok: "plausible", check: "check", bad: "impossible", none: "no reading" };
+function tripCheck(a, b) { // a, b: { time: "HH:MM" | null, odometer: number | null }
+  const mi = a.odometer != null && b.odometer != null ? Math.round((b.odometer - a.odometer) * 10) / 10 : null;
+  const ta = tmin(a.time), tb = tmin(b.time);
+  const dd = a.date && b.date && dayNum(a.date) != null && dayNum(b.date) != null ? (dayNum(b.date) - dayNum(a.date)) * 1440 : 0; // a date line moved the day on
+  let mins = ta != null && tb != null ? tb - ta + dd : null;
+  if (mins != null && mins < -720) mins += 1440; // the shift ran past midnight
+  if (mi == null) return { status: "none", miles: null, mins, mph: null, why: "a reading is missing" };
+  if (mi < 0) return { status: "bad", miles: mi, mins, mph: null, why: `the odometer goes backwards (${mi} mi): misread?` };
+  if (mi === 0 && mins === 0) return { status: "check", miles: mi, mins, mph: null, why: "the same time and odometer as the entry before: a duplicate?" };
+  if (mins != null && mins < 0) return { status: "bad", miles: mi, mins, mph: null, why: "the time goes backwards: misread?" };
+  if (mins === 0 && mi > 0) return { status: "bad", miles: mi, mins, mph: null, why: `${mi} mi with no time passing: misread?` };
+  const mph = mins ? Math.round(mi / (mins / 60)) : null;
+  if (mph != null && mph > MAX_MPH) return { status: "check", miles: mi, mins, mph, why: `${mph} mph is faster than a delivery drive: misread?` };
+  if (mi > MAX_HOP) return { status: "check", miles: mi, mins, mph, why: `${mi} mi in one hop: a missing entry?` };
+  return { status: "ok", miles: mi, mins, mph, why: "" };
+}
+const pt = (time, odo) => ({ time: time || null, odo: odo ?? null });
+function overviewModel() {
+  const T = ensureOverview(), s = doc.session || {};
+  const startRow = findStartRow();
+  const body = doc.rows.filter((r) => r !== startRow);
+  const withOdo = body.filter((r) => r.action && r.action !== "home" && r.odometer != null);
+  const first = withOdo[0] || null, last = withOdo[withOdo.length - 1] || null;
+  const homeRow = [...body].reverse().find((r) => r.action === "home") || null;
+  const startP = pt(s.started_at, s.start_odometer), endP = pt(s.ended_at || homeRow?.time, s.end_odometer ?? homeRow?.odometer);
+  const miles = (a, b) => (a.odo != null && b.odo != null ? Math.max(0, Math.round((b.odo - a.odo) * 10) / 10) : null);
+  const reading = (o) => (o ? pt(o.time, o.odometer) : pt(null, null));
+  // The car's arrival home is not in the log (it is often forgotten): the day's last reading is missing.
+  const needsArrival = T.end_place !== "work area" && !homeRow && endP.odo == null;
+  const lines = [{ id: "start", kind: "point", title: "Day start", p: startP, placeKey: "start_place", row: startRow }];
+  lines.push({ id: "end", kind: "point", title: "Day end", p: endP, placeKey: "end_place", row: homeRow, needsArrival });
+
+  const pay = body.filter((r) => (r.pay_cents || 0) > 0).map((r) => ({ row: r, time: r.time, cents: r.pay_cents, action: r.action }));
+  const exp = body.filter((r) => (r.expense_cents || 0) > 0).map((r) => ({ row: r, time: r.time, kind: r.expense_kind || null, cents: r.expense_cents, follow: r.follow_up || null }));
+  const startO = T.start_place === "work area" && T.left_home?.odometer != null ? T.left_home.odometer : startP.odo;
+  const finalO = T.end_place === "work area" && T.home_again?.odometer != null ? T.home_again.odometer : endP.odo;
+  const total = startO != null && finalO != null ? Math.round((finalO - startO) * 10) / 10 : null;
+
+  // What stops a line from being verified, and what is left to do for the day.
+  const why = (l) => {
+    return ""; // the place and the arrival-home reading may be blank: analysis asks for them later
+  };
+  const todo = [];
+  for (const l of lines) {
+    const w = why(l);
+    if (w) todo.push(`${l.title}: ${w}`);
+    else if (!T.ok[l.id]) todo.push(`${l.title}: verify`);
+  }
+  if (!T.ok.date) todo.push("Date: verify");
+  if (pay.length && !T.ok.pay) todo.push("Pay: verify");
+  if (exp.length && !T.ok.expenses) todo.push("Expenses: verify");
+  for (const e of exp) if (!e.kind) todo.push(`Expense at ${e.time || "?"}: say what it was for (gas or toll)`);
+  // The trips: from each reading to the next, each checked for plausibility.
+  const points = doc.rows.filter((r) => r.odometer != null && typeof r.odometer === "number");
+  const segs = [];
+  const rowPt = (r) => ({ id: r.id, y: r.y, time: r.time, odometer: r.odometer, date: r.date });
+  const add = (from, to, outside, note) => segs.push({ key: (from.id || "out") + ">" + (to.id || "out"), from, to, outside: !!outside, note: note || "", ...tripCheck(from, to) });
+  if (T.start_place === "work area" && T.left_home?.odometer != null) { // an optional note: the drive from home came before the log began
+    const lh = reading(T.left_home);
+    add({ time: lh.time, odometer: lh.odo }, rowPt(startRow || {}), true);
+  }
+  // The page's own start and end readings are points too, when no entry holds them (a lined page writes the start odometer in the header).
+  if (points.length && s.start_odometer != null && points[0].odometer !== s.start_odometer && !(T.start_place === "work area" && T.left_home?.odometer != null))
+    add({ time: s.started_at || null, odometer: s.start_odometer }, rowPt(points[0]), true, "from the page's start");
+  for (let i = 1; i < points.length; i++) add(rowPt(points[i - 1]), rowPt(points[i]));
+  if (points.length && s.end_odometer != null && points[points.length - 1].odometer !== s.end_odometer && !(T.end_place === "work area" && T.home_again?.odometer != null))
+    add(rowPt(points[points.length - 1]), { time: s.ended_at || null, odometer: s.end_odometer }, true, "to the page's end");
+  if (T.end_place === "work area" && T.home_again?.odometer != null) { // an optional note: the drive home came after the log ended
+    const ha = reading(T.home_again);
+    add(rowPt(homeRow || {}), { time: ha.time, odometer: ha.odo }, true);
+  }
+  return { lines, pay, exp, total, todo, why, segs };
+}
+// Anything that changes what was verified reopens the overview check.
+function overviewFingerprint(M) {
+  const T = ensureOverview();
+  return JSON.stringify([T.start_place, T.end_place, T.left_home, T.home_again, M.lines.map((l) => [l.id, l.miles, l.from, l.to, l.p]), M.exp.map((e) => [e.time, e.kind, e.cents]), M.pay.map((q) => [q.time, q.cents]), M.total, doc.date]);
+}
+
+// ---- rendering ----
+function renderAll() {
+  if (syncAuto()) { $("saved").textContent = "unsaved…"; clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); }
+  $("dayTabs").replaceChildren(...[dayTabs()].filter(Boolean)); // above the tabs: the date being checked applies to all of them
+  renderSession(); renderRows(); refresh();
+  if (doc.transcriber) $("saved").textContent = "draft by " + doc.transcriber;
+}
+function field(label, input) { return h("label", {}, label, input); }
+// What the reader first made of a value, shown next to it once someone has changed it ("✎ was 4:05").
+const ORIG_KEY = { pay: "pay_cents", expense: "expense_cents" }; // data-f names that differ from the row's keys
+const wasText = (key, v) => (v == null || v === "" ? "empty" : key.endsWith("_cents") ? dollars(v) : String(v));
+function showWas(card, r) {
+  const o = r.orig;
+  for (const el of card.querySelectorAll("[data-f]")) {
+    const key = ORIG_KEY[el.dataset.f] || el.dataset.f;
+    if (!o || !(key in o)) continue;
+    let w = el.nextElementSibling && el.nextElementSibling.classList.contains("was") ? el.nextElementSibling : null;
+    if (!w) { w = h("span", { class: "was" }); el.after(w); }
+    const was = o[key] ?? null, now = r[key] ?? null;
+    w.textContent = was !== now ? "✎ was " + wasText(key, was) : "";
+    w.title = was !== now ? "what the reader first made of the scan" : "";
+  }
+}
+// The page's start and end (time and odometer) are edited in the entries, not in separate boxes: the first entry
+// (flagged session_start) is the start, and the end is the entry flagged session_end or else the last home entry.
+// A start entry that was never flagged (a log read by hand, or a lab reference) is the first entry when that is a place:
+// without this the day's end would be found in it, and editing the end would overwrite the start.
+function findStartRow() {
+  return doc.rows.find((x) => (x.flags || []).includes("session_start"))
+    || (["home", "office", "staging_zone"].includes(doc.rows[0]?.action) && !(doc.rows[0].flags || []).includes("session_end") ? doc.rows[0] : null);
+}
+const startRow = () => findStartRow();
+const endRow = () => [...doc.rows].reverse().find((x) => (x.flags || []).includes("session_end")) || [...doc.rows].reverse().find((x) => x.action === "home" && x !== startRow()) || null;
+function syncSessionFrom(r, key) { // a start or end entry was edited: the page's value follows it
+  const s = (doc.session ||= {});
+  if (r === startRow()) { if (key === "time") s.started_at = r.time; if (key === "odometer") s.start_odometer = r.odometer; }
+  if (r === endRow()) { if (key === "time") s.ended_at = r.time; if (key === "odometer") s.end_odometer = r.odometer; }
+}
+// A short odometer reading (the last digits, as the paper asks) is expanded from the last full reading before it, which
+// for the first entry is the page's start odometer. So the entries follow the start odometer: when it is corrected they
+// are expanded again. An entry counts as expanded when the digits written are the end of its reading (the front digits
+// came from somewhere else); one whose last digits differ from what was written was corrected by a person and is left
+// alone, and it becomes the base for the entries after it.
+function expandOdo(written, prev, fullLen) {
+  const d = String(written ?? "").replace(/\D/g, "");
+  if (!d) return null;
+  if (d.length >= fullLen) return Number(d);
+  if (prev == null) return null;
+  const unit = 10 ** d.length;
+  let v = prev - (prev % unit) + Number(d);
+  if (v < prev - unit / 2) v += unit; // the digits rolled over
+  return v;
+}
+let startNote = null; // { page, text }: what the last start odometer correction recalculated
+// What each entry's odometer should be given this start odometer: [{ row, now }] for the entries that would change.
+function odometerChanges(start) {
+  const out = [];
+  if (start == null) return out;
+  const fullLen = String(Math.trunc(start)).length;
+  let prev = start;
+  for (const r of doc.rows) {
+    if (r.raw?.odo == null || r.raw.odo === "") continue;
+    const d = String(r.raw.odo).replace(/\D/g, "");
+    if (d.length >= fullLen) { prev = Number(d); continue; } // written in full
+    const unit = 10 ** d.length;
+    const expanded = typeof r.odometer !== "number" || r.odometer % unit === Number(d); // else a person corrected it
+    if (!expanded) { prev = r.odometer; continue; }
+    const now = expandOdo(d, prev, fullLen);
+    if (now != null && now !== r.odometer) out.push({ row: r, now });
+    prev = now ?? prev;
+  }
+  return out;
+}
+function rederiveOdometers(start) {
+  const ch = odometerChanges(start);
+  for (const c of ch) { c.row.odometer = c.now; c.row.odometer_note = `expanded from the start odometer ${start}`; c.row.verified = false; }
+  return ch.length;
+}
+// The page's date, start and end, read-only (edit them in the first and last entries; the date on the Overview).
+function pageInfo() {
+  const s = doc.session || {}, st = startRow(), en = endRow();
+  const at = (t, o) => `${t || "—"} @ ${o ?? "—"}`;
+  const o = doc.orig_page; // the reader's first reading of the page
+  const was = (differs, text) => (o && differs ? [h("span", { class: "was", title: "what the reader first made of the scan", textContent: "✎ was " + text })] : []);
+  const box = h("div", { class: "pageinfo" },
+    h("span", {}, h("b", { textContent: "date " }), doc.date || "—", ...was((o?.date ?? null) !== (doc.date ?? null), o?.date || "empty")),
+    h("span", {}, h("b", { textContent: "start " }), at(s.started_at, s.start_odometer), ...was((o?.started_at ?? null) !== (s.started_at ?? null) || (o?.start_odometer ?? null) !== (s.start_odometer ?? null), at(o?.started_at, o?.start_odometer))),
+    h("span", {}, h("b", { textContent: "end " }), at(s.ended_at, s.end_odometer), ...was((o?.ended_at ?? null) !== (s.ended_at ?? null) || (o?.end_odometer ?? null) !== (s.end_odometer ?? null), at(o?.ended_at, o?.end_odometer))),
+    h("span", {}, h("b", { textContent: "miles " }), s.start_odometer != null && s.end_odometer != null ? `${Math.round((s.end_odometer - s.start_odometer) * 10) / 10} mi` : "—"));
+  const off = [];
+  if (st && (st.time !== s.started_at || (st.odometer ?? null) !== (s.start_odometer ?? null))) off.push(["start", st, () => { s.started_at = st.time; s.start_odometer = st.odometer; }]);
+  if (en && (en.time !== s.ended_at || (en.odometer ?? null) !== (s.end_odometer ?? null))) off.push(["end", en, () => { s.ended_at = en.time; s.end_odometer = en.odometer; }]);
+  if (doc.rows.length && !s.started_at) box.append(h("div", { class: "where", textContent: "No start on the page: the import will start the shift at the first entry and flag it. Add an entry if you know better." }));
+  if (doc.rows.length && !s.ended_at) box.append(h("div", { class: "where", textContent: "No end on the page: the import will end the shift at the last entry, even a pickup, and flag it. Add an entry if you know better." }));
+  for (const [name, row, fix] of off) box.append(h("div", { class: "where" }, `The page's ${name} differs from the ${name} entry (${at(row.time, row.odometer)}). `,
+    h("button", { textContent: `Use the ${name} entry's values`, onclick() { fix(); changed(); renderSession(); } })));
+  return box;
+}
+function renderSession() {
+  doc.session ||= {};
+  const b = $("sessionBox"); b.replaceChildren(h("h2", { textContent: "Page — " + (doc.date || "?") }));
+  b.append(h("div", { id: "pageInfoSlot" }, pageInfo()), h("div", { class: "where", textContent: "Read-only: edit the start and end in the first and last entries below, and the date on the Overview." }));
+  if (doc.header_note) b.append(h("div", { class: "where", textContent: "Columns are read as: " + doc.header_note }));
+  b.append(h("div", { id: "summary", style: "margin-top:8px" }), h("div", { id: "importLine", style: "margin-top:8px" }), h("div", { id: "pagechecks" }));
+}
+function edited(r, key) {
+  r.verified = false;
+  syncSessionFrom(r, key);
+  if (r.inferred) r.inferred = r.inferred.filter((f) => f !== key);
+  changed();
+}
+// A date line: the rows below it are on its date until the next one. It is a marker, not an entry (it is not imported).
+function applyDateLines() {
+  composeFull();
+  const lines = [...(full.date_lines || [])].sort((a, b) => (a.y || 0) - (b.y || 0));
+  for (const r of full.rows) {
+    if (!r.y) continue; // an entry added by hand keeps the date it has
+    const l = [...lines].reverse().find((x) => x.date && (x.y || 0) < r.y);
+    if (l) r.date = l.date; else delete r.date;
+  }
+  const keep = curDay, days = splitDays(); // a date line edited can move entries to another date
+  curDay = dayRows[keep] ? keep : days[0]; doc = makeView(curDay);
+}
+function dateLineCard(l) {
+  const bad = !/^\d{4}-\d{2}-\d{2}$/.test(l.date || "");
+  return h("div", { class: "row dateline", id: "dl-" + l.id },
+    h("span", { textContent: "\u{1F4C5} date line" }),
+    h("span", { class: "raw", textContent: "scan → " + l.raw }),
+    h("input", { value: l.date ?? "", size: 10, title: "YYYY-MM-DD: the rows below are on this date, until the next date line", class: bad ? "bad" : "",
+      onchange(e) { l.date = e.target.value.trim() || null; l.doubt = (l.doubt || []).filter((d) => d !== "year"); applyDateLines(); changed(); renderAll(); placeMarks(); } }),
+    h("label", {}, h("input", { type: "checkbox", checked: !!l.verified, onchange(e) { l.verified = e.target.checked; changed(); refresh(); } }), " verified against the scan"),
+    h("span", { class: "raw", textContent: "not an entry: the rows below are on this date" + ((l.doubt || []).includes("year") ? " · the year written was not the page's" : "") }));
+}
+function renderRows() {
+  const box = $("rows"); box.replaceChildren();
+  const pending = [...(doc.date_lines || [])].sort((a, b) => (a.y || 0) - (b.y || 0));
+  for (const [i, r] of doc.rows.entries()) {
+    while (pending.length && (pending[0].y || 0) <= (r.y || Infinity)) box.append(dateLineCard(pending.shift()));
+    const inp = (key, label, size, opts = {}) => field(label, h("input", { value: r[key] ?? "", size, "data-f": key, ...opts, oninput(e) {
+      const v = e.target.value.trim(); r[key] = v === "" ? null : (opts.num ? Number(v) : v); edited(r, key); },
+      onchange() { if (key === "time" && r.added) placeByTime(r); } }));
+    const sel = (key, label, list) => field(label, h("select", { "data-f": key, onchange(e) { r[key] = e.target.value || null; edited(r, key); } },
+      ...list.map((o) => o === "-" ? h("option", { disabled: true, textContent: "\u2500\u2500\u2500\u2500\u2500\u2500" }) : h("option", { value: o, textContent: o || "—", selected: (r[key] || "") === o }))));
+    const money_ = (key, field_, label) => field(label, h("input", { value: r[key] ? money(r[key]) : "", size: 7, "data-f": field_, oninput(e) {
+      const c = cents(e.target.value); r._bad = r._bad || {}; r._bad[key] = Number.isNaN(c); if (!Number.isNaN(c)) r[key] = c; e.target.classList.toggle("bad", Number.isNaN(c)); edited(r, key); } }));
+    const raw = r.raw ? Object.entries(r.raw).map(([k, v]) => `${k}: ${v}`).join("  ·  ") : "";
+    const card = h("div", { class: "row", id: "row-" + r.id,
+      onclick(e) { if (!e.target.closest("input,select,button,label")) select(r.id, false); },
+      onfocusin(e) { if (e.target.dataset.f) select(r.id, false); } },
+      h("div", { class: "cardmain" },
+        h("div", { class: "fields" },
+          h("div", { class: "head" }, h("span", {}, h("span", { class: "rownum", textContent: "#" + (i + 1) }), h("span", { class: "conf", id: "conf-" + r.id }), h("span", { class: "tag", id: "edit-" + r.id, style: "margin-right:8px" }), ...(r.date && r.date !== doc.date ? [h("span", { class: "tag", style: "margin-right:8px", title: "the date line above this entry", textContent: "\u{1F4C5} " + r.date.slice(5) })] : []), h("span", { class: "raw", textContent: "scan → " + raw }))),
+          h("div", { class: "line" }, inp("time", "time", 6), inp("ended_at", "ended at", 6), inp("odometer", "odometer", 8, { num: true }), sel("action", "action", ACTIONS), sel("carrier", "carrier", CARRIERS), inp("vendor", "vendor", 14)),
+          h("div", { class: "line" }, money_("pay_cents", "pay", "pay $"), money_("expense_cents", "expense", "expense $"), sel("expense_kind", "expense type", ["", "gas", "toll"]), sel("reason", "cancel reason", REASONS), inp("note", "note", 28)),
+          h("div", { class: "line" }, inp("follow_up", "follow up (decide later in triplog)", 40)),
+          h("div", { class: "issue", id: "iss-" + r.id }),
+          h("div", { class: "err", id: "err-" + r.id }),
+          h("div", { class: "warn", id: "warn-" + r.id })),
+        h("div", { class: "side" },
+          h("button", { class: "btn-del", textContent: "\u{1F5D1}  delete", title: "Delete this entry", onclick(e) { e.stopPropagation(); delRow(r.id); } }),
+          h("button", { class: "btn-ver", id: "ver-" + r.id }))),
+      h("div", { class: "rowchecks", id: "chk-" + r.id }));
+    box.append(card);
+  }
+  for (const l of pending) box.append(dateLineCard(l));
+  placeMarks();
+}
+const statusClass = (st) => "k-" + st;
+const tripLabel = (sg) => `${sg.miles != null ? sg.miles + " mi" : "? mi"}${sg.mph != null ? " · " + sg.mph + " mph" : ""} · ${TRIP_STATUS[sg.status]}`;
+let selTrip = null; // the key of the trip picked in the Trips tab: it is highlighted on the scan
+// The picked trip on the scan: both entries it runs between get a ring in the trip's colour (the row badges),
+// and an arrow runs from the first to the second, see-through so the writing shows, with a bubble beside it.
+// The arrow has no dot and no borders: the shaft starts at the middle of the first entry's row and stops where
+// the head begins, and the tip of the head is at the middle of the second entry's row (the head is 26px tall).
+function hiTrip(box, sg, top, hgt) {
+  const k = "var(--k-" + sg.status + ")", mid = top + hgt / 2, bot = top + hgt;
+  for (const r of [sg.from, sg.to]) { const m = r.id && $("mark-" + r.id); if (m) { m.classList.add("tripend"); m.style.setProperty("--tk", k); } }
+  const sk = `--tk:${k};--tka:color-mix(in srgb, ${k} 60%, transparent);`; // --tka: see-through
+  box.append(h("div", { class: "thl", style: sk + `left:34px;top:${top}%;height:max(0px, calc(${hgt}% - 26px));width:16px;margin-left:-8px;background:var(--tka)` }),
+    h("div", { class: "thl tarrow", style: sk + `left:34px;top:${bot}%` }),
+    h("div", { class: "tpill " + statusClass(sg.status), style: `top:${mid}%;left:52px`, textContent: tripLabel(sg) }));
+}
+// A coloured strip down the left of the scan: one piece per trip, from one entry's row to the next, coloured by
+// whether the trip is plausible (a check on the reading, not on what the trip was for).
+function placeTrips() {
+  const box = $("trips"); if (!box || !doc || !natH) return;
+  box.replaceChildren();
+  for (const m of document.querySelectorAll(".mark.tripend")) m.classList.remove("tripend");
+  if ($("tripsOn") && !$("tripsOn").checked) return;
+  for (const sg of overviewModel().segs) {
+    if (!sg.from.y || !sg.to.y) continue;
+    const top = Math.min(sg.from.y, sg.to.y) / natH * 100, h2 = Math.abs(sg.to.y - sg.from.y) / natH * 100;
+    box.append(h("div", { class: "tripseg " + statusClass(sg.status), style: `top:${top}%;height:${h2}%`,
+      title: `${sg.from.time || "?"} → ${sg.to.time || "?"}: ${tripLabel(sg)}${sg.why ? " (" + sg.why + ")" : ""}` }));
+    if (sg.key === selTrip) hiTrip(box, sg, top, h2);
+  }
+}
+// The day's miles as one bar, trip by trip in order (width = miles), with the miles by status under it.
+function milesBar(M) {
+  const wrap = h("div", { class: "box" }, h("h2", { textContent: "Trips on this page" }));
+  const segs = M.segs.filter((s) => s.miles != null && s.miles > 0);
+  if (!segs.length) { wrap.append(h("div", { class: "where", textContent: "No trips with odometer readings yet." })); return wrap; }
+  const bar = h("div", { class: "milesbar" }), tot = {};
+  const mark = { ok: "", check: "?", bad: "!", none: "" };
+  for (const sg of segs) {
+    tot[sg.status] = Math.round(((tot[sg.status] || 0) + sg.miles) * 10) / 10;
+    bar.append(h("div", { class: statusClass(sg.status), style: "flex:" + sg.miles + " 1 0", textContent: sg.miles >= 6 ? mark[sg.status] : "",
+      title: `${sg.from.time || "?"} → ${sg.to.time || "?"}: ${tripLabel(sg)}`, onclick() { selTrip = sg.key; if (sg.to.id) select_row(sg.to.id); } }));
+  }
+  const key = h("div", { class: "kkey" });
+  for (const k of ["ok", "check", "bad"]) if (tot[k]) key.append(h("span", {}, h("i", { class: statusClass(k) }), `${TRIP_STATUS[k]} ${tot[k]} mi`));
+  wrap.append(bar, key);
+  return wrap;
+}
+// Numbered badges on the scan, one per row that has a position, matching the #n on each entry card.
+// The parts of the scan that belong to another date are greyed and labelled: they are not part of what is checked and
+// imported here (that is another date's session).
+function placeDim() {
+  const box = $("dim"); if (!box) return;
+  box.replaceChildren();
+  if (Object.keys(dayRows).length < 2 || !natH) return;
+  composeFull();
+  for (const [d, rows] of Object.entries(dayRows)) {
+    if (d === curDay) continue;
+    const ys = rows.map((r) => r.y).filter(Boolean).concat((full.date_lines || []).filter((l) => l.date === d && l.y).map((l) => l.y));
+    if (!ys.length) continue;
+    const top = Math.min(...ys) - 70, bot = Math.max(...ys) + 70;
+    box.append(h("div", { class: "dimband", style: `top:${Math.max(0, top) / natH * 100}%;height:${(bot - Math.max(0, top)) / natH * 100}%`, textContent: `${d.slice(5)}: not in this import (it is its own session; use the dates button)` }));
+  }
+}
+function placeMarks() {
+  const m = $("marks"); m.replaceChildren();
+  doc.rows.forEach((r, i) => {
+    if (!r.y) return;
+    m.append(h("div", { class: "mark", id: "mark-" + r.id, textContent: i + 1, title: "Go to entry " + (i + 1),
+      style: "top:" + (r.y / natH * 100) + "%", onclick() { select(r.id, true); } }));
+  });
+  placeDim();
+  for (const l of doc.date_lines || []) {
+    if (!l.y) continue;
+    m.append(h("div", { class: "mark datemark", textContent: "\u{1F4C5}", title: "date line: " + l.raw + " (" + (l.date || "?") + ")", style: "top:" + (l.y / natH * 100) + "%",
+      onclick() { document.getElementById("dl-" + l.id)?.scrollIntoView({ block: "center" }); } }));
+  }
+  if (typeof refresh === "function" && doc.checks) refresh();
+  placeTrips();
+}
+// What is still to do on this page, in row order: errors (the import is blocked), questions (a misread is
+// suspected; the row goes in flagged) and the reader's own doubts. READING are the checklist items that are
+// about reading the handwriting; the others (a toll, an X, a cancel) are for the trip log.
+const READING = new Set(["doubt", "review", "date", "legend", "time_missing", "odometer_missing", "expense_missing"]);
+const readingChecks = () => doc.checks.filter((c) => READING.has(c.kind) && (!c.row || doc.rows.some((x) => x.id === c.row))); // not the checks of another date's entries
+// A check is open until it is ticked or its entry is verified (Verify says the reading was checked against the scan).
+const checkOpen = (c) => !c.resolved && !(c.row && doc.rows.find((x) => x.id === c.row)?.verified);
+// Checks of one entry that give the same reason (a doubt naming several fields) read as one line, with every field;
+// each keeps its own tick box below the entry.
+function groupChecks(list) {
+  const out = [];
+  for (const c of list) {
+    const g = out.find((x) => x.text === c.text && !!x.auto === !!c.auto);
+    if (g) { g.list.push(c); g.fields.push(...fieldsOf(c).filter((f) => !g.fields.includes(f))); }
+    else out.push({ text: c.text, auto: c.auto, kind: c.kind, list: [c], fields: [...fieldsOf(c)] });
+  }
+  return out;
+}
+const groupLead = (g) => (g.fields.length ? g.fields.join(", ") + ": " : "");
+function refresh() {
+  const { errs, warns, page } = validate();
+  const checks = readingChecks(), open = checks.filter(checkOpen);
+  const rowIdx = (id) => doc.rows.findIndex((r) => r.id === id);
+  const items = []; // [row id, badge, text, done, auto]
+  let n = 0;
+  for (const r of doc.rows) {
+    for (const m of errs[r.id] || []) items.push([r.id, "!", m, false, false, "error"]);
+    for (const m of warns[r.id] || []) items.push([r.id, "?", m, !!r.verified, false, "question"]); // Verify answers a question
+    for (const g of groupChecks(checks.filter((c) => c.row === r.id))) items.push([r.id, g.list.map(() => ++n).join("+"), groupLead(g) + g.text, g.list.every((c) => c.resolved) || !!r.verified, g.auto, "reading"]);
+  }
+  const info = (it) => h("div", { class: "check info" + (it[3] ? " done" : ""), onclick() { select(it[0], true); } },
+    h("span", { class: "num", textContent: it[1] }), it[4] ? h("span", { class: "tag", title: "filled in by the app once the field has a value", textContent: "auto" }) : "",
+    h("div", { class: "t" }, h("div", {}, h("b", { textContent: "#" + (rowIdx(it[0]) + 1) + "  " }), it[2]), h("div", { class: "where", textContent: `entry ${rowIdx(it[0]) + 1} · ${rowSummary(it[0])}${it[5] === "error" ? " · stops the import" : it[5] === "question" ? " · imported flagged" : ""}` })));
+  $("checks").replaceChildren(...items.map(info));
+  // A tickable item: the checkbox and its text are one click target.
+  const num = new Map(); let k = 0;
+  for (const r of doc.rows) for (const c of checks) if (c.row === r.id) num.set(c.id, ++k);
+  const item = (c) => {
+    const id = "cb-" + c.id, nn = num.get(c.id);
+    if (c.auto) {
+      return h("div", { class: "check autoline " + (c.resolved ? "done" : "need") },
+        nn ? h("span", { class: "num", textContent: nn }) : "", h("span", { class: "tag", textContent: "auto" }),
+        h("div", { class: "t", textContent: (c.resolved ? "filled in: " : "fill in: ") + (fieldsOf(c).length ? fieldsOf(c).join(", ") + " \u2014 " : "") + c.text }));
+    }
+    return h("div", { class: "check" + (checkOpen(c) ? "" : " done") },
+      nn ? h("span", { class: "num", textContent: nn }) : "",
+      h("input", { type: "checkbox", id, checked: !checkOpen(c), onchange(e) { c.resolved = e.target.checked; changed(); } }),
+      h("label", { class: "t", htmlFor: id, textContent: (fieldsOf(c).length ? fieldsOf(c).join(", ") + ": " : "") + c.text }),
+      h("input", { type: "text", placeholder: "note (optional)", value: c.answer || "", onchange(e) { c.answer = e.target.value; changed(); } }));
+  };
+  const pc = $("pagechecks"); pc.replaceChildren();
+  for (const c of checks) if (!c.row) pc.append(item(c));
+  const nQ = doc.rows.reduce((n, r) => n + (r.verified ? 0 : (warns[r.id] || []).length), 0), nErr = Object.values(errs).flat().length + page.length;
+  $("openCount").textContent = `(${nErr} errors, ${nQ} questions, ${open.length} doubts open)`;
+  $("nextOpen2").textContent = `Next open (${nErr + nQ + open.length}) \u25B6`;
+  const doubtFields = {};
+  for (const c of open) if (c.row) for (const f of fieldsOf(c)) (doubtFields[c.row] ||= new Set()).add(f);
+  let nVer = 0;
+  const hiSet = new Set(hiRows().map((r) => r.id));
+  for (const r of doc.rows) {
+    const card = $("row-" + r.id); if (!card) continue;
+    for (const el of card.querySelectorAll("[data-f]")) el.classList.toggle("doubt", !!doubtFields[r.id]?.has(el.dataset.f));
+    // what to check on this entry, on its own form, with the field it is about (the tick boxes stay below the card)
+    $("iss-" + r.id).replaceChildren(...groupChecks(checks.filter((c) => c.row === r.id && !c.auto)).map((g) => {
+      const done = g.list.every((c) => c.resolved) || r.verified;
+      return h("div", { class: done ? "done" : "" }, h("b", { textContent: (done ? "\u2713 " : "\u25B8 ") + (groupLead(g) || g.kind + ": ") }), g.text);
+    }));
+    $("err-" + r.id).textContent = (errs[r.id] || []).join("; ");
+    $("warn-" + r.id).textContent = r.verified ? "" : (warns[r.id] || []).map((w) => "? " + w).join("; ");
+    card.classList.toggle("sel", r.id === selected);
+    const hiOn = hiSet.has(r.id);
+    card.classList.toggle("hi", !!hiOn);
+    const mk = $("mark-" + r.id); if (mk) { mk.classList.toggle("sel", r.id === selected); mk.classList.toggle("verified", !!r.verified); mk.classList.toggle("hi", !!hiOn); }
+    // severity tint: only while something on the row is open or wrong; the confidence badge always shows
+    const nOpenRow = open.filter((c) => c.row === r.id).length, nErrRow = (errs[r.id] || []).length, nQRow = r.verified ? 0 : (warns[r.id] || []).length, cf = r.confidence;
+    let sev = 0;
+    if (nOpenRow || nErrRow || nQRow) sev = nErrRow || (cf != null && cf < 50) ? 3 : nQRow || cf == null || cf < 75 ? 2 : 1;
+    card.classList.remove("sev1", "sev2", "sev3"); if (sev) card.classList.add("sev" + sev);
+    // what review changed from the reading the row started with (the original is kept in the draft)
+    showWas(card, r);
+    const was = r.orig, edit = $("edit-" + r.id);
+    const changedFields = was ? Object.keys(was).filter((f) => (was[f] ?? null) !== (r[f] ?? null)) : [];
+    edit.textContent = was ? (changedFields.length ? "✎ " + changedFields.map((f) => f.replace("_cents", "")).join(", ") : "as read") : "added";
+    edit.title = was ? (changedFields.length ? "corrected in review: " + changedFields.join(", ") : "accepted as first read") : "added by hand";
+    const badge = $("conf-" + r.id);
+    badge.textContent = cf == null ? "—" : cf;
+    badge.title = "confidence in this row's reading (0-100)";
+    badge.className = "conf " + confClass(cf);
+    // Verify says "I checked this reading against the scan". Only an error stops it; a question does not,
+    // since the reading may be right after all. Editing the row reopens it.
+    if (r.verified && nErrRow) r.verified = false;
+    if (r.verified) nVer++;
+    card.classList.toggle("verified", !!r.verified);
+    const vb = $("ver-" + r.id);
+    vb.textContent = r.verified ? "✓ Verified" : "Verify";
+    vb.className = "btn-ver" + (r.verified ? " on" : "");
+    vb.disabled = !r.verified && !!nErrRow;
+    vb.title = r.verified ? "Click to reopen this row" : nErrRow ? "Fix its errors first" : "Mark this reading as checked against the scan";
+    vb.onclick = (e) => {
+      e.stopPropagation(); r.verified = !r.verified; changed();
+      const next = doc.rows[doc.rows.indexOf(r) + 1]; // verifying moves on, so rows get eyeballed in order
+      if (r.verified && next) select(next.id, true);
+    };
+    const rc = $("chk-" + r.id); rc.replaceChildren();
+    for (const c of checks) if (c.row === r.id) rc.append(item(c));
+  }
+  // the summary
+  const sm = $("summary"); sm.replaceChildren();
+  const confs = doc.rows.map((r) => r.confidence).filter((x) => x != null);
+  const stat = (kk, v, cls) => sm.append(h("span", { style: "margin-right:14px" }, kk + " ", h("b", { class: cls || "", textContent: v })));
+  stat("entries", doc.rows.length); stat("verified", `${nVer} of ${doc.rows.length}`);
+  const link = (k, label, rows, cents) => sm.append(h("button", { class: "hichip" + (hiKind === k && !hiOne ? " on" : ""), disabled: !rows.length,
+    title: rows.length ? "Draw attention to all of these on the scan and in the list (click again to clear)" : "none on this page", "aria-pressed": String(hiKind === k && !hiOne), onclick() { toggleHi(k); } },
+    label + " ", h("b", { textContent: `${dollars(cents)} (${rows.length})` })));
+  const payRows = doc.rows.filter((r) => r.pay_cents > 0), expRows = doc.rows.filter((r) => r.expense_cents > 0);
+  link("pay", "pay", payRows, payRows.reduce((n, r) => n + r.pay_cents, 0));
+  link("expenses", "expenses", expRows, expRows.reduce((n, r) => n + r.expense_cents, 0));
+  stat("errors", nErr, nErr ? "bad" : "ok"); stat("questions", nQ + open.length);
+  if (confs.length) stat("confidence", Math.round(confs.reduce((a, b) => a + b, 0) / confs.length) + " avg, " + Math.min(...confs) + " lowest");
+  if (page.length) sm.append(h("div", { class: "bad", textContent: page.join("; ") }));
+  $("status").textContent = overviewStatusText();
+  const slot = $("pageInfoSlot"); if (slot) slot.replaceChildren(pageInfo());
+  placeTrips();
+  renderOverview();
+  renderTrips();
+  renderImportLine();
+}
+// ---- Trips tab ----
+// Every trip between two readings, each checked for plausibility: a check on the translation of the times and
+// odometer readings. It does not say what a trip was for (business, commute, personal): analysis does that.
+function renderTrips() {
+  const box = $("tripsTab"); if (!box || !doc) return;
+  const M = overviewModel();
+  box.replaceChildren();
+  const n = {}; let miles = 0;
+  for (const g of M.segs) { n[g.status] = (n[g.status] || 0) + 1; if (g.miles != null && g.miles > 0) miles += g.miles; }
+  box.append(h("p", { class: "where", textContent: "Every trip from one reading to the next, checked for plausibility: the odometer should not go backwards, time should move forward, and the speed and distance should be ones a delivery drive can have. A trip marked check or impossible is probably a misread digit or a missing entry: click it to see it on the scan. What each trip was for is decided later, in analysis." }));
+  box.append(h("div", { class: "box" }, h("b", { textContent: `${M.segs.length} trips` }), `  ·  ${Math.round(miles * 10) / 10} mi  ·  ${n.ok || 0} plausible  ·  `,
+    h("b", { textContent: `${(n.check || 0) + (n.bad || 0)} to check` }), n.none ? `  ·  ${n.none} with a reading missing` : ""));
+  box.append(milesBar(M));
+  const list = h("div", { class: "box" });
+  M.segs.forEach((g, i) => {
+    const at = (p) => `${p.time || "?"}${p.odometer != null ? " @ " + p.odometer : ""}`;
+    list.append(h("div", { class: "triprow" + (g.key === selTrip ? " sel" : ""), onclick() { selTrip = g.key; if (g.to.id) select_row(g.to.id); else { placeTrips(); renderTrips(); } } },
+      h("span", { class: "num", textContent: i + 1 }),
+      h("span", {}, at(g.from) + "  →  " + at(g.to) + (g.outside ? "  (" + (g.note || "outside the log") + ")" : "")),
+      h("span", { textContent: g.miles != null ? g.miles + " mi" + (g.mph != null ? " · " + g.mph + " mph" : "") : "unknown" }),
+      h("span", { class: "tstat " + statusClass(g.status), textContent: TRIP_STATUS[g.status] }),
+      g.why ? h("div", { class: "why", textContent: g.why }) : ""));
+  });
+  box.append(list);
+}
+// ---- Overview tab ----
+function renderOverview() {
+  const box = $("overviewTab"); if (!box || !doc) return;
+  const T = ensureOverview(), M = overviewModel();
+  const fp = overviewFingerprint(M);
+  if (T.status === "verified" && T.fingerprint !== fp) T.status = null; // something it covers changed
+  box.replaceChildren();
+  const top = h("div", { class: "box" }, h("h2", { textContent: "Page" }), pageInfo());
+  top.append(h("div", { class: "line" }, h("label", {}, "date", h("input", { value: doc.date || "", size: 10, placeholder: "YYYY-MM-DD",
+    onchange(e) { doc.date = e.target.value.trim(); T.ok.date = false; changed(); renderSession(); } })),
+    h("button", { class: "btn-ver" + (T.ok.date ? " on" : ""), disabled: !T.ok.date && !/^\d{4}-\d{2}-\d{2}$/.test(doc.date || ""), textContent: T.ok.date ? "✓ Date verified" : "Verify date",
+      title: T.ok.date ? "Click to reopen" : "Mark the date as checked against the scan", onclick() { T.ok.date = !T.ok.date; changed(); } }),
+    h("span", { class: "where", textContent: "The date has no entry of its own, so it is edited here. Edit the start and end in the first and last entries." })));
+  // The vehicle named in the page header. (The start and end, time odometer and place, are edited on their cards below.)
+  const sess = (doc.session ||= {});
+  top.append(h("div", { class: "line" }, h("label", {}, "vehicle", h("input", { value: sess.vehicle ?? "", size: 10, placeholder: "default", title: "the vehicle's short name, as written on the log; blank is your default vehicle",
+    onchange(e) { sess.vehicle = e.target.value.trim() || null; changed(); } })),
+    h("span", { class: "where", textContent: "As written on the log; blank means the default vehicle." })));
+  box.append(top);
+  box.append(h("p", { class: "where", textContent: "Check these against the scan (click a line to see its rows): the facts of the day that only the page can give." }));
+  const set = (fn) => (e) => { fn(e.target); changed(); };
+  const select = (cur, opts, onch, blank) => h("select", { onchange: set((el) => onch(el.value || null)) },
+    ...[blank, ...opts].map((o) => h("option", { value: o === blank ? "" : o, textContent: o, selected: (cur || "") === (o === blank ? "" : o) })));
+  const place = (p) => `${p.time || "—"}  ${p.odo != null ? p.odo : "—"} mi`;
+  // Edit the day's start or end here: the page's value, and the start or end entry too if there is one.
+  const setPoint = (id, key, v) => {
+    const ses = (doc.session ||= {});
+    let row = id === "start" ? startRow() : endRow();
+    if (!row && v != null) {
+      // No entry yet for this end of the day: it becomes one, in Entries too. Unless the nearest entry already says the
+      // same (the last delivery at 23:38 and an end of 23:38): that entry is the end, and a second one would double it.
+      const timed = doc.rows.filter((x) => x.time != null), edge = id === "start" ? timed[0] : timed[timed.length - 1];
+      if (!(edge && edge[key] === v)) row = addBoundaryRow(id);
+    }
+    if (id === "start") ses[key === "time" ? "started_at" : "start_odometer"] = v; else ses[key === "time" ? "ended_at" : "end_odometer"] = v;
+    if (row) row[key] = v;
+    if (id === "start" && key === "odometer" && v != null) {
+      const n = rederiveOdometers(v);
+      startNote = { page: name, text: n ? `${n} entr${n === 1 ? "y's" : "ies'"} odometer${n === 1 ? "" : "s"} recalculated from the new start odometer (and reopened for checking).` : "no entry's odometer depended on the start odometer." };
+    }
+    T.ok[id] = false;
+  };
+  // an optional note: the drive between home and the work area, outside the log (nothing here needs it)
+  const readingNote = (key, label, unk) => {
+    const cur = T[key] || {};
+    return h("div", { class: "line" }, h("span", { class: "where", textContent: "optional note, the drive outside the log:" }),
+      h("label", {}, label + " at", h("input", { size: 6, value: cur.time || "", placeholder: "HH:MM", onchange: set((el) => { (T[key] ||= {}).time = el.value.trim() || null; }) })),
+      h("label", {}, "odometer", h("input", { size: 8, value: cur.odometer ?? "", onchange: set((el) => { const v = el.value.trim(); (T[key] ||= {}).odometer = v === "" ? null : Number(v); }) })),
+      h("label", { style: "flex-direction:row;gap:4px;align-items:center" }, h("input", { type: "checkbox", checked: !!T[unk], onchange: set((el) => { T[unk] = el.checked; }) }), "not logged"));
+  };
+  for (const l of M.lines) {
+    const w = M.why(l), ok = !!T.ok[l.id];
+    const card = h("div", { class: "row ovline" + (ok ? " verified" : ""), onclick(e) { if (l.row && !e.target.closest("input,select,button,label")) select_row(l.row.id); } });
+    const verify = h("button", { class: "btn-ver" + (ok ? " on" : ""), disabled: !ok && !!w, textContent: ok ? "✓ Verified" : "Verify",
+      title: ok ? "Click to reopen" : (w || "Mark this as checked"), onclick(e) { e.stopPropagation(); T.ok[l.id] = !ok; changed(); } });
+    card.append(h("div", { class: "head" }, h("span", {}, h("b", { textContent: l.title }), "  " + place(l.p)), verify),
+      h("div", { class: "line" },
+        h("label", {}, "time", h("input", { size: 6, value: l.p.time ?? "", placeholder: "HH:MM", onchange: set((el) => setPoint(l.id, "time", el.value.trim() || null)) })),
+        h("label", {}, "odometer", h("input", { size: 9, value: l.p.odo ?? "", placeholder: "full digits", onchange: set((el) => { const v = el.value.trim(); setPoint(l.id, "odometer", v === "" ? null : Number(v)); }) })),
+        h("label", {}, "where", select(T[l.placeKey], PLACES, (v) => { T[l.placeKey] = v; }, "—")),
+        h("span", { class: "where", textContent: "any of these may be blank" })));
+    if (l.id === "start" && startNote && startNote.page === name) card.append(h("div", { class: "where", textContent: startNote.text }));
+    if (l.id === "start") {
+      const stale = odometerChanges((doc.session || {}).start_odometer);
+      if (stale.length) card.append(h("div", { class: "warn" }, `⚠ ${stale.length} entr${stale.length === 1 ? "y's" : "ies'"} odometer ${stale.length === 1 ? "does" : "do"} not follow from the start odometer (the last digits written, the front digits from the start). `,
+        h("button", { textContent: "Recalculate them", onclick(e) { e.stopPropagation(); const n = rederiveOdometers(doc.session.start_odometer); startNote = { page: name, text: `${n} odometer${n === 1 ? "" : "s"} recalculated from the start odometer (and reopened for checking).` }; changed(); } })));
+    }
+    if (l.id === "start" && T.start_place === "work area") card.append(readingNote("left_home", "left home", "left_home_unknown"));
+    if (l.id === "end" && T.end_place === "work area") card.append(readingNote("home_again", "got home", "home_again_unknown"));
+    if (l.needsArrival) card.append(arrivalForm(T));
+    if (w && !ok) card.append(h("div", { class: "warn", textContent: "⚠ " + w }));
+    box.append(card);
+  }
+  // pay: the amounts written on the page are gathered, and verified like the expenses
+  const pickRow = (id, text, extra) => {
+    const on = hiOne === id;
+    return h("div", { class: "line" },
+      h("button", { class: "pickbtn" + (on ? " on" : ""), "aria-pressed": String(on), title: "Draw attention to this entry on the scan", onclick(e) { e.stopPropagation(); showOne(id); } }, text), ...extra);
+  };
+  const okP = !!T.ok.pay;
+  const allBtn = (k, n) => h("button", { class: "hichip" + (hiKind === k && !hiOne ? " on" : ""), disabled: !n, textContent: hiKind === k && !hiOne ? "highlighting all" : "highlight all", "aria-pressed": String(hiKind === k && !hiOne),
+    title: "Draw attention to every one of these on the scan and in the list (click again to clear)", onclick(e) { e.stopPropagation(); toggleHi(k); } });
+  const pc = h("div", { class: "row ovline" + (okP ? " verified" : "") },
+    h("div", { class: "head" }, h("span", {}, h("b", { textContent: "Pay" }), `  ${M.pay.length} on this page, ${dollars(M.pay.reduce((n, q) => n + q.cents, 0))}  `, allBtn("pay", M.pay.length)),
+      h("button", { class: "btn-ver" + (okP ? " on" : ""), textContent: okP ? "✓ Verified" : "Verify", onclick(e) { e.stopPropagation(); T.ok.pay = !okP; changed(); } })));
+  if (!M.pay.length) pc.append(h("div", { class: "where", textContent: "No pay written on this page." }));
+  for (const q of M.pay) pc.append(pickRow(q.row.id, `${q.time || "?"}  ${dollars(q.cents)}  ${q.action || ""}`, []));
+  box.append(pc);
+  // expenses: tolls and gas need verifying too (a toll needs a receipt, later, in triplog)
+  const okE = !!T.ok.expenses;
+  const ex = h("div", { class: "row ovline" + (okE ? " verified" : "") },
+    h("div", { class: "head" }, h("span", {}, h("b", { textContent: "Expenses" }), `  ${M.exp.length} on this page, ${dollars(M.exp.reduce((n, e) => n + e.cents, 0))}  `, allBtn("expenses", M.exp.length)),
+      h("button", { class: "btn-ver" + (okE ? " on" : ""), disabled: !okE && (M.exp.some((e) => !e.kind)), textContent: okE ? "✓ Verified" : "Verify",
+        title: M.exp.some((e) => !e.kind) ? "Say what each expense was for first" : "", onclick() { T.ok.expenses = !okE; changed(); } })));
+  if (!M.exp.length) ex.append(h("div", { class: "where", textContent: "No expenses written on this page." }));
+  for (const e of M.exp) {
+    ex.append(pickRow(e.row.id, `${e.time || "?"}  ${dollars(e.cents)}  `, [
+      h("label", {}, "for", select(e.kind, ["gas", "toll"], (v) => { e.row.expense_kind = v; e.row.verified = false; }, "—")),
+      ...(e.follow ? [h("span", { class: "tag", textContent: "follow up: " + e.follow })] : [])]));
+  }
+  box.append(ex);
+  // the day in miles
+  const sum = h("div", { class: "box" }, h("h2", { textContent: "The day in miles" }));
+  const grid = h("div", { class: "ovsum" });
+  grid.append(h("span", { textContent: "odometer, start to home" }), h("b", { textContent: M.total != null ? M.total + " mi" : "unknown" }));
+  sum.append(grid, h("div", { class: "where", textContent: "Only the day's total. What each part counts as for tax (business, commute, personal) is decided in analysis; the Trips tab checks that the readings are plausible." }));
+  box.append(sum);
+  const ready = M.todo.length === 0;
+  const done = T.status === "verified";
+  const btn = h("button", { class: "primary", disabled: !ready && !done, textContent: done ? "Overview verified ✓ (change anything to reopen)" : ready ? "Mark overview verified" : `${M.todo.length} to do`,
+    onclick() { if (done) return; T.status = "verified"; T.verified_at = new Date().toISOString(); T.fingerprint = fp; changed(); } });
+  box.append(h("div", { style: "margin:8px 0" }, btn));
+  if (!ready) box.append(h("ul", { class: "where" }, ...M.todo.map((t) => h("li", { textContent: t }))));
+  return { M, done };
+}
+// The day's start or end had no entry on the page, and a time or odometer was typed on the Overview: add the entry, so
+// Entries and Trips agree. Its action is the place chosen for it (home, office, staging zone) or blank; it is marked as
+// added by hand, and flagged as the start or the end.
+function addBoundaryRow(which) {
+  const n = Math.max(0, ...allRows().map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
+  const T = (doc.tax ||= {}), place = T[which + "_place"];
+  const s = doc.session || {}, from = which === "start" ? [s.started_at, s.start_odometer] : [s.ended_at, s.end_odometer]; // what the page already says
+  const row = { id: "r" + n, time: from[0] ?? null, odometer: from[1] ?? null, action: ["home", "office", "staging_zone"].includes(place) ? place : null, added: true,
+    flags: [which === "start" ? "session_start" : "session_end"], note: `${which} of the day, added from the Overview` };
+  if (which === "start") doc.rows.unshift(row); else doc.rows.push(row);
+  renderRows();
+  return row;
+}
+// The arrival home was not logged: add it as a home entry (so it is imported like any other) and end the
+// session there if it has no end yet. Its time is the reviewer's estimate, and says so.
+function addArrival(time, odo, source) {
+  const n = Math.max(0, ...allRows().map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
+  doc.rows.push({ id: "r" + n, time, odometer: odo, action: "home", added: true, flags: ["session_end"],
+    note: `arrived home; reading from ${source}; time approximated by user` });
+  const s = (doc.session ||= {});
+  if (!s.ended_at) s.ended_at = time;
+  if (s.end_odometer == null) s.end_odometer = odo;
+  if (doc.tax) doc.tax._arr = {};
+  renderRows(); changed();
+}
+function arrivalForm(T) {
+  const a = (T._arr ||= {});
+  const again = () => renderOverview();
+  const nd = nextDay && nextDay.odometer != null ? nextDay : null;
+  const wrap = h("div", { class: "line" });
+  wrap.append(h("label", {}, "got home at", h("input", { size: 6, value: a.time || "", placeholder: "HH:MM", onchange(e) { a.time = e.target.value.trim(); again(); } })),
+    h("label", {}, "odometer", h("input", { size: 8, value: a.odometer ?? "", onchange(e) { const v = e.target.value.trim(); a.odometer = v === "" ? null : Number(v); a.source = "typed"; again(); } })));
+  if (nd && nd.place !== "work area") {
+    wrap.append(h("button", { textContent: `Use the next day's start: ${nd.odometer} (${nd.date} ${nd.time})`,
+      title: nd.place ? "" : "that day's start place is not set yet: check the car did not move in between",
+      onclick(e) { e.stopPropagation(); a.odometer = nd.odometer; a.source = `the next day's start (${nd.date} ${nd.time})`; again(); } }));
+  } else if (nd) {
+    wrap.append(h("span", { class: "where", textContent: `The next day (${nd.date}) started at the work area, so its odometer is not last night's arrival.` }));
+  } else {
+    wrap.append(h("span", { class: "where", textContent: "No later day is logged yet, so there is nothing to read it from: type it when you know it." }));
+  }
+  const ok = tmin(a.time) != null && a.odometer != null && Number.isFinite(a.odometer);
+  wrap.append(h("button", { class: "btn-ver", disabled: !ok, textContent: "Add arrival home", title: ok ? "Adds a home entry to the log" : "needs a time and an odometer reading",
+    onclick(e) { e.stopPropagation(); addArrival(a.time, a.odometer, a.source || "typed"); } }));
+  return wrap;
+}
+function overviewStatusText() {
+  if (!doc || !doc.tax) return "overview open";
+  const M = overviewModel();
+  return doc.tax.status === "verified" ? "overview ✓" : `overview: ${M.todo.length} to do`;
+}
+
+// ---- Import ----
+// Gets the page into the database as it was written. The summary, the to-check list and the entries above are
+// the work; this is the last step. The server checks the saved draft and says what the import would do.
+let imp = null, impMsg = "", impBusy = false, LAB = false; // LAB: the reader lab's review of reference drafts: nothing imports
+async function loadImport() {
+  if (!doc || LAB) return;
+  if (saveTimer) { clearTimeout(saveTimer); await save(); return; } // save() calls back here
+  try { const r = await fetch("/api/pages/" + name + "/import"); imp = r.ok ? await r.json() : null; if (!r.ok) impMsg = await r.text(); } catch (e) { imp = null; impMsg = String(e); }
+  renderImportLine();
+}
+async function doImport() {
+  impBusy = true; renderImportLine();
+  if (saveTimer) { clearTimeout(saveTimer); await save(); }
+  const r = await fetch("/api/pages/" + name + "/import", { method: "POST" });
+  impBusy = false;
+  if (r.ok) { const x = await r.json(); impMsg = `Imported at ${new Date().toTimeString().slice(0, 5)}: ${x.new} new, ${x.changed} changed, ${x.same} unchanged.`; imp = x; }
+  else impMsg = "Not imported: " + await r.text();
+  renderImportLine();
+}
+function renderImportLine() {
+  const box = $("importLine"); if (!box || !doc) return;
+  box.replaceChildren();
+  if (LAB) { // the reader lab: no import; the one decision here is whether this answer key has been checked
+    doc.reference ||= { by: "claude", reviewed: false };
+    // "Reviewed" says every entry was checked, so it cannot stay ticked while one is not verified (an entry reopened by an edit, or
+    // changed by a program): it is unticked, and the reviewer is told which.
+    const open = allRows().filter((r) => !r.verified);
+    let lost = "";
+    if (doc.reference.reviewed && open.length) {
+      doc.reference.reviewed = false; doc.reference.reviewed_at = null;
+      lost = `Reviewed was unticked: ${open.length === 1 ? "entry " + open[0].id + " is" : open.length + " entries are"} not verified (${open.slice(0, 5).map((r) => r.id).join(", ")}${open.length > 5 ? ", …" : ""}).`;
+      clearTimeout(saveTimer); saveTimer = setTimeout(save, 500);
+    }
+    box.append(h("div", { class: "where", textContent: "Reader lab: nothing is imported. Correct the entries (the Entries tab) until each one matches the scan." }),
+      ...(lost ? [h("div", { class: "where", style: "color:#b00", textContent: lost })] : []),
+      h("label", {}, h("input", { type: "checkbox", checked: !!doc.reference.reviewed, disabled: !doc.reference.reviewed && open.length > 0,
+        title: open.length ? `${open.length} not verified yet: verify every entry first` : "", onchange(e) { doc.reference.reviewed = e.target.checked; doc.reference.reviewed_at = e.target.checked ? new Date().toISOString() : null; changed(); } }),
+        " This reference is reviewed: I checked every entry against the scan", open.length ? `  (${open.length} of ${allRows().length} entries not verified yet)` : ""));
+    return;
+  }
+  const T = ensureOverview(), taxOK = T.status === "verified";
+  box.append(h("div", { class: "where" }, `Overview ${taxOK ? "✓ verified" : "not verified"}`,
+    taxOK ? "" : h("span", {}, "  ", h("button", { textContent: "Go to the Overview tab", onclick() { setTab("overview"); } }), "  Importing now is allowed: they go in as they stand, and analysis will ask for the rest.")));
+  const importIt = () => { if (!taxOK && !confirm("The overview is not verified yet.\nImport anyway? Analysis will ask about it.")) return; doImport(); };
+  box.append(h("button", { class: "primary", disabled: !imp?.ready || impBusy, textContent: impBusy ? "Importing…" : taxOK ? "Import this page" : "Import anyway",
+    title: "Writes the page into the database exactly as read; questions go in flagged", onclick: importIt }), " ",
+    h("span", { class: "where", textContent: imp ? (imp.ready ? `will add ${imp.new}, change ${imp.changed}, leave ${imp.same} unchanged` : "not ready: see the errors") : "" }));
+  if (imp?.errors?.length) box.append(h("ul", { class: "where bad" }, ...imp.errors.map((e) => h("li", { textContent: e }))));
+  if (impMsg) box.append(h("div", { class: "where", textContent: impMsg }));
+}
+function goRow(id) { setTab("import"); select(id, true); }
+function select_row(id) { selected = id; placeBand(true); refresh(); }
+const TABS = { overview: ["overviewTab", "tabOverview"], trips: ["tripsTab", "tabTrips"], import: ["importTab", "tabImport"] };
+function setTab(t) {
+  for (const [k, [pane, btn]] of Object.entries(TABS)) { $(pane).hidden = k !== t; $(btn).classList.toggle("on", k === t); }
+  try { localStorage.setItem("scanin.tab", t); } catch (_) { /* storage may be unavailable */ }
+  if (t === "import") loadImport();
+}
+for (const [k, [, btn]] of Object.entries(TABS)) $(btn).onclick = () => setTab(k);
+let startTab = "overview";
+try { startTab = localStorage.getItem("scanin.tab") in TABS ? localStorage.getItem("scanin.tab") : "overview"; } catch (_) { /* ignore */ }
+function rowSummary(id) {
+  const r = doc.rows.find((x) => x.id === id); if (!r) return "(deleted)";
+  return [r.time, r.odometer, r.action, r.vendor].filter((x) => x != null && x !== "").join(" ");
+}
+function placeBand(scroll) {
+  const band = $("band"), r = doc.rows.find((x) => x.id === selected);
+  if (!r || !r.y) { band.style.display = "none"; return; }
+  const half = 70;
+  band.style.display = "block";
+  band.style.top = ((r.y - half) / natH * 100) + "%";
+  band.style.height = (2 * half / natH * 100) + "%";
+  if (scroll) { const wrap = $("wrap"), pane = $("scan"); pane.scrollTop = wrap.offsetTop + band.offsetTop - pane.clientHeight / 3; }
+}
+function select(id, scrollWork) {
+  if (selected === id && !scrollWork) return;
+  selected = id; placeBand(true); refresh();
+  if (scrollWork) $("row-" + id)?.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+function delRow(id) {
+  const r = doc.rows.find((x) => x.id === id);
+  if (!confirm("Delete this entry? (" + rowSummary(id) + ")")) return;
+  const wasStart = r === startRow(), wasEnd = r === endRow();
+  doc.rows = doc.rows.filter((x) => x.id !== id);
+  doc.checks = doc.checks.filter((c) => c.row !== id);
+  // The page's start or end followed this entry: now it follows the next one that can give it, or goes back to
+  // what the reader first made of the page.
+  const s = (doc.session ||= {}), o = doc.orig_page || {}, st = startRow(), en = endRow();
+  if (wasStart) { s.started_at = st ? st.time : o.started_at ?? null; s.start_odometer = st ? st.odometer : o.start_odometer ?? null; }
+  if (wasEnd) { s.ended_at = en ? en.time : o.ended_at ?? null; s.end_odometer = en ? en.odometer : o.end_odometer ?? null; }
+  renderRows(); changed();
+}
+// Add an entry that is not on the scan (a forgotten delivery, the way home). It starts as a blank entry with every
+// field, at the end; once it has a time it moves to its place in the timeline. It is marked as added by hand (its
+// source is the person, not the scan), and everything worked out from the entries follows.
+$("addRow").onclick = () => {
+  const n = Math.max(0, ...allRows().map((r) => +String(r.id).replace(/\D/g, "") || 0)) + 1;
+  const row = { id: "r" + n, time: null, odometer: null, action: null, added: true }; // by hand: no original reading
+  doc.rows.push(row);
+  renderRows(); changed(); select(row.id, true);
+  document.querySelector("#row-" + row.id + ' [data-f="time"]')?.focus();
+};
+// An entry added by hand whose time was just set goes where that time falls, among the others.
+function placeByTime(r) {
+  if (tmin(r.time) == null) return;
+  const st = startRow(), others = doc.rows.filter((x) => x !== r), t = tmin(r.time);
+  // Only the entries that set a new latest time count: a time that goes backwards (7:40 written for 19:40) is not where the
+  // day is. The new entry goes before the first later "record" time, else right after the last one that is not later than it.
+  let run = -1, lastRec = -1, at = -1;
+  others.forEach((x, i) => {
+    const m = x === st ? null : tmin(x.time);
+    if (m == null || m < run) return;
+    run = m;
+    if (m > t) { if (at < 0) at = i; } else lastRec = i;
+  });
+  const to = at >= 0 ? at : lastRec >= 0 ? lastRec + 1 : (st ? others.indexOf(st) + 1 : 0);
+  if (to === doc.rows.indexOf(r)) return;
+  others.splice(to, 0, r);
+  doc.rows = others;
+  syncSessionFrom(r, "time"); syncSessionFrom(r, "odometer"); // if it is now the last home entry, it ends the page
+  renderRows(); changed(); select(r.id, true);
+  document.querySelector("#row-" + r.id + ' [data-f="odometer"]')?.focus();
+}
+$("nextOpen2").onclick = () => { setTab("import"); $("nextOpen").onclick(); };
+$("nextOpen").onclick = () => {
+  const { errs } = validate(), open = readingChecks().filter(checkOpen);
+  const r = doc.rows.find((x) => (errs[x.id] || []).length || open.some((c) => c.row === x.id) || !x.verified); // a question on a verified entry is answered by Verify
+  if (r) select(r.id, true); else $("checks").scrollIntoView({ behavior: "smooth" });
+};
+$("tripsOn").onchange = (e) => {
+  placeTrips();
+  try { localStorage.setItem("scanin.trips", e.target.checked ? "1" : "0"); } catch (_) { /* storage may be unavailable */ }
+};
+try { if (localStorage.getItem("scanin.trips") === "0") $("tripsOn").checked = false; } catch (_) { /* ignore */ }
+$("marksOn").onchange = (e) => {
+  $("marks").style.display = e.target.checked ? "" : "none";
+  try { localStorage.setItem("scanin.marks", e.target.checked ? "1" : "0"); } catch (_) { /* storage may be unavailable */ }
+};
+try { if (localStorage.getItem("scanin.marks") === "0") { $("marksOn").checked = false; $("marks").style.display = "none"; } } catch (_) { /* ignore */ }
+$("pages").onchange = (e) => openPage(e.target.value);
+for (const b of document.querySelectorAll("#zoom button")) b.onclick = () => { $("wrap").style.width = b.dataset.z + "%"; };
+
+(async () => {
+  fetch("/api/mode").then((r) => r.json()).then((m) => { // a red bar says when this is development data
+    if (m.lab) { const b = $("devbar"); b.textContent = "READER LAB: reference drafts, nothing imports"; b.style.background = "#5b2a86"; b.title = m.dir || ""; b.hidden = false; document.title = "[LAB] " + document.title; LAB = true; $("tabImport").textContent = "Entries"; renderImportLine(); }
+    else if (m.dev) { const b = $("devbar"); b.textContent = "DEV DATA"; b.title = m.dir || ""; b.hidden = false; document.title = "[DEV] " + document.title; }
+  }).catch(() => {});
+  setTab(startTab);
+  await fetch("/api/rescan", { method: "POST" }); // pick up any scan added since the server started
+  const list = await loadPages();
+  const wanted = (/^#page=(.+)$/.exec(location.hash) || [])[1];
+  const first = wanted && list.find((p) => p.name === decodeURIComponent(wanted)) ? decodeURIComponent(wanted) : list[0]?.name;
+  if (first) await openPage(first); else $("work").textContent = "No pages. Run: scanin ingest <file.pdf>";
+})();
+</script>
+</body>
+</html>

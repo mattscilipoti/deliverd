@@ -1,0 +1,119 @@
+// HistoryActivity.kt: the shifts so far. A list (newest first) with the totals on top, one card per shift: when, how long, miles,
+// pay, expenses, the car and carrier. Tap a card for the shift's detail: the same figures in full (net, per hour, per mile, breaks,
+// odometer start and end) and every entry in order. Read-only: changes are made on the main screen (tap an entry there to edit).
+package triplog.phone
+
+import android.app.Activity
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONObject
+import tripphone.App
+import tripphone.Tripphone
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class HistoryActivity : Activity() {
+    private lateinit var col: LinearLayout
+    private lateinit var app: App
+    private val ink = Color.parseColor("#4A4A4A") // secondary text: 8.9:1 on white
+    private val day = SimpleDateFormat("EEE d MMM", Locale.US)
+    private val clock = SimpleDateFormat("HH:mm", Locale.US)
+    private var openId: String? = null // the shift whose detail is showing
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        app = Tripphone.open(filesDir.absolutePath)
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
+        col.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(24 + bars.left, 24 + bars.top, 24 + bars.right, 24 + bars.bottom)
+            WindowInsets.CONSUMED
+        }
+        setContentView(ScrollView(this).apply { addView(col) })
+        list()
+    }
+
+    override fun onDestroy() { app.close(); super.onDestroy() }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (openId != null) list() else super.onBackPressed() } // detail back to the list first
+
+    private fun text(t: String, size: Float, bold: Boolean = false, color: Int = Color.BLACK, pad: Int = 6) = TextView(this).apply {
+        text = t; textSize = size; setTextColor(color); setPadding(0, pad, 0, pad); if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+
+    private fun dur(sec: Long) = "${sec / 3600}h${"%02d".format(sec % 3600 / 60)}"
+    private fun money(cents: Long) = "$%.2f".format(cents / 100.0)
+    private fun mi(v: Double) = if (v > 0) "%.1f mi".format(v) else "— mi"
+    private fun rate(v: Double?, unit: String) = if (v == null) "—" else "$%.2f%s".format(v, unit)
+
+    private fun list() {
+        openId = null
+        col.removeAllViews()
+        col.addView(Button(this).apply { text = "← Back"; isAllCaps = false; setOnClickListener { finish() } })
+        col.addView(text("History", 26f, true))
+        val h = JSONObject(app.history())
+        val t = h.getJSONObject("totals")
+        col.addView(text("${t.getInt("sessions")} shifts · ${dur(t.getLong("duration_sec"))} · ${mi(t.getDouble("miles"))}\n" +
+            "${t.getInt("deliveries")} deliveries · ${money(t.getLong("gross_cents"))} pay · ${money(t.getLong("expense_cents"))} expenses · ${money(t.getLong("net_cents"))} net", 18f, true))
+        val ss = h.getJSONArray("sessions")
+        if (ss.length() == 0) col.addView(text("No shifts yet. The first Save on the main screen starts one.", 16f, color = ink))
+        for (i in 0 until ss.length()) col.addView(card(ss.getJSONObject(i)))
+    }
+
+    private fun card(s: JSONObject): LinearLayout {
+        val started = Date(s.getLong("started_ms"))
+        val open = s.isNull("ended_ms")
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 14, 20, 14)
+            setBackgroundColor(if (open) Color.parseColor("#E8F5E9") else Color.parseColor("#F2F2F2"))
+            isClickable = true; setOnClickListener { detail(s.getString("id")) } }
+        box.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 16 }
+        val who = listOf(s.optString("vehicle"), s.optString("carrier")).filter { it.isNotEmpty() }.joinToString(" · ")
+        box.addView(text("${day.format(started)}  ${clock.format(started)}" + (if (open) "   ● open" else "") + (if (who.isNotEmpty()) "   $who" else ""), 18f, true))
+        box.addView(text("${dur(s.getLong("duration_sec"))}  ·  ${mi(s.getDouble("miles"))}  ·  ${money(s.getLong("gross_cents"))}" +
+            (if (s.getLong("expense_cents") > 0) "  (−${money(s.getLong("expense_cents"))})" else ""), 17f))
+        box.addView(text("${s.getInt("deliveries")} deliveries" + (if (s.getInt("cancels") > 0) ", ${s.getInt("cancels")} canceled" else "") + ", ${s.getInt("entries")} entries   ›", 14f, color = ink))
+        return box
+    }
+
+    private fun detail(id: String) {
+        openId = id
+        col.removeAllViews()
+        val d = JSONObject(app.sessionDetail(id))
+        val s = d.getJSONObject("session")
+        val started = Date(s.getLong("started_ms"))
+        col.addView(Button(this).apply { text = "← History"; isAllCaps = false; setOnClickListener { list() } })
+        col.addView(text("${day.format(started)}  ${clock.format(started)}" + if (s.isNull("ended_ms")) "  (open)" else "  to  ${clock.format(Date(s.getLong("ended_ms")))}", 22f, true))
+        val who = listOf(s.optString("vehicle"), s.optString("carrier")).filter { it.isNotEmpty() }.joinToString(" · ")
+        if (who.isNotEmpty()) col.addView(text(who, 18f, color = ink))
+        fun nul(k: String): Double? = if (s.isNull(k)) null else s.getDouble(k)
+        val odo = listOfNotNull(nul("start_odometer")?.let { "start %,.0f".format(it) }, nul("end_odometer")?.let { "end %,.0f".format(it) }).joinToString(", ")
+        col.addView(text("Duration  ${dur(s.getLong("duration_sec"))}" + (if (s.getLong("break_sec") > 0) "  (breaks ${dur(s.getLong("break_sec"))})" else "") +
+            "\nMiles  ${mi(s.getDouble("miles"))}" + (if (odo.isNotEmpty()) "  ($odo)" else "") +
+            "\nPay  ${money(s.getLong("gross_cents"))}   Expenses  ${money(s.getLong("expense_cents"))}   Net  ${money(s.getLong("net_cents"))}" +
+            "\nPer hour  ${rate(nul("gross_per_hour"), "")} pay, ${rate(nul("net_per_hour"), "")} net   Per mile  ${rate(nul("gross_per_mile"), "")}" +
+            "\n${s.getInt("deliveries")} deliveries" + (if (s.getInt("cancels") > 0) ", ${s.getInt("cancels")} canceled" else ""), 18f))
+        col.addView(text("Entries", 20f, true, pad = 14))
+        val es = d.getJSONArray("entries")
+        for (i in 0 until es.length()) {
+            val e = es.getJSONObject(i)
+            val odoTxt = if (e.isNull("odometer")) "—" else "%,.0f".format(e.getDouble("odometer"))
+            col.addView(text("${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${e.getString("action").replace('_', ' ').replaceFirstChar { it.uppercase() }}" +
+                (if (e.optString("reason").isNotEmpty()) " (${e.getString("reason")})" else "") +
+                (if (e.optString("vendor").isNotEmpty()) "  ·  ${e.getString("vendor")}" else "") +
+                (if (e.getInt("pay_cents") > 0) "  ${money(e.getLong("pay_cents"))}" else "") +
+                (if (e.getInt("expense_cents") > 0) "  ${e.optString("expense_kind", "exp")} ${money(e.getLong("expense_cents"))}" else "") +
+                (if (e.getBoolean("has_location")) "  📍" else "") +
+                (if (e.optString("note").isNotEmpty()) "  ✎ ${e.getString("note")}" else ""), 17f, pad = 10))
+        }
+    }
+}

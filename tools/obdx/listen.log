@@ -1,0 +1,53 @@
+# obdx listen 2026-11-07T22:43:44-05:00 for 20s
+# note: dash odometer = 261324 mi, ignition ON, stationary
+> ATZ -> ELM327 v2.2
+> ATE0 -> ATE0 OK
+> ATL0 -> OK
+> ATH1 -> OK
+> ATSP6 -> OK
+
+=== summary: 22 lines, 18 IDs ===
+020 frames=2 distinct=1
+024 frames=1 distinct=1
+025 frames=2 distinct=1
+0AA frames=2 distinct=1
+0B4 frames=1 distinct=1
+0B6 frames=1 distinct=1
+127 frames=1 distinct=1
+1C4 frames=1 distinct=1
+224 frames=1 distinct=1
+230 frames=1 distinct=1
+232 frames=1 distinct=1
+235 frames=1 distinct=1
+245 frames=1 distinct=1
+247 frames=1 distinct=1
+320 frames=1 distinct=1
+361 frames=1 distinct=1
+3B7 frames=1 distinct=1
+620 frames=1 distinct=1
+
+=== raw ===
+0AA 1A 6F 1A 6F 1A 6F 1A 6F
+232 00 00 00 38
+320 20 20 00 00 00 08 00 73
+361 80 00 00 00 <DATA ERROR
+1C4 00 00 00 00 00 00 00 CD
+620 10 00 02 59 B0 00 00 40
+020 00 00 07 01 00 00 2F
+0B4 00 00 00 00 00 00 00 BC
+025 0F 4C 0F FD 78 78 78 FC <DATA ERROR
+235 00 00 00 00 00 3D
+127 00 10 00 08 00 01 FF 48
+024 02 00 02
+245 00 00 00 00 4C
+0AA 1A 6F 1A 6F 1A 6F 1A 6F
+0B6 00 00 00 BA
+224 00 00 00 00 00 00 00 08
+3B7 00 00 00 00 00 00 00 00
+247 06 00 FF 00 00
+020 00 00 07 01 00 00 2F
+230 00 0C 02 00 00 00 47
+025 0F 4C 0F FD 78 78 78 FC <DATA ERROR
+BUFFER FULL
+
+# done

@@ -1,0 +1,173 @@
+=== PASTE THIS ===
+perfcheck 2026-11-28 10:33  on AC: yes
+
+== Machine
+INFO Laptop                     Framework Laptop (12th Gen Intel Core) A6  (look up its charger rating (watts) and which USB-C ports charge at full power)
+INFO CPU                        12th Gen Intel(R) Core(TM) i7-1260P  (12 cores, 16 threads, kernel 7.0.0-44-generic)
+INFO Top clock                  4700 MHz  (the most one core can reach)
+
+== Power
+OK   Power source               on the charger
+INFO Battery                    90% Not charging
+OK   Battery health             86% of its design capacity  (a worn battery can cut the power the CPU may draw)
+INFO Battery flow               Not charging, 0.0 W
+INFO Charger (ACAD)             online=1  ( )
+INFO Charger wattage            not reported by this laptop  (read it from the charger label; the load test below shows whether it keeps up)
+
+== Power profile and limits
+WARN Profile (power-profiles-daemon) balanced  (performance would allow more on the charger)
+INFO Frequency driver           intel_pstate
+INFO Governor                   powersave  (normal for this driver; the preference below decides)
+OK   Energy preference          performance
+OK   Clock ceiling              4700 MHz (100% of top)
+OK   Turbo boost                on
+OK   Max performance setting    100%
+INFO Sustained power limit      200 W  (the watts the CPU may draw for long)
+INFO Burst power limit          64 W  (for short bursts)
+
+== What else may limit it
+INFO Service                    thermald is running  (it can set clock or power limits)
+INFO Service                    power-profiles-daemon is running  (it can set clock or power limits)
+INFO intel_pstate mode          active
+INFO Clock floor                400 MHz
+OK   Kernel messages            no throttling or limit messages  (dmesg may need sudo to read)
+WARN Cooling devices active     PCIe_Port_Link_Speed_0000:00:1d.0 1/2;  (something is holding the clock or power down (thermald or the kernel))
+INFO Busiest now                llama-server 615%; ps 200%; gjs 100%;   (before the load test)
+INFO Most in swap               code 1401 MB;chrome 325 MB;workflowy 250 MB;Docker 131 MB;docker 79 MB;Xwayland 67 MB;  (programs with over 50 MB in swap, added up by name)
+
+== Clock speed
+INFO Idle clock                 399 MHz average  (low at idle is normal)
+BAD  Clock under full load      399 MHz average, 400 MHz fastest  (8% of the 4700 MHz top clock (all cores busy sits well below it normally; under 30% is throttled))
+INFO CPU power under load       not readable  (run with sudo to read it)
+WARN Cooling devices under load PCIe_Port_Link_Speed_0000:00:1d.0 1/2;  (thermald or the kernel is holding the clock or power down)
+INFO CPU limit reasons          not read  (run this script with sudo, with msr-tools installed (sudo apt install msr-tools), to read the CPU's own reason)
+OK   Charger under load         Not charging, 0.0 W  (the charger kept up (the battery did not drain))
+OK   Temperature under load     46°C  (was 46°C before; over 90 means the cooling is the limit)
+BAD  Diagnosis                  slow clock without heat  (not thermal: look at the charger wattage, the BIOS power/thermal settings, and the services above)
+OK   Heat throttling            none during the test
+
+== Memory
+INFO Memory                     11.1 GB free of 30.6 GB
+WARN Swap in use                17416 MB  (memory is short; models and programs slow down)
+INFO Load average               36.72  (16 threads)
+
+== Ollama
+INFO Version                    ollama version is 0.40.17
+INFO Model                      qwen2.5vl:7b    5ced39dfa4ba    5.7 GB    100% CPU     4096       llamacpp    57 minutes from now    
+INFO Where it runs              CPU only  (normal without a supported GPU)
+OK   Keep-alive                 57 minutes left  (longer than the 5-minute default)
+OK   Threads used               12  (of 12 cores / 16 threads)
+OK   Runner CPU                 1133% (one core is 100)  (94% of its 12 threads; below 70% usually means the CPU is waiting (memory, heat or a low clock))
+INFO Runner memory              7.3 GB in RAM
+OK   Runner swapped out         no
+INFO Service settings           OLLAMA_MODELS=/home/ollama-models   (OLLAMA_NUM_PARALLEL=1 and OLLAMA_KEEP_ALIVE=60m suit long single-user runs)
+OK   Model storage              12G on /dev/nvme0n1p4, 337G free  (solid state)
+
+== Suggestions (nothing was changed; run --help for what each setting does)
+INFO try                        Profile is balanced: for the most speed use  powerprofilesctl set performance  (or: echo performance | sudo tee /sys/firmware/acpi/platform_profile)
+INFO try                        The clock is low and the CPU is cool, so the limit is power or firmware: use the charger that came with the laptop (the wattage is printed on it; if the laptop has several USB-C ports, use one its manual says charges at full power), look in the BIOS for power limit / thermal / battery-charge-limit settings, update the BIOS (fwupdmgr update), and watch the limits with  sudo turbostat --quiet --interval 2
+INFO try                        17416 MB is in swap: close memory-hungry programs (see Most in swap above), or free it with  sudo swapoff -a && sudo swapon -a  once memory is free
+=== END ===
+
+=== RAW OUTPUT (for a closer look) ===
+
+--- lscpu
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           39 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  16
+On-line CPU(s) list:                     0-15
+Vendor ID:                               GenuineIntel
+Model name:                              12th Gen Intel(R) Core(TM) i7-1260P
+CPU family:                              6
+Model:                                   154
+Thread(s) per core:                      2
+Core(s) per socket:                      12
+Socket(s):                               1
+Stepping:                                3
+CPU(s) scaling MHz:                      10%
+CPU max MHz:                             4700.0000
+CPU min MHz:                             400.0000
+BogoMIPS:                                4992.00
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx smx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+Virtualization:                          VT-x
+L1d cache:                               448 KiB (12 instances)
+L1i cache:                               640 KiB (12 instances)
+L2 cache:                                9 MiB (6 instances)
+L3 cache:                                18 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-15
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Mitigation; Clear Register File
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+
+--- uptime
+ 10:33:13 up 14:29,  1 user,  load average: 36.02, 32.40, 30.06
+
+--- free -h
+               total        used        free      shared  buff/cache   available
+Mem:            30Gi        19Gi       6.1Gi       6.9Gi        12Gi        11Gi
+Swap:           71Gi        17Gi        54Gi
+
+--- frequencies now (MHz, fastest 6)
+cpu MHz		: 400.002
+cpu MHz		: 400.002
+cpu MHz		: 400.004
+cpu MHz		: 400.007
+cpu MHz		: 400.008
+cpu MHz		: 400.024
+
+--- powerprofilesctl list
+  performance:
+    CpuDriver:	intel_pstate
+    Degraded:   no
+
+* balanced:
+    CpuDriver:	intel_pstate
+    PlatformDriver:	placeholder
+
+  power-saver:
+    CpuDriver:	intel_pstate
+    PlatformDriver:	placeholder
+
+--- power supplies
+== /sys/class/power_supply/ACAD
+type=Mains
+online=1
+== /sys/class/power_supply/BAT1
+type=Battery
+status=Not charging
+capacity=90
+voltage_now=16810000
+current_now=0
+
+--- busiest processes
+%CPU %MEM   RSS COMMAND
+ 700  0.0  4948 ps
+ 617 24.0 7689404 llama-server
+ 212  0.0 31324 docker
+ 112  0.1 53428 gjs
+91.6 15.8 5070980 qemu-system-x86
+64.1  1.4 465316 code
+57.4  0.1 45956 file-roller
+
+--- ollama ps
+NAME            ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL               
+qwen2.5vl:7b    5ced39dfa4ba    5.7 GB    100% CPU     4096       llamacpp    57 minutes from now    
+
+--- ollama processes
+ 350316  0.0   19 39320 /usr/local/bin/ollama serve
+ 383769  617   42 7689404 /usr/local/lib/ollama/llama-server --model /home/ollama-models/blobs/sha256-a99b7f834d754b88f122d865f32758ba9f0994a83f8363df2c1e71c17605a025 --port 41277 --host 127.0.0.1 --no-webui --offline -c 4096 -np 1 --log-verbosity 4 --no-log-prefix --no-log-timestamps --no-jinja --chat-template chatml --mmproj /home/ollama-models/blobs/sha256-a99b7f834d754b88f122d865f32758ba9f0994a83f8363df2c1e71c17605a025 --image-min-tokens 1024 --load-mode none --flash-attn auto -b 512 -ub 512 -t 12 --context-shift --keep 4
+ 446742  1.1    1  5080 bash /home/matt/develop/clients/GreatEnough/deliverd/tools/perfcheck.sh --ollama

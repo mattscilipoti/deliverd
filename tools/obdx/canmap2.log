@@ -1,0 +1,330 @@
+# obdx canmap 2026-11-07T22:52:26-05:00 perID=3s
+# note: dash odometer = 261324 mi, ignition ON, stationary
+> ATZ -> ELM327 v2.2
+> ATE0 -> ATE0 OK
+> ATL0 -> OK
+> ATH1 -> OK
+> ATSP6 -> OK
+group 000: ATCF->OK frames=0 notes=[">"]
+group 010: ATCF->OK frames=0 notes=[">"]
+group 020: ATCF->OK frames=41 notes=["BUFFER FULL" ">"]
+group 030: ATCF->OK frames=0 notes=[">"]
+group 040: ATCF->OK frames=0 notes=[">"]
+group 050: ATCF->OK frames=0 notes=[">"]
+group 060: ATCF->OK frames=0 notes=[">"]
+group 070: ATCF->OK frames=0 notes=[">"]
+group 080: ATCF->OK frames=0 notes=[">"]
+group 090: ATCF->OK frames=0 notes=[">"]
+group 0A0: ATCF->OK frames=102 notes=[">"]
+group 0B0: ATCF->OK frames=77 notes=[">"]
+group 0C0: ATCF->OK frames=0 notes=[">"]
+group 0D0: ATCF->OK frames=0 notes=[">"]
+group 0E0: ATCF->OK frames=0 notes=[">"]
+group 0F0: ATCF->OK frames=0 notes=[">"]
+group 100: ATCF->OK frames=0 notes=[">"]
+group 110: ATCF->OK frames=0 notes=[">"]
+group 120: ATCF->OK frames=75 notes=[">"]
+group 130: ATCF->OK frames=0 notes=[">"]
+group 140: ATCF->OK frames=0 notes=[">"]
+group 150: ATCF->OK frames=0 notes=[">"]
+group 160: ATCF->OK frames=0 notes=[">"]
+group 170: ATCF->OK frames=0 notes=[">"]
+group 180: ATCF->OK frames=0 notes=[">"]
+group 190: ATCF->OK frames=0 notes=[">"]
+group 1A0: ATCF->OK frames=26 notes=[">"]
+group 1B0: ATCF->OK frames=0 notes=[">"]
+group 1C0: ATCF->OK frames=52 notes=[">"]
+group 1D0: ATCF->OK frames=0 notes=[">"]
+group 1E0: ATCF->OK frames=0 notes=[">"]
+group 1F0: ATCF->OK frames=0 notes=[">"]
+group 200: ATCF->OK frames=0 notes=[">"]
+group 210: ATCF->OK frames=0 notes=[">"]
+group 220: ATCF->OK frames=51 notes=[">"]
+group 230: ATCF->OK frames=153 notes=[">"]
+group 240: ATCF->OK frames=104 notes=[">"]
+group 250: ATCF->OK frames=0 notes=[">"]
+group 260: ATCF->OK frames=30 notes=[">"]
+group 270: ATCF->OK frames=0 notes=[">"]
+group 280: ATCF->OK frames=0 notes=[">"]
+group 290: ATCF->OK frames=0 notes=[">"]
+group 2A0: ATCF->OK frames=0 notes=[">"]
+group 2B0: ATCF->OK frames=0 notes=[">"]
+group 2C0: ATCF->OK frames=0 notes=[">"]
+group 2D0: ATCF->OK frames=0 notes=[">"]
+group 2E0: ATCF->OK frames=0 notes=[">"]
+group 2F0: ATCF->OK frames=0 notes=[">"]
+group 300: ATCF->OK frames=0 notes=[">"]
+group 310: ATCF->OK frames=0 notes=[">"]
+group 320: ATCF->OK frames=50 notes=[">"]
+group 330: ATCF->OK frames=0 notes=[">"]
+group 340: ATCF->OK frames=0 notes=[">"]
+group 350: ATCF->OK frames=21 notes=[">"]
+group 360: ATCF->OK frames=19 notes=[">"]
+group 370: ATCF->OK frames=0 notes=[">"]
+group 380: ATCF->OK frames=4 notes=[">"]
+group 390: ATCF->OK frames=7 notes=[">"]
+group 3A0: ATCF->OK frames=0 notes=[">"]
+group 3B0: ATCF->OK frames=15 notes=[">"]
+group 3C0: ATCF->OK frames=0 notes=[">"]
+group 3D0: ATCF->OK frames=2 notes=[">"]
+group 3E0: ATCF->OK frames=0 notes=[">"]
+group 3F0: ATCF->OK frames=5 notes=[">"]
+group 400: ATCF->OK frames=0 notes=[">"]
+group 410: ATCF->OK frames=0 notes=[">"]
+group 420: ATCF->OK frames=3 notes=[">"]
+group 430: ATCF->OK frames=0 notes=[">"]
+group 440: ATCF->OK frames=8 notes=[">"]
+group 450: ATCF->OK frames=4 notes=[">"]
+group 460: ATCF->OK frames=0 notes=[">"]
+group 470: ATCF->OK frames=0 notes=[">"]
+group 480: ATCF->OK frames=0 notes=[">"]
+group 490: ATCF->OK frames=24 notes=[">"]
+group 4A0: ATCF->OK frames=12 notes=[">"]
+group 4B0: ATCF->OK frames=0 notes=[">"]
+group 4C0: ATCF->OK frames=5 notes=[">"]
+group 4D0: ATCF->OK frames=1 notes=[">"]
+group 4E0: ATCF->OK frames=0 notes=[">"]
+group 4F0: ATCF->OK frames=0 notes=[">"]
+group 500: ATCF->OK frames=0 notes=[">"]
+group 510: ATCF->OK frames=0 notes=[">"]
+group 520: ATCF->OK frames=0 notes=[">"]
+group 530: ATCF->OK frames=0 notes=[">"]
+group 540: ATCF->OK frames=0 notes=[">"]
+group 550: ATCF->OK frames=0 notes=[">"]
+group 560: ATCF->OK frames=0 notes=[">"]
+group 570: ATCF->OK frames=0 notes=[">"]
+group 580: ATCF->OK frames=0 notes=[">"]
+group 590: ATCF->OK frames=0 notes=[">"]
+group 5A0: ATCF->OK frames=0 notes=[">"]
+group 5B0: ATCF->OK frames=0 notes=[">"]
+group 5C0: ATCF->OK frames=0 notes=[">"]
+group 5D0: ATCF->OK frames=0 notes=[">"]
+group 5E0: ATCF->OK frames=0 notes=[">"]
+group 5F0: ATCF->OK frames=0 notes=[">"]
+group 600: ATCF->OK frames=0 notes=[">"]
+group 610: ATCF->OK frames=6 notes=[">"]
+group 620: ATCF->OK frames=13 notes=[">"]
+group 630: ATCF->OK frames=9 notes=[">"]
+group 640: ATCF->OK frames=0 notes=[">"]
+group 650: ATCF->OK frames=0 notes=[">"]
+group 660: ATCF->OK frames=0 notes=[">"]
+group 670: ATCF->OK frames=0 notes=[">"]
+group 680: ATCF->OK frames=1 notes=[">"]
+group 690: ATCF->OK frames=0 notes=[">"]
+group 6A0: ATCF->OK frames=0 notes=[">"]
+group 6B0: ATCF->OK frames=0 notes=[">"]
+group 6C0: ATCF->OK frames=4 notes=[">"]
+group 6D0: ATCF->OK frames=0 notes=[">"]
+group 6E0: ATCF->OK frames=0 notes=[">"]
+group 6F0: ATCF->OK frames=0 notes=[">"]
+group 700: ATCF->OK frames=0 notes=[">"]
+group 710: ATCF->OK frames=0 notes=[">"]
+group 720: ATCF->OK frames=0 notes=[">"]
+group 730: ATCF->OK frames=0 notes=[">"]
+group 740: ATCF->OK frames=0 notes=[">"]
+group 750: ATCF->OK frames=0 notes=[">"]
+group 760: ATCF->OK frames=0 notes=[">"]
+group 770: ATCF->OK frames=0 notes=[">"]
+group 780: ATCF->OK frames=0 notes=[">"]
+group 790: ATCF->OK frames=0 notes=[">"]
+group 7A0: ATCF->OK frames=0 notes=[">"]
+group 7B0: ATCF->OK frames=0 notes=[">"]
+group 7C0: ATCF->OK frames=0 notes=[">"]
+group 7D0: ATCF->OK frames=0 notes=[">"]
+group 7E0: ATCF->OK frames=0 notes=[">"]
+group 7F0: ATCF->OK frames=0 notes=[">"]
+
+=== active IDs found (86): 020 024 025 0AA 0B4 0B6 127 1AA 1C4 224 230 232 235 245 247 262 320 32A 351 361 383 387 38E 38F 394 399 39B 3B0 3B1 3B3 3B6 3B7 3B9 3BB 3BC 3BD 3D3 3F9 420 421 423 440 442 443 44D 45C 45F 498 499 49A 49B 49C 49D 49E 49F 4A0 4A1 4A2 4A6 4A7 4A8 4C1 4C3 4C6 4C7 4C8 4DD 610 611 613 616 620 621 622 623 624 626 630 632 633 635 638 639 63B 680 6C0 ===
+
+=== per-ID captures ===
+020 frames=251 distinct=1
+    00 00 07 01 00 00 2F  x251
+024 frames=252 distinct=2
+    02 00 02  x224
+    02 01 02  x28
+025 frames=252 distinct=3
+    0F 4C 0F FD 78 78 78 FC  x236
+    0F 4C 0F FD 82 82 82 1A  x15
+    0F 4C 0F FD 6E 6E 6E DE  x1
+0AA frames=251 distinct=1
+    1A 6F 1A 6F 1A 6F 1A 6F  x251
+0B4 frames=126 distinct=1
+    00 00 00 00 00 00 00 BC  x126
+0B6 frames=63 distinct=1
+    00 00 00 BA  x63
+127 frames=185 distinct=1
+    00 10 00 08 00 01 FF 48  x185
+1AA frames=63 distinct=1
+    00 00 00 00 00 B1  x63
+1C4 frames=129 distinct=1
+    00 00 00 00 00 00 00 CD  x129
+224 frames=125 distinct=1
+    00 00 00 00 00 00 00 08  x125
+230 frames=125 distinct=1
+    00 0C 02 00 00 00 47  x125
+232 frames=126 distinct=1
+    00 00 00 38  x126
+235 frames=126 distinct=1
+    00 00 00 00 00 3D  x126
+245 frames=128 distinct=1
+    00 00 00 00 4C  x128
+247 frames=129 distinct=1
+    06 00 FF 00 00  x129
+262 frames=75 distinct=1
+    21 00 00 00 8A  x75
+320 frames=63 distinct=1
+    20 20 00 00 00 08 00 73  x63
+32A frames=63 distinct=1
+    00 2F  x63
+351 frames=50 distinct=1
+    00 00 00 00  x50
+361 frames=47 distinct=1
+    80 00 00 00  x47
+383 frames=1 distinct=1
+    01 00  x1
+387 frames=3 distinct=1
+    00 00 00 00 00 00 3F 3F  x3
+38E frames=3 distinct=1
+    00 00 00 00 00 00 00 00  x3
+38F frames=3 distinct=1
+    09  x3
+394 frames=10 distinct=1
+    00  x10
+399 frames=3 distinct=1
+    00 00 00 00 00 00 00  x3
+39B frames=3 distinct=1
+    00 00 00 00 00  x3
+3B0 frames=3 distinct=1
+    00 75 00 3A 00 09  x3
+3B1 frames=3 distinct=1
+    00 00 01 01 00 08 00 00  x3
+3B3 frames=6 distinct=1
+    00 00 28  x6
+3B6 frames=3 distinct=1
+    00 00 06 10 00 00 03 00  x3
+3B7 frames=10 distinct=1
+    00 00 00 00 00 00 00 00  x10
+3B9 frames=3 distinct=1
+    4D 00 00  x3
+3BB frames=3 distinct=1
+    00 00 00 00  x3
+3BC frames=3 distinct=1
+    00 20 00 00 00 01 00 00  x3
+3BD frames=3 distinct=1
+    20  x3
+3D3 frames=5 distinct=1
+    00 00  x5
+3F9 frames=12 distinct=1
+    58 5C 56 01 00 00 00 0F  x12
+420 frames=3 distinct=1
+    00 04 00 04 F8 F9 00 25  x3
+421 frames=3 distinct=1
+    00 00 00 00 00 00 00 00  x3
+423 frames=3 distinct=1
+    00  x3
+440 frames=5 distinct=1
+    42 02 00 00 01 00 00 00  x5
+442 frames=5 distinct=1
+    43 02 00 00 02 00 00 00  x5
+443 frames=5 distinct=1
+    4D 02 00 20 05 00 00 00  x5
+44D frames=6 distinct=1
+    5C 02 00 00 00 00 00 00  x6
+45C frames=5 distinct=1
+    5F 02 00 20 08 00 00 00  x5
+45F frames=5 distinct=1
+    40 02 00 00 00 00 00 00  x5
+498 frames=6 distinct=1
+    C0 00 00 1D BD 00 00 08  x6
+499 frames=6 distinct=2
+    D2 00 38 00 00 00 00 00  x2
+    D2 00 37 80 00 00 00 00  x4
+49A frames=6 distinct=1
+    00 0F 99 00 00 00 2C A0  x6
+49B frames=6 distinct=2
+    00 A0 18 20 08 00 42 00  x5
+    00 A0 18 20 08 00 40 00  x1
+49C frames=6 distinct=1
+    A0 1C 0A 00 00 00 00 30  x6
+49D frames=6 distinct=1
+    66 65 00 C1 7C EE BA 40  x6
+49E frames=6 distinct=1
+    00 80 00 C0 01 C0 02 86  x6
+49F frames=6 distinct=1
+    00 46 D0 00 00 00 00 00  x6
+4A0 frames=6 distinct=2
+    06 BD 00 00 00 00 00  x1
+    06 BE 00 00 00 00 00  x5
+4A1 frames=6 distinct=1
+    FC FE 80 62 80 20 C1 02  x6
+4A2 frames=7 distinct=3
+    18 00 00 CF 00 2F AD 01  x3
+    18 00 00 CF 00 2F AC 01  x3
+    18 00 00 D0 00 2F AD 01  x1
+4A6 frames=4 distinct=4
+    0C 8E 31 31 31 31 27 00  x1
+    4C 8E 31 31 31 31 27 00  x1
+    8C 8E 31 31 31 31 27 00  x1
+    CC 8E 31 31 31 31 28 00  x1
+4A7 frames=6 distinct=1
+    02 00 75  x6
+4A8 frames=6 distinct=1
+    00 0A 40 00 00 00 00 04  x6
+4C1 frames=4 distinct=1
+    01 00  x4
+4C3 frames=4 distinct=1
+    03 00 00 01  x4
+4C6 frames=3 distinct=1
+    07 00 02 00 00 00 00 00  x3
+4C7 frames=3 distinct=1
+    08 00 01 21 00 00 00 00  x3
+4C8 frames=3 distinct=1
+    09 00 00 01 00 00 00 00  x3
+4DD frames=3 distinct=1
+    1E 00 00 01 00 00 00 00  x3
+610 frames=7 distinct=1
+    20 00 00 64 80 FF FD 74  x7
+611 frames=3 distinct=1
+    21 00 00 25 00 03 FC CC  x3
+613 frames=2 distinct=1
+    28 00 00 00 00 00 00 00  x2
+616 frames=2 distinct=1
+    2B 00 00 00 00 00 00 00  x2
+620 frames=10 distinct=1
+    10 00 02 59 B0 00 00 40  x10
+621 frames=3 distinct=1
+    11 00 00 00 00 00 00 00  x3
+622 frames=3 distinct=1
+    12 00 00 00 00 00 00 00  x3
+623 frames=3 distinct=1
+    19 00 00 00 00 00 00 00  x3
+624 frames=3 distinct=1
+    1A 00 41 49 49 40 FF 00  x3
+626 frames=3 distinct=1
+    1C 00 00 00 00 00 00 00  x3
+630 frames=3 distinct=1
+    17 00 00 00 00 00 00 00  x3
+632 frames=3 distinct=1
+    80 00 00 00 00 00 00 00  x3
+633 frames=3 distinct=1
+    81 00 00 00 00 00 00 00  x3
+635 frames=3 distinct=1
+    83 00 00 00 00 00 00 00  x3
+638 frames=3 distinct=1
+    13 00 10 00 AA 00 00 00  x3
+639 frames=3 distinct=1
+    14 00 02 00 00 00 00 00  x3
+63B frames=7 distinct=7
+    16 00 60 BB 00 00 80 F2  x1
+    16 00 60 BB 00 00 80 F7  x1
+    16 00 60 BB 00 00 80 FC  x1
+    16 00 60 BB 00 00 81 01  x1
+    16 00 60 BB 00 00 81 06  x1
+    16 00 60 BB 00 00 81 0B  x1
+    16 00 60 BB 00 00 81 10  x1
+680 frames=3 distinct=1
+    D8 00 01 00 00 00 00 00  x3
+6C0 frames=10 distinct=1
+    E4 00 80 A0 00 00 00 00  x10
+
+# done

@@ -1,0 +1,209 @@
+# obdx on Android
+
+The phone recorder for the Prius v: the obdx recorder (Go) running in a foreground service on a Pixel,
+with Android supplying Bluetooth, the service and the screen. Plan and decisions: see "Status" below and
+`TODO.md`. The data design is in `../DATA-STORE.md`; the phone is the one recorder that owns the adapter.
+
+## Layout
+- `../mobile/` (Go): the engine. `Start`, `Stop`, `Wake`, `Mark`, `State`, `StatusJSON`. Built into an .aar
+  with gomobile. Kotlin implements `Transport`, `Link` and `Logger`.
+- `logger/` (Kotlin): the logger app. `BleLink` and `BleTransport` are a port of `../elmble`;
+  `RecorderService` is the foreground service; `MainActivity` is a spike screen.
+- `../sim/` (Go): a simulated Prius behind an ELM327 adapter (sleep, wake-up burst, a drive with coolant warming
+  up). The logger's "Simulate car" switch runs the real recorder against it: no Bluetooth, no car.
+- Later: `health/` (the health app, reading through a ContentProvider the logger exposes).
+
+## Build (in the devcontainer)
+Needs the devcontainer's JDK 17, Android SDK and gomobile (`.devcontainer/install-android.sh`).
+
+```
+tools/obdx/android/build-core.sh                      # Go core -> logger/libs/obdx-core.aar (after any Go change)
+cd tools/obdx/android && ./gradlew :logger:assembleDebug
+```
+
+The APK is `logger/build/outputs/apk/debug/logger-debug.apk`. Install it on the phone with `adb` (USB debugging,
+or Wireless debugging paired from the container); USB does not reach the container, so use the host's `adb`
+or the wifi pairing:
+
+```
+adb install -r logger-debug.apk
+```
+
+## Before connecting the phone to the real adapter
+The adapter takes one Bluetooth connection at a time. On the laptop (not in the devcontainer), run
+`tools/obdx/adapter-free.sh`: it checks the recorder service, recorder and tool processes, coolmon, the
+`/tmp/obdx.lock` holder, the resume service and the old cron snapshot job, and says FREE or BUSY (exit 0 or 1).
+It cannot see other phones: close Car Scanner yourself.
+
+## 16 KB pages
+The Pixel 10 uses 16 KB memory pages and refuses a native library aligned to 4 KB ("This app is not 16kb
+compatible"). `build-core.sh` passes `-Wl,-z,max-page-size=16384` to the linker (NDK r27 does not by default).
+Check after changing the build: `llvm-readelf -lW libgojni.so | grep LOAD` should end in `0x4000`, and
+`zipalign -c -P 16 -v 4 logger-debug.apk` should say "Verification successful".
+
+## Data
+The logger writes `obdx-YYYY-MM.db` files (same schema as the laptop) to its private folder
+`files/db`; the simulated car writes to `files/db-sim`, so simulated readings never mix with real ones. A debug build lets you read it: `adb exec-out run-as obdx.logger cat files/db/obdx-2026-11.db > obdx-2026-11.db`.
+Experiment output and anything else that is not the sampling plan stays out of it (see `TODO.md`).
+
+## Status
+2026-12-02: verified on the Pixel 10 (user report): the debug APK installs, the simulated car runs through the
+real recorder, a session starts and readings update on screen. So the Go core, modernc sqlite on Android
+arm64 and the foreground service work. Not yet verified: the database file contents on the phone (pull and
+open with the laptop's reader), a long screen-off run, and BLE with the real adapter (BleLink and
+BleTransport have only been compiled). Not built yet: CompanionDeviceManager presence, Release/Resume,
+settings; those are phase 2 of the plan.
+
+2026-12-02, later: correction. The runs of the night of 12-01 were the simulated car (the "Simulate car" box was
+still ticked from an earlier run); they are in `files/db-sim`, with the simulator's odometer 61234. The first real
+run against a car and the VeePeak is 2026-12-02 15:43 UTC (`files/db`), in the user's Miata, not the Prius v: the BLE
+link works and records. To keep
+that from happening again, a red SIMULATED banner shows while the simulated car runs, and the box is cleared
+whenever the recorder stops (in the screen and in the service), so each simulated run is ticked on purpose.
+The Miata runs have no odometer, ambient or hybrid-ECU rows, which is expected: the odometer frame (ID 611) and the
+hybrid blocks are Toyota/Prius only. The Miata's odometer reads 26866 (user, 2026-12-02), for reference. Those rows
+in `files/db` are Miata data, not the Prius's; keep them apart from the Prius's (see the vehicles file in `common`).
+
+2026-12-02, vehicles: the logger now has a Vehicle chooser (the `profile` ids, from `Mobile.vehicles()`). The choice sets the
+adapter start-up, the voltage thresholds and the channel plan, and the database folder: `files/db` for the default
+(prius-v), `files/db-<id>` for the others (for example `db-mazda-nc`), and `db-sim` for the simulated car. One folder per
+car, as on the laptop. The chooser is locked while the recorder runs. The Miata rows recorded on 2026-12-02 before this
+change are in `files/db`; move them with the recorder stopped: `adb shell run-as obdx.logger mv files/db files/db-mazda-nc`.
+
+2026-12-02, used-car check: the vehicle chooser has "Prius v being checked (used car, own database)" (`prius-v-used`, folder
+`db-prius-v-used`): same plan as the Prius v, kept apart from your own car's rows. A **Check car** button runs the
+one-shot check (`../carcheck`: VIN, lamp, trouble codes, readiness monitors, clear history) and shows the report; the
+JSON line goes to `files/checks/carchecks.jsonl`. It needs the recorder stopped (one adapter connection). It builds and
+the Go side is tested; not yet run on the phone or a real car.
+
+2026-12-03, odometer fallback: for a car whose odometer cannot be read, session summaries carry `miles_from_speed` and
+`dist_cleared_delta_km` (PID 0131, in the Miata plan), and the screen has a "Type odometer (from the dash)" button that saves
+the typed value as a marker. Built and tested in Go (summary, decode, sim, mobile); not yet run on the Miata.
+
+2026-12-03, screen: one Start/Stop button (green "Start recording", red "Stop recording"), and a big bar at the top: grey
+"NOT RECORDING", amber "ON: waiting for the car (not recording yet)" while watching or searching, green "RECORDING m:ss" while a
+session is open, red when the last start failed. The notification says "RECORDING" only when readings are being stored.
+
+2026-12-03, vehicles: `prius-v-2012` ("2012 Toyota Prius v (bought 2026-12-03, own database)", folder `db-prius-v-2012`) is in the
+chooser. It is derived from the 2013 `prius-v` profile (same plan), nothing verified on it yet: see OBD-NOTES.md 11.3 for the
+first-connection checklist.
+
+## Keeping the phone current (2026-12-03)
+The Go core is compiled into the APK, so a change to the obdx Go source does nothing on the phone until the app is rebuilt and
+reinstalled. Three things keep that from going unnoticed:
+- **No stale core at build time.** `./gradlew :logger:assembleDebug` runs the `buildCore` task first, which rebuilds
+  `logger/libs/obdx-core.aar` when one of the Go files the core is built from changed (the obdx packages `./mobile` imports for
+  android/arm64, plus go.mod and go.sum; `core-stamp.sh --files` lists them). A change elsewhere (coolmon, the terminal screens) does
+  not rebuild it. `build-core.sh` is still there to rebuild the core alone.
+- **A stamp you can see.** The core carries `src <hash>, commit <commit>[+dirty], built <time>` (`mobile.Build()`). The screen shows it
+  under the title, the log starts with it, each start writes a `build` marker to the car's database, and the app's versionName is
+  `0.1+core.<hash>`. `+dirty` means the tree had uncommitted changes, so it is a development build.
+- **A check from the host.** `check-installed.sh` (run on the host, with the phone on USB) reads the installed versionName with adb and
+  compares its hash with the tree's: CURRENT, or BEHIND with the two commands to fix it. `adapter-free.sh` runs it too, as a warning.
+Not done: a prompt on the phone itself (no server or store to ask), and a git hook (too noisy while several sessions edit the tree).
+
+
+## Start when in the car (built 2026-12-03, not run on the phone yet)
+
+The "Start when the OBD adapter is in range" box (logger screen) uses Android's companion-device feature (`AutoStart.kt`): tick it once, pick the adapter in the system dialog, and the system wakes the logger whenever that adapter comes into Bluetooth range, even with the app closed. It then starts the recorder for the car chosen on the main screen, and stops it when the adapter goes out of range (only a run it started itself). Caveats to check on the car: the adapter must be advertising when the car is off or asleep for this to wake anything (if it only powers on with the ignition, that is what triggers it); a car parked near the house may keep it "in range"; the car choice is the one last picked on the screen, so changing cars means changing it there first.
+
+## Cars by VIN (built 2026-12-03, not run on the phone yet)
+
+Vehicle choice "Auto: identify the car by its VIN" (first in the list): the service connects, reads the VIN (09 02), looks it up in `garage.json` (app files folder; `mobile/garage.go`) and records into that car's own folder. A VIN's first digits pick the profile (`JTDZN3EU` Prius v, with `prius-v-2012` for model year 2012; `JM1NC` Miata; `KL4` Encore, a guess); an unknown VIN still gets its own folder `db-<last 6 of VIN>` and runs on the default profile. The first time a model is seen, it adopts the old per-profile folder (`db-mazda-nc`, ...) if that exists and nobody claimed it, so existing recordings stay with that car; a second car of the same model gets a new folder. If the car does not answer the VIN request, the run goes to `db-unidentified` (never into a known car's database). The VIN is also in the log. The "Cars (garage)" button opens a list (newest seen first): nickname (Rename), profile, VIN, model year, first and last seen, folder size, and a mark on the car being recorded. Each recording start writes a `vin: <VIN>` marker to that car's database. Not done: the triplog phone's car chips still use fixed profile ids; no way to merge or delete a car.
+
+2026-12-04, auto-start dot: a colored dot beside the title and another beside "Start when the OBD adapter is in range", with a line that
+says what it means, from the facts (not from the box): grey off; blue armed, waiting for the adapter (or armed while this run was started
+by hand, so it will not stop by itself); green the adapter came into range and the recorder started by itself; red Android dropped the
+adapter link (tick the box to choose it again). With the "Auto" car choice the line also says the car is identified by its VIN, and shows
+the VIN once read. The box now follows the real state, and ticking it re-runs the setup when the link is missing.
+
+2026-12-04, when it looks again: while searching the screen says when the next try is due (a countdown and the clock time), how many
+tries failed and why, the wait after it and the one that follows if the next try fails too (30 s, 1 min, 5 min, 15 min, 1 h, then 2 h:
+the recorder's own ladder, `Status.NextSearch` and friends, `next_look_ms` in `StatusJSON`). While connected and waiting for the car it
+says so instead: it listens all the time, with no timer, and checks the engine at most every 5 s once the bus is busy. **Look now** tries
+at once and starts the short waits again, and is enabled only while searching: the recorder's own wake treats a live link as lost (it was
+made for a laptop waking from suspend), so pressed mid-drive it would have ended the recording. `mobile.Engine.Wake` now ignores a
+wake while watching, recording or paused (test: `TestLookNowOnlyWhileSearching`).
+
+2026-12-04, silent-bus back-off and a fuller status bar. **Back-off:** a car parked at home for hours was listened to back to back all day (the
+adapter's monitor mode on, the phone woken every 1.5 s). After 10 min without bus traffic the recorder now listens every 5 s, after 30 min
+every 10 s, and any traffic puts it back to continuous (`Config.QuietAfter`, `QuietGap`, `QuietLongAfter`, `QuietLongGap`; on for the phone,
+off for the laptop recorder). The most a drive's start can be missed is the gap in force, 10 s at most. Test: `TestSilentBusBacksOffAndTrafficRestoresIt`.
+A home Wi-Fi mode was considered and dropped: the Wi-Fi reaches the car. **Bar:** the big bar now has a headline and, under it, the timer and the
+clock time of the next look or listen, and its colour says the kind of waiting: amber starting or trying right now ("LOOKING FOR THE ADAPTER…"),
+orange "ADAPTER NOT FOUND, next look in 0:28 at 14:05:30", blue "CONNECTED: LISTENING FOR THE CAR" (with how long the bus has been silent),
+indigo "CONNECTED: CAR QUIET, next listen in 0:07" (the back-off is on), green "RECORDING for m:ss". The small line under it explains the waits.
+
+2026-12-04, auto-start has no timer: while "AUTO ARMED: waiting for the OBD adapter to come into range", nothing in the app counts down. Android's
+companion-device feature watches for the adapter and wakes the app when it appears or leaves; how often it scans is the system's choice and
+cannot be read or set. The line now says so, and shows the last event Android reported ("the adapter appeared at 14:05 (12 min ago)") or
+"No event yet since it was armed at ...". The countdown (the back-off ladder) belongs to the other case: the recorder searching after a start by
+hand, or after the adapter was lost.
+
+2026-12-04, menu and warnings: the rarely used things moved into a menu at the top right (☰): **Simulate car** (a tick, clear whenever the
+recorder stops), **Check car** and **Background use**. A red banner appears when background use is not allowed (tap it to allow), and also
+when "Simulate car" is on and nothing runs yet ("the next Start uses the simulated car"). **Type odometer** shows only when needed: while
+recording a car whose plan does not read the odometer (`odometer_planned` is false in `StatusJSON`: a gas car), or a car that should give it
+and has not after 90 s; it goes away once typed in that run. `sampling.Plan.Has` says whether a plan reads a channel.
+
+2026-12-04, odometer line: the screen shows the newest odometer known for the car and how far to trust it, from `mobile.OdometerInfo(dir)` (read
+only, from the car's database; refreshed every 10 s off the screen thread; shows the last car recorded when nothing runs): **read from the car**
+(and when), **typed by you** (and when, the marker `odometer typed: N mi`), or **ESTIMATED**: the newest of the two plus the distance driven since,
+from the speed readings (`summary.MilesFromReadings`), shown as "≈ N mi" with the base and the miles added. Under half a mile driven since, the
+whole-mile reading is shown as it is. The estimate counts only what was recorded, so it runs low if the car was driven with the recorder off.
+
+
+2026-12-04, look at once (`LookSoon.kt`): while the recorder is *searching* (back-off up to 2 h) it now looks at once, and starts the waits again
+from the shortest, when something says you are probably at the car: the adapter appears (the presence event used to only log when the recorder
+was already running), the phone connects to a **classic** Bluetooth device (the car's hands-free; the adapter and other low-energy gadgets do not
+count), starts **charging**, **loses a Wi-Fi network** (any SSID, so no location permission), or the app is **opened**; "Look now" does the same.
+Automatic prompts are limited to one a minute (the button and the adapter appearing are not). Watching and recording are never touched. The
+triggers are registered by `RecorderService` while it runs (new permission: ACCESS_NETWORK_STATE); the screen shows the last cause and its time.
+Wi-Fi loss fires when you leave, not when you sit down, since the home Wi-Fi reaches the car. Not run on a phone yet.
+
+2026-12-04, Auto never guesses: when "Auto" cannot read the VIN (the Miata does not answer), the recorder does **not** start. It stops at once, a red
+banner says "COULD NOT READ THE CAR'S VIN … Choose the car in the Vehicle list, then press Start", and auto start is held off so the adapter
+appearing again does not retry in a loop. (The Vehicle list is locked while recording, so a run that carried on as a guessed car left no way to
+choose; that fallback, which had recorded the Miata as the Prius, is gone.) Pressing Start clears the banner.
+
+2026-12-04, Databases (☰ menu): `DatabasesActivity` lists every `db` / `db-…` folder in the app's private files: the car it belongs to (garage by VIN,
+or the profile the folder name says; `db-sim` is the simulated car, `db-unidentified` an old run Auto could not identify), size, months held and
+when last written, with a confirmed, permanent Delete per folder. The folder being recorded now cannot be deleted. Not run on a phone yet.
+
+2026-12-05, one start at a time: while Auto read the VIN there was no engine yet, so every "adapter in range" event started a second start thread. One
+failed (banner, service stopped), another read the VIN once the car was on and published an engine for a service that no longer existed: the screen
+said Recording, Stop had no service to stop and the car list stayed locked. Now `AppState.startGen/startingGen/publish/stopEngine` allow one start in
+flight, a start that finishes after a stop stops its own engine instead of publishing it, and Stop stops the engine directly even without a service.
+The "STARTING…" state also ends when Auto asks for a car. Not run on a phone yet.
+
+2026-12-05, two build lines on the main screen: "app: built <time>" (Kotlin and resources, changes on every build; `BuildConfig.APP_BUILT`) and "core: …
+built <time>" (the Go core, changes only when the Go code does, so a Kotlin-only build leaves it alone, by design).
+
+2026-12-05, readable start-up: each stage of the big bar (its headline) now stays on screen at least 3 s (`STAGE_HOLD_MS`) before the next replaces it, and the
+explanation under it changes with it; the timer and clock inside a stage still update every second. RECORDING and NOT RECORDING are never held.
+
+2026-12-05, `./install-pixel-debug.sh` (in this folder, run on the HOST with the phone on USB): installs the debug APK that was built in the dev container
+(`./gradlew -q :logger:assembleDebug`; the build is done in the container, JDK 17, not on the host). It shows the APK (age, app build time) and what is on the phone, asks
+first if the recorder is running (installing ends it without a clean stop), runs `adb install -r` (data is kept), then `check-installed.sh`. `--dry-run` changes
+nothing; `--yes` does not ask. Tested here with a fake `adb`; not run against the phone.
+
+2026-12-05, check on a host without Go: the Gradle build writes `logger/build/core-hash.txt` (the hash the core was made from); `check-installed.sh` uses it when it cannot run
+`core-stamp.sh` (no Go on the host) and then says only that the phone has the last build, not that it matches the source (the container's build already rebuilds the core when the source changed).
+
+2026-12-06: a car whose VIN matches no profile (a 2014 Hyundai Elantra was the first) was recorded on the default profile, the Prius, and the car bar
+said "2013 Toyota Prius" while its folder was `db-<last 6 of VIN>`. It now records on the new `generic-obd2` profile (standard SAE J1979
+channels only, the adapter finds the protocol itself: `ATSP0`; no hybrid blocks, no odometer), and the car bar shows the garage's name
+for the car ("Unknown car (VIN ...)", or its nickname) with the model year from the VIN. The garage file keeps no profile for it, so a
+profile added later takes over. A start with no vehicle saved (before the screen was ever opened) is Auto, never the default car.
+Data already recorded for the Elantra under the Prius plan holds Toyota channels with nothing in them: delete its folder in Databases. Not
+done: the VIN read still starts the adapter as `ATSP6` (11-bit CAN), so a car on another protocol will not give its VIN; naming the make
+and model needs a lookup (NHTSA vPIC) that would send the VIN out, not done without the owner's approval. Rename the car in Cars.
+
+2026-12-07: "Look up model" on each car in Cars (☰): the make, model, year and engine from NHTSA's free vPIC decoder, kept in `garage.json` (`decoded`). Only the
+model part of the VIN is sent: positions 1-8 and 10, with the check digit, plant and serial (9, 11-17) replaced by `*`, so the request is the same for every car
+of that model and year (`vindecode.Pattern`; a test checks that the serial is not in the URL). The person sees the exact text and confirms before anything is
+sent. The request is made by the app (Android's own networking, so DNS works), the reply is parsed in Go (`vindecode.Parse`, `mobile.SaveDecoded`). A car no
+profile matched is then named by its model ("2014 Hyundai Elantra" in place of "Unknown car (VIN ...)"); a car with a profile keeps the profile's name. The lookup
+never chooses a profile (naming a car is not choosing how to record it). The app gained the INTERNET permission for this, and only this: the recorder does not
+use the network. `vindecode.Lookup` does the same over an `http.Client` for the laptop tools. Not run on a phone; the live decoder has not been called (a test
+server stands in). The cards in Cars were light grey with the theme's light text; the text is dark now.

@@ -1,0 +1,9 @@
+# Outputs of the documented build (README.md): Gradle's own folders and the Go core that
+# build-core.sh produces. Anything else that shows up here is a stray and should be looked at.
+.gradle/
+.kotlin/
+build/
+local.properties
+logger/build/
+logger/libs/obdx-core.aar
+logger/libs/obdx-core-sources.jar

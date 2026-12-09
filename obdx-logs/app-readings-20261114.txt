@@ -1,0 +1,36 @@
+Paired app readings, 2026-11-14, after the 30 minute drive.
+Fill in what you can. Leave a line blank if the app does not show it. Give the unit (F or C) wherever a number is typed.
+Use your phone's clock for the times (hours:minutes:seconds if you can, else hours:minutes).
+
+Recorder stopped (q) at (time):
+Car state while reading (READY / IG-ON, engine running or off):
+
+== Car Scanner ==
+Time of the reading: 17:20
+Engine coolant: 165.2
+Inverter coolant (unit!): 26
+MG1 inverter: 80.6
+MG2 inverter: 80.6
+Boost converter: 78.8
+MG1 motor: 
+MG2 motor:
+Transaxle / ATF:
+Anything else with a temperature (name = value):
+Ambient air: 48.2
+Boost converter: 82.4, 78.8, 149
+Inverter MG2 Temp Max: 122F
+Inverter MG2 temp after IG-ON: 82.4F
+
+== Dr. Prius ==
+Time of the reading:
+Engine coolant:
+Inverter coolant (unit!):
+MG1 inverter:
+MG2 inverter:
+Boost converter:
+MG1 motor:
+MG2 motor:
+Transaxle / ATF:
+Anything else with a temperature (name = value):
+
+Notes (anything odd on the drive, e.g. hills, stops, a link drop):

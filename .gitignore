@@ -1,1 +1,14 @@
 dist/
+triplog/api/.env
+triplog/api/triplog-api
+triplog/mobile/node_modules/
+triplog/mobile/.expo/
+triplog/mobile/.env
+triplog/devdata/
+tools/obdx/devdata/
+picr/devdata/
+loadcheck/devdata/
+common/devdata/
+
+# The first week of Prius v recordings: raw readings show when the car was driven, so they stay off GitHub
+tools/obdx/archive/

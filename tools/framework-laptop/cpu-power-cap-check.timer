@@ -1,0 +1,11 @@
+# DRAFT, not installed. Runs cpu-power-cap-check.service every minute (first one 2 minutes after boot).
+[Unit]
+Description=Once a minute, check the CPU power limit
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

@@ -5,13 +5,81 @@ on:
   pull_request:
 
 jobs:
-  test:
+  loadcheck:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: loadcheck
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: loadcheck/go.mod
       - run: go vet ./...
       - run: go test -race ./...
       - run: ./build.sh
+
+  triplog-api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: triplog/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: triplog/api/go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  triplog-core:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: triplog/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: triplog/core/go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  triplog-scanin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: triplog/scanin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: triplog/scanin/go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  triplog-tui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: triplog/tui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: triplog/tui/go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  picr:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: picr
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: picr/go.mod
+      - run: go vet ./...
+      - run: go test -race ./...

@@ -1,0 +1,116 @@
+// AutoStart.kt: starts the recorder by itself when the OBD adapter comes into Bluetooth range (the phone is in the
+// car) and stops it when the adapter goes away. Android's companion-device feature does the watching: once the
+// person picks the adapter in the system dialog (associate), the system wakes AdapterPresenceService when the
+// adapter appears or disappears, even with this app closed, and an app woken that way may start its foreground
+// service. The car is the one chosen on the main screen (saved in its preferences). Nothing here connects to the
+// adapter: the recorder does that, as when started by hand. Not run on a phone yet.
+package obdx.logger
+
+import android.companion.AssociationInfo
+import android.companion.AssociationRequest
+import android.companion.BluetoothLeDeviceFilter
+import android.companion.CompanionDeviceManager
+import android.companion.CompanionDeviceService
+import android.content.Context
+import android.content.Intent
+import android.content.IntentSender
+import android.app.Activity
+import java.util.concurrent.Executor
+import java.util.regex.Pattern
+
+object AutoStart {
+    private const val PREFS = "autostart"
+
+    fun address(ctx: Context): String? = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("address", null)
+
+    /** Asks the person to pick the adapter (system dialog), then watches for it. done(null) on success, else the reason. */
+    fun enable(act: Activity, done: (String?) -> Unit) {
+        val cdm = act.getSystemService(CompanionDeviceManager::class.java)
+        val name = Pattern.compile("(?i).*(obd|veepeak|vlink|elm|carista).*") // the same hints the scan uses (BleTransport)
+        val req = AssociationRequest.Builder()
+            .addDeviceFilter(BluetoothLeDeviceFilter.Builder().setNamePattern(name).build())
+            .setSingleDevice(false).build()
+        val onUi = Executor { act.runOnUiThread(it) }
+        cdm.associate(req, onUi, object : CompanionDeviceManager.Callback() {
+            override fun onAssociationPending(intentSender: IntentSender) {
+                try { act.startIntentSenderForResult(intentSender, 7, null, 0, 0, 0) } catch (e: Exception) { done("could not show the picker: $e") }
+            }
+            override fun onAssociationCreated(info: AssociationInfo) {
+                val mac = info.deviceMacAddress?.toString()
+                if (mac == null) { done("the chosen device has no address"); return }
+                act.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("address", mac).putLong("armed_ms", System.currentTimeMillis()).remove("event").apply()
+                try {
+                    @Suppress("DEPRECATION") cdm.startObservingDevicePresence(mac)
+                    done(null)
+                } catch (e: Exception) { done("could not watch the adapter: $e") }
+            }
+            override fun onFailure(error: CharSequence?) { done(error?.toString() ?: "no adapter chosen") }
+        })
+    }
+
+    /** The last thing Android told us about the adapter: ("appeared" or "disappeared", epoch ms), or null if nothing since it was armed. */
+    fun lastEvent(ctx: Context): Pair<String, Long>? {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val e = p.getString("event", null) ?: return null
+        return e to p.getLong("event_ms", 0)
+    }
+
+    /** The person pressed Stop: ignore the adapter appearing until it has been away for 5 minutes (it can flap in and out of range) or Start is pressed. */
+    fun holdOff(ctx: Context) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("held_ms", System.currentTimeMillis()).apply() }
+    fun release(ctx: Context) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("held_ms").apply() }
+
+    fun armedAt(ctx: Context): Long = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("armed_ms", 0)
+
+    /** True when Android still has the association we saved the address for (it can drop it: the adapter was unpaired, app data cleared). */
+    fun associated(ctx: Context): Boolean {
+        val mac = address(ctx) ?: return false
+        return try { ctx.getSystemService(CompanionDeviceManager::class.java).myAssociations.any { it.deviceMacAddress?.toString() == mac } }
+        catch (e: Exception) { false }
+    }
+
+    fun disable(ctx: Context) {
+        val cdm = ctx.getSystemService(CompanionDeviceManager::class.java)
+        val mac = address(ctx) ?: return
+        try { @Suppress("DEPRECATION") cdm.stopObservingDevicePresence(mac) } catch (e: Exception) { AppState.add("stop watching: $e") }
+        cdm.myAssociations.filter { it.deviceMacAddress?.toString() == mac }.forEach {
+            try { cdm.disassociate(it.id) } catch (e: Exception) { AppState.add("disassociate: $e") }
+        }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("address").remove("armed_ms").remove("event").apply()
+    }
+}
+
+/** Woken by the system when the watched adapter appears or goes away. */
+class AdapterPresenceService : CompanionDeviceService() {
+    // Only a run this service started is stopped by it: one started by hand stays until the person stops it.
+    override fun onDeviceAppeared(associationInfo: AssociationInfo) {
+        AppState.adapterInRange = true
+        getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "appeared").putLong("event_ms", System.currentTimeMillis()).apply()
+        if (AppState.engine != null) { AppState.add("adapter in range; recorder already running"); LookSoon.now("the adapter appeared", force = true); return }
+        val own = getSharedPreferences("autostart", MODE_PRIVATE)
+        val held = own.getLong("held_ms", 0)
+        if (held > 0) {
+            val gone = own.getLong("gone_ms", 0)
+            if (gone > held && System.currentTimeMillis() - gone >= 5 * 60_000) AutoStart.release(this)
+            else { AppState.add("adapter in range; not starting: you stopped the recorder by hand (press Start, or take the phone away for 5 min)"); return }
+        }
+        val prefs = getSharedPreferences("MainActivity", MODE_PRIVATE) // the main screen's own choices
+        val vehicle = prefs.getString("vehicle", "") ?: ""
+        AppState.add("adapter in range: starting the recorder for ${vehicle.ifEmpty { "the default car" }}")
+        AppState.autoStarted = true
+        try {
+            startForegroundService(Intent(this, RecorderService::class.java).putExtra(RecorderService.EXTRA_VEHICLE, vehicle))
+        } catch (e: Exception) {
+            AppState.autoStarted = false
+            AppState.add("auto start refused: $e")
+        }
+    }
+
+    override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
+        AppState.adapterInRange = false
+        getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "disappeared").putLong("event_ms", System.currentTimeMillis()).putLong("gone_ms", System.currentTimeMillis()).apply()
+        if (!AppState.autoStarted) return
+        AppState.autoStarted = false
+        AppState.add("adapter out of range: stopping the recorder")
+        stopService(Intent(this, RecorderService::class.java))
+    }
+}
