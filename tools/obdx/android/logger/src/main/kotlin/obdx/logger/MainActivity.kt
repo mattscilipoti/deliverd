@@ -140,7 +140,7 @@ class MainActivity : Activity() {
         odoButton = button("Type odometer (from the dash)") { typeOdometer() }.apply { visibility = android.view.View.GONE }
         col.addView(odoButton)
         // Which car the recorder is for: it picks the channels read and the database folder (one per car).
-        val cars = mobile.Mobile.vehicles().lines().filter { it.contains('\t') }.map { it.split('\t', limit = 2) }
+        val cars = mobile.Mobile.dialects().lines().filter { it.contains('\t') }.map { it.split('\t', limit = 2) }
         vehicleIds = listOf(RecorderService.AUTO) + cars.map { it[0] }
         vehicleNames = listOf("Auto: identify the car by its VIN") + cars.map { it[1] }
         col.addView(TextView(this).apply { text = "Vehicle (database folder per car)"; setPadding(0, 16, 0, 0) })

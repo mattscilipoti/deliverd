@@ -42,7 +42,7 @@ class LightsActivity : Activity() {
     // The car the lights are for, as (profile id, name): the one being recorded, else the one chosen on the main screen, else (Auto) the
     // last car recorded, found through the garage by its database folder. ("", "no car yet") when none is known.
     private fun activeCar(): Pair<String, String> {
-        val names = mobile.Mobile.vehicles().lines().filter { it.contains('\t') }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        val names = mobile.Mobile.dialects().lines().filter { it.contains('\t') }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
         fun named(id: String) = id to (names[id] ?: id)
         if (AppState.engine != null && !AppState.simulated && AppState.vehicle.isNotEmpty()) {
             return AppState.vehicle to (AppState.carName.ifEmpty { names[AppState.vehicle] ?: AppState.vehicle })
@@ -56,7 +56,7 @@ class LightsActivity : Activity() {
             val cars = org.json.JSONArray(mobile.Mobile.garage(filesDir.path))
             for (i in 0 until cars.length()) {
                 val c = cars.getJSONObject(i)
-                if (c.getString("folder") == folder) return c.getString("profile") to c.optString("nickname").ifEmpty { c.getString("name") }
+                if (c.getString("folder") == folder) return c.getString("dialect") to c.optString("nickname").ifEmpty { c.getString("name") }
             }
         } catch (e: Exception) { /* no garage: fall back to the folder's name */ }
         return named(if (folder == "db") "prius-v" else folder.removePrefix("db-"))

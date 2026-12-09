@@ -94,13 +94,15 @@ class RecorderService : Service() {
                     var car = vehicle // the profile id to run
                     var vin = ""
                     var carName = ""
+                    // Data kept in a pre-VIN folder (db, db-mazda-nc...) is copied onto its vehicle's own folder first; the old folder stays until confirmed.
+                    if (!sim) try { mobile.Mobile.migrateFolders(filesDir.path).lines().filter { it.isNotBlank() }.forEach { AppState.add(it) } } catch (e: Exception) { AppState.add("folder migration: $e") }
                     var folder = if (sim) "db-sim" else mobile.Mobile.dbFolder(vehicle)
                     if (!sim && vehicle == AUTO) {
                         // "Auto": read the VIN from the car and use that car's profile and its own database folder. If
                         // the car does not answer, nothing is recorded and the person is asked to choose the car.
                         try {
                             val c = JSONObject(mobile.Mobile.identify(filesDir.path, bt))
-                            car = c.getString("profile"); folder = c.getString("folder"); vin = c.getString("vin")
+                            car = c.getString("dialect"); folder = c.getString("folder"); vin = c.getString("vin")
                             carName = c.optString("nickname").ifEmpty { c.getString("name") }
                             AppState.add("VIN ${c.getString("vin")}: ${c.getString("name")}, folder $folder")
                         } catch (e: Exception) {
@@ -123,12 +125,12 @@ class RecorderService : Service() {
                     AppState.folder = folder
                     // Remembered for the odometer estimate (OdometerProvider), which must work when the recorder is off or this
                     // process was restarted: which car's database, and which profile, the last real run used.
-                    if (!sim) getSharedPreferences("lastcar", MODE_PRIVATE).edit().putString("folder", folder).putString("vehicle", car.ifEmpty { mobile.Mobile.vehicles().lines().first().substringBefore('\t') }).apply()
+                    if (!sim) getSharedPreferences("lastcar", MODE_PRIVATE).edit().putString("folder", folder).putString("vehicle", car.ifEmpty { mobile.Mobile.dialects().lines().first().substringBefore('\t') }).apply()
                     // A marker that says which car this recording belongs to (the garage knows it by folder too).
                     if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin")
                     AppState.vin = vin
                     AppState.carName = carName
-                    AppState.vehicle = if (sim) "" else car.ifEmpty { mobile.Mobile.vehicles().lines().first().substringBefore('\t') }
+                    AppState.vehicle = if (sim) "" else car.ifEmpty { mobile.Mobile.dialects().lines().first().substringBefore('\t') }
                     AppState.simulated = sim
                     AppState.error = null
                     AppState.add((if (sim) "SIMULATED car: " else "") + "recorder started, database ${dir.path}")

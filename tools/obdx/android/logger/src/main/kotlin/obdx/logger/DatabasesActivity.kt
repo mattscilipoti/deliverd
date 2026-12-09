@@ -45,10 +45,11 @@ class DatabasesActivity : Activity() {
             val cars = JSONArray(mobile.Mobile.garage(filesDir.path))
             for (i in 0 until cars.length()) {
                 val c = cars.getJSONObject(i)
+                if (c.optString("legacy_folder") == folder) return "old copy of " + c.optString("nickname").ifEmpty { c.getString("name") } + " (now in " + c.getString("folder") + "; delete it when you have checked the copy)"
                 if (c.getString("folder") == folder) return c.optString("nickname").ifEmpty { c.getString("name") } + " (identified by VIN)"
             }
         } catch (e: Exception) { }
-        val names = mobile.Mobile.vehicles().lines().filter { it.isNotBlank() }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        val names = mobile.Mobile.dialects().lines().filter { it.isNotBlank() }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
         return when {
             folder == "db-sim" -> "the SIMULATED car"
             folder == "db-unidentified" -> "unidentified: a run whose car Auto could not identify (older versions)"

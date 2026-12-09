@@ -76,7 +76,7 @@ class GarageActivity : Activity() {
         val data = if (dir.isDirectory) fmtSize(size(dir)) else "no data yet"
         box.addView(TextView(this).apply { textSize = 13f; setTextColor(ink); typeface = android.graphics.Typeface.MONOSPACE
             text = "VIN ${c.getString("vin")}${if (c.optBoolean("check_ok")) "" else "  (check digit does not match)"}\n" +
-                "year ${c.optInt("year")}  profile ${c.optString("profile").ifEmpty { "none matched (default used)" }}\n" +
+                "year ${c.optInt("year")}  OBD_dialect ${c.optString("dialect").ifEmpty { "none matched (generic used)" }}\n" +
                 "first seen ${day(c.getString("first_seen"))} UTC\nlast seen  ${day(c.getString("last_seen"))} UTC\n" +
                 "folder $folder: $data" })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
