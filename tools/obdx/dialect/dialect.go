@@ -1,12 +1,14 @@
-// Package profile describes one car to the recorder: how to start the adapter, which channels
-// to read, and the guesses that depend on the powertrain (the ignition and running voltages).
-// The channel registry (sampling.Registry) is shared by every car; a profile picks from it.
+// Package dialect holds the OBD_dialects: for a group of vehicles that read and translate OBD the same way, how to start the
+// adapter, which channels to read, and the guesses that depend on the powertrain (the ignition and running voltages). It also
+// holds the offline VIN table (Match, ForVIN) that says which dialect fits a vehicle. The channel registry (sampling.Registry)
+// is shared by every vehicle; a dialect picks from it. A dialect is never a vehicle: the vehicle (one VIN, its own database
+// folder) lives in mobile/garage.go.
 //
-// prius-v is the original behaviour, unchanged. mazda-nc is the 2012 Miata (NC) Grand Touring;
-// hyundai-elantra is the 2014 Elantra (verified protocol, VIN and supported PIDs 2026-12-06); buick-encore is the 2018 Encore (1.4 L turbo). The Miata's plan is verified on the car (2026-12-02);
-// nothing here is verified on the Encore yet: the channel lists are the standard SAE J1979 ones, and a car is only known to answer a channel
-// after a capture (OBD-NOTES.md has a section per car).
-package profile
+// prius-v is the original behaviour, unchanged. mazda-nc is the 2012 Miata (NC) Grand Touring (plan verified on the car 2026-12-02);
+// hyundai-elantra is the 2014 Elantra (protocol, VIN and supported PIDs verified 2026-12-06); buick-encore is the 2018 Encore
+// (1.4 L turbo), unverified: its channel list is the standard SAE J1979 one, and a vehicle is only known to answer a channel
+// after a capture (OBD-NOTES.md has a section per vehicle).
+package dialect
 
 import (
 	"fmt"
@@ -22,8 +24,8 @@ const (
 	Gas    = "gas"
 )
 
-// Profile is one car.
-type Profile struct {
+// Dialect is one car.
+type Dialect struct {
 	ID         string
 	Name       string
 	Family     string // the model this car belongs to ("prius-v"): cars of one family share the start-up, thresholds and plan, until a year or a car is found to differ
@@ -34,6 +36,15 @@ type Profile struct {
 	VoltsHigh  float64  // at or above this the car is running (hybrid ready, or the alternator charging)
 	Plan       func() sampling.Plan
 	Note       string // what is and is not verified
+	Match      Match  // which vehicles this OBD_dialect applies to, by the start of the VIN and the model year
+}
+
+// Match says which vehicles an OBD_dialect fits. A VIN fits when it starts with one of VINPrefixes; Years narrows that to
+// the listed model years (empty: any year). ForVIN picks the best fit, so a year's own dialect wins over its family's.
+// The prefixes are the offline table: no network is needed to choose how to read a vehicle.
+type Match struct {
+	VINPrefixes []string
+	Years       []int
 }
 
 // initCAN11 is ELM reset, echo off, linefeeds off, headers on, protocol 6 (CAN 11-bit, 500 kbaud).
@@ -50,24 +61,27 @@ const Generic = "generic-obd2"
 // verified for that year and anything found to differ (a year's own plan or thresholds, noted in Note). Unique to one
 // car: its recordings (its own database folder, db-<id>), its VIN and its odometer anchor. A year's profile is
 // derived from its family's, so a fix to the family reaches every year, and a difference is stated where it is found.
-var priusV = Profile{
+var priusV = Dialect{
 	ID: "prius-v", Name: "2013 Toyota Prius v", Family: "prius-v", Year: 2013, Powertrain: Hybrid,
 	Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
 	Plan: sampling.Default,
 	Note: "verified on the car (OBD-NOTES.md)",
+	// The 2013 car's VIN family; the 2012 car (own dialect below) shares the prefix and wins for model year 2012.
+	Match: Match{VINPrefixes: []string{"JTDZN3EU"}},
 }
 
 // derive is a car of the same family as base, in another year: everything is inherited, only the name, year and note
 // are its own.
-func derive(base Profile, id, name string, year int, note string) Profile {
+func derive(base Dialect, id, name string, year int, note string) Dialect {
 	p := base
 	p.ID, p.Name, p.Year, p.Note = id, name, year, note
+	p.Match = Match{VINPrefixes: base.Match.VINPrefixes, Years: []int{year}}
 	return p
 }
 
-var all = []Profile{
+var all = []Dialect{
 	priusV,
-	derive(priusV, "prius-v-2012", "2012 Toyota Prius v (bought 2026-12-03, own database)", 2012,
+	derive(priusV, "prius-v-2012", "2012 Toyota Prius v", 2012,
 		"inherits the 2013 Prius v's plan; nothing verified on this car yet: first drive to confirm the hybrid blocks, the odometer frame and the thresholds"),
 	{
 		// A second Prius v, for looking at a car you might buy. Same adapter start-up and channel plan as
@@ -82,8 +96,9 @@ var all = []Profile{
 	{
 		ID: "mazda-nc", Name: "2012 Mazda MX-5 Miata (NC) Grand Touring", Family: "mazda-nc", Year: 2012, Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
-		Plan: gasPlan,
-		Note: "protocol, VIN and all 14 plan PIDs verified on the car (OBD-NOTES.md 11.1, 2026-12-02); voltage thresholds are still a guess and the odometer source is not found",
+		Plan:  gasPlan,
+		Note:  "protocol, VIN and all 14 plan PIDs verified on the car (OBD-NOTES.md 11.1, 2026-12-02); voltage thresholds are still a guess and the odometer source is not found",
+		Match: Match{VINPrefixes: []string{"JM1NC"}}, // read on the car 2026-12-02
 	},
 	{
 		// A car with no profile of its own (its VIN matched none). Records only the standard SAE J1979 channels, with the
@@ -97,14 +112,16 @@ var all = []Profile{
 	{
 		ID: "hyundai-elantra", Name: "2014 Hyundai Elantra (MD)", Family: "hyundai-elantra", Year: 2014, Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
-		Plan: elantraPlan,
-		Note: "protocol, VIN and the supported-PID lists verified on the car (OBD-NOTES.md 11.4, 2026-12-06); values not yet checked on a drive; voltage thresholds are a guess; no odometer source",
+		Plan:  elantraPlan,
+		Note:  "protocol, VIN and the supported-PID lists verified on the car (OBD-NOTES.md 11.4, 2026-12-06); values not yet checked on a drive; voltage thresholds are a guess; no odometer source",
+		Match: Match{VINPrefixes: []string{"5NPDH4AE", "5NPDH", "KMHDH"}}, // 5NPDH4AE read on the car 2026-12-06; the other two are guesses (Alabama and Korea builds)
 	},
 	{
 		ID: "buick-encore", Name: "2018 Buick Encore Essence (1.4 L turbo)", Family: "buick-encore", Year: 2018, Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
-		Plan: encorePlan,
-		Note: "unverified, and not started: nothing captured from this car yet",
+		Plan:  encorePlan,
+		Note:  "unverified, and not started: nothing captured from this car yet",
+		Match: Match{VINPrefixes: []string{"KL4"}}, // a guess from the make's code
 	},
 }
 
@@ -137,8 +154,39 @@ func elantraPlan() sampling.Plan {
 // encorePlan starts as the gas plan; it will gain boost once a capture shows which PID answers.
 func encorePlan() sampling.Plan { return gasPlan() }
 
-// Get returns a profile by ID; blank means Default.
-func Get(id string) (Profile, error) {
+// ForVIN returns the ID of the OBD_dialect that fits a VIN and model year, or "" when none does (the caller then uses Generic).
+// Among the dialects whose prefix matches, the longest prefix wins; among those, one that lists the year beats one that fits any year.
+func ForVIN(vin string, year int) string {
+	vin = strings.ToUpper(strings.TrimSpace(vin))
+	best, bestLen, bestYear := "", 0, false
+	for _, d := range all {
+		for _, pre := range d.Match.VINPrefixes {
+			if !strings.HasPrefix(vin, pre) {
+				continue
+			}
+			if len(d.Match.Years) > 0 && !containsYear(d.Match.Years, year) {
+				continue
+			}
+			byYear := len(d.Match.Years) > 0
+			if len(pre) > bestLen || (len(pre) == bestLen && byYear && !bestYear) {
+				best, bestLen, bestYear = d.ID, len(pre), byYear
+			}
+		}
+	}
+	return best
+}
+
+func containsYear(ys []int, y int) bool {
+	for _, v := range ys {
+		if v == y {
+			return true
+		}
+	}
+	return false
+}
+
+// Get returns an OBD_dialect by ID; blank means Default.
+func Get(id string) (Dialect, error) {
 	if id == "" {
 		id = Default
 	}
@@ -147,7 +195,7 @@ func Get(id string) (Profile, error) {
 			return p, nil
 		}
 	}
-	return Profile{}, fmt.Errorf("unknown vehicle profile %q (known: %s)", id, strings.Join(IDs(), ", "))
+	return Dialect{}, fmt.Errorf("unknown OBD_dialect %q (known: %s)", id, strings.Join(IDs(), ", "))
 }
 
 // IDs lists the profile IDs, sorted.

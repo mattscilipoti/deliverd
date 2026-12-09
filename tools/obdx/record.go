@@ -24,10 +24,10 @@ import (
 	"github.com/mattn/go-isatty"
 
 	"obdx/ctl"
+	"obdx/dialect"
 	"obdx/elmble"
 	"obdx/events"
 	"obdx/inhibit"
-	"obdx/profile"
 	"obdx/recorder"
 	"obdx/sampling"
 	"obdx/store"
@@ -40,11 +40,11 @@ var noSleepLock bool
 
 // runRecord runs until stopped. dbdir "" uses ~/.local/share/obdx/db.
 func runRecord(addr, dbdir, vehicle string, plainLog bool) {
-	prof, err := profile.Get(vehicle)
+	prof, err := dialect.Get(vehicle)
 	if err != nil {
 		fatal(err.Error())
 	}
-	if dbdir == "" && prof.ID != profile.Default {
+	if dbdir == "" && prof.ID != dialect.Default {
 		// One database folder per car, so one car's channel table never mixes with another's.
 		dbdir = dbDirOrDefault("") + "-" + prof.ID
 	}

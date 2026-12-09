@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"obdx/decode"
+	"obdx/dialect"
 	"obdx/elm"
-	"obdx/profile"
 	"obdx/sampling"
 )
 
@@ -177,7 +177,7 @@ func TestGasCarAnswersTheMiataPlanAndNothingHybrid(t *testing.T) {
 	c, clk := newCar()
 	c.o.Gas = true
 	clk.now = clk.now.Add(c.o.Asleep + c.o.Wake + 120*time.Second) // a hybrid's engine would be off at times; this one never is
-	p, _ := profile.Get("mazda-nc")
+	p, _ := dialect.Get("mazda-nc")
 	plan := p.Plan()
 	for _, g := range []sampling.Group{plan.Fast, plan.Slow, plan.Session} {
 		for _, n := range g.Channels {

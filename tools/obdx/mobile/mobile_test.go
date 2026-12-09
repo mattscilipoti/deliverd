@@ -132,9 +132,9 @@ func TestSimulatedCarRecordsASession(t *testing.T) {
 }
 
 func TestVehicleChoosesPlanAndFolder(t *testing.T) {
-	v := Vehicles()
+	v := Dialects()
 	if !strings.HasPrefix(v, "prius-v\t") || !strings.Contains(v, "mazda-nc\t") {
-		t.Fatalf("Vehicles() = %q: want the default first and the Miata listed", v)
+		t.Fatalf("Dialects() = %q: want the default first and the Miata listed", v)
 	}
 	if DBFolder("") != "db" || DBFolder("prius-v") != "db" || DBFolder("mazda-nc") != "db-mazda-nc" {
 		t.Errorf("DBFolder: %q %q %q", DBFolder(""), DBFolder("prius-v"), DBFolder("mazda-nc"))

@@ -1,4 +1,4 @@
-package profile
+package dialect
 
 import (
 	"reflect"
@@ -102,5 +102,27 @@ func TestProfileIDsAreUnique(t *testing.T) {
 			t.Errorf("profile id %q is used twice", p.ID)
 		}
 		seen[p.ID] = true
+	}
+}
+
+// The VIN table lives here: a year's own dialect wins over its family's, an unknown VIN fits none (the caller uses Generic),
+// and a Prius v of another year falls to the family's dialect.
+func TestForVIN(t *testing.T) {
+	cases := []struct {
+		vin  string
+		year int
+		want string
+	}{
+		{"JTDZN3EU0D3000001", 2013, "prius-v"},
+		{"JTDZN3EU0C3000001", 2012, "prius-v-2012"},
+		{"JTDZN3EU0E3000001", 2014, "prius-v"},
+		{"JM1NC25F0C0000001", 2012, "mazda-nc"},
+		{"5NPDH4AE8EH000001", 2014, "hyundai-elantra"},
+		{"1HGCM82633A000001", 2003, ""},
+	}
+	for _, c := range cases {
+		if got := ForVIN(c.vin, c.year); got != c.want {
+			t.Errorf("ForVIN(%s, %d) = %q, want %q", c.vin, c.year, got, c.want)
+		}
 	}
 }

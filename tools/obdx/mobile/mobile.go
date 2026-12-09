@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"obdx/carcheck"
-	"obdx/profile"
+	"obdx/dialect"
 	"obdx/recorder"
 	"obdx/sampling"
 	"obdx/sim"
@@ -73,27 +73,27 @@ func (a adapter) Listen(d time.Duration) (string, error) {
 	return a.l.Listen(d.Milliseconds())
 }
 
-// Vehicles lists the cars the recorder knows (package profile), one per line as "id<TAB>name", for the
-// phone's vehicle chooser. The first line is the default.
-func Vehicles() string {
+// Dialects lists the OBD_dialects the recorder knows (package dialect), one per line as "id<TAB>name", for the
+// phone's chooser. The first line is the default.
+func Dialects() string {
 	var sb strings.Builder
-	ids := profile.IDs()
-	sort.SliceStable(ids, func(i, j int) bool { return ids[i] == profile.Default && ids[j] != profile.Default })
+	ids := dialect.IDs()
+	sort.SliceStable(ids, func(i, j int) bool { return ids[i] == dialect.Default && ids[j] != dialect.Default })
 	for _, id := range ids {
-		p, _ := profile.Get(id)
+		p, _ := dialect.Get(id)
 		sb.WriteString(id + "\t" + p.Name + "\n")
 	}
 	return sb.String()
 }
 
-// DBFolder is the folder name inside the app's files for a vehicle's database: one folder per car, so one
-// car's channel table and sessions never mix with another's (as the laptop recorder does). The default car
-// keeps "db"; the others are "db-<id>".
-func DBFolder(vehicle string) string {
-	if vehicle == "" || vehicle == profile.Default {
+// DBFolder is the folder name that data recorded for an OBD_dialect, with no VIN to say which vehicle it was, was kept in: the default
+// dialect "db", the others "db-<id>". Vehicles identified by VIN have their own folder (db-<last 6 of the VIN>, see garage.go);
+// these names are now the pre-VIN folders that migrate.go copies from, and the one a hand-chosen dialect still records into.
+func DBFolder(dialectID string) string {
+	if dialectID == "" || dialectID == dialect.Default {
 		return "db"
 	}
-	return "db-" + vehicle
+	return "db-" + dialectID
 }
 
 // Start opens the databases in dir, loads the sampling plan from configPath (empty: the vehicle's own plan)
@@ -103,7 +103,7 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 	if t == nil {
 		return nil, errors.New("mobile: no transport")
 	}
-	prof, err := profile.Get(vehicle)
+	prof, err := dialect.Get(vehicle)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +298,7 @@ func Check(vehicle, note string, t Transport) (string, error) {
 	if t == nil {
 		return "", errors.New("mobile: no transport")
 	}
-	prof, err := profile.Get(vehicle)
+	prof, err := dialect.Get(vehicle)
 	if err != nil {
 		return "", err
 	}
@@ -318,7 +318,7 @@ func Check(vehicle, note string, t Transport) (string, error) {
 		s, _ := a.Listen(d)
 		return s
 	}
-	res := carcheck.Run(send, listen, carcheck.Options{Init: prof.Init, Odometer: prof.Powertrain == profile.Hybrid, Note: note})
+	res := carcheck.Run(send, listen, carcheck.Options{Init: prof.Init, Odometer: prof.Powertrain == dialect.Hybrid, Note: note})
 	return res.Report() + "\n---\n" + res.JSON(), nil
 }
 
