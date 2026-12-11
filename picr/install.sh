@@ -19,6 +19,12 @@ for a in "$@"; do
   esac
 done
 
+# A path given on the command line is relative to where the user ran this, so make it absolute before the cd.
+if [ -n "$bin" ]; then
+  [ -f "$bin" ] || { echo "$bin not found" >&2; exit 1; }
+  bin="$(cd "$(dirname "$bin")" && pwd)/$(basename "$bin")"
+fi
+
 cd "$(dirname "$0")"
 if [ -z "$bin" ]; then
   case "$(uname -m)" in

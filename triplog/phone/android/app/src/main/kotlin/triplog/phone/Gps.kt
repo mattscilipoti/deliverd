@@ -41,12 +41,17 @@ object Gps {
         lm.getCurrentLocation(p, null, ctx.mainExecutor) { it?.let(done) }
     }
 
-    /** A short street address for a fix ("12 Main St, Annapolis"), or null when there is none or no network. Informational only. */
+    /** A short street address for a fix ("12 Main St, Annapolis"), or null when there is none or no network.
+     *  Informational only. [done] is called on the main thread: Geocoder delivers on a background thread. */
     fun address(ctx: Context, loc: Location, done: (String?) -> Unit) {
+        val main = ctx.mainExecutor
         if (!Geocoder.isPresent()) { done(null); return }
         Geocoder(ctx, Locale.getDefault()).getFromLocation(loc.latitude, loc.longitude, 1, object : Geocoder.GeocodeListener {
-            override fun onGeocode(list: MutableList<Address>) = done(list.firstOrNull()?.let(::short))
-            override fun onError(msg: String?) = done(null)
+            override fun onGeocode(list: MutableList<Address>) {
+                val text = list.firstOrNull()?.let(::short)
+                main.execute { done(text) }
+            }
+            override fun onError(msg: String?) = main.execute { done(null) }
         })
     }
 

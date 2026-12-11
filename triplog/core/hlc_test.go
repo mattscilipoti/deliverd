@@ -45,3 +45,26 @@ func TestParseHLC(t *testing.T) {
 		}
 	}
 }
+
+// A full counter carries into the wall time, so stamps keep their width and their order.
+func TestClockCarriesFullCounter(t *testing.T) {
+	c := NewClock("n", "1700000000000-fffe-n")
+	now := time.UnixMilli(1700000000000)
+	a := c.Next(now) // counter ffff
+	b := c.Next(now) // carries
+	d := c.Next(now)
+	if a != "1700000000000-ffff-n" || b != "1700000000001-0000-n" || d != "1700000000001-0001-n" {
+		t.Fatalf("got %s %s %s", a, b, d)
+	}
+	if !(a < b && b < d) {
+		t.Fatalf("not ordered: %s %s %s", a, b, d)
+	}
+}
+
+func TestClockCarriesAfterObserve(t *testing.T) {
+	c := NewClock("n", "")
+	c.Observe("1700000000000-ffff-n")
+	if got := c.Next(time.UnixMilli(1700000000000)); got != "1700000000001-0000-n" {
+		t.Fatalf("got %s", got)
+	}
+}

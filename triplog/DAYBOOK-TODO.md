@@ -130,7 +130,6 @@ Keep the evidence trail as scans are imported and as updates are made.
 ## Housekeeping
 
 - [ ] Table-driven tests for each rule; CI jobs for core, daybook and scanin.
-- [ ] Update the api and mobile copies of the rate math when sync is built.
 - [ ] Decide whether daybook also edits live-logged days.
 
 ## Decided 2026-11-22 (import, lab, analysis)

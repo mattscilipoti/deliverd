@@ -11,26 +11,14 @@ jobs:
       run:
         working-directory: loadcheck
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: loadcheck/go.mod
+          cache-dependency-path: loadcheck/go.sum
       - run: go vet ./...
       - run: go test -race ./...
       - run: ./build.sh
-
-  triplog-api:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: triplog/api
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: triplog/api/go.mod
-      - run: go vet ./...
-      - run: go test -race ./...
 
   triplog-core:
     runs-on: ubuntu-latest
@@ -38,10 +26,11 @@ jobs:
       run:
         working-directory: triplog/core
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: triplog/core/go.mod
+          cache-dependency-path: triplog/core/go.sum
       - run: go vet ./...
       - run: go test -race ./...
 
@@ -51,10 +40,11 @@ jobs:
       run:
         working-directory: triplog/scanin
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: triplog/scanin/go.mod
+          cache-dependency-path: triplog/scanin/go.sum
       - run: go vet ./...
       - run: go test -race ./...
 
@@ -64,10 +54,11 @@ jobs:
       run:
         working-directory: triplog/tui
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: triplog/tui/go.mod
+          cache-dependency-path: triplog/tui/go.sum
       - run: go vet ./...
       - run: go test -race ./...
 
@@ -77,9 +68,10 @@ jobs:
       run:
         working-directory: picr
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: picr/go.mod
+          cache-dependency-path: picr/go.sum
       - run: go vet ./...
       - run: go test -race ./...

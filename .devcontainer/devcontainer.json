@@ -9,7 +9,7 @@
       "installZsh": false,
       "upgradePackages": false
     },
-    // Node LTS for the triplog Expo app.
+    // Node LTS for the picr-web tests.
     "ghcr.io/devcontainers/features/node:1": {
       "version": "lts"
     },
@@ -22,8 +22,8 @@
       "installMaven": false
     }
   },
-  // 8080: triplog API, 8081: Expo Metro bundler.
-  "forwardPorts": [8080, 8081],
+  // 8080: picr-web.
+  "forwardPorts": [8080],
   // Also publish container port 8080 (picr-web) on the laptop's port 8090 on all interfaces, so a
   // phone on the same network or hotspot can open http://<laptop-ip>:8090. Needs a container rebuild.
   "appPort": ["0.0.0.0:8090:8080"],

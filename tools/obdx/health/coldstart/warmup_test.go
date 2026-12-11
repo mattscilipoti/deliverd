@@ -58,3 +58,20 @@ func TestWarmUpNoData(t *testing.T) {
 		t.Fatalf("%+v", w)
 	}
 }
+
+// A series that stops before the window ends must not read as complete.
+func TestWarmUpTruncatedSeriesIsIncomplete(t *testing.T) {
+	c := rd("coolant", ramp(14, 40)...) // stops at 260 s, limit is 15 minutes
+	w := MeasureWarmUp(c, Start{At: at(0)}, time.Time{}, DefaultWarmUp())
+	if w.Complete || w.Reached70 {
+		t.Fatalf("%+v", w)
+	}
+}
+
+func TestWarmUpTruncatedBeforeNextStartIsIncomplete(t *testing.T) {
+	c := rd("coolant", ramp(14, 40)...)
+	w := MeasureWarmUp(c, Start{At: at(0)}, at(600), DefaultWarmUp())
+	if w.Complete {
+		t.Fatalf("%+v", w)
+	}
+}

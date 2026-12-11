@@ -18,6 +18,9 @@ type Clock struct {
 	counter int
 }
 
+// maxCounter is the largest value the 4-hex counter holds.
+const maxCounter = 0xffff
+
 // NewClock starts a clock for node. last is the newest HLC already issued (or "" for none), so the
 // clock stays monotonic across restarts even if the system time moved back.
 func NewClock(node, last string) *Clock {
@@ -48,8 +51,12 @@ func (c *Clock) Next(t time.Time) string {
 	defer c.mu.Unlock()
 	if ms := t.UnixMilli(); ms > c.wall {
 		c.wall, c.counter = ms, 0
-	} else {
+	} else if c.counter < maxCounter {
 		c.counter++
+	} else {
+		// The 4-hex counter is full: carry into the wall time. Without this the counter
+		// would print as 5 digits ("10000") and sort below "ffff".
+		c.wall, c.counter = c.wall+1, 0
 	}
 	return fmt.Sprintf("%013d-%04x-%s", c.wall, c.counter, c.node)
 }

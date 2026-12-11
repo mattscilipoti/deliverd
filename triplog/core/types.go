@@ -1,5 +1,5 @@
-// Types: the Session and Entry records (the contract shared with triplog/api and mobile, where the
-// carrier is still called vendor), their action and carrier values, id generation and entry validation.
+// Types: the Session and Entry records (a contract that began in the removed triplog/api and Expo app, where the
+// carrier was called vendor), their action and carrier values, id generation and entry validation.
 
 package core
 
@@ -267,7 +267,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// ValidateEntry mirrors validateEntry in triplog/api/types.go.
+// ValidateEntry mirrors validateEntry in the removed triplog/api/types.go (tag expo-app-last).
 func ValidateEntry(e Entry) error {
 	switch {
 	case !uuidRe.MatchString(e.ID):

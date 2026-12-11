@@ -12,13 +12,19 @@ var hexByte = regexp.MustCompile(`^[0-9A-Fa-f]{2}$`)
 
 // Assemble reassembles ISO-TP replies per responding ID from ELM327 text with
 // headers on (ATH1): single frames (0n), first frames (10 ll), consecutive (2n).
+// A reply that holds fewer bytes than its frame declares is dropped, never
+// returned partly: a single frame shorter than its length, or a multi-frame
+// reply that ends before its declared length.
 func Assemble(text string) map[string][]int {
 	out := map[string][]int{}
 	want := map[string]int{} // declared length from a first frame
 	defer func() {           // drop the padding in the last consecutive frame
 		for id, n := range want {
-			if len(out[id]) > n {
+			switch {
+			case len(out[id]) > n:
 				out[id] = out[id][:n]
+			case len(out[id]) < n:
+				delete(out, id)
 			}
 		}
 	}()
@@ -51,8 +57,6 @@ func Assemble(text string) map[string][]int {
 				case 0:
 					if n := b[0] & 0xF; n <= len(b)-1 {
 						out[id] = append(out[id], b[1:1+n]...)
-					} else {
-						out[id] = append(out[id], b[1:]...)
 					}
 				case 1:
 					if len(b) > 2 {
