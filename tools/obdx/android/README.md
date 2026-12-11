@@ -11,7 +11,7 @@ screen. It records every vehicle you own into its own database. Where it is goin
 - **session**: one engine-awake stretch inside a stint, usually one drive.
 
 ## Layout
-- `../mobile/` (Go): the engine: `Start`, `Stop`, `Wake`, `Mark`, `StatusJSON`, the garage (`garage.go`), folder migration, `Identify`, `Check`. Built into an .aar with gomobile. Kotlin implements `Transport`, `Link` and `Logger`.
+- `../mobile/` (Go): the engine: `Start`, `Stop`, `Wake`, `Mark`, `StatusJSON`, the garage (`garage.go`), folder migration, `Resolve` (which vehicle, its dialect and folder: read from the car, or chosen), `Check`. Built into an .aar with gomobile. Kotlin implements `Transport`, `Link` and `Logger`.
 - `../dialect/` (Go): the dialects and `ForVIN`, which picks one from a VIN.
 - `../sim/` (Go): a simulated Prius behind an ELM327 adapter. "Simulate car" (menu) runs the real recorder against it: no Bluetooth, no car, its own folder `db-sim`.
 - `logger/` (Kotlin): `BleLink`/`BleTransport` (Bluetooth), `RecorderService` (foreground service, `AppState`, `ActiveVehicle`), `MainActivity` (the screen), `DiagnosticsActivity`, `AutoStart` (starts when the adapter appears), `AutoLog`, `LookSoon` (look at once), `Clock`, `GarageActivity`, `DatabasesActivity`, `LightsActivity`, `OdometerProvider` (the odometer estimate for the triplog phone app).

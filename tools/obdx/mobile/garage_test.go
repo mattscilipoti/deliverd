@@ -193,7 +193,7 @@ func (t vinTransport) Connect() (Link, error) { return vinLink{t.vin}, nil }
 // A car with no dialect is recorded on the generic dialect, never on the default (the Prius).
 func TestIdentifyUnknownCarIsGenericNotPrius(t *testing.T) {
 	dir := t.TempDir()
-	out, err := Identify(dir, vinTransport{"1HGCR2F3XEA123456"}) // a 2014 Honda: no dialect for it
+	out, err := Resolve(dir, "auto", vinTransport{"1HGCR2F3XEA123456"}) // a 2014 Honda: no dialect for it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestIdentifyUnknownCarIsGenericNotPrius(t *testing.T) {
 
 // The Elantra's VIN (the serial digits here are made up) finds its dialect and its year.
 func TestIdentifyElantra(t *testing.T) {
-	out, err := Identify(t.TempDir(), vinTransport{"5NPDH4AE8EH000000"})
+	out, err := Resolve(t.TempDir(), "auto", vinTransport{"5NPDH4AE8EH000000"})
 	if err != nil {
 		t.Fatal(err)
 	}

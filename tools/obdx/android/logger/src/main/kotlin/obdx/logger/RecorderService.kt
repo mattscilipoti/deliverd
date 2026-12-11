@@ -127,9 +127,9 @@ class RecorderService : Service() {
                         // A vehicle chosen from the list (added by hand, or any vehicle in the garage): its dialect, name and folder come
                         // from the garage and the VIN is not read from the car, so nothing starts or stops it but the person.
                         try {
-                            val v = JSONObject(mobile.Mobile.vehicleByID(filesDir.path, vehicle))
-                            car = v.getString("dialect"); folder = v.getString("folder"); vehicleId = v.getString("id"); manual = true
-                            carName = v.optString("nickname").ifEmpty { v.getString("name") }
+                            val v = JSONObject(mobile.Mobile.resolve(filesDir.path, vehicle, null))
+                            car = v.getString("dialect"); folder = v.getString("folder"); vehicleId = v.getString("id"); manual = v.getBoolean("by_hand")
+                            carName = v.getString("display")
                             vin = v.optString("vin")
                             AppState.add("vehicle chosen by hand: $carName (${if (vin.isEmpty()) "no VIN" else "VIN $vin from the garage, not read from the car"}), OBD_dialect $car, folder $folder")
                             AutoLog.add(this, "started by hand: $carName, folder $folder")
@@ -155,7 +155,7 @@ class RecorderService : Service() {
                             if (AppState.startGen != gen) { AutoLog.add(this, "VIN read abandoned: Stop pressed"); AppState.add("stopped while reading the VIN"); return@thread }
                             AutoLog.add(this, "VIN read try ${n + 1} of ${VIN_WAITS.size} started")
                             try {
-                                c = JSONObject(mobile.Mobile.identify(filesDir.path, bt))
+                                c = JSONObject(mobile.Mobile.resolve(filesDir.path, RecorderService.AUTO, bt))
                                 AutoLog.add(this, "VIN read on try ${n + 1}: ${c.getString("vin")}")
                                 break
                             } catch (e: Exception) {
@@ -174,8 +174,8 @@ class RecorderService : Service() {
                             stopSelf()
                             return@thread
                         }
-                        car = c.getString("dialect"); folder = c.getString("folder"); vin = c.getString("vin"); vehicleId = c.optString("id", vin)
-                        carName = c.optString("nickname").ifEmpty { c.getString("name") }
+                        car = c.getString("dialect"); folder = c.getString("folder"); vin = c.getString("vin"); vehicleId = c.getString("id")
+                        carName = c.getString("display")
                         AppState.add("VIN ${c.getString("vin")}: ${c.getString("name")}, folder $folder")
                     }
                     // One database folder per car, and one for the simulated car: readings of different cars, or

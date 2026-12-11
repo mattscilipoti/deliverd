@@ -169,17 +169,16 @@ func Rematch(dir string) (string, error) {
 // vinFolder is a vehicle's own database folder: db-<last 6 of its VIN, lower case>.
 func vinFolder(vin string) string { return "db-" + strings.ToLower(vin[len(vin)-6:]) }
 
-// Identify connects through t, reads the VIN and returns the vehicle's entry as JSON (see Vehicle), adding it to the
-// garage in dir (the app's files folder) the first time. An error means the VIN could not be read (vehicle asleep,
-// no adapter): the caller records nothing and asks the person to choose. Do not call it while the recorder runs: the
-// adapter takes one connection. Connect again afterwards (Start does) and the previous link is dropped.
-func Identify(dir string, t Transport) (string, error) {
+// identify connects through t, reads the VIN and returns the vehicle's entry, adding it to the garage in dir (the app's files
+// folder) the first time. An error means the VIN could not be read (vehicle asleep, no adapter). Do not call it while the recorder
+// runs: the adapter takes one connection. Connect again afterwards (Start does) and the previous link is dropped.
+func identify(dir string, t Transport) (Vehicle, error) {
 	if t == nil {
-		return "", errors.New("mobile: no transport")
+		return Vehicle{}, errors.New("mobile: no transport")
 	}
 	l, err := t.Connect()
 	if err != nil {
-		return "", err
+		return Vehicle{}, err
 	}
 	a := adapter{l}
 	send := func(cmd string, timeout time.Duration) string {
@@ -192,17 +191,9 @@ func Identify(dir string, t Transport) (string, error) {
 	init := dialect.InitCAN11()
 	vin, ok, year := carcheck.ReadVIN(send, init)
 	if vin == "" {
-		return "", errors.New("the vehicle did not give its VIN (ignition on? some vehicles do not answer)")
+		return Vehicle{}, errors.New("the vehicle did not give its VIN (ignition on? some vehicles do not answer)")
 	}
-	c, err := register(dir, vin, ok, year, time.Now())
-	if err != nil {
-		return "", err
-	}
-	if c.Dialect == "" {
-		c.Dialect = dialect.Generic // for this run; the file keeps "" (no dialect matched) so a dialect added later takes over
-	}
-	b, err := json.Marshal(c)
-	return string(b), err
+	return register(dir, vin, ok, year, time.Now())
 }
 
 // Garage lists the vehicles as a JSON array (most recently seen first is the caller's job; the file keeps first-seen order).

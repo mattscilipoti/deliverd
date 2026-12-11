@@ -32,11 +32,10 @@ Rules (all built unless marked):
 
 - Screen: the vehicle is still named in several places; no TalkBack run yet.
 - `OdometerProvider` is exported without a permission; no Kotlin tests (not even for the start race); the recorder state "watching" is not yet renamed "listening".
-- Dialect: one `Resolve` that identifies, matches and picks the folder in Go (Kotlin still calls `identify`, `vehicleByID` and the start separately).
 
 ## Phases (each ends with tests passing, an APK built, and a short phone checklist)
 
-**Phase 1: Go model.** Built, except `Resolve` (listed above).
+**Phase 1: Go model.** Built, including `Resolve` (2026-12-11).
 
 **Phase 2: one start path in Kotlin.** Built 2026-12-11, not run on a phone:
 - `ActiveVehicle` (id, name, dialect, folder, VIN, by-hand, simulated) is published with the engine under one lock and cleared with it; the old `AppState` fields (`vin`, `carName`, `manual`, `vehicleId`, `vehicle`, `folder`, `simulated`) are read-only views of it, so the screen never sees an engine without its vehicle.
