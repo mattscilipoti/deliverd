@@ -9,7 +9,7 @@ Dead-simple trip logging on the Pixel: pick an action, check, confirm. Tapping a
 - `android/app` (Kotlin, plain views): `MainActivity` (the screen), `Gps` (a fix for each entry, best effort),
   `OdoSource` (reads the logger's provider).
 - The odometer comes from `tools/obdx/android/logger`, whose `OdometerProvider` serves
-  `content://obdx.logger.odometer/latest`. The OBD adapter takes one Bluetooth connection and the logger owns it.
+  `content://obdx.logger.odometer/latest`, readable only with the logger's permission `obdx.logger.permission.ODOMETER` (this app declares it; the logger grants it to this app's signing key only). Install the obdx logger first, then this app; an app installed before the logger knew the permission needs reinstalling (an update is enough). The OBD adapter takes one Bluetooth connection and the logger owns it.
 
 ## Behaviour
 - The first Save starts a shift; "End shift" ends it. Undo (6 s bar, or Delete in an entry's dialog) removes an entry and a

@@ -31,7 +31,7 @@ Rules (all built unless marked):
 ## Still open
 
 - Screen: the vehicle is still named in several places; no TalkBack run yet.
-- `OdometerProvider` is exported without a permission; Kotlin tests cover only the plain-Kotlin rules (start gate, adapter rules, clock), not the service, the screens or Bluetooth; the recorder state "watching" is not yet renamed "listening".
+- `OdometerProvider` now needs the `obdx.logger.permission.ODOMETER` permission (2026-12-11, not yet seen on a phone); Kotlin tests cover only the plain-Kotlin rules (start gate, adapter rules, clock), not the service, the screens or Bluetooth; the recorder state "watching" is not yet renamed "listening".
 
 ## Phases (each ends with tests passing, an APK built, and a short phone checklist)
 

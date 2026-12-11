@@ -36,6 +36,10 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     it connects and records (the Check closes its link).
 15. [ ] **Everything still works after the rules moved** (2026-12-11 refactor, `StartRules.kt`): one auto start, one Stop, one auto start
     again, and the log lines read as before ("adapter appeared", "hold-off set", "not starting: held…").
+16. [ ] **Odometer permission** (needs the phone, not a vehicle). Install the logger first, then triplog (`triplog/phone/android`, same install steps as
+    before). In triplog the panel still gets the odometer or the estimate, as before. From the host, `adb shell content query --uri
+    content://obdx.logger.odometer/estimate` is now refused ("Permission Denial"). If triplog shows "The obdx logger did not answer", the
+    permission was not granted: reinstall triplog after the logger.
 
 ## Confirmed
 

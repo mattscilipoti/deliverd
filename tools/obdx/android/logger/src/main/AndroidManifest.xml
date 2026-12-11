@@ -17,6 +17,14 @@
     <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Who may read the odometer provider (OdometerProvider): this app, and the triplog phone app, whose signing key is named here by its SHA-256
+         digest (triplog/phone/android/debug.keystore; a different key changes the digest and this line must follow). Other apps, and adb shell, are refused.
+         signature|knownSigner needs no shared key, so neither app has to be uninstalled (which would delete its data) to be re-signed. -->
+    <permission
+        android:name="obdx.logger.permission.ODOMETER"
+        android:protectionLevel="signature|knownSigner"
+        android:knownCerts="0b006d2a736cf988fd09a6ef6985849e6040e78af4542a1ea6b4debd969ac239" />
+
     <application
         android:label="obdx logger"
         android:allowBackup="false">
@@ -48,6 +56,7 @@
         <provider
             android:name=".OdometerProvider"
             android:authorities="obdx.logger.odometer"
+            android:permission="obdx.logger.permission.ODOMETER"
             android:exported="true" />
         <service
             android:name=".AdapterPresenceService"
