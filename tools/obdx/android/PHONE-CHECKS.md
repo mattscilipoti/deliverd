@@ -20,6 +20,8 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
 5. [ ] **Diagnostics text.** Diagnostics shows the dialect id and fingerprint and the full "checked / not checked" text.
 6. [ ] **60 s hold-off.** Auto run in range; press Stop; the adapter appearing again within 60 s does not restart it; after 60 s away
    it does; pressing Start works at once. The log says `hold-off set …` (60 s since 2026-12-10).
+   Seen in the log 2026-12-11: after Stop at 11:18:52 the adapter appearing 11 s after it went away was held ("away 11 s of 60 s"), and a hand
+   Start at 11:29:10 cleared the hold and started. Not yet seen: an appearance after 60 s away starting by itself.
 7. [ ] **Stale flag.** After the app is killed mid-run (an install over a run), the next "adapter disappeared" line says
    `dropped a stale 'started by auto start' flag` and nothing is stopped by mistake.
 8. [ ] **Hand-added vehicle.** Add a vehicle with no VIN (＋ Add a vehicle by hand), start and stop it; its own folder, amber line
