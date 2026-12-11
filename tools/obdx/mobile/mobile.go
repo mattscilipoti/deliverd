@@ -178,7 +178,7 @@ func (e *Engine) Stop() error {
 // mid-drive.
 func (e *Engine) Wake() {
 	switch e.rec.Status().State {
-	case recorder.Watching, recorder.Recording, recorder.Paused:
+	case recorder.Listening, recorder.Recording, recorder.Paused:
 		return
 	}
 	e.rec.Wake()
@@ -206,7 +206,7 @@ func (e *Engine) SetOdometer(miles int64) error {
 // under 10 seconds old. For the triplog app, which wants the miles of the moment a button was tapped.
 func (e *Engine) ReadOdometerNow() { e.rec.ReadOdometerNow() }
 
-// State is "searching", "watching", "recording" or "paused".
+// State is "searching", "listening", "recording" or "paused".
 func (e *Engine) State() string { return string(e.rec.State()) }
 
 // StatusJSON is the recorder's status for a notification or screen. Times are Unix milliseconds
@@ -241,7 +241,7 @@ func (e *Engine) StatusJSON() string {
 		// How a silent bus is backed off (seconds): after QuietAfter listen every QuietGap, after QuietLongAfter every QuietLongGap.
 		Quiet   quietTimers `json:"quiet"`
 		LookWhy string      `json:"look_why,omitempty"`
-		// Watching: how long the bus has been silent, the gap between listens now (0: continuous) and when the next listen is due.
+		// Listening: how long the bus has been silent, the gap between listens now (0: continuous) and when the next listen is due.
 		SilentS      int64 `json:"silent_s"`
 		ListenGapS   int64 `json:"listen_gap_s"`
 		NextListenMs int64 `json:"next_listen_ms"`
@@ -250,8 +250,8 @@ func (e *Engine) StatusJSON() string {
 		out.SessionStartMs = s.SessionStart.UnixMilli()
 	}
 	out.OdoPlanned, out.Quiet = e.odoPlanned, e.quiet
-	if s.State == recorder.Watching {
-		out.SilentS, out.ListenGapS = int64(s.SilentFor.Seconds()), int64(s.WatchGap.Seconds())
+	if s.State == recorder.Listening {
+		out.SilentS, out.ListenGapS = int64(s.SilentFor.Seconds()), int64(s.ListenGap.Seconds())
 		if !s.NextListen.IsZero() {
 			out.NextListenMs = s.NextListen.UnixMilli()
 		}

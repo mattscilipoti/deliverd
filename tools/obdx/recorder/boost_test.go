@@ -14,7 +14,7 @@ import (
 // begin starts the loop's state like runFor does, but lets the test act between stretches of time.
 func (r *rig) begin() {
 	r.rec.marker(r.clk.now, "recorder-start", "")
-	r.rec.state = Watching
+	r.rec.state = Listening
 	r.rec.initAdapter()
 }
 
@@ -168,13 +168,13 @@ func TestSessionEndClearsTheBoost(t *testing.T) {
 	}
 }
 
-func TestNoBoostedReadsWhileWatching(t *testing.T) {
+func TestNoBoostedReadsWhileListening(t *testing.T) {
 	r := newRig(t, sampling.Default(), func(time.Time) bool { return false }) // the car never wakes
 	r.begin()
 	r.rec.BoostOdometer(30*time.Second, time.Hour)
 	r.advance(5 * time.Minute)
 	if n := len(r.odoTimes(t)); n != 0 {
-		t.Errorf("%d odometer reads while only watching", n)
+		t.Errorf("%d odometer reads while only listening", n)
 	}
 	for _, c := range r.car.sent {
 		if c == "ATCRA611" {
@@ -182,7 +182,7 @@ func TestNoBoostedReadsWhileWatching(t *testing.T) {
 		}
 	}
 	if _, on := r.rec.boost(r.clk.now); !on {
-		t.Error("watching must not clear a boost that has not run out or been cleared")
+		t.Error("listening must not clear a boost that has not run out or been cleared")
 	}
 }
 

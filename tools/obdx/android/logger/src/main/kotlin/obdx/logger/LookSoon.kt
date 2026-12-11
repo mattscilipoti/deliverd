@@ -33,7 +33,7 @@ object LookSoon {
         }
         thread(name = "obdx-looksoon") {
             try {
-                if (JSONObject(e.statusJSON()).getString("state") != "searching") return@thread // watching or recording: nothing to hurry
+                if (JSONObject(e.statusJSON()).getString("state") != "searching") return@thread // listening or recording: nothing to hurry
                 lastWhy = why; lastAt = t
                 AppState.add("looking now: $why")
                 e.wake()

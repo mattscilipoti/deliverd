@@ -271,11 +271,11 @@ func TestLookNowOnlyWhileSearching(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e2.Stop()
-	for i := 0; i < 500 && !strings.Contains(e2.StatusJSON(), `"state":"watching"`); i++ {
+	for i := 0; i < 500 && !strings.Contains(e2.StatusJSON(), `"state":"listening"`); i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !strings.Contains(e2.StatusJSON(), `"state":"watching"`) {
-		t.Fatalf("never reached watching: %s", e2.StatusJSON())
+	if !strings.Contains(e2.StatusJSON(), `"state":"listening"`) {
+		t.Fatalf("never reached listening: %s", e2.StatusJSON())
 	}
 	e2.Wake()
 	time.Sleep(300 * time.Millisecond)

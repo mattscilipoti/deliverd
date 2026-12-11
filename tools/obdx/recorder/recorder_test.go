@@ -123,7 +123,7 @@ func newRig(t *testing.T, plan sampling.Plan, awake func(time.Time) bool) *rig {
 // runFor runs the recorder's loop for d of virtual time.
 func (r *rig) runFor(d time.Duration) {
 	r.rec.marker(r.clk.now, "recorder-start", "")
-	r.rec.state = Watching
+	r.rec.state = Listening
 	r.rec.initAdapter()
 	end := r.clk.now.Add(d)
 	for r.clk.now.Before(end) {
@@ -189,7 +189,7 @@ func TestSessionEndsWhenEngineSilent(t *testing.T) {
 	off := t0.Add(10 * time.Minute)
 	r := newRig(t, sampling.Default(), func(n time.Time) bool { return n.Before(off) })
 	r.runFor(20 * time.Minute)
-	if r.rec.State() != Watching {
+	if r.rec.State() != Listening {
 		t.Errorf("state = %s", r.rec.State())
 	}
 	db := r.db(t)
@@ -236,7 +236,7 @@ func TestLinkLossAndRecovery(t *testing.T) {
 
 func TestDoPausesAndResumes(t *testing.T) {
 	r := newRig(t, sampling.Default(), always)
-	r.rec.state = Watching
+	r.rec.state = Listening
 	r.rec.initAdapter()
 	for i := 0; i < 3; i++ {
 		r.clk.Sleep(context.Background(), r.rec.Tick())
@@ -295,7 +295,7 @@ func TestResponder(t *testing.T) {
 	}
 }
 
-func TestWatchingIsPassiveWhileTheBusIsSilent(t *testing.T) {
+func TestListeningIsPassiveWhileTheBusIsSilent(t *testing.T) {
 	r := newRig(t, sampling.Default(), func(time.Time) bool { return false })
 	r.runFor(10 * time.Minute)
 	for _, c := range r.car.sent {
@@ -303,7 +303,7 @@ func TestWatchingIsPassiveWhileTheBusIsSilent(t *testing.T) {
 			t.Fatalf("sent %q while the bus was silent; only the init commands are allowed", c)
 		}
 	}
-	if r.rec.State() != Watching {
+	if r.rec.State() != Listening {
 		t.Errorf("state = %s", r.rec.State())
 	}
 }
@@ -536,7 +536,7 @@ func TestSilentBusBacksOffAndTrafficRestoresIt(t *testing.T) {
 	cfg := Config{QuietAfter: 10 * time.Minute, QuietGap: 5 * time.Second, QuietLongAfter: 30 * time.Minute, QuietLongGap: 10 * time.Second}
 	rec, _ := New(car, st, sampling.Default(), clk, cfg, nil)
 	rec.marker(clk.now, "recorder-start", "")
-	rec.state = Watching
+	rec.state = Listening
 	rec.initAdapter()
 	var listens []time.Time // when the recorder actually listened: the gaps between them are what matter
 	car2 := &listenLog{fakeCar: car, at: &listens}
@@ -574,14 +574,14 @@ func TestSilentBusBacksOffAndTrafficRestoresIt(t *testing.T) {
 	if lo, hi := gapsIn(31*time.Minute, 44*time.Minute); lo < 11*time.Second || hi > 14*time.Second { // 1.5 s listen + 10 s gap
 		t.Errorf("after 30 min: listens %s..%s apart, want about 11.5 s", lo, hi)
 	}
-	if s := atCheck[5*time.Minute]; s.WatchGap != 0 || s.SilentFor < 4*time.Minute {
+	if s := atCheck[5*time.Minute]; s.ListenGap != 0 || s.SilentFor < 4*time.Minute {
 		t.Errorf("status at 5 min: %+v", s)
 	}
-	if s := atCheck[20*time.Minute]; s.WatchGap != 5*time.Second || s.NextListen.IsZero() {
-		t.Errorf("status at 20 min: gap %s next %v", s.WatchGap, s.NextListen)
+	if s := atCheck[20*time.Minute]; s.ListenGap != 5*time.Second || s.NextListen.IsZero() {
+		t.Errorf("status at 20 min: gap %s next %v", s.ListenGap, s.NextListen)
 	}
-	if s := atCheck[40*time.Minute]; s.WatchGap != 10*time.Second {
-		t.Errorf("status at 40 min: gap %s", s.WatchGap)
+	if s := atCheck[40*time.Minute]; s.ListenGap != 10*time.Second {
+		t.Errorf("status at 40 min: gap %s", s.ListenGap)
 	}
 	// The car wakes at 45 min: recording starts within the gap in force (10 s) plus the probe's own time.
 	if rec.state != Recording {

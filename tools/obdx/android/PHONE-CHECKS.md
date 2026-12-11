@@ -44,6 +44,8 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     permission was not granted: reinstall triplog after the logger.
 17. [ ] **Footer.** The main screen ends with "app built <local> (<Z>) · core src …, commit …" under the Start/Stop row, readable and not
     hiding a button, also with a large font; the built time is the one in `./install-pixel-debug.sh`'s APK line.
+18. [ ] **"listening" rename.** With the adapter in range and the car off, the notification reads "on, listening (not recording)" and the
+    bar still reads "CONNECTED: LISTENING FOR THE CAR" (or "CAR QUIET" after 10 min); Look now does nothing then, as before.
 
 ## Confirmed
 

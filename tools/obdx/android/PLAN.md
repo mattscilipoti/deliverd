@@ -31,7 +31,7 @@ Rules (all built unless marked):
 ## Still open
 
 - Screen: the vehicle is still named in several places; no TalkBack run yet.
-- `OdometerProvider` now needs the `obdx.logger.permission.ODOMETER` permission (2026-12-11, not yet seen on a phone); Kotlin tests cover only the plain-Kotlin rules (start gate, adapter rules, clock), not the service, the screens or Bluetooth; the recorder state "watching" is not yet renamed "listening".
+- `OdometerProvider` now needs the `obdx.logger.permission.ODOMETER` permission (2026-12-11, not yet seen on a phone); Kotlin tests cover only the plain-Kotlin rules (start gate, adapter rules, clock), not the service, the screens or Bluetooth.
 
 ## Phases (each ends with tests passing, an APK built, and a short phone checklist)
 
@@ -55,7 +55,7 @@ Rules (all built unless marked):
 - **vehicle**: one physical vehicle, by VIN. Replaces *car* everywhere.
 - **stint**: from Start (or the adapter appearing) to Stop, the adapter leaving (auto-started only) or a vehicle switch. Committed to one vehicle and its dialect; mostly spent waiting.
 - **session**: one engine-awake stretch inside a stint (usually one drive).
-- The recorder state *watching* becomes **listening** (the screen already says "LISTENING FOR THE CAR").
+- The recorder state *watching* became **listening** on 2026-12-11 (Go: `recorder.Listening`, state string `"listening"`; screens, docs). Old recordings never stored the state, so nothing to migrate.
 
 ## Decisions (answered 2026-12-09, and since)
 

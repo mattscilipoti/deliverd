@@ -72,7 +72,7 @@ class DiagnosticsActivity : Activity() {
             val sb = StringBuilder("${if (AppState.simulated) "SIMULATED CAR: " else if (who != null) "$who: " else ""}${j.getString("state")}\n")
             if (AppState.vehicle.isNotEmpty()) sb.append("OBD_dialect ${mobile.Mobile.dialectLabel(AppState.vehicle)}\n${mobile.Mobile.dialectVerified(AppState.vehicle)}\n")
             sb.append("${j.getInt("reads")} readings stored, ${j.getInt("missed")} requests unanswered\n")
-            // Volts is the adapter's own reading while watching, and the ECU's while recording. The recorder only reads the adapter's after it
+            // Volts is the adapter's own reading while listening, and the ECU's while recording. The recorder only reads the adapter's after it
             // hears bus traffic (a silent bus costs nothing), so it can be unknown.
             val volts = j.getDouble("volts")
             val label = if (j.getString("state") == "recording") "ECU volts" else "adapter volts"

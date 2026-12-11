@@ -510,7 +510,7 @@ class MainActivity : Activity() {
 
     // The simulate box is for one run only: when the recorder stops, for any reason, it is cleared, so the
     // next Start is the real car unless the person ticks it again.
-    // The state bar and the Start/Stop button. The recorder's own state (searching, watching, recording, paused) is
+    // The state bar and the Start/Stop button. The recorder's own state (searching, listening, recording, paused) is
     // read from its status; "recording" means a session is open, that is, readings are being stored right now.
     // Each stage (the headline) stays on screen at least STAGE_HOLD_MS before another replaces it, so a fast start-up can be read: the bar and
     // the explanation under it change together, and the stage that was waiting is shown as soon as the hold ends. Within one stage the
@@ -606,7 +606,7 @@ class MainActivity : Activity() {
                     bar("●  RECORDING", "for ${dur(if (since > 0) (now - since) / 1000 else 0)}", 0xFF2E7D32, 0xFFFFFFFF)
                 }
                 "paused" -> bar("PAUSED", "another tool has the adapter", 0xFFF9A825, 0xFF000000)
-                "watching" -> {
+                "listening" -> {
                     val q = j.optJSONObject("quiet") ?: JSONObject() // the back-off settings come from the recorder, not from this screen
                     val silent = j.optLong("silent_s", 0)
                     val gap = j.optLong("listen_gap_s", 0)
