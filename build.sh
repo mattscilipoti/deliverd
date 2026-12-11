@@ -41,7 +41,7 @@ sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 
 source_hash() {
   find "$1" -type f \( -name '*.go' -o -name go.mod -o -name go.sum -o -name '*.sh' -o -name '*.html' \
       -o -name '*.js' -o -name '*.css' -o -name '*.json' -o -name '*.sql' -o -name '*.csv' -o -name '*.gz' \) \
-    ! -name '*_test.go' ! -path '*/node_modules/*' ! -path '*/.expo/*' ! -path '*/devdata/*' ! -path '*/drafts/*' \
+    ! -name '*_test.go' ! -path '*/node_modules/*' ! -path '*/devdata/*' ! -path '*/drafts/*' \
     ! -path '*/scans/*' ! -path '*/export/*' ! -path '*/data/*.json' ! -path '*/testdata/*' ! -path '*/__pycache__/*' \
     ! -path '*/dist/*' | LC_ALL=C sort | while read -r f; do
       printf '%s %s\n' "$(sha < "$f" | cut -d' ' -f1)" "$f"

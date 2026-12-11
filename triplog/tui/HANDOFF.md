@@ -1,6 +1,6 @@
 # Handoff: building the triplog TUI
 
-Written 2026-11-08 by the session that built `api/` and `mobile/`. Read this first, then delete or fold
+Written 2026-11-08 by the session that built `api/` and `mobile/` (both removed 2026-12-11; see git tag `expo-app-last`). Read this first, then delete or fold
 it into a README once the TUI exists.
 
 ## What triplog is

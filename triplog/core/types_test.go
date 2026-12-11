@@ -1,4 +1,4 @@
-// Tests for NewID and ValidateEntry, which follows the cases in triplog/api.
+// Tests for NewID and ValidateEntry, which follows the cases of the removed triplog/api (tag expo-app-last).
 
 package core
 

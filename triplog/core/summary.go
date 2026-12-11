@@ -1,6 +1,5 @@
-// Summary: the money and time rollup for one session ($/hour, $/mile, breaks, gaps, miles). A port of
-// triplog/api/summary.go; its test cases are the shared spec (extended here for ended_at and gap_before,
-// which the api and mobile copies do not have yet).
+// Summary: the money and time rollup for one session ($/hour, $/mile, breaks, gaps, miles). It began as
+// a port of the removed triplog/api (tag expo-app-last); its tests are the spec.
 
 package core
 

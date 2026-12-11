@@ -1,5 +1,4 @@
-// Tests for summarize: the same cases as triplog/api/summary_test.go, which is the shared spec for
-// the Go, TUI and mobile ports of the rate math.
+// Tests for summarize, the spec for the rate math (the cases began in the removed triplog/api).
 
 package core
 

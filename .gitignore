@@ -1,9 +1,4 @@
 dist/
-triplog/api/.env
-triplog/api/triplog-api
-triplog/mobile/node_modules/
-triplog/mobile/.expo/
-triplog/mobile/.env
 triplog/devdata/
 tools/obdx/devdata/
 picr/devdata/
