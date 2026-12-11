@@ -18,4 +18,7 @@ class ClockTest {
     @Test fun hm() = assertEquals("21:42 (02:42Z)", Clock.hm(t))
     @Test fun dayIsGivenTwiceBecauseTheZonesDiffer() = assertEquals("Dec 10 21:42 (Dec 11 02:42Z)", Clock.dayHm(t))
     @Test fun fullForTheLogFile() = assertEquals("2026-12-10 21:42:13 EST = 2026-12-11 02:42:13Z", Clock.full(t))
+
+    @Test fun anIsoInstantShowsBothZones() = assertEquals("Dec 10 21:42 (Dec 11 02:42Z)", Clock.iso("2026-12-11T02:42:13Z"))
+    @Test fun anIsoInstantThatDoesNotParseIsShownAsIs() = assertEquals("unknown", Clock.iso("unknown"))
 }

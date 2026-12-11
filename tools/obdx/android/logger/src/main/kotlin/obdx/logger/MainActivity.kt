@@ -165,6 +165,11 @@ class MainActivity : Activity() {
         report = TextView(this).apply { textSize = 12f; setTextColor(textPrimary()); typeface = android.graphics.Typeface.MONOSPACE; setTextIsSelectable(true); visibility = android.view.View.GONE }
         body.addView(report)
         col.addView(row) // Start / Stop, Look now and Mark: always at the bottom
+        // The footer: which build this is, so a phone that is behind the code is seen at a glance (the same lines, longer, are on Diagnostics).
+        col.addView(TextView(this).apply {
+            textSize = 11f; setTextColor(textPrimary()); alpha = 0.7f; setPadding(dp(16), dp(4), dp(16), dp(4))
+            text = "app built ${Clock.iso(BuildConfig.APP_BUILT)}  ·  core ${mobile.Mobile.build().substringBefore(", built")}"
+        })
         setContentView(col)
     }
 

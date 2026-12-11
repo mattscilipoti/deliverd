@@ -42,6 +42,8 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     before). In triplog the panel still gets the odometer or the estimate, as before. From the host, `adb shell content query --uri
     content://obdx.logger.odometer/estimate` is now refused ("Permission Denial"). If triplog shows "The obdx logger did not answer", the
     permission was not granted: reinstall triplog after the logger.
+17. [ ] **Footer.** The main screen ends with "app built <local> (<Z>) · core src …, commit …" under the Start/Stop row, readable and not
+    hiding a button, also with a large font; the built time is the one in `./install-pixel-debug.sh`'s APK line.
 
 ## Confirmed
 
