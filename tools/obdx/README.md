@@ -141,12 +141,12 @@ Running `install-cron.sh` again is safe. It replaces only its own entries. `inst
 A one-shot, read-only look at a car you might buy; nothing is cleared or written to the car. Ignition ON, engine off is enough.
 
 ```
-obdx -check -vehicle prius-v-used -note "listing 1234, dash odometer 98,000"
+obdx -check -vehicle prius-v -note "listing 1234, dash odometer 98,000"
 ```
 
 It prints a report and appends one JSON line to `<data folder>/carchecks.jsonl` (`-file` changes it): VIN with its check digit, the warning lamp, stored / pending / permanent trouble codes per ECU (multi-frame lists included), the readiness monitors (which self-tests have not run), how long ago the codes were cleared (distance, engine minutes, warm-ups, distance driven with the lamp on), the car's own odometer (Prius only), and coolant, ambient, battery volts and rpm for context. An ECU that did not answer a list shows "no reply", never "none". It states facts and worth-a-look items, not a verdict. The same code (`carcheck/`) runs behind the phone's **Check car** button, which keeps its results in the app's `files/checks/carchecks.jsonl`.
 
-Status: decoding is unit-tested on made-up replies; only the "no codes" reply and the Prius VIN reply have been seen on a real car, so the first real code list and the clear-history PIDs (01 31, 01 4E, 01 30, 01 21) are [unverified]. The vehicle `prius-v-used` is the Prius v profile with its own database folder (`db-prius-v-used` on the phone, its own folder on the laptop), so a candidate's recordings never mix with your own car's.
+Status: decoding is unit-tested on made-up replies; only the "no codes" reply and the Prius VIN reply have been seen on a real car, so the first real code list and the clear-history PIDs (01 31, 01 4E, 01 30, 01 21) are [unverified]. The check writes no database, and its JSON line carries the VIN, so a candidate is told apart from your own car by that. (There used to be a `prius-v-used` dialect for this; a car being looked at is a vehicle, not a dialect. To record one on the laptop, give `-dbdir` its own folder so the rows stay apart from your own car's.)
 
 ## Exploration modes
 
@@ -186,7 +186,7 @@ kill -USR1 <pid>        look for the car now (the pid is in ~/.local/share/obdx/
 
 It holds `/tmp/obdx.lock` while it runs, so the cron snapshot and the wake job stand down. The one-shot tools no longer need it stopped: see "The control socket" below. `power-check.sh` measures the laptop's battery draw with and without it.
 
-**The live screen.** On a terminal, `obdx -record` shows the state (searching, watching, recording), the session time, the newest value of each channel, the adapter voltage, and the log, newest first. Press a number key at each step of a test and the time is saved in the database as a `mark` marker: `1` door, `2` ACC, `3` IG-ON, `4` READY, `5` off, `6` leaving, `7` returning; the space bar saves a plain mark; `w` looks for the adapter now (skipping the search back-off, same as `SIGUSR1`; a mark, a wake or a borrowed turn also ends a long back-off wait at once); `q` stops the recorder. A phone app that is still connected to the adapter keeps the recorder from connecting: close the app first, then press `w`. `-dbstatus` lists the marks with the other markers, and they can be compared with the bus activity, voltage and readings.
+**The live screen.** On a terminal, `obdx -record` shows the state (searching, listening, recording), the session time, the newest value of each channel, the adapter voltage, and the log, newest first. Press a number key at each step of a test and the time is saved in the database as a `mark` marker: `1` door, `2` ACC, `3` IG-ON, `4` READY, `5` off, `6` leaving, `7` returning; the space bar saves a plain mark; `w` looks for the adapter now (skipping the search back-off, same as `SIGUSR1`; a mark, a wake or a borrowed turn also ends a long back-off wait at once); `q` stops the recorder. A phone app that is still connected to the adapter keeps the recorder from connecting: close the app first, then press `w`. `-dbstatus` lists the marks with the other markers, and they can be compared with the bus activity, voltage and readings.
 
 **The control socket.** The recorder listens on `<dbdir>/obdx.sock` (mode 0600). While it runs, `-probe`, `-sweep`, `-scan`, `-session`, `-listen`, `-canmap`, `-odo`, `-hybridlog` and the interactive prompt find it by themselves and borrow its adapter instead of connecting: they print "The recorder is running: borrowing its adapter", the recorder pauses (a `paused` marker with the tool's name, a `resumed` marker afterwards, no catching up), and `obdx-tui` runs skip the lock wait. Pass `-direct` to connect yourself anyway. With no recorder they connect directly, as before.
 
@@ -251,7 +251,7 @@ Read these as given:
 
 The laptop used to suspend from inactivity in the middle of a drive, which drops the adapter and ends the record. While a session is open (from "session started" to "session ended", or a lost adapter), the recorder holds a systemd-logind inhibitor lock that blocks suspend and idle-suspend. It runs `systemd-inhibit --what=sleep:idle ... cat` as a child; the lock lasts while that child lives, and the child ends when the recorder releases it or dies, so a crash can never leave the laptop unable to sleep.
 
-- Searching and watching hold **no** lock, so a parked laptop with no car nearby sleeps normally. The catch: a laptop that suspended before the car woke up cannot catch the start, which is what the wake service (or opening the lid) is for.
+- Searching and listening hold **no** lock, so a parked laptop with no car nearby sleeps normally. The catch: a laptop that suspended before the car woke up cannot catch the start, which is what the wake service (or opening the lid) is for.
 - Closing the lid is a separate setting (`HandleLidSwitch` in logind) and is not blocked.
 - Check it: `systemd-inhibit --list` shows a "obdx ... recording a drive" line during a session. The live screen and the log say "sleep lock held" and "sleep lock released".
 - If the lock cannot be taken, the recorder writes a `sleep-lock-failed` marker with the reason and keeps recording.

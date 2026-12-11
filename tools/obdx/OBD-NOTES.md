@@ -538,10 +538,11 @@ First capture 2026-12-01 (`miata-probe-1.log`, ignition on, engine off; `miata-l
 - Voltages: 12.25 V / 13.5 V copied from the Prius, still a guess. The probe's ATRV was not logged, so no reading yet.
 - Gas-car handling (2026-12-03): ambient in summaries, the cold-start check and the recorder screen falls back to `ambient_ecu` when there is no hybrid-ECU `ambient`. `engine_starts` (rpm 0 to above 0 inside a session) is **correct for the Miata**, which has no stop-start and no hybrid restarts: a stall and restart count as two. I had called it a hybrid-only metric; for the Miata it is not. It would be wrong only for a stop-start car (the Encore, unverified), which needs its own rule after a capture.
 
-### 11.3 2012 Toyota Prius v, `prius-v-2012` (bought 2026-12-03, not yet connected)
-A second Prius v, a model year earlier than the one verified in sections 1 to 10. The profile is derived from `prius-v`
-(`profile.derive`), so it inherits the adapter start-up, the voltage guesses and the whole channel plan, and has its own
-database folder (`db-prius-v-2012`). Three layers of data, each kept where it belongs:
+### 11.3 2012 Toyota Prius v (bought 2026-12-03, not yet connected)
+A second Prius v, a model year earlier than the one verified in sections 1 to 10. Since 2026-12-11 it has no dialect of its own (there was
+`prius-v-2012`, derived from `prius-v`): it is a `prius-v` vehicle with its own folder by VIN, shown as "not verified" because the checks were made on
+a 2013 (`Verification.Years`). If a first connection shows it reads differently, it gets a dialect then, with only the difference. The layers below
+are the older description (family, year, car); year and car are now both the vehicle's. Three layers of data, each kept where it belongs:
 - **All Prius v (the family):** the start-up, the plan, how replies decode, the hybrid-block meanings. Written once, in `prius-v`.
 - **One model year (2012 against 2013):** what has been verified for that year and anything found to differ. Nothing yet: the
   year is assumed to match. A difference is recorded here and, if it changes behaviour, as a field of that year's profile.

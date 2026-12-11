@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install.sh: installs the built APKs on the Pixel with adb. Run it on the HOST (the phone on USB, USB debugging on),
 # from triplog/phone, after ./build.sh --logger in the container. It builds nothing.
-#   ./install.sh              triplog and the obdx logger
+#   ./install.sh              the obdx logger, then triplog (that order: see the end of this file)
 #   ./install.sh --triplog    triplog only
 #   ./install.sh --logger     the obdx logger only
 #   ./install.sh --restore [tar]  put the newest backup in ~/triplog-backups (or the tar given) back into the installed triplog
@@ -65,6 +65,8 @@ install() {  # name apk
   echo "   on the phone: $(adb shell dumpsys package $pkg 2>/dev/null | tr -d '\r' | sed -n 's/^ *versionName=//p' | head -1)"
 }
 if [ -n "${RESTORE_ONLY:-}" ]; then restore_triplog "$RESTORE_ONLY"; exit $?; fi
-[ "$want_triplog" = 1 ] && install triplog "$triplog_apk"
+# The logger first, then triplog: the logger defines the permission (obdx.logger.permission.ODOMETER) that triplog needs to read the
+# odometer, and Android grants it when triplog is installed (or updated) with the logger already there.
 [ "$want_logger" = 1 ] && install "obdx logger" "$logger_apk"
+[ "$want_triplog" = 1 ] && install triplog "$triplog_apk"
 [ "$fail" = 0 ] && echo "done." || { echo "something failed (above)."; exit 1; }

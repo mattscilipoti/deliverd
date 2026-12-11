@@ -15,10 +15,10 @@ docs true. Do not just polish what is there; some of it should be removed, merge
   CompanionDeviceManager), `LookSoon` (system events that make a searching recorder look at once), `BleTransport` /
   `BleLink` (Bluetooth LE to a VeePeak ELM327-style adapter), `GarageActivity` (cars by VIN), `DatabasesActivity`
   (folders, sizes, delete), `OdometerProvider`.
-- The Go recorder (`tools/obdx/recorder`) has states searching, watching, recording, paused; a search back-off ladder
+- The Go recorder (`tools/obdx/recorder`) has states searching, listening, recording, paused; a search back-off ladder
   (30 s, 1 m, 5 m, 15 m, 1 h, 2 h); a quieter listen schedule when the bus is silent; sessions, markers and decoded
   channels in SQLite (one file per UTC month, one folder per car).
-- Cars: 2013 Toyota Prius v (`prius-v`), a 2012 Prius v bought 2026-12-03 (`prius-v-2012`, its own database), a 2012
+- Cars: 2013 Toyota Prius v (`prius-v`), a 2012 Prius v bought 2026-12-03 (a `prius-v` vehicle: its own folder by VIN), a 2012
   Mazda MX-5 Miata NC (`mazda-nc`; every real phone drive so far is the Miata), a Buick Encore placeholder.
   Profiles are in `tools/obdx/profile`; layers are family, model year, individual car.
 - Start with: `android/README.md` (dated running notes, the best history), `android/TODO.md`, `tools/obdx/OBD-NOTES.md`

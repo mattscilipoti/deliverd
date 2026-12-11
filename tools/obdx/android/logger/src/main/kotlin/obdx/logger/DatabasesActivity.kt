@@ -21,14 +21,15 @@ import java.util.Date
 import java.util.Locale
 
 class DatabasesActivity : Activity() {
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt() // sizes in dp, so they scale with the screen
     private lateinit var col: LinearLayout
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(16)) }
         col.setOnApplyWindowInsetsListener { v, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(24 + bars.left, 24 + bars.top, 24 + bars.right, 24 + bars.bottom)
+            v.setPadding(dp(16) + bars.left, dp(16) + bars.top, dp(16) + bars.right, dp(16) + bars.bottom)
             WindowInsets.CONSUMED
         }
         setContentView(ScrollView(this).apply { addView(col) })
@@ -45,10 +46,11 @@ class DatabasesActivity : Activity() {
             val cars = JSONArray(mobile.Mobile.garage(filesDir.path))
             for (i in 0 until cars.length()) {
                 val c = cars.getJSONObject(i)
-                if (c.getString("folder") == folder) return c.optString("nickname").ifEmpty { c.getString("name") } + " (identified by VIN)"
+                if (c.optString("legacy_folder") == folder) return "old copy of " + c.optString("nickname").ifEmpty { c.getString("name") } + " (now in " + c.getString("folder") + "; delete it when you have checked the copy)"
+                if (c.getString("folder") == folder) return c.optString("nickname").ifEmpty { c.getString("name") } + (if (c.optBoolean("manual")) " (added by hand)" else " (identified by VIN)")
             }
         } catch (e: Exception) { }
-        val names = mobile.Mobile.vehicles().lines().filter { it.isNotBlank() }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        val names = mobile.Mobile.dialects().lines().filter { it.isNotBlank() }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
         return when {
             folder == "db-sim" -> "the SIMULATED car"
             folder == "db-unidentified" -> "unidentified: a run whose car Auto could not identify (older versions)"
@@ -60,19 +62,19 @@ class DatabasesActivity : Activity() {
 
     private fun render() {
         col.removeAllViews()
-        col.addView(Button(this).apply { text = "← Back"; isAllCaps = false; setOnClickListener { finish() } })
+        col.addView(Button(this).apply { minHeight = dp(48); text = "← Back"; contentDescription = "Back"; isAllCaps = false; setOnClickListener { finish() } })
         col.addView(TextView(this).apply { text = "Databases on this phone"; textSize = 20f })
-        col.addView(TextView(this).apply { textSize = 13f; setPadding(0, 4, 0, 0)
+        col.addView(TextView(this).apply { textSize = 13f; setPadding(dp(0), dp(4), dp(0), dp(0))
             text = "One folder per car, in the app's private storage. Deleting removes every reading in the folder for good." })
         val dirs = (filesDir.listFiles() ?: emptyArray()).filter { it.isDirectory && (it.name == "db" || it.name.startsWith("db-")) }
             .sortedByDescending { d -> d.walkTopDown().filter { it.isFile }.maxOfOrNull { it.lastModified() } ?: 0L }
         if (dirs.isEmpty()) {
-            col.addView(TextView(this).apply { textSize = 15f; setPadding(0, 24, 0, 0); text = "No database yet." })
+            col.addView(TextView(this).apply { textSize = 15f; setPadding(dp(0), dp(24), dp(0), dp(0)); text = "No database yet." })
             return
         }
         var total = 0L
         for (d in dirs) { total += size(d); col.addView(card(d)) }
-        col.addView(TextView(this).apply { textSize = 13f; setPadding(0, 24, 0, 0); text = "Total ${fmtSize(total)} in ${dirs.size} folder(s)." })
+        col.addView(TextView(this).apply { textSize = 13f; setPadding(dp(0), dp(24), dp(0), dp(0)); text = "Total ${fmtSize(total)} in ${dirs.size} folder(s)." })
     }
 
     private fun card(d: File): LinearLayout {
@@ -81,14 +83,14 @@ class DatabasesActivity : Activity() {
         val files = d.walkTopDown().filter { it.isFile }.toList()
         val months = files.map { it.name }.filter { it.startsWith("obdx-") && it.endsWith(".db") }.map { it.removePrefix("obdx-").removeSuffix(".db") }.sorted()
         val last = files.maxOfOrNull { it.lastModified() }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 16, 20, 16)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(16))
             setBackgroundColor(if (now) Color.parseColor("#E8F5E9") else Color.parseColor("#F2F2F2")) }
-        box.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 20 }
+        box.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) }
         box.addView(TextView(this).apply { textSize = 17f; text = owner(folder) + if (now) "   ● recording now" else "" })
         box.addView(TextView(this).apply { textSize = 13f; typeface = android.graphics.Typeface.MONOSPACE
             text = "folder $folder\nsize ${fmtSize(size(d))}\nmonths ${if (months.isEmpty()) "none" else months.joinToString(" ")}\n" +
-                "last written ${last?.let { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(it)) } ?: "never"}" })
-        box.addView(Button(this).apply {
+                "last written ${last?.let { Clock.dayHm(it) } ?: "never"}" })
+        box.addView(Button(this).apply { minHeight = dp(48);
             text = if (now) "Delete (stop recording first)" else "Delete…"; isAllCaps = false; isEnabled = !now
             setOnClickListener { confirm(d) }
         })

@@ -4,11 +4,11 @@
 // Adapter interface and an injectable clock, so the whole loop is tested with a
 // fake car.
 //
-// States: searching (no adapter: reconnecting on a back-off ladder), watching (adapter
+// States: searching (no adapter: reconnecting on a back-off ladder), listening (adapter
 // connected, car asleep: the recorder only listens and reads the adapter voltage, sending
 // nothing until the bus wakes), recording (the plan runs), and paused (a job from Do has
 // the adapter). Only read services are ever sent. See ../DATA-STORE.md and the wake
-// experiment in ../OBD-NOTES.md for why watching is passive.
+// experiment in ../OBD-NOTES.md for why listening is passive.
 package recorder
 
 import (
@@ -61,7 +61,7 @@ type State string
 
 const (
 	Searching State = "searching"
-	Watching  State = "watching"
+	Listening State = "listening"
 	Recording State = "recording"
 	Paused    State = "paused"
 )
@@ -69,10 +69,10 @@ const (
 // Config holds the timings; zero values take the defaults.
 type Config struct {
 	Ladder       []time.Duration // searching: gaps between reconnect attempts, last one repeats (default 30 s, 1 m, 5 m, 15 m, 1 h, 2 h)
-	ListenWindow time.Duration   // watching: one passive listen (default 1.5 s)
-	ProbeEvery   time.Duration   // watching, bus active: at most one coolant request this often (default 5 s)
-	BurstAfter   time.Duration   // watching: probe anyway once the bus has been active this long (default 20 s)
-	// Silent-bus back-off (watching): a car asleep for hours is listened to continuously, which keeps the adapter and the phone busy
+	ListenWindow time.Duration   // listening: one passive listen (default 1.5 s)
+	ProbeEvery   time.Duration   // listening, bus active: at most one coolant request this often (default 5 s)
+	BurstAfter   time.Duration   // listening: probe anyway once the bus has been active this long (default 20 s)
+	// Silent-bus back-off (listening): a car asleep for hours is listened to continuously, which keeps the adapter and the phone busy
 	// for nothing. After QuietAfter without any bus traffic the recorder listens once every QuietGap instead of back to back, and
 	// after QuietLongAfter once every QuietLongGap; any traffic puts it back to continuous. The most a car's start can be missed is
 	// the gap in force. Zero QuietAfter turns it off (the default: the laptop recorder listens continuously, as it always has).
@@ -91,6 +91,7 @@ type Config struct {
 	OdometerEvery  time.Duration                                // recording: read the odometer again this often (default 10 min), so a session's distance is known even if it ends abruptly; a boost (BoostOdometer) can only make it faster
 	OdometerAfter  time.Duration                                // recording: read the odometer this long after the session starts (default 30 s: the capture blocks requests for about 5 s, so not during the first seconds of a cold start)
 	Init           []string                                     // adapter start-up commands (default: CAN 11-bit/500k, the Prius; a vehicle profile sets its own)
+	Dialect        string                                       // optional: which OBD_dialect (and which state of it) is recording; written into every session's note
 	Log            func(string)                                 // optional: one line per state change
 }
 
@@ -155,7 +156,7 @@ type Status struct {
 	State        State
 	SessionStart time.Time // zero when no session is open
 	BusActive    bool
-	Volts        float64 // newest adapter voltage while watching, else the ECU's own (channel "voltage")
+	Volts        float64 // newest adapter voltage while listening, else the ECU's own (channel "voltage")
 	Latest       map[string]Reading
 	Reads        int // fast readings stored (coolant)
 	Missed       int // requests with no usable reply, plus readings skipped
@@ -163,10 +164,10 @@ type Status struct {
 	DBDir        string // the folder the recorder writes to (absolute), so a client can tell which database is live
 	// Searching: when the recorder will look for the adapter again. The waits grow with each failed try (Config.Ladder: 30 s, 1 m,
 	// 5 m, 15 m, 1 h, then 2 h) and start over when the adapter is found or a wake (Wake) asks for a look now.
-	// Watching: with the silent-bus back-off, how long the bus has been silent, the gap between listens now (0: continuous) and when
+	// Listening: with the silent-bus back-off, how long the bus has been silent, the gap between listens now (0: continuous) and when
 	// the next listen is due.
 	SilentFor      time.Duration
-	WatchGap       time.Duration
+	ListenGap      time.Duration
 	NextListen     time.Time
 	NextSearch     time.Time     // when the next try is due; zero while a try is under way or none has failed yet
 	SearchTry      int           // failed tries since the last success or wake
@@ -212,14 +213,14 @@ type Recorder struct {
 	state       State
 	header      string // header the adapter is currently set to
 	lastEngine  time.Time
-	lastWatch   time.Time
+	lastListen  time.Time
 	lastFlush   time.Time
 	sessID      int64
 	sessStart   time.Time
 	nextSearch  time.Time     // zero: try now
 	rung        int           // position on the search ladder
-	lastTraffic time.Time     // watching: when the bus last carried traffic (or watching began); zero until the first listen
-	watchGap    time.Duration // watching: the gap after the last silent listen (0: continuous)
+	lastTraffic time.Time     // listening: when the bus last carried traffic (or listening began); zero until the first listen
+	listenGap   time.Duration // listening: the gap after the last silent listen (0: continuous)
 	nextListen  time.Time
 	searchWhy   string        // why the last search failed (for the status)
 	searchWait  time.Duration // the wait chosen after the last failed search
@@ -379,7 +380,7 @@ func (r *Recorder) Run(ctx context.Context) error {
 	if r.ad == nil {
 		r.state = Searching // no link yet: connect on the first tick
 	} else {
-		r.state = Watching
+		r.state = Listening
 		r.lastTraffic = time.Time{}
 		if err := r.initAdapter(); err != nil {
 			r.lost(r.clk.Now(), err)
@@ -534,8 +535,8 @@ func (r *Recorder) Tick() time.Duration {
 	switch r.state {
 	case Searching:
 		wait = r.tickSearching(now)
-	case Watching:
-		wait = r.tickWatching(now)
+	case Listening:
+		wait = r.tickListening(now)
 	case Recording:
 		wait = r.tickRecording(now)
 	}
@@ -578,7 +579,7 @@ func (r *Recorder) resetSearch() {
 	r.rung = 0
 	r.nextSearch = time.Time{}
 	r.searchWhy, r.searchWait = "", 0
-	if (r.state == Watching || r.state == Recording) && r.reconnect != nil {
+	if (r.state == Listening || r.state == Recording) && r.reconnect != nil {
 		r.endSession(r.clk.Now())
 		r.release()
 		r.state = Searching
@@ -637,11 +638,11 @@ func (r *Recorder) tickSearching(now time.Time) time.Duration {
 		return failed(err.Error())
 	}
 	r.marker(r.clk.Now(), "adapter-regained", "")
-	r.cfg.Log("adapter connected; watching")
+	r.cfg.Log("adapter connected; listening")
 	r.rung = 0
 	r.nextSearch = time.Time{}
 	r.searchWhy, r.searchWait = "", 0
-	r.state = Watching
+	r.state = Listening
 	r.lastTraffic = time.Time{}
 	r.busSince = time.Time{}
 	return 0
@@ -686,14 +687,14 @@ func (r *Recorder) request(c sampling.Channel) ([]byte, time.Time, error) {
 	return p, at, nil
 }
 
-// tickWatching waits for the car without sending anything: it listens for bus traffic (ATMA)
+// tickListening waits for the car without sending anything: it listens for bus traffic (ATMA)
 // and reads the adapter's own voltage (ATRV). A silent bus costs nothing. When traffic
 // appears, one coolant request is sent to see whether the engine ECU is awake, at most once
 // per ProbeEvery, and only when the voltage says ignition is on (low) or the hybrid system
 // is ready (high), or the bus has stayed busy for BurstAfter: short bursts happen when
 // someone merely walks up to or away from the car. The voltage thresholds come from two
 // passes of the wake experiment and are a guess.
-func (r *Recorder) tickWatching(now time.Time) time.Duration {
+func (r *Recorder) tickListening(now time.Time) time.Duration {
 	if !r.nextListen.IsZero() && now.Before(r.nextListen) {
 		return r.nextListen.Sub(now) // silent-bus back-off: not time to listen yet (Tick never sleeps longer than FlushEvery, so it comes back here)
 	}
@@ -713,10 +714,10 @@ func (r *Recorder) tickWatching(now time.Time) time.Duration {
 		}
 		r.busSince = time.Time{}
 		gap := r.quietGap(at.Sub(r.lastTraffic))
-		if gap > 0 && r.watchGap == 0 {
+		if gap > 0 && r.listenGap == 0 {
 			r.cfg.Log(fmt.Sprintf("bus silent for %s: listening every %s now", at.Sub(r.lastTraffic).Round(time.Second), gap))
 		}
-		r.watchGap = gap
+		r.listenGap = gap
 		r.nextListen = time.Time{}
 		if gap > 0 {
 			r.nextListen = at.Add(gap)
@@ -724,10 +725,10 @@ func (r *Recorder) tickWatching(now time.Time) time.Duration {
 		return gap
 	}
 	r.lastTraffic = at
-	if r.watchGap > 0 {
+	if r.listenGap > 0 {
 		r.cfg.Log("bus active: listening continuously again")
 	}
-	r.watchGap, r.nextListen = 0, time.Time{}
+	r.listenGap, r.nextListen = 0, time.Time{}
 	if r.busSince.IsZero() {
 		r.busSince = at
 		r.marker(at, "bus-active", "")
@@ -802,6 +803,12 @@ func (r *Recorder) startSession(now time.Time, volts float64) {
 	note := ""
 	if volts > 0 {
 		note = fmt.Sprintf("adapter %.1f V at the start", volts)
+	}
+	if r.cfg.Dialect != "" {
+		if note != "" {
+			note += "; "
+		}
+		note += "dialect " + r.cfg.Dialect
 	}
 	id, err := r.st.StartSession(now, "ecu-awake", note)
 	if err == nil {
@@ -1038,8 +1045,8 @@ func (r *Recorder) publish() {
 		lat[k] = v
 	}
 	st.Latest = lat
-	if r.state == Watching && !r.lastTraffic.IsZero() {
-		st.SilentFor, st.WatchGap, st.NextListen = r.clk.Now().Sub(r.lastTraffic), r.watchGap, r.nextListen
+	if r.state == Listening && !r.lastTraffic.IsZero() {
+		st.SilentFor, st.ListenGap, st.NextListen = r.clk.Now().Sub(r.lastTraffic), r.listenGap, r.nextListen
 	}
 	if r.state == Searching {
 		st.NextSearch, st.SearchTry, st.SearchWait, st.SearchWhy = r.nextSearch, r.rung, r.searchWait, r.searchWhy
@@ -1121,7 +1128,7 @@ func (r *Recorder) tickRecording(now time.Time) time.Duration {
 		r.endSession(now)
 		r.marker(now, "session-end", "engine ECU silent")
 		r.cfg.Log("session ended: engine ECU silent")
-		r.state = Watching
+		r.state = Listening
 		r.lastTraffic = time.Time{}
 		r.busSince = time.Time{}
 		return 0

@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Reads the odometer from the obdx logger's provider; the logger grants it to this app's signing key only (see its manifest). Install the logger first. -->
+    <uses-permission android:name="obdx.logger.permission.ODOMETER" />
 
     <queries>
         <provider android:authorities="obdx.logger.odometer" />
@@ -14,7 +16,7 @@
 
     <application
         android:label="triplog"
-        android:allowBackup="false">
+        android:allowBackup="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

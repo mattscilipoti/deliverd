@@ -88,7 +88,7 @@ func TestLoadRecorderReadsTheSocketAndTheDatabase(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	host := statusHost{st: recorder.Status{State: recorder.Watching, Volts: 12.6, Boosted: true, BoostEvery: time.Minute, BoostUntil: now.Add(time.Hour),
+	host := statusHost{st: recorder.Status{State: recorder.Listening, Volts: 12.6, Boosted: true, BoostEvery: time.Minute, BoostUntil: now.Add(time.Hour),
 		Latest: map[string]recorder.Reading{"coolant": {Value: 55, At: now}}}}
 	go func() { ctl.Serve(ctx, ctl.SocketPath(dir), host, nil); close(done) }()
 	defer func() { cancel(); <-done }()
@@ -99,7 +99,7 @@ func TestLoadRecorderReadsTheSocketAndTheDatabase(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	got = loadRecorder(dir, now)
-	if !got.Running || got.FromDB || got.St.State != recorder.Watching || !got.St.Boosted || got.St.BoostEvery != time.Minute || got.Latest["coolant"].Value != 55 {
+	if !got.Running || got.FromDB || got.St.State != recorder.Listening || !got.St.Boosted || got.St.BoostEvery != time.Minute || got.Latest["coolant"].Value != 55 {
 		t.Fatalf("with a recorder: %+v", got)
 	}
 }
@@ -151,7 +151,7 @@ func TestRecorderServiceCheck(t *testing.T) {
 func TestRecorderViewWarnsWhenItReadsAnotherDatabase(t *testing.T) {
 	now := time.Now()
 	in := recInfo{Loaded: now, Running: true, ReadDir: "/home/x/.local/share/obdx/db",
-		St: recorder.Status{State: recorder.Watching, DBDir: "/repo/obdx-logs/db"}}
+		St: recorder.Status{State: recorder.Listening, DBDir: "/repo/obdx-logs/db"}}
 	out := recorderView(in, now, 140)
 	if !strings.Contains(out, "recording to /repo/obdx-logs/db") || !strings.Contains(out, "WARNING") || !strings.Contains(out, "-db /repo/obdx-logs/db") {
 		t.Errorf("view:\n%s", out)

@@ -17,13 +17,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"obdx/carcheck"
-	"obdx/profile"
+	"obdx/dialect"
 	"obdx/recorder"
 	"obdx/sampling"
 	"obdx/sim"
@@ -56,7 +56,8 @@ type Engine struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	odoPlanned bool // the car's plan reads the odometer (a Prius does; a gas car has no known source)
+	quiet      quietTimers // how the recorder backs off a silent bus, for the screen's explanation (the numbers live in one place: Start)
+	odoPlanned bool        // the car's plan reads the odometer (a Prius does; a gas car has no known source)
 
 	mu     sync.Mutex
 	runErr error
@@ -73,27 +74,26 @@ func (a adapter) Listen(d time.Duration) (string, error) {
 	return a.l.Listen(d.Milliseconds())
 }
 
-// Vehicles lists the cars the recorder knows (package profile), one per line as "id<TAB>name", for the
-// phone's vehicle chooser. The first line is the default.
-func Vehicles() string {
+// Dialects lists the OBD_dialects the recorder knows (package dialect), one per line as "id<TAB>name", for the
+// phone's chooser, in id order (there is no default dialect).
+func Dialects() string {
 	var sb strings.Builder
-	ids := profile.IDs()
-	sort.SliceStable(ids, func(i, j int) bool { return ids[i] == profile.Default && ids[j] != profile.Default })
+	ids := dialect.IDs()
 	for _, id := range ids {
-		p, _ := profile.Get(id)
+		p, _ := dialect.Get(id)
 		sb.WriteString(id + "\t" + p.Name + "\n")
 	}
 	return sb.String()
 }
 
-// DBFolder is the folder name inside the app's files for a vehicle's database: one folder per car, so one
-// car's channel table and sessions never mix with another's (as the laptop recorder does). The default car
-// keeps "db"; the others are "db-<id>".
-func DBFolder(vehicle string) string {
-	if vehicle == "" || vehicle == profile.Default {
+// DBFolder is the folder name that data recorded for an OBD_dialect, with no VIN to say which vehicle it was, was kept in: the default
+// dialect "db", the others "db-<id>". Vehicles identified by VIN have their own folder (db-<last 6 of the VIN>, see garage.go);
+// these names are now the pre-VIN folders that migrate.go copies from, and the one a hand-chosen dialect still records into.
+func DBFolder(dialectID string) string {
+	if dialectID == "" || dialectID == legacyDefault {
 		return "db"
 	}
-	return "db-" + vehicle
+	return "db-" + dialectID
 }
 
 // Start opens the databases in dir, loads the sampling plan from configPath (empty: the vehicle's own plan)
@@ -103,12 +103,14 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 	if t == nil {
 		return nil, errors.New("mobile: no transport")
 	}
-	prof, err := profile.Get(vehicle)
+	prof, err := dialect.Get(vehicle)
 	if err != nil {
 		return nil, err
 	}
 	plan := prof.Plan()
+	label := prof.Label()
 	if configPath != "" {
+		label += " (plan from " + filepath.Base(configPath) + ")"
 		p, err := sampling.LoadFrom(configPath)
 		if err != nil {
 			say(log, "sampling config ignored: "+err.Error()) // LoadFrom returns the defaults with the error
@@ -121,11 +123,14 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 	}
 	say(log, "core: "+Build())
 	_ = st.Marker(time.Now(), "build", Build()) // which code made this recording
+	_ = st.Marker(time.Now(), "dialect", label) // which OBD_dialect, and which state of it, read this vehicle (each session's note says it too)
 	say(log, "vehicle: "+prof.ID+" ("+prof.Name+"), database "+dir)
 	// A car parked at home for hours is listened to rarely: after 10 min of a silent bus every 5 s, after 30 min every 10 s (the most
 	// a drive's first seconds can be missed), and back to continuous at the first traffic. Saves the phone's and the adapter's power.
-	cfg := recorder.Config{Log: func(s string) { say(log, s) }, Init: prof.Init, VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh,
-		QuietAfter: 10 * time.Minute, QuietGap: 5 * time.Second, QuietLongAfter: 30 * time.Minute, QuietLongGap: 10 * time.Second}
+	quiet := quietTimers{AfterS: 600, GapS: 5, LongAfterS: 1800, LongGapS: 10}
+	cfg := recorder.Config{Log: func(s string) { say(log, s) }, Init: prof.Init, Dialect: label, VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh,
+		QuietAfter: time.Duration(quiet.AfterS) * time.Second, QuietGap: time.Duration(quiet.GapS) * time.Second,
+		QuietLongAfter: time.Duration(quiet.LongAfterS) * time.Second, QuietLongGap: time.Duration(quiet.LongGapS) * time.Second}
 	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, cfg, func() (recorder.Adapter, error) {
 		l, err := t.Connect()
 		if err != nil {
@@ -138,7 +143,7 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &Engine{rec: rec, cancel: cancel, done: make(chan struct{}), odoPlanned: plan.Has("odometer")}
+	e := &Engine{rec: rec, cancel: cancel, done: make(chan struct{}), odoPlanned: plan.Has("odometer"), quiet: quiet}
 	go func() {
 		err := rec.Run(ctx)
 		e.mu.Lock()
@@ -173,7 +178,7 @@ func (e *Engine) Stop() error {
 // mid-drive.
 func (e *Engine) Wake() {
 	switch e.rec.Status().State {
-	case recorder.Watching, recorder.Recording, recorder.Paused:
+	case recorder.Listening, recorder.Recording, recorder.Paused:
 		return
 	}
 	e.rec.Wake()
@@ -201,7 +206,7 @@ func (e *Engine) SetOdometer(miles int64) error {
 // under 10 seconds old. For the triplog app, which wants the miles of the moment a button was tapped.
 func (e *Engine) ReadOdometerNow() { e.rec.ReadOdometerNow() }
 
-// State is "searching", "watching", "recording" or "paused".
+// State is "searching", "listening", "recording" or "paused".
 func (e *Engine) State() string { return string(e.rec.State()) }
 
 // StatusJSON is the recorder's status for a notification or screen. Times are Unix milliseconds
@@ -209,9 +214,11 @@ func (e *Engine) State() string { return string(e.rec.State()) }
 func (e *Engine) StatusJSON() string {
 	s := e.rec.Status()
 	type reading struct {
-		Value float64 `json:"value"`
-		Text  string  `json:"text,omitempty"`
-		AtMs  int64   `json:"at_ms"`
+		Value   float64 `json:"value"`
+		Text    string  `json:"text,omitempty"`
+		AtMs    int64   `json:"at_ms"`
+		Label   string  `json:"label"`   // "Engine coolant"
+		Display string  `json:"display"` // "194 F (90 C)": the value with its unit, Fahrenheit first (see describe)
 	}
 	out := struct {
 		State          string             `json:"state"`
@@ -230,9 +237,11 @@ func (e *Engine) StatusJSON() string {
 		LookNextS  int64 `json:"look_next_wait_s"`
 		LookMaxS   int64 `json:"look_max_wait_s"`
 		// Whether this car's plan reads the odometer at all: when it does not, the person can type it (the screen offers that).
-		OdoPlanned bool   `json:"odometer_planned"`
-		LookWhy    string `json:"look_why,omitempty"`
-		// Watching: how long the bus has been silent, the gap between listens now (0: continuous) and when the next listen is due.
+		OdoPlanned bool `json:"odometer_planned"`
+		// How a silent bus is backed off (seconds): after QuietAfter listen every QuietGap, after QuietLongAfter every QuietLongGap.
+		Quiet   quietTimers `json:"quiet"`
+		LookWhy string      `json:"look_why,omitempty"`
+		// Listening: how long the bus has been silent, the gap between listens now (0: continuous) and when the next listen is due.
 		SilentS      int64 `json:"silent_s"`
 		ListenGapS   int64 `json:"listen_gap_s"`
 		NextListenMs int64 `json:"next_listen_ms"`
@@ -240,9 +249,9 @@ func (e *Engine) StatusJSON() string {
 	if !s.SessionStart.IsZero() {
 		out.SessionStartMs = s.SessionStart.UnixMilli()
 	}
-	out.OdoPlanned = e.odoPlanned
-	if s.State == recorder.Watching {
-		out.SilentS, out.ListenGapS = int64(s.SilentFor.Seconds()), int64(s.WatchGap.Seconds())
+	out.OdoPlanned, out.Quiet = e.odoPlanned, e.quiet
+	if s.State == recorder.Listening {
+		out.SilentS, out.ListenGapS = int64(s.SilentFor.Seconds()), int64(s.ListenGap.Seconds())
 		if !s.NextListen.IsZero() {
 			out.NextListenMs = s.NextListen.UnixMilli()
 		}
@@ -255,7 +264,8 @@ func (e *Engine) StatusJSON() string {
 		out.LookMaxS = int64(s.SearchMaxWait.Seconds())
 	}
 	for k, v := range s.Latest {
-		out.Latest[k] = reading{Value: v.Value, Text: v.Text, AtMs: v.At.UnixMilli()}
+		label, display := describe(k, v.Value, v.Text)
+		out.Latest[k] = reading{Value: v.Value, Text: v.Text, AtMs: v.At.UnixMilli(), Label: label, Display: display}
 	}
 	b, _ := json.Marshal(out)
 	return string(b)
@@ -265,6 +275,9 @@ func (e *Engine) StatusJSON() string {
 // emulator-free check on a phone. The cycle lengths are in seconds; zero takes the default (20 s asleep, 4 s
 // waking, 240 s awake). Use a database folder of its own: simulated readings must never mix with real ones.
 func StartSimulated(dir, configPath, vehicle string, asleepS, wakeS, awakeS int64, log Logger) (*Engine, error) {
+	if vehicle == "" {
+		vehicle = "prius-v" // the simulated car is a Prius, whatever else is chosen
+	}
 	car := sim.New(sim.Options{
 		Asleep: time.Duration(asleepS) * time.Second,
 		Wake:   time.Duration(wakeS) * time.Second,
@@ -298,7 +311,10 @@ func Check(vehicle, note string, t Transport) (string, error) {
 	if t == nil {
 		return "", errors.New("mobile: no transport")
 	}
-	prof, err := profile.Get(vehicle)
+	if vehicle == "auto" { // the screen's Auto choice: the vehicle is not known yet, so read it as generic (standard channels, no odometer)
+		vehicle = dialect.Generic
+	}
+	prof, err := dialect.Get(vehicle)
 	if err != nil {
 		return "", err
 	}
@@ -318,7 +334,7 @@ func Check(vehicle, note string, t Transport) (string, error) {
 		s, _ := a.Listen(d)
 		return s
 	}
-	res := carcheck.Run(send, listen, carcheck.Options{Init: prof.Init, Odometer: prof.Powertrain == profile.Hybrid, Note: note})
+	res := carcheck.Run(send, listen, carcheck.Options{Init: prof.Init, Odometer: prof.Odometer != "", Note: note})
 	return res.Report() + "\n---\n" + res.JSON(), nil
 }
 
@@ -326,4 +342,12 @@ func Check(vehicle, note string, t Transport) (string, error) {
 // answers only what the recorder asks, so most of the report says "no reply"; it proves the plumbing only.
 func CheckSimulated(vehicle, note string) (string, error) {
 	return Check(vehicle, note, simTransport{sim.New(sim.Options{Asleep: time.Millisecond, Wake: time.Millisecond, Awake: time.Hour})})
+}
+
+// quietTimers are the silent-bus back-off settings in seconds, passed to the screen so it never repeats the numbers.
+type quietTimers struct {
+	AfterS     int64 `json:"after_s"`
+	GapS       int64 `json:"gap_s"`
+	LongAfterS int64 `json:"long_after_s"`
+	LongGapS   int64 `json:"long_gap_s"`
 }

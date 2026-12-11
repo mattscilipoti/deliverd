@@ -33,7 +33,7 @@ object LookSoon {
         }
         thread(name = "obdx-looksoon") {
             try {
-                if (JSONObject(e.statusJSON()).getString("state") != "searching") return@thread // watching or recording: nothing to hurry
+                if (JSONObject(e.statusJSON()).getString("state") != "searching") return@thread // listening or recording: nothing to hurry
                 lastWhy = why; lastAt = t
                 AppState.add("looking now: $why")
                 e.wake()
@@ -54,7 +54,7 @@ class LookTriggers(private val ctx: Context) {
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
                     @Suppress("DEPRECATION") val d = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
                     // Our own link to the adapter (and any other low-energy gadget) is not "the car": only classic Bluetooth counts.
-                    if (d.type == BluetoothDevice.DEVICE_TYPE_LE || d.address == AutoStart.address(c)) return
+                    if (d.type == BluetoothDevice.DEVICE_TYPE_LE || d.address.equals(AutoStart.address(c), ignoreCase = true)) return
                     val name = try { d.name } catch (x: SecurityException) { null }
                     LookSoon.now("Bluetooth connected to ${name ?: d.address}")
                 }

@@ -35,8 +35,8 @@ import (
 
 	"obdx/carcheck"
 	"obdx/ctl"
+	"obdx/dialect"
 	"obdx/events"
-	"obdx/profile"
 	"obdx/store"
 )
 
@@ -107,7 +107,7 @@ func main() {
 	rounds := flag.Int("rounds", 12, "with -hybridlog: number of rounds")
 	check := flag.Bool("check", false, "one-shot check of a car you might buy: VIN, lamp, stored/pending/permanent codes, readiness monitors, when the codes were cleared; read only, then exit (-vehicle, -note, -file)")
 	record := flag.Bool("record", false, "run the recorder: read the sampling plan while the car is awake and write the database (-dbdir)")
-	vehicle := flag.String("vehicle", "", "with -record: vehicle profile ("+strings.Join(profile.IDs(), ", ")+"; default prius-v). A car other than the Prius gets its own database folder unless -dbdir is given")
+	vehicle := flag.String("vehicle", "", "with -record: vehicle profile ("+strings.Join(dialect.IDs(), ", ")+"; default prius-v, the laptop tools only). A car other than the Prius gets its own database folder unless -dbdir is given")
 	dbStatus := flag.Bool("dbstatus", false, "print what the recorder has stored this month (read only; safe while it runs; -dbdir)")
 	dbDir := flag.String("dbdir", "", "database directory for -record, -dbstatus, -redecode, -ctl (default <data folder>/db; the data folder is ~/.local/share/obdx for a release build and tools/obdx/devdata for go run)")
 	caps := flag.Bool("capabilities", false, "time the adapter's commands (needs ignition ON), then exit")
@@ -405,10 +405,10 @@ func main() {
 	}
 
 	if *check {
-		prof, err := profile.Get(*vehicle)
+		prof, err := laptopDialect(*vehicle)
 		must(err, "vehicle")
 		fmt.Println("Checking the car for " + prof.Name + " ...")
-		res := carcheck.Run(send, listen, carcheck.Options{Init: prof.Init, Odometer: prof.Powertrain == profile.Hybrid, Note: *note})
+		res := carcheck.Run(send, listen, carcheck.Options{Init: prof.Init, Odometer: prof.Odometer != "", Note: *note})
 		fmt.Println()
 		fmt.Print(res.Report())
 		file := *snapFile

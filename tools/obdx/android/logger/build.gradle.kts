@@ -56,6 +56,7 @@ android {
             keyPassword = "android"
         }
     }
+    testOptions { unitTests.isReturnDefaultValues = true } // android.util.Log and friends return defaults in JVM tests
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -68,4 +69,5 @@ kotlin {
 
 dependencies {
     implementation(files("libs/obdx-core.aar"))
+    testImplementation("junit:junit:4.13.2") // JVM tests of the plain-Kotlin rules (src/test); run: ./gradlew :logger:testDebugUnitTest
 }

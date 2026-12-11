@@ -4,6 +4,7 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
+	"obdx/store"
 	"os"
 	"strings"
 	"sync"
@@ -49,7 +50,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 func TestSearchesWhenNoAdapterAndStopsCleanly(t *testing.T) {
 	tr, lg := &noAdapter{}, &fakeLog{}
-	e, err := Start(t.TempDir(), "", "", tr, lg)
+	e, err := Start(t.TempDir(), "", "prius-v", tr, lg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func TestSearchesWhenNoAdapterAndStopsCleanly(t *testing.T) {
 }
 
 func TestStartNeedsATransport(t *testing.T) {
-	if _, err := Start(t.TempDir(), "", "", nil, nil); err == nil {
+	if _, err := Start(t.TempDir(), "", "prius-v", nil, nil); err == nil {
 		t.Error("Start with no transport succeeded")
 	}
 }
@@ -88,7 +89,7 @@ func TestBadConfigFallsBackToDefaultsAndSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	lg := &fakeLog{}
-	e, err := Start(dir, bad, "", &noAdapter{}, lg)
+	e, err := Start(dir, bad, "prius-v", &noAdapter{}, lg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +105,8 @@ func writeFile(path, s string) error { return os.WriteFile(path, []byte(s), 0o64
 // starts a session and stores coolant readings; the status shows them in Celsius.
 func TestSimulatedCarRecordsASession(t *testing.T) {
 	lg := &fakeLog{}
-	e, err := StartSimulated(t.TempDir(), "", "", 1, 1, 600, lg)
+	dir := t.TempDir()
+	e, err := StartSimulated(dir, "", "", 1, 1, 600, lg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,12 +131,34 @@ func TestSimulatedCarRecordsASession(t *testing.T) {
 	if c := st.Latest["coolant"].Value; c < -40 || c > 120 {
 		t.Errorf("coolant = %.1f", c)
 	}
+	// Which OBD_dialect, and which state of it, recorded this: in the session's note and in a marker from the start.
+	want := "dialect prius-v "
+	rd, err := store.OpenReader(dir, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	ss, _ := rd.RecentSessions(5)
+	if len(ss) == 0 || !strings.Contains(ss[0].Note, want) {
+		t.Errorf("session notes %+v: want one with %q", ss, want)
+	}
+	ms, _ := rd.RecentMarkers(50)
+	found := false
+	for _, m := range ms {
+		found = found || (m.Kind == "dialect" && strings.HasPrefix(m.Detail, "prius-v "))
+	}
+	if !found {
+		t.Errorf("no dialect marker in %+v", ms)
+	}
 }
 
 func TestVehicleChoosesPlanAndFolder(t *testing.T) {
-	v := Vehicles()
-	if !strings.HasPrefix(v, "prius-v\t") || !strings.Contains(v, "mazda-nc\t") {
-		t.Fatalf("Vehicles() = %q: want the default first and the Miata listed", v)
+	v := Dialects()
+	if !strings.Contains(v, "prius-v\t") || !strings.Contains(v, "mazda-nc\t") || !strings.HasPrefix(v, "buick-encore\t") {
+		t.Fatalf("Dialects() = %q: want every dialect, in id order, with no default first", v)
+	}
+	if _, err := Start(t.TempDir(), "", "", &noAdapter{}, nil); err == nil {
+		t.Error("a start with no dialect must fail: there is no default")
 	}
 	if DBFolder("") != "db" || DBFolder("prius-v") != "db" || DBFolder("mazda-nc") != "db-mazda-nc" {
 		t.Errorf("DBFolder: %q %q %q", DBFolder(""), DBFolder("prius-v"), DBFolder("mazda-nc"))
@@ -145,7 +169,7 @@ func TestVehicleChoosesPlanAndFolder(t *testing.T) {
 }
 
 func TestCheckReturnsReportAndJSON(t *testing.T) {
-	out, err := CheckSimulated("prius-v-used", "test")
+	out, err := CheckSimulated("prius-v", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,8 +180,8 @@ func TestCheckReturnsReportAndJSON(t *testing.T) {
 	if _, err := Check("no-such-car", "", simTransport{}); err == nil {
 		t.Error("an unknown vehicle was checked")
 	}
-	if DBFolder("prius-v-used") != "db-prius-v-used" {
-		t.Errorf("DBFolder = %q", DBFolder("prius-v-used"))
+	if DBFolder("mazda-nc") != "db-mazda-nc" {
+		t.Errorf("DBFolder = %q", DBFolder("mazda-nc"))
 	}
 }
 
@@ -207,7 +231,7 @@ func (c *countingTransport) count() int { c.mu.Lock(); defer c.mu.Unlock(); retu
 // (the recorder's own wake would drop the link and end a recording).
 func TestLookNowOnlyWhileSearching(t *testing.T) {
 	ct := &countingTransport{}
-	e, err := Start(t.TempDir(), "", "", ct, nil)
+	e, err := Start(t.TempDir(), "", "prius-v", ct, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,16 +266,16 @@ func TestLookNowOnlyWhileSearching(t *testing.T) {
 
 	// Connected (the simulated car): Look now must leave the link alone.
 	sc := &countingTransport{inner: simTransport{sim.New(sim.Options{})}}
-	e2, err := Start(t.TempDir(), "", "", sc, nil)
+	e2, err := Start(t.TempDir(), "", "prius-v", sc, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer e2.Stop()
-	for i := 0; i < 500 && !strings.Contains(e2.StatusJSON(), `"state":"watching"`); i++ {
+	for i := 0; i < 500 && !strings.Contains(e2.StatusJSON(), `"state":"listening"`); i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !strings.Contains(e2.StatusJSON(), `"state":"watching"`) {
-		t.Fatalf("never reached watching: %s", e2.StatusJSON())
+	if !strings.Contains(e2.StatusJSON(), `"state":"listening"`) {
+		t.Fatalf("never reached listening: %s", e2.StatusJSON())
 	}
 	e2.Wake()
 	time.Sleep(300 * time.Millisecond)
@@ -262,7 +286,7 @@ func TestLookNowOnlyWhileSearching(t *testing.T) {
 
 // The status says whether the car's plan reads the odometer, so the screen offers to type it only for a car that cannot give it.
 func TestStatusSaysWhetherTheOdometerIsPlanned(t *testing.T) {
-	for car, want := range map[string]string{"prius-v": `"odometer_planned":true`, "prius-v-2012": `"odometer_planned":true`, "mazda-nc": `"odometer_planned":false`} {
+	for car, want := range map[string]string{"prius-v": `"odometer_planned":true`, "hyundai-elantra": `"odometer_planned":false`, "mazda-nc": `"odometer_planned":false`} {
 		e, err := Start(t.TempDir(), "", car, &countingTransport{}, nil)
 		if err != nil {
 			t.Fatal(err)

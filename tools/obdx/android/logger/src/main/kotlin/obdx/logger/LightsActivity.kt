@@ -18,15 +18,16 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 class LightsActivity : Activity() {
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt() // sizes in dp, so they scale with the screen
     private lateinit var col: LinearLayout
     private val ink = Color.parseColor("#4A4A4A")
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(16)) }
         col.setOnApplyWindowInsetsListener { v, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(24 + bars.left, 24 + bars.top, 24 + bars.right, 24 + bars.bottom)
+            v.setPadding(dp(16) + bars.left, dp(16) + bars.top, dp(16) + bars.right, dp(16) + bars.bottom)
             WindowInsets.CONSUMED
         }
         setContentView(ScrollView(this).apply { addView(col) })
@@ -34,29 +35,33 @@ class LightsActivity : Activity() {
     }
 
     private fun text(t: String, size: Float, bold: Boolean = false, color: Int = Color.BLACK) = TextView(this).apply {
-        text = t; textSize = size; setTextColor(color); setPadding(0, 12, 0, 12); if (bold) setTypeface(typeface, Typeface.BOLD)
+        text = t; textSize = size; setTextColor(color); setPadding(dp(0), dp(12), dp(0), dp(12)); if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
-    private fun back(label: String, f: () -> Unit) = Button(this).apply { text = label; isAllCaps = false; setOnClickListener { f() } }
+    private fun back(label: String, f: () -> Unit) = Button(this).apply { minHeight = dp(48); text = label; isAllCaps = false; setOnClickListener { f() } }
 
     // The car the lights are for, as (profile id, name): the one being recorded, else the one chosen on the main screen, else (Auto) the
     // last car recorded, found through the garage by its database folder. ("", "no car yet") when none is known.
     private fun activeCar(): Pair<String, String> {
-        val names = mobile.Mobile.vehicles().lines().filter { it.contains('\t') }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        val names = mobile.Mobile.dialects().lines().filter { it.contains('\t') }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
         fun named(id: String) = id to (names[id] ?: id)
         if (AppState.engine != null && !AppState.simulated && AppState.vehicle.isNotEmpty()) {
             return AppState.vehicle to (AppState.carName.ifEmpty { names[AppState.vehicle] ?: AppState.vehicle })
         }
-        val prefs = getSharedPreferences("MainActivity", MODE_PRIVATE)
-        val chosen = prefs.getString("vehicle", "") ?: ""
-        if (chosen.isNotEmpty() && chosen != RecorderService.AUTO) return named(chosen)
-        val folder = prefs.getString("last_folder", "") ?: ""
+        val settings = AppSettings.of(this)
+        val chosen = settings.vehicle
+        if (chosen.isNotEmpty() && chosen != RecorderService.AUTO) {
+            try { val v = org.json.JSONObject(mobile.Mobile.vehicleByID(filesDir.path, chosen)); return v.getString("dialect") to v.optString("nickname").ifEmpty { v.getString("name") } }
+            catch (e: Exception) { /* not a garage vehicle: an older choice, which was a dialect id */ }
+            return named(chosen)
+        }
+        val folder = settings.lastFolder
         if (folder.isEmpty()) return "" to "no car yet"
         try {
             val cars = org.json.JSONArray(mobile.Mobile.garage(filesDir.path))
             for (i in 0 until cars.length()) {
                 val c = cars.getJSONObject(i)
-                if (c.getString("folder") == folder) return c.getString("profile") to c.optString("nickname").ifEmpty { c.getString("name") }
+                if (c.getString("folder") == folder) return c.getString("dialect") to c.optString("nickname").ifEmpty { c.getString("name") }
             }
         } catch (e: Exception) { /* no garage: fall back to the folder's name */ }
         return named(if (folder == "db") "prius-v" else folder.removePrefix("db-"))
@@ -72,11 +77,11 @@ class LightsActivity : Activity() {
         // A light is offered only for a car whose reset procedure is known (the steps below are the Prius v's); for any other car the
         // entry is switched off and says why, rather than showing another car's steps.
         val tpmsKnown = car.first.startsWith("prius-v")
-        col.addView(Button(this).apply {
+        col.addView(Button(this).apply { minHeight = dp(48);
             text = if (tpmsKnown) "Tire pressure (TPMS)" else "Tire pressure (TPMS): no procedure for this car"
             isAllCaps = false; textSize = 20f; isEnabled = tpmsKnown; setOnClickListener { tpms() }
         })
-        col.addView(Button(this).apply { text = "Check engine (clear codes): not built"; isAllCaps = false; textSize = 16f; isEnabled = false })
+        col.addView(Button(this).apply { minHeight = dp(48); text = "Check engine (clear codes): not built"; isAllCaps = false; textSize = 16f; isEnabled = false })
         col.addView(text("Check engine is not built because clearing codes is a write to the car: it erases freeze-frame data and resets the readiness monitors (an emissions inspection fails until they set again), and the light returns if the fault is still there.", 14f, color = ink))
     }
 
