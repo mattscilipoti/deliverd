@@ -75,3 +75,57 @@ jobs:
           cache-dependency-path: picr/go.sum
       - run: go vet ./...
       - run: go test -race ./...
+
+  obdx:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/obdx
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/obdx/go.mod
+          cache-dependency-path: tools/obdx/go.sum
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  triplog-phone:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: triplog/phone
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: triplog/phone/go.mod
+          cache-dependency-path: triplog/phone/go.sum
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  common:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: common
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: common/go.mod
+          cache: false # no dependencies, so no go.sum to key a cache on
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  picr-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: picr-web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm test # unit tests only; the Playwright e2e run needs a browser and is not run here

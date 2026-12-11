@@ -15,8 +15,9 @@ import (
 
 // Lock is a held sleep lock.
 type Lock struct {
-	cmd *exec.Cmd
-	in  io.WriteCloser
+	cmd  *exec.Cmd
+	in   io.WriteCloser
+	gone chan struct{} // closed once the child has exited and been reaped
 }
 
 // Available says whether systemd-inhibit is installed here.
@@ -42,13 +43,14 @@ func Take(why string) (*Lock, error) {
 	}
 	// systemd-inhibit exits at once when logind refuses (no permission, no session bus): catch that.
 	died := make(chan error, 1)
-	go func() { died <- cmd.Wait() }()
+	gone := make(chan struct{})
+	go func() { died <- cmd.Wait(); close(gone) }()
 	select {
 	case err := <-died:
 		return nil, fmt.Errorf("systemd-inhibit exited at once (%v)", err)
 	case <-time.After(300 * time.Millisecond):
 	}
-	return &Lock{cmd: cmd, in: in}, nil
+	return &Lock{cmd: cmd, in: in, gone: gone}, nil
 }
 
 // Release lets the machine sleep again. It is safe to call twice.

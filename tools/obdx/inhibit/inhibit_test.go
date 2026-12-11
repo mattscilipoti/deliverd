@@ -34,16 +34,16 @@ func TestTakeHoldsUntilRelease(t *testing.T) {
 			t.Errorf("arguments %q lack %q", got, want)
 		}
 	}
-	if l.cmd.ProcessState != nil {
+	select {
+	case <-l.gone:
 		t.Fatal("the lock process ended before Release")
+	default:
 	}
 	l.Release()
 	l.Release() // twice is fine
-	deadline := time.Now().Add(3 * time.Second)
-	for l.cmd.ProcessState == nil && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if l.cmd.ProcessState == nil {
+	select {
+	case <-l.gone:
+	case <-time.After(3 * time.Second):
 		t.Error("the lock process kept running after Release")
 	}
 }
