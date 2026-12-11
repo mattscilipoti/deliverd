@@ -208,8 +208,22 @@ class MainActivity : Activity() {
 
     // The vehicle bar is the one place the vehicle is shown and changed: tap it (while nothing records) to choose Auto, a vehicle of the
     // garage, or to add one by hand. The choice is saved and the bar shows it at once.
+    // While a run is on (or starting) the vehicle is fixed, but it may be the wrong one (a VIN that matched the wrong entry, a vehicle chosen by mistake).
+    // Tapping the bar then offers to stop and choose again. Nothing recorded is moved or deleted: it stays in that vehicle's database.
+    private fun wrongVehicle() {
+        val folder = AppState.folder.ifEmpty { "its folder" }
+        AlertDialog.Builder(this).setTitle("Wrong vehicle?")
+            .setMessage("Stop recording and choose another vehicle?\n\nWhat was recorded so far stays in the database of ${AppState.carName.ifEmpty { "this vehicle" }} ($folder); nothing is moved or deleted.")
+            .setPositiveButton("Stop and choose") { _, _ ->
+                AppState.add("wrong vehicle: stopped by hand to choose another")
+                stopRecording()
+                chooseVehicle()
+            }
+            .setNegativeButton("Keep recording", null).show()
+    }
+
     private fun chooseVehicle() {
-        if (AppState.engine != null || starting) { AppState.add("the vehicle is fixed for a run: press Stop first to change it"); return }
+        if (AppState.engine != null || starting) { wrongVehicle(); return }
         loadVehicles()
         val now = vehicleIds.indexOf(selectedKey()).coerceAtLeast(0)
         AlertDialog.Builder(this).setTitle("Vehicle")
@@ -524,7 +538,7 @@ class MainActivity : Activity() {
             sel == RecorderService.AUTO -> Triple("CAR: AUTO", "the VIN is read when recording starts", 0xFF455A64.toInt())
             else -> Triple(nameOf(sel).uppercase(), "chosen by hand (you press Start and Stop)", colour(sel))
         }
-        val hint = if (e == null && !starting) "  ·  tap to change the vehicle" else "" // the bar is the vehicle chooser while nothing records
+        val hint = if (e == null && !starting) "  ·  tap to change the vehicle" else "  ·  wrong vehicle? tap to stop and choose" // the bar is the vehicle chooser; during a run it offers Stop and choose
         val sb = android.text.SpannableStringBuilder(title).append("\n").append(sub + hint)
         sb.setSpan(android.text.style.RelativeSizeSpan(0.65f), title.length + 1, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.NORMAL), title.length + 1, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -641,7 +655,7 @@ class MainActivity : Activity() {
         showOdometer(e)
         manualLine.visibility = if ((e != null && AppState.manual) || (e == null && selectedKey() in manualIds)) android.view.View.VISIBLE else android.view.View.GONE
         showOdometerLine()
-        carBar.isEnabled = e == null && !starting // the vehicle is fixed for a run: Stop first to change it
+        carBar.isEnabled = true // during a run a tap offers "Stop and choose" (wrongVehicle)
     }
 }
 
