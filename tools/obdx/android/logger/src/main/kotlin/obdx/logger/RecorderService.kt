@@ -123,10 +123,10 @@ class RecorderService : Service() {
                         // "Auto": read the VIN from the car and use that car's profile and its own database folder. If
                         // the car does not answer, nothing is recorded and the person is asked to choose the car.
                         // The car may still be waking when the adapter appears (the ECU may not answer the VIN request in the
-                        // first seconds), so the read is tried again a few times, about a minute in all, before giving up.
+                        // first seconds; the Elantra took 34 s), so the read is tried again, about 2.5 minutes in all, before giving up.
                         var c: JSONObject? = null
                         var why = ""
-                        for ((n, wait) in intArrayOf(0, 5, 10, 15, 20).withIndex()) {
+                        for ((n, wait) in VIN_WAITS.withIndex()) {
                             if (wait > 0) {
                                 AppState.add("VIN not read yet ($why); trying again in $wait s")
                                 Thread.sleep(wait * 1000L)
@@ -147,7 +147,7 @@ class RecorderService : Service() {
                             // adapter appearing again (the car started again) must get a new try; each try is bounded.
                             AppState.needCar = why
                             AppState.add("could not identify the car ($why): not recording; choose the car from the list")
-                            AutoLog.add(this, "gave up: no VIN after 5 tries; nothing recorded, the next time the adapter appears it tries again")
+                            AutoLog.add(this, "gave up: no VIN after ${VIN_WAITS.size} tries; nothing recorded, the next time the adapter appears it tries again")
                             bt.close()
                             stopSelf()
                             return@thread
@@ -238,6 +238,8 @@ class RecorderService : Service() {
         private const val NOTE_ID = 1
         const val EXTRA_SIMULATE = "simulate"
         const val EXTRA_VEHICLE = "vehicle"
+        // Seconds to wait before each VIN try: the first at once, four more 5 s apart, then the gaps grow (10, 20, 40, 60): 150 s in all.
+        val VIN_WAITS = intArrayOf(0, 5, 5, 5, 5, 10, 20, 40, 60)
         const val AUTO = "auto" // as a vehicle: identify it from its VIN (the only way anything starts by itself)
     }
 }

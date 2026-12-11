@@ -241,3 +241,7 @@ Not run on a phone.
 "disappeared" event *after* it, so with the adapter already gone the next appearance (the car started again) was ignored. Now Stop sets the hold only when the adapter is in range (the last Android event was not
 "disappeared"); a hold set otherwise, or by an older build, is dropped when the adapter next appears. Times: every time on screen and in `autostart.log` is given in the phone's zone and in Z (`Clock.kt`), for example
 `21:42:13 (02:42:13Z)`; the log line is `2026-12-10 21:42:13 EST = 2026-12-11 02:42:13Z`. Not run on a phone.
+
+2026-12-11, first phone run of the retries (Elantra, `autostart.log`): VIN tries 1 to 3 failed and try 4 read it 34 s after the adapter appeared, so the car does not answer for its first seconds and the old
+single try (plus hold-off) would have missed it. The tries are now one at once, four more 5 s apart, then gaps of 10, 20, 40 and 60 s: 150 s in all (`RecorderService.VIN_WAITS`). A second "adapter appeared"
+event while a start is under way is logged once as "nothing to do" instead of as a second start. Not run on a phone.

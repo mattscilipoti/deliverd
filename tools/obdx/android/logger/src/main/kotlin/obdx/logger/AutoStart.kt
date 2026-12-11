@@ -101,6 +101,7 @@ class AdapterPresenceService : CompanionDeviceService() {
         AppState.adapterInRange = true
         AutoLog.add(this, "adapter appeared (recorder running: ${AppState.engine != null}, starting: ${AppState.startingGen >= 0})")
         getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "appeared").putLong("event_ms", System.currentTimeMillis()).apply()
+        if (AppState.startingGen >= 0) { AutoLog.add(this, "adapter appeared again while a start is under way: nothing to do"); return } // a second event a second later
         if (AppState.engine != null) { AppState.add("adapter in range; recorder already running"); LookSoon.now("the adapter appeared", force = true); return }
         val own = getSharedPreferences("autostart", MODE_PRIVATE)
         val held = own.getLong("held_ms", 0)
