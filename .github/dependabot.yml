@@ -1,0 +1,46 @@
+# Weekly dependency update pull requests. One grouped PR per ecosystem keeps the noise down.
+# Security alerts are separate (Settings > Code security) and open their own PRs when on.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - /common
+      - /loadcheck
+      - /picr
+      - /tools/obdx
+      - /triplog/core
+      - /triplog/phone
+      - /triplog/scanin
+      - /triplog/tui
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      go-modules:
+        patterns: ["*"]
+
+  - package-ecosystem: gradle
+    directories:
+      - /tools/obdx/android
+      - /triplog/phone/android
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      gradle:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /picr-web # playwright, used only by the e2e test
+    schedule:
+      interval: weekly
+      day: monday
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
