@@ -67,7 +67,7 @@ test/       node --test; e2e/  the browser test
 ## Tests
 
 ```
-npm test                      # node --test test/   (no install needed)
+npm test                      # node --test "test/*.test.js"  (no install needed)
 ```
 
 - `test/crosscheck.test.js` compares ranking, every alert's text, kind and colour, the alerts column, the top-three marks and the typical row with what **picr's own Go code** gives for `picr/testdata/alerts-demo.json` (`test/golden/alerts-demo.json`). If you change the alert rules in picr, regenerate it.
