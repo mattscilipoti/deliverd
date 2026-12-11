@@ -212,6 +212,7 @@ func parseVolts(s string) *float64 {
 // car. Lines typed on stdin are logged as marks. file is a JSONL path.
 func runBusWatch(w io.Writer, send func(string, time.Duration) string, listen func(time.Duration) string,
 	file string, total, window time.Duration, note string, marks io.Reader, guided bool) {
+	w = &lockedWriter{w: w} // the guide script and this loop both print
 	awayFor := awayDuration
 	for _, c := range initCmds {
 		send(c, 8*time.Second)
@@ -314,6 +315,18 @@ func runBusWatch(w io.Writer, send func(string, time.Duration) string, listen fu
 		}
 	}
 	fmt.Fprintln(w, "# done:", file)
+}
+
+// lockedWriter lets two goroutines print to one writer without interleaving or racing.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // runBusWatchGuidedForTest runs the guided watch with the hold times removed.

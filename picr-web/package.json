@@ -5,7 +5,7 @@
   "description": "A local-first web version of picr: rank delivery routes by net pay per hour. No build step.",
   "scripts": {
     "serve": "./serve.sh",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.js\"",
     "e2e": "node e2e/e2e.mjs"
   },
   "devDependencies": {
