@@ -87,7 +87,7 @@ func runRecord(addr, dbdir, vehicle string, plainLog bool) {
 		}
 		fmt.Println(time.Now().Format("15:04:05") + "  " + msg)
 	}
-	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, recorder.Config{Log: say, SleepLock: sleepLock(noSleepLock), Init: prof.Init, VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh}, func() (recorder.Adapter, error) {
+	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, recorder.Config{Log: say, SleepLock: sleepLock(noSleepLock), Init: prof.Init, Dialect: prof.Label(), VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh}, func() (recorder.Adapter, error) {
 		l, err := elmble.Connect(addr, say)
 		if err != nil {
 			return nil, err

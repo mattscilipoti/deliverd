@@ -11,6 +11,9 @@
 package dialect
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -207,3 +210,19 @@ func IDs() []string {
 	sort.Strings(ids)
 	return ids
 }
+
+// Fingerprint is eight hex digits that change whenever anything that decides what is recorded changes: the adapter start-up, the
+// voltage thresholds or the channel plan. It needs no version number kept by hand: edit the plan and it moves.
+func (d Dialect) Fingerprint() string {
+	b, _ := json.Marshal(struct {
+		Init      []string
+		Low, High float64
+		Plan      any
+	}{d.Init, d.VoltsLow, d.VoltsHigh, d.Plan()})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:4])
+}
+
+// Label says which OBD_dialect, and which state of it, made a recording: "hyundai-elantra 9c1e4a07". It is written into every
+// session's note and into a marker when the recorder starts, so rows recorded under an older plan can be told apart later.
+func (d Dialect) Label() string { return d.ID + " " + d.Fingerprint() }

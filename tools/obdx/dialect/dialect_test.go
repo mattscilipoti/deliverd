@@ -126,3 +126,31 @@ func TestForVIN(t *testing.T) {
 		}
 	}
 }
+
+// The label says which dialect and which state of it; it moves when anything that decides what is recorded moves.
+func TestFingerprintMovesWithThePlanAndOnlyThen(t *testing.T) {
+	a, _ := Get("mazda-nc")
+	b, _ := Get("mazda-nc")
+	if a.Fingerprint() != b.Fingerprint() || len(a.Fingerprint()) != 8 || a.Label() != "mazda-nc "+a.Fingerprint() {
+		t.Fatalf("not stable: %q %q", a.Label(), b.Label())
+	}
+	c := a
+	c.Plan = func() sampling.Plan { p := a.Plan(); p.Fast.IntervalS = 2; return p }
+	if c.Fingerprint() == a.Fingerprint() {
+		t.Error("a changed plan must change the fingerprint")
+	}
+	d := a
+	d.VoltsHigh = 13.8
+	if d.Fingerprint() == a.Fingerprint() {
+		t.Error("a changed threshold must change the fingerprint")
+	}
+	e := a
+	e.Name, e.Note = "renamed", "other words"
+	if e.Fingerprint() != a.Fingerprint() {
+		t.Error("a name or note change must not change the fingerprint")
+	}
+	m, _ := Get("hyundai-elantra")
+	if m.Fingerprint() == a.Fingerprint() {
+		t.Error("different dialects should differ (the Elantra has no maf)")
+	}
+}

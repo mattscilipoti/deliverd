@@ -4,6 +4,7 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
+	"obdx/store"
 	"os"
 	"strings"
 	"sync"
@@ -104,7 +105,8 @@ func writeFile(path, s string) error { return os.WriteFile(path, []byte(s), 0o64
 // starts a session and stores coolant readings; the status shows them in Celsius.
 func TestSimulatedCarRecordsASession(t *testing.T) {
 	lg := &fakeLog{}
-	e, err := StartSimulated(t.TempDir(), "", "", 1, 1, 600, lg)
+	dir := t.TempDir()
+	e, err := StartSimulated(dir, "", "", 1, 1, 600, lg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +130,25 @@ func TestSimulatedCarRecordsASession(t *testing.T) {
 	}
 	if c := st.Latest["coolant"].Value; c < -40 || c > 120 {
 		t.Errorf("coolant = %.1f", c)
+	}
+	// Which OBD_dialect, and which state of it, recorded this: in the session's note and in a marker from the start.
+	want := "dialect prius-v "
+	rd, err := store.OpenReader(dir, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	ss, _ := rd.RecentSessions(5)
+	if len(ss) == 0 || !strings.Contains(ss[0].Note, want) {
+		t.Errorf("session notes %+v: want one with %q", ss, want)
+	}
+	ms, _ := rd.RecentMarkers(50)
+	found := false
+	for _, m := range ms {
+		found = found || (m.Kind == "dialect" && strings.HasPrefix(m.Detail, "prius-v "))
+	}
+	if !found {
+		t.Errorf("no dialect marker in %+v", ms)
 	}
 }
 

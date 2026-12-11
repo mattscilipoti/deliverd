@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -108,7 +109,9 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 		return nil, err
 	}
 	plan := prof.Plan()
+	label := prof.Label()
 	if configPath != "" {
+		label += " (plan from " + filepath.Base(configPath) + ")"
 		p, err := sampling.LoadFrom(configPath)
 		if err != nil {
 			say(log, "sampling config ignored: "+err.Error()) // LoadFrom returns the defaults with the error
@@ -121,10 +124,11 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 	}
 	say(log, "core: "+Build())
 	_ = st.Marker(time.Now(), "build", Build()) // which code made this recording
+	_ = st.Marker(time.Now(), "dialect", label) // which OBD_dialect, and which state of it, read this vehicle (each session's note says it too)
 	say(log, "vehicle: "+prof.ID+" ("+prof.Name+"), database "+dir)
 	// A car parked at home for hours is listened to rarely: after 10 min of a silent bus every 5 s, after 30 min every 10 s (the most
 	// a drive's first seconds can be missed), and back to continuous at the first traffic. Saves the phone's and the adapter's power.
-	cfg := recorder.Config{Log: func(s string) { say(log, s) }, Init: prof.Init, VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh,
+	cfg := recorder.Config{Log: func(s string) { say(log, s) }, Init: prof.Init, Dialect: label, VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh,
 		QuietAfter: 10 * time.Minute, QuietGap: 5 * time.Second, QuietLongAfter: 30 * time.Minute, QuietLongGap: 10 * time.Second}
 	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, cfg, func() (recorder.Adapter, error) {
 		l, err := t.Connect()
@@ -297,6 +301,9 @@ func (l simLink) Listen(ms int64) (string, error) {
 func Check(vehicle, note string, t Transport) (string, error) {
 	if t == nil {
 		return "", errors.New("mobile: no transport")
+	}
+	if vehicle == "auto" { // the screen's Auto choice: the vehicle is not known yet, so read it as generic (standard channels, no odometer)
+		vehicle = dialect.Generic
 	}
 	prof, err := dialect.Get(vehicle)
 	if err != nil {

@@ -91,6 +91,7 @@ type Config struct {
 	OdometerEvery  time.Duration                                // recording: read the odometer again this often (default 10 min), so a session's distance is known even if it ends abruptly; a boost (BoostOdometer) can only make it faster
 	OdometerAfter  time.Duration                                // recording: read the odometer this long after the session starts (default 30 s: the capture blocks requests for about 5 s, so not during the first seconds of a cold start)
 	Init           []string                                     // adapter start-up commands (default: CAN 11-bit/500k, the Prius; a vehicle profile sets its own)
+	Dialect        string                                       // optional: which OBD_dialect (and which state of it) is recording; written into every session's note
 	Log            func(string)                                 // optional: one line per state change
 }
 
@@ -802,6 +803,12 @@ func (r *Recorder) startSession(now time.Time, volts float64) {
 	note := ""
 	if volts > 0 {
 		note = fmt.Sprintf("adapter %.1f V at the start", volts)
+	}
+	if r.cfg.Dialect != "" {
+		if note != "" {
+			note += "; "
+		}
+		note += "dialect " + r.cfg.Dialect
 	}
 	id, err := r.st.StartSession(now, "ecu-awake", note)
 	if err == nil {

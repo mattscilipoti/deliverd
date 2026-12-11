@@ -610,3 +610,24 @@ func (l *listenLog) Listen(d time.Duration) (string, error) {
 	*l.at = append(*l.at, l.fakeCar.clk.now)
 	return l.fakeCar.Listen(d)
 }
+
+// A session's note says which OBD_dialect (and state of it) recorded it.
+func TestSessionNoteCarriesTheDialect(t *testing.T) {
+	clk := &fakeClock{now: t0}
+	car := &fakeCar{clk: clk, latency: testLatency, awake: always, idleVolts: "12.5"}
+	dir := t.TempDir()
+	st, err := store.Open(dir, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := New(car, st, sampling.Default(), clk, Config{Dialect: "prius-v 0a1b2c3d"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &rig{rec, car, clk, dir}
+	r.runFor(5 * time.Minute)
+	var note string
+	if err := r.db(t).QueryRow(`SELECT note FROM sessions ORDER BY id LIMIT 1`).Scan(&note); err != nil || !strings.Contains(note, "dialect prius-v 0a1b2c3d") {
+		t.Fatalf("note %q (%v)", note, err)
+	}
+}
