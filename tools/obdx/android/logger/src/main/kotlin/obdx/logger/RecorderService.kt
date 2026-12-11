@@ -57,7 +57,7 @@ object AppState {
 
     fun add(s: String) {
         Log.i("obdx", s)
-        lines.addLast(java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + "  " + s)
+        lines.addLast(Clock.hms() + "  " + s)
         while (lines.size > 300) lines.pollFirst()
     }
 

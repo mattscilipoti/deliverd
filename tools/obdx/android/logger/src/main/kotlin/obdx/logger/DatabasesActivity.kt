@@ -88,7 +88,7 @@ class DatabasesActivity : Activity() {
         box.addView(TextView(this).apply { textSize = 17f; text = owner(folder) + if (now) "   ● recording now" else "" })
         box.addView(TextView(this).apply { textSize = 13f; typeface = android.graphics.Typeface.MONOSPACE
             text = "folder $folder\nsize ${fmtSize(size(d))}\nmonths ${if (months.isEmpty()) "none" else months.joinToString(" ")}\n" +
-                "last written ${last?.let { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(it)) } ?: "never"}" })
+                "last written ${last?.let { Clock.dayHm(it) } ?: "never"}" })
         box.addView(Button(this).apply {
             text = if (now) "Delete (stop recording first)" else "Delete…"; isAllCaps = false; isEnabled = !now
             setOnClickListener { confirm(d) }

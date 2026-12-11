@@ -236,3 +236,8 @@ appearing again tries again; (3) `files/autostart.log` (new, `AutoLog.kt`, UTC) 
 `adb shell run-as obdx.logger cat files/autostart.log`; (4) the Vehicle list now holds every vehicle in the garage (one with a VIN too), not only those added by hand: choose the Miata there when its VIN will
 not read and it starts into its own folder with no VIN read (marker `vehicle chosen by hand: …`, not `vin:`); the add dialog lists what is already there. Auto is still the only choice that starts by itself.
 Not run on a phone.
+
+2026-12-11, a second way to miss a start, found on the phone: `autostart.xml` held a hold-off set at 02:42:13Z by the old build while the adapter's last event was "disappeared" at 01:30Z. The hold is released only by a
+"disappeared" event *after* it, so with the adapter already gone the next appearance (the car started again) was ignored. Now Stop sets the hold only when the adapter is in range (the last Android event was not
+"disappeared"); a hold set otherwise, or by an older build, is dropped when the adapter next appears. Times: every time on screen and in `autostart.log` is given in the phone's zone and in Z (`Clock.kt`), for example
+`21:42:13 (02:42:13Z)`; the log line is `2026-12-10 21:42:13 EST = 2026-12-11 02:42:13Z`. Not run on a phone.

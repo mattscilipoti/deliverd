@@ -56,12 +56,21 @@ object AutoStart {
     }
 
     /** The person pressed Stop: ignore the adapter appearing until it has been away for 5 minutes (it can flap in and out of range) or Start is pressed. */
+    // The hold only guards against the adapter flapping while it is in range, so it is set only then: when the adapter is already
+    // out of range (the last thing Android said was "disappeared"), its next appearance is the car being started again and must start
+    // the recorder. A hold from before (no "held_in_range" key) is dropped when the adapter next appears.
     fun holdOff(ctx: Context) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("held_ms", System.currentTimeMillis()).apply()
-        AutoLog.add(ctx, "hold-off set: you pressed Stop; the adapter appearing is ignored until it has been away 5 min or you press Start")
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getString("event", null) == "disappeared") {
+            p.edit().remove("held_ms").remove("held_in_range").apply()
+            AutoLog.add(ctx, "Stop pressed with the adapter out of range: no hold-off, the next time it appears the recorder starts")
+            return
+        }
+        p.edit().putLong("held_ms", System.currentTimeMillis()).putBoolean("held_in_range", true).apply()
+        AutoLog.add(ctx, "hold-off set: Stop pressed with the adapter in range; its appearing is ignored until it has been away 5 min or you press Start")
     }
     fun release(ctx: Context) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("held_ms").apply()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("held_ms").remove("held_in_range").apply()
         AutoLog.add(ctx, "hold-off cleared")
     }
 
@@ -95,7 +104,8 @@ class AdapterPresenceService : CompanionDeviceService() {
         if (AppState.engine != null) { AppState.add("adapter in range; recorder already running"); LookSoon.now("the adapter appeared", force = true); return }
         val own = getSharedPreferences("autostart", MODE_PRIVATE)
         val held = own.getLong("held_ms", 0)
-        if (held > 0) {
+        if (held > 0 && !own.getBoolean("held_in_range", false)) { AutoLog.add(this, "dropped an old hold-off (set while the adapter was out of range, or by an older build)"); AutoStart.release(this) }
+        else if (held > 0) {
             val gone = own.getLong("gone_ms", 0)
             if (gone > held && System.currentTimeMillis() - gone >= 5 * 60_000) AutoStart.release(this)
             else { AppState.add("adapter in range; not starting: you stopped the recorder by hand (press Start, or take the phone away for 5 min)")

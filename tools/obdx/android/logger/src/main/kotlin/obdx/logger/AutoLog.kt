@@ -3,15 +3,11 @@
 // Stop pressed by the person. The app's on-screen log is lost when the process dies and a start that never happened
 // leaves nothing in the database, so this file is how a missed start is explained afterwards. Read it over adb:
 //   adb shell run-as obdx.logger cat files/autostart.log
-// Times are UTC. The file is cut to its newest half when it passes 200 KB.
+// Each time is given in the phone's zone and in Z (UTC), see Clock. The file is cut to its newest half when it passes 200 KB.
 package obdx.logger
 
 import android.content.Context
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
 object AutoLog {
     private const val NAME = "autostart.log"
@@ -22,8 +18,7 @@ object AutoLog {
         try {
             val f = File(ctx.filesDir, NAME)
             if (f.length() > MAX) f.writeText(f.readText().takeLast(MAX / 2).substringAfter('\n'))
-            val t = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
-            f.appendText("$t  $what\n")
+            f.appendText("${Clock.full()}  $what\n")
         } catch (e: Exception) { /* the log must never break a start */ }
     }
 }

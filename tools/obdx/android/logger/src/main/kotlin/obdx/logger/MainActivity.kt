@@ -264,7 +264,7 @@ class MainActivity : Activity() {
         fun at(ms: Long): String {
             val mins = ((System.currentTimeMillis() - ms) / 60000).coerceAtLeast(0)
             val ago = if (mins < 1) "just now" else if (mins < 120) "$mins min ago" else "${mins / 60} h ago"
-            return "${java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(ms))} ($ago)"
+            return "${Clock.hm(ms)} ($ago)"
         }
         val lastEvent = AutoStart.lastEvent(this)?.let { (kind, ms) -> "Last event: the adapter $kind at ${at(ms)}." }
             ?: AutoStart.armedAt(this).takeIf { it > 0 }?.let { "No event yet since it was armed at ${at(it)}." } ?: ""
@@ -460,7 +460,7 @@ class MainActivity : Activity() {
         fun at(ms: Long): String {
             val mins = ((now - ms) / 60000).coerceAtLeast(0)
             val ago = if (mins < 1) "just now" else if (mins < 120) "$mins min ago" else if (mins < 2880) "${mins / 60} h ago" else "${mins / 1440} days ago"
-            return "${java.text.SimpleDateFormat("MMM d HH:mm", java.util.Locale.US).format(java.util.Date(ms))} ($ago)"
+            return "${Clock.dayHm(ms)} ($ago)"
         }
         val kind = j.optString("kind", "none")
         if (kind == "none") { showOdo("ODOMETER", "none yet", "not read from this car and not typed in"); return }
@@ -564,7 +564,7 @@ class MainActivity : Activity() {
             return
         }
         val now = System.currentTimeMillis()
-        fun clock(ms: Long) = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(ms))
+        fun clock(ms: Long) = Clock.hms(ms)
         fun dur(secs: Long): String { val s = secs.coerceAtLeast(0); return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
         try {
             val j = JSONObject(e.statusJSON())
