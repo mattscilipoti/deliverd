@@ -1,6 +1,6 @@
 module triplog/scanin
 
-go 1.27.3
+go 1.27.5
 
 require (
 	golang.org/x/image v0.48.0

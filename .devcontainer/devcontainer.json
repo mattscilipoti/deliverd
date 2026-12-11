@@ -61,7 +61,7 @@
     // Persist deliverd's saved loads (~/.config/deliverd/loads) across container rebuilds.
     "source=deliverd-saved-loads,target=/home/vscode/.config/deliverd,type=volume"
   ],
-  "postCreateCommand": "sudo chown -R vscode:vscode /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config /home/vscode/.npm /home/vscode/android-sdk /home/vscode/.gradle && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest && bash .devcontainer/install-android.sh",
+  "postCreateCommand": "sudo chown -R vscode:vscode /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config /home/vscode/.npm /home/vscode/android-sdk /home/vscode/.gradle && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest && go install golang.org/x/vuln/cmd/govulncheck@latest && bash .devcontainer/install-android.sh",
   "customizations": {
     "vscode": {
       "extensions": [
