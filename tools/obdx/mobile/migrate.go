@@ -128,7 +128,7 @@ func ConfirmMigration(dir, vin string) error {
 	}
 	for i := range vehicles {
 		v := &vehicles[i]
-		if v.VIN != vin {
+		if vin == "" || v.VIN != vin {
 			continue
 		}
 		old := v.LegacyFolder

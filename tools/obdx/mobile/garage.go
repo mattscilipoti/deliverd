@@ -22,8 +22,12 @@ import (
 	"obdx/vindecode"
 )
 
-// Vehicle is one VIN's entry.
+// Vehicle is one vehicle's entry: one VIN, or a vehicle added by hand.
 type Vehicle struct {
+	// ID names the vehicle inside the app: its VIN, or "manual-N" for a vehicle added by hand that has no VIN yet (see manual.go).
+	ID string `json:"id"`
+	// Manual is true while the vehicle has no VIN: nothing can identify it, so nothing starts or stops its recording by itself.
+	Manual   bool   `json:"manual"`
 	VIN      string `json:"vin"`
 	Dialect  string `json:"dialect"`  // the OBD_dialect id that fits it; "" when none matched
 	Name     string `json:"name"`     // the dialect's name, or "Unknown vehicle (VIN ...)"
@@ -62,6 +66,10 @@ func loadGarage(dir string) ([]Vehicle, error) {
 			vehicles[i].Dialect = vehicles[i].OldProfile
 		}
 		vehicles[i].OldProfile = ""
+		if vehicles[i].ID == "" {
+			vehicles[i].ID = vehicles[i].VIN
+		}
+		vehicles[i].Manual = vehicles[i].VIN == ""
 		// A legacy copy the person deleted (in Databases) is no longer there to confirm.
 		if lf := vehicles[i].LegacyFolder; lf != "" {
 			if st, err := os.Stat(filepath.Join(dir, lf)); err != nil || !st.IsDir() {
@@ -93,13 +101,13 @@ func register(dir, vin string, checkOK bool, year int, now time.Time) (Vehicle, 
 	}
 	stamp := now.UTC().Format(time.RFC3339)
 	for i := range vehicles {
-		if vehicles[i].VIN == vin {
+		if vin != "" && vehicles[i].VIN == vin {
 			vehicles[i].LastSeen = stamp
 			rematch(&vehicles[i])
 			return vehicles[i], saveGarage(dir, vehicles)
 		}
 	}
-	c := Vehicle{VIN: vin, Year: year, CheckOK: checkOK, FirstSeen: stamp, LastSeen: stamp}
+	c := Vehicle{ID: vin, VIN: vin, Year: year, CheckOK: checkOK, FirstSeen: stamp, LastSeen: stamp}
 	c.Dialect = dialect.ForVIN(vin, year)
 	c.Matched = c.Dialect != ""
 	tail := vin[len(vin)-6:]
@@ -213,14 +221,14 @@ func Garage(dir string) (string, error) {
 	return string(b), err
 }
 
-// SetNickname gives a vehicle (by VIN) the person's own name for it.
-func SetNickname(dir, vin, nick string) error {
+// SetNickname gives a vehicle (by id: its VIN, or manual-N) the person's own name for it.
+func SetNickname(dir, id, nick string) error {
 	vehicles, err := loadGarage(dir)
 	if err != nil {
 		return err
 	}
 	for i := range vehicles {
-		if vehicles[i].VIN == vin {
+		if id != "" && vehicles[i].ID == id {
 			vehicles[i].Nickname = strings.TrimSpace(nick)
 			return saveGarage(dir, vehicles)
 		}
@@ -246,7 +254,7 @@ func SaveDecoded(dir, vin, body string) (string, error) {
 		return "", err
 	}
 	for i := range vehicles {
-		if vehicles[i].VIN != vin {
+		if vin == "" || vehicles[i].VIN != vin {
 			continue
 		}
 		vehicles[i].Decoded = &info
