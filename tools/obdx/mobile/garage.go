@@ -11,6 +11,7 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,6 +95,7 @@ func register(dir, vin string, checkOK bool, year int, now time.Time) (Vehicle, 
 	for i := range vehicles {
 		if vehicles[i].VIN == vin {
 			vehicles[i].LastSeen = stamp
+			rematch(&vehicles[i])
 			return vehicles[i], saveGarage(dir, vehicles)
 		}
 	}
@@ -113,6 +115,47 @@ func register(dir, vin string, checkOK bool, year int, now time.Time) (Vehicle, 
 		return Vehicle{}, err
 	}
 	return vehicles[len(vehicles)-1], nil
+}
+
+// rematch asks the OBD_dialect table again which dialect fits a vehicle already in the garage, because the table improves (the
+// Elantra was met before its dialect existed and stayed "unknown"). It returns a line saying what changed, or "". A vehicle
+// moves to the dialect that now fits; it is never moved to none (a dialect that was removed from the table keeps the vehicle on
+// the id it had, which Get then refuses, so the app stops and says so rather than guessing). The folder and the data do not
+// change: only how the vehicle is read from now on. A vehicle that is still unmatched stays so, and records on the generic dialect.
+func rematch(v *Vehicle) string {
+	now := dialect.ForVIN(v.VIN, v.Year)
+	if now == "" || now == v.Dialect {
+		return ""
+	}
+	d, err := dialect.Get(now)
+	if err != nil {
+		return ""
+	}
+	was := v.Dialect
+	if was == "" {
+		was = "no dialect (generic)"
+	}
+	v.Dialect, v.Matched, v.Name = now, true, d.Name
+	return fmt.Sprintf("%s: now read as %s (was %s)", v.VIN, now, was)
+}
+
+// Rematch applies rematch to every vehicle in the garage and returns one line per change (for the app's log). It needs no
+// connection to the vehicle: the stored VIN and model year are enough, so the garage is right before the next Start.
+func Rematch(dir string) (string, error) {
+	vehicles, err := loadGarage(dir)
+	if err != nil {
+		return "", err
+	}
+	var say strings.Builder
+	for i := range vehicles {
+		if l := rematch(&vehicles[i]); l != "" {
+			say.WriteString(l + "\n")
+		}
+	}
+	if say.Len() == 0 {
+		return "", nil
+	}
+	return say.String(), saveGarage(dir, vehicles)
 }
 
 // vinFolder is a vehicle's own database folder: db-<last 6 of its VIN, lower case>.

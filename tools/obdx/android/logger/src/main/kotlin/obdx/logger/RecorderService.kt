@@ -95,6 +95,7 @@ class RecorderService : Service() {
                     var vin = ""
                     var carName = ""
                     // Data kept in a pre-VIN folder (db, db-mazda-nc...) is copied onto its vehicle's own folder first; the old folder stays until confirmed.
+                    if (!sim) try { mobile.Mobile.rematch(filesDir.path).lines().filter { it.isNotBlank() }.forEach { AppState.add(it) } } catch (e: Exception) { AppState.add("re-match: $e") }
                     if (!sim) try { mobile.Mobile.migrateFolders(filesDir.path).lines().filter { it.isNotBlank() }.forEach { AppState.add(it) } } catch (e: Exception) { AppState.add("folder migration: $e") }
                     var folder = if (sim) "db-sim" else mobile.Mobile.dbFolder(vehicle)
                     if (!sim && vehicle == AUTO) {

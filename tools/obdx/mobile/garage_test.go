@@ -270,3 +270,36 @@ func TestPriusOldFolderIsDbDashPriusV(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 }
+
+// The Elantra was met before its dialect existed: the garage kept it with no dialect. The next start (or Rematch, with no
+// connection) reads it as the Elantra, keeps its folder and nickname, and a second pass changes nothing.
+func TestRematchUpgradesAKnownVehicle(t *testing.T) {
+	dir := t.TempDir()
+	putFile(t, filepath.Join(dir, "garage.json"), `[{"vin":"5NPDH4AE8EH545238","profile":"","name":"Unknown car (VIN ...545238)","nickname":"my Elantra","year":2014,"folder":"db-545238","check_ok":true,"first_seen":"a","last_seen":"a","matched":false}]`)
+	say, err := Rematch(dir)
+	if err != nil || !strings.Contains(say, "hyundai-elantra") {
+		t.Fatalf("%q %v", say, err)
+	}
+	vs, _ := loadGarage(dir)
+	v := vs[0]
+	if v.Dialect != "hyundai-elantra" || !v.Matched || v.Name != "2014 Hyundai Elantra (MD)" || v.Nickname != "my Elantra" || v.Folder != "db-545238" {
+		t.Fatalf("%+v", v)
+	}
+	if again, _ := Rematch(dir); again != "" {
+		t.Fatalf("a second pass must change nothing: %q", again)
+	}
+}
+
+// Meeting a known vehicle again re-matches it too, and a vehicle no dialect fits stays unmatched (generic), never the default.
+func TestRegisterRematchesAndUnmatchedStaysUnmatched(t *testing.T) {
+	dir := t.TempDir()
+	putFile(t, filepath.Join(dir, "garage.json"), `[{"vin":"5NPDH4AE8EH545238","dialect":"","name":"x","year":2014,"folder":"db-545238","first_seen":"a","last_seen":"a","matched":false},{"vin":"1HGCM82633A004352","dialect":"","name":"x","year":2003,"folder":"db-004352","first_seen":"a","last_seen":"a","matched":false}]`)
+	v, _ := register(dir, "5NPDH4AE8EH545238", true, 2014, time.Now())
+	if v.Dialect != "hyundai-elantra" || !v.Matched {
+		t.Fatalf("%+v", v)
+	}
+	u, _ := register(dir, "1HGCM82633A004352", true, 2003, time.Now())
+	if u.Dialect != "" || u.Matched {
+		t.Fatalf("%+v", u)
+	}
+}

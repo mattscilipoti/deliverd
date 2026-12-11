@@ -207,3 +207,9 @@ profile matched is then named by its model ("2014 Hyundai Elantra" in place of "
 never chooses a profile (naming a car is not choosing how to record it). The app gained the INTERNET permission for this, and only this: the recorder does not
 use the network. `vindecode.Lookup` does the same over an `http.Client` for the laptop tools. Not run on a phone; the live decoder has not been called (a test
 server stands in). The cards in Cars were light grey with the theme's light text; the text is dark now.
+
+2026-12-11, vehicles are re-matched: the OBD_dialect table improves (the Elantra was met before its dialect existed and stayed "Unknown car", reading
+on the generic dialect). `mobile.Rematch(dir)` asks `dialect.ForVIN` again for every vehicle in the garage from its stored VIN and model year, and a vehicle
+moves to the dialect that now fits (its name becomes the dialect's; its nickname, folder and data do not change). It never moves a vehicle to "none"
+and needs no connection: it runs when Cars is opened and before each start, and a vehicle met again is re-matched on the spot. Also: a
+vehicle's old folder is `db` or `db-<dialect>` (the 2013 Prius v's is `db-prius-v`), both are looked for when its VIN is first read. Not run on a phone.

@@ -44,6 +44,7 @@ class GarageActivity : Activity() {
     private fun day(iso: String) = iso.take(16).replace('T', ' ')
 
     private fun render() {
+        try { mobile.Mobile.rematch(filesDir.path) } catch (e: Exception) { AppState.add("re-match: $e") } // the list is right without a connection
         col.removeAllViews()
         col.addView(Button(this).apply { text = "← Back"; isAllCaps = false; setOnClickListener { finish() } })
         col.addView(TextView(this).apply { text = "Cars (by VIN)"; textSize = 20f })
