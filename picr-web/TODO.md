@@ -8,4 +8,3 @@ against the code on 2026-12-11. Fix them when picr-web work resumes, each with a
 - [ ] **js/db/stores.js: `wrap` resolves too early.** It resolves on request success, before the transaction commits. Wait for the transaction to complete.
 - [ ] **sw.js: background refresh is not kept alive.** After a cache hit the refresh can be cut short. Wrap it in `event.waitUntil`.
 - [ ] **js/ui/keys.js: global Enter hijacks a focused button or link.** Leave Enter alone when a button, link or form control has focus.
-- [ ] **picr/install.sh (picr, not picr-web):** `cd` runs before a relative binary path is used, so the path breaks. Resolve the path first.
