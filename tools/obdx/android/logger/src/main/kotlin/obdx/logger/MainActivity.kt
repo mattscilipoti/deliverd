@@ -34,8 +34,8 @@ class MainActivity : Activity() {
     // "Simulate car" is a setting in the menu: kept in the screen's preferences, cleared whenever the recorder stops (so a simulated
     // run is always ticked on purpose).
     private var simulateOn: Boolean
-        get() = getPreferences(MODE_PRIVATE).getBoolean("simulate", false)
-        set(v) { getPreferences(MODE_PRIVATE).edit().putBoolean("simulate", v).apply() }
+        get() = AppSettings.of(this).simulate
+        set(v) { AppSettings.of(this).simulate = v }
     private lateinit var bgWarning: TextView // shown when Android may stop the recorder in the background
     private lateinit var odoLine: TextView // the newest odometer known for the car: read, typed or estimated
     private var odoJson: JSONObject? = null
@@ -176,7 +176,7 @@ class MainActivity : Activity() {
     // Start by itself when the adapter comes into range (AutoStart). The box is on when an adapter is chosen.
     private fun autoBox() = CheckBox(this).apply {
         text = "Start when the OBD adapter is in range"; setTextColor(textPrimary()); textSize = 16f; minHeight = dp(48)
-        isChecked = AutoStart.address(this@MainActivity) != null
+        isChecked = AutoStart.enabled(this@MainActivity)
         autoListener = CompoundButton.OnCheckedChangeListener { b, on ->
             if (on && !AutoStart.associated(this@MainActivity)) { // no saved adapter, or Android dropped the link: set it up (again)
                 val missing = needed().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -209,7 +209,7 @@ class MainActivity : Activity() {
 
     // The chosen vehicle: the saved key if it is still in the list (a saved choice from an older build, or a deleted vehicle, is not), else Auto.
     private fun selectedKey(): String {
-        val k = getPreferences(MODE_PRIVATE).getString("vehicle", RecorderService.AUTO) ?: RecorderService.AUTO
+        val k = AppSettings.of(this).vehicle.ifEmpty { RecorderService.AUTO }
         return if (k != ADD_VEHICLE && k in vehicleIds) k else RecorderService.AUTO
     }
 
@@ -237,7 +237,7 @@ class MainActivity : Activity() {
             .setSingleChoiceItems(vehicleNames.toTypedArray(), now) { d, i ->
                 d.dismiss()
                 if (vehicleIds[i] == ADD_VEHICLE) addVehicleByHand()
-                else getPreferences(MODE_PRIVATE).edit().putString("vehicle", vehicleIds[i]).apply()
+                else AppSettings.of(this).vehicle = vehicleIds[i]
             }
             .setNegativeButton("Cancel", null).show()
     }
@@ -264,7 +264,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Add") { _, _ ->
                 try {
                     val v = JSONObject(mobile.Mobile.addManual(filesDir.path, dialects[which.selectedItemPosition][0], name.text.toString(), year.text.toString().trim().toLongOrNull() ?: 0L))
-                    getPreferences(MODE_PRIVATE).edit().putString("vehicle", v.getString("id")).apply()
+                    AppSettings.of(this).vehicle = v.getString("id")
                     AppState.add("vehicle added by hand: ${v.getString("nickname")} (${v.getString("folder")})")
                 } catch (e: Exception) { AppState.add("vehicle not added: ${e.message}") }
                 loadVehicles()
@@ -276,8 +276,8 @@ class MainActivity : Activity() {
     // link; blue armed and waiting for the adapter (or armed while this run was started by hand); green when the adapter
     // came into range and the recorder started by itself. The "Auto" car choice (the VIN) is said on the same line.
     private fun showAuto() {
-        val addr = AutoStart.address(this)
-        val linked = addr != null && AutoStart.associated(this)
+        val on = AutoStart.enabled(this)
+        val linked = on && AutoStart.associated(this)
         val e = AppState.engine
         fun at(ms: Long): String {
             val mins = ((System.currentTimeMillis() - ms) / 60000).coerceAtLeast(0)
@@ -287,7 +287,7 @@ class MainActivity : Activity() {
         val lastEvent = AutoStart.lastEvent(this)?.let { (kind, ms) -> "Last event: the adapter $kind at ${at(ms)}." }
             ?: AutoStart.armedAt(this).takeIf { it > 0 }?.let { "No event yet since it was armed at ${at(it)}." } ?: ""
         val (color, text) = when {
-            addr == null -> 0xFFBDBDBDL to "AUTO START OFF: recording starts only when you press Start"
+            !on -> 0xFFBDBDBDL to "AUTO START OFF: recording starts only when you press Start"
             !linked -> 0xFFEF5350L to "AUTO START LOST: Android no longer watches the adapter. Tick the box to choose the adapter again"
             e != null && AutoStart.startedByAdapter(this) -> 0xFF81C784L to "AUTO: the adapter came into range and the recorder started by itself; it stops when the adapter leaves"
             e != null -> 0xFF64B5F6L to "AUTO ARMED, but this run was started by hand, so it will not stop by itself"
@@ -303,7 +303,7 @@ class MainActivity : Activity() {
         } else "\nA vehicle chosen from the list is not started by auto start (it reads the VIN, Auto only): you press Start."
         val full = text + car
         autoLine.text = if (autoDetails) full else full.lines().first() + "  (tap for more)"
-        val want = addr != null && linked
+        val want = linked
         if (autoCheck.isChecked != want) { autoCheck.setOnCheckedChangeListener(null); autoCheck.isChecked = want; autoCheck.setOnCheckedChangeListener(autoListener) }
     }
 
@@ -462,9 +462,9 @@ class MainActivity : Activity() {
     // an estimate (the reading plus the distance driven since, from the speed readings). Worked out in the Go core from the car's
     // database (mobile.OdometerInfo), at most every 10 s and off the screen thread; it shows the last car recorded when nothing runs.
     private fun showOdometerLine() {
-        val prefs = getPreferences(MODE_PRIVATE)
-        if (AppState.engine != null && AppState.folder.isNotEmpty()) prefs.edit().putString("last_folder", AppState.folder).apply()
-        val folder = if (AppState.engine != null && AppState.folder.isNotEmpty()) AppState.folder else prefs.getString("last_folder", "") ?: ""
+        val settings = AppSettings.of(this)
+        if (AppState.engine != null && AppState.folder.isNotEmpty()) settings.setLastFolder(AppState.folder)
+        val folder = if (AppState.engine != null && AppState.folder.isNotEmpty()) AppState.folder else settings.lastFolder
         if (folder.isEmpty()) { showOdo("ODOMETER", "—", "no car recorded yet"); return }
         val now = System.currentTimeMillis()
         if (!odoFetching && (folder != odoFolder || now - odoFetchedAt > 10_000)) {

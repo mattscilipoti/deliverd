@@ -48,14 +48,14 @@ class LightsActivity : Activity() {
         if (AppState.engine != null && !AppState.simulated && AppState.vehicle.isNotEmpty()) {
             return AppState.vehicle to (AppState.carName.ifEmpty { names[AppState.vehicle] ?: AppState.vehicle })
         }
-        val prefs = getSharedPreferences("MainActivity", MODE_PRIVATE)
-        val chosen = prefs.getString("vehicle", "") ?: ""
+        val settings = AppSettings.of(this)
+        val chosen = settings.vehicle
         if (chosen.isNotEmpty() && chosen != RecorderService.AUTO) {
             try { val v = org.json.JSONObject(mobile.Mobile.vehicleByID(filesDir.path, chosen)); return v.getString("dialect") to v.optString("nickname").ifEmpty { v.getString("name") } }
             catch (e: Exception) { /* not a garage vehicle: an older choice, which was a dialect id */ }
             return named(chosen)
         }
-        val folder = prefs.getString("last_folder", "") ?: ""
+        val folder = settings.lastFolder
         if (folder.isEmpty()) return "" to "no car yet"
         try {
             val cars = org.json.JSONArray(mobile.Mobile.garage(filesDir.path))

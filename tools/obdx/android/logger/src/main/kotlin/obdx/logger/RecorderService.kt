@@ -193,7 +193,7 @@ class RecorderService : Service() {
                     }
                     // Remembered for the odometer estimate (OdometerProvider), which must work when the recorder is off or this
                     // process was restarted: which car's database, and which profile, the last real run used.
-                    if (!sim) getSharedPreferences("lastcar", MODE_PRIVATE).edit().putString("folder", folder).putString("vehicle", dialectId).apply()
+                    if (!sim) AppSettings.of(this).setLastRun(folder, dialectId)
                     // A marker that says which car this recording belongs to (the garage knows it by folder too).
                     // "vin:" only when the VIN was read from the car; a vehicle chosen from the list says so instead.
                     if (manual) AppState.engine?.mark("vehicle chosen by hand: $carName" + (if (vin.isNotEmpty()) " (VIN $vin from the garage, not read)" else " (no VIN)"))
@@ -219,7 +219,7 @@ class RecorderService : Service() {
         ui.removeCallbacks(refresh)
         triggers.unregister()
         // The "Simulate car" box is for one run only (MainActivity keeps it in its own preferences file).
-        getSharedPreferences("MainActivity", MODE_PRIVATE).edit().putBoolean("simulate", false).apply()
+        AppSettings.of(this).simulate = false
         AutoStart.setStartedByAdapter(this, false) // any stop ends "started by the adapter"; a run started later by hand is not stopped by the adapter leaving
         AppState.stopEngine()
         super.onDestroy()

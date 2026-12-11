@@ -1,6 +1,7 @@
 // BleTransport.kt: finds the OBD adapter and opens a BleLink, the phone side of mobile.Transport. The
 // Go recorder calls connect() on its back-off ladder. Like elmble.Connect: try the last address directly
-// first (about two seconds), else scan 8 s for a device whose name looks like an OBD adapter, then
+// first (about two seconds), else scan 8 s for a device whose name looks like an OBD adapter (or, with auto start on, for the chosen adapter
+// only), then
 // connect with up to three tries. Only one link is kept open: the previous one is closed first, because
 // Android allows few GATT clients and the adapter allows one connection.
 package obdx.logger
@@ -19,7 +20,7 @@ import java.util.concurrent.TimeUnit
 
 @SuppressLint("MissingPermission") // the app asks for BLUETOOTH_SCAN and BLUETOOTH_CONNECT before it starts the service
 class BleTransport(private val ctx: Context, private val say: (String) -> Unit) : mobile.Transport {
-    private val prefs = ctx.getSharedPreferences("obdx", Context.MODE_PRIVATE)
+    private val settings get() = AppSettings.of(ctx) // the one adapter address lives there
     private val bt: BluetoothAdapter = ctx.getSystemService(BluetoothManager::class.java).adapter
     private var current: BleLink? = null
 
@@ -33,7 +34,7 @@ class BleTransport(private val ctx: Context, private val say: (String) -> Unit) 
         current = null
         if (!bt.isEnabled) throw IOException("Bluetooth is off")
 
-        prefs.getString("last", null)?.let { addr ->
+        settings.adapter?.let { addr ->
             try {
                 val l = dial(bt.getRemoteDevice(addr))
                 say("reconnected directly (no scan)")
@@ -42,12 +43,13 @@ class BleTransport(private val ctx: Context, private val say: (String) -> Unit) 
                 say("direct reconnect failed (${e.message}); scanning")
             }
         }
-        val dev = scan()
+        // With auto start on, the adapter is the one the person chose: another adapter in range (a neighbour's car) is never taken for it.
+        val dev = scan(if (settings.autoStart) settings.adapter else null)
         var last: Exception? = null
         for (i in 1..3) {
             try {
                 val l = dial(dev)
-                prefs.edit().putString("last", dev.address).apply()
+                if (!settings.autoStart) settings.adapter = dev.address // with auto start the chosen adapter stays the one
                 say("connected to ${dev.address}")
                 return l
             } catch (e: Exception) {
@@ -66,7 +68,8 @@ class BleTransport(private val ctx: Context, private val say: (String) -> Unit) 
         return l
     }
 
-    private fun scan(): BluetoothDevice {
+    /** Scans 8 s. [only]: the one address to accept; null accepts any device whose name looks like an OBD adapter. */
+    private fun scan(only: String?): BluetoothDevice {
         val scanner = bt.bluetoothLeScanner ?: throw IOException("no BLE scanner")
         val found = LinkedBlockingQueue<BluetoothDevice>()
         val seen = ConcurrentHashMap.newKeySet<String>()
@@ -74,12 +77,12 @@ class BleTransport(private val ctx: Context, private val say: (String) -> Unit) 
             override fun onScanResult(callbackType: Int, r: ScanResult) {
                 seen.add(r.device.address)
                 val name = (r.scanRecord?.deviceName ?: r.device.name ?: "").lowercase()
-                if (HINTS.any { name.contains(it) }) found.offer(r.device)
+                if (if (only != null) r.device.address == only else HINTS.any { name.contains(it) }) found.offer(r.device)
             }
         }
         scanner.startScan(cb)
         val dev = try { found.poll(8, TimeUnit.SECONDS) } finally { scanner.stopScan(cb) }
-        return dev ?: throw IOException("no OBD adapter in range (${seen.size} BLE devices seen)")
+        return dev ?: throw IOException(if (only != null) "the chosen adapter $only is not in range (${seen.size} BLE devices seen)" else "no OBD adapter in range (${seen.size} BLE devices seen)")
     }
 
     private companion object {

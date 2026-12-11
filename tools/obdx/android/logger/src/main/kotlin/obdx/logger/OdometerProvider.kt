@@ -21,8 +21,8 @@ class OdometerProvider : ContentProvider() {
 
     /** The last real run's car: database folder and profile id (also after the recorder stopped or the process restarted). */
     private fun lastCar(): Pair<String, String> {
-        val p = context!!.getSharedPreferences("lastcar", android.content.Context.MODE_PRIVATE)
-        return Pair(AppState.folder.ifEmpty { p.getString("folder", "") ?: "" }, if (AppState.vehicle.isNotEmpty()) AppState.vehicle else p.getString("vehicle", "") ?: "")
+        val s = AppSettings.of(context!!)
+        return Pair(AppState.folder.ifEmpty { s.lastFolder }, if (AppState.vehicle.isNotEmpty()) AppState.vehicle else s.lastDialect)
     }
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {

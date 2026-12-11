@@ -45,7 +45,7 @@ Rules (all built unless marked):
 
 **Phase 3: the screen.** First part built 2026-12-11, not seen on a phone: the main screen scrolls (title and Start/Stop fixed), one short line under the state bar (tap for the explanation), build lines, readings and log on a Diagnostics screen, readings as label + unit (°F first) + age from Go, the back-off numbers from the status, dp sizes, 48 dp targets, a stage announcement for TalkBack. The same dp and 48 dp pass is done on Vehicles, Databases and Lights. The single Vehicle row is built (the vehicle bar is the chooser; "how verified" waits for the dialect's `Verified` field). "Wrong vehicle? Stop and choose" is built (tap the bar during a run; one confirmation; nothing recorded is moved or deleted; not run on a phone). Left: a fuller TalkBack run, and what to do with data already recorded under the wrong vehicle (a move or merge needs its own decision).
 
-**Phase 4: tidy.** One `Settings` object instead of four preference files; one adapter address; a permission on the odometer provider; Kotlin unit tests for the screen model.
+**Phase 4: tidy.** Built 2026-12-11 (not run on a phone): one settings object (`AppSettings`, one file "settings", instead of four; named `AppSettings` because `android.provider.Settings` is imported in the screens), one adapter address (with auto start on, only the chosen adapter is connected to), a permission on the odometer provider, Kotlin unit tests for the plain rules and the settings migration. Left: tests for the screen model (none: the screens are not separated from Android yet).
 
 **Ongoing: adding a vehicle group.** Capture (`-probe`, supported-PID lists) → a numbered section in `OBD-NOTES.md` → a dialect with only what differs → say what was actually checked, never more.
 

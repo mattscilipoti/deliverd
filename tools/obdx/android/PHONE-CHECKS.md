@@ -46,6 +46,11 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     hiding a button, also with a large font; the built time is the one in `./install-pixel-debug.sh`'s APK line.
 18. [ ] **"listening" rename.** With the adapter in range and the car off, the notification reads "on, listening (not recording)" and the
     bar still reads "CONNECTED: LISTENING FOR THE CAR" (or "CAR QUIET" after 10 min); Look now does nothing then, as before.
+19. [ ] **Settings carried over** (needs the phone only). After installing this build and opening the app once: the auto start box is still ticked,
+    the vehicle choice on the bar is what it was, Databases/Lights still show the last car, and `./pull-phone-log.sh` shows one line
+    "settings: moved the saved choices from four preference files into one (adapter …)", once, not on later starts.
+20. [ ] **One adapter, by a recording** (needs a vehicle). With auto start on, the adapter appears and the recorder connects to it (VIN read as
+    before). If it will not connect, the log says "the chosen adapter … is not in range": tell me, the scan filter may need loosening.
 
 ## Confirmed
 
