@@ -167,7 +167,7 @@ class MainActivity : Activity() {
         }
         col.addView(vehicle)
         manualLine = TextView(this).apply { textSize = 14f; setTextColor(0xFFFFB74D.toInt()); setPadding(4, 4, 4, 8); visibility = android.view.View.GONE
-            text = "MANUAL VEHICLE: press Start when you set off and Stop when you finish. Nothing starts or stops it by itself, not even the adapter." }
+            text = "CHOSEN BY HAND: press Start when you set off and Stop when you finish. Nothing starts or stops it by itself, not even the adapter. Choose Auto to have the VIN read and the recorder start by itself." }
         col.addView(manualLine)
         // Auto start: a dot and a line say which state it is in (the box only turns it on or off).
         val autoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
@@ -203,7 +203,8 @@ class MainActivity : Activity() {
         setOnCheckedChangeListener(autoListener)
     }
 
-    // Rebuilds the Vehicle list from the garage: Auto first, then the vehicles added by hand, then the entry that adds one.
+    // Rebuilds the Vehicle list from the garage: Auto first, then every vehicle (one with a VIN too: if its VIN will not read, choosing it
+    // here starts it into its own folder without reading the VIN), then the entry that adds a vehicle that has no VIN.
     private fun loadVehicles() {
         vehicleIds.clear(); vehicleNames.clear(); vehicleTitles.clear(); manualIds.clear()
         vehicleIds.add(RecorderService.AUTO); vehicleNames.add("Auto: read the VIN (starts by itself when auto start is on)")
@@ -211,10 +212,9 @@ class MainActivity : Activity() {
             val g = org.json.JSONArray(mobile.Mobile.garage(filesDir.path))
             for (i in 0 until g.length()) {
                 val v = g.getJSONObject(i)
-                if (!v.optBoolean("manual")) continue
                 val title = v.optString("nickname").ifEmpty { v.getString("name") }
                 vehicleIds.add(v.getString("id")); manualIds.add(v.getString("id")); vehicleTitles[v.getString("id")] = title
-                vehicleNames.add("$title  (MANUAL: you start and stop it)")
+                vehicleNames.add(if (v.optBoolean("manual")) "$title  (no VIN: you start and stop it)" else "$title  (choose by hand: no VIN read)")
             }
         } catch (e: Exception) { AppState.add("vehicle list: $e") }
         vehicleIds.add(ADD_VEHICLE); vehicleNames.add("＋ Add a vehicle by hand…")
@@ -223,6 +223,12 @@ class MainActivity : Activity() {
 
     private fun selectedKey() = vehicleIds.getOrElse(vehicle.selectedItemPosition) { RecorderService.AUTO }.let { if (it == ADD_VEHICLE) RecorderService.AUTO else it }
     private fun selectSaved() { vehicle.setSelection(vehicleIds.indexOf(getPreferences(MODE_PRIVATE).getString("vehicle", RecorderService.AUTO)).coerceAtLeast(0)) }
+
+    // The vehicles already in the garage, as a line for the add dialog: one that is already there must not be added a second time.
+    private fun existingNote(): String {
+        val names = vehicleIds.indices.filter { vehicleIds[it] != RecorderService.AUTO && vehicleIds[it] != ADD_VEHICLE }.map { vehicleTitles[vehicleIds[it]] ?: vehicleIds[it] }
+        return if (names.isEmpty()) "" else "\n\nAlready in the list: ${names.joinToString(", ")}. If the vehicle is one of these, pick it in the list instead of adding it again."
+    }
 
     // For a vehicle that does not give its VIN: a name, the OBD_dialect that fits it and (optionally) its model year. It gets a database
     // folder of its own and is started and stopped by hand.
@@ -234,7 +240,7 @@ class MainActivity : Activity() {
         val year = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; hint = "model year (optional)" }
         val which = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, dialects.map { it[1] }) }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 16, 32, 0)
-            addView(TextView(this@MainActivity).apply { text = "A vehicle added by hand has no VIN, so nothing can tell the app it is there: you press Start and Stop yourself. It gets its own database folder." })
+            addView(TextView(this@MainActivity).apply { text = "Only for a vehicle that has never given its VIN. A vehicle added by hand has no VIN, so nothing can tell the app it is there: you press Start and Stop yourself. It gets its own database folder." + existingNote() })
             addView(name); addView(TextView(this@MainActivity).apply { text = "Which OBD_dialect reads it?"; setPadding(0, 16, 0, 0) }); addView(which); addView(year) }
         AlertDialog.Builder(this).setTitle("Add a vehicle by hand").setView(box)
             .setPositiveButton("Add") { _, _ ->
@@ -276,7 +282,7 @@ class MainActivity : Activity() {
         val car = if (selectedKey() == RecorderService.AUTO) {
             if (AppState.vin.isNotEmpty()) "\nVehicle: identified by its VIN (${AppState.vin})"
             else "\nVehicle: will be identified by its VIN when recording starts"
-        } else "\nAuto start reads the VIN, so it cannot start a vehicle added by hand: you press Start."
+        } else "\nA vehicle chosen from the list is not started by auto start (it reads the VIN, Auto only): you press Start."
         autoLine.text = text + car
         val want = addr != null && linked
         if (autoCheck.isChecked != want) { autoCheck.setOnCheckedChangeListener(null); autoCheck.isChecked = want; autoCheck.setOnCheckedChangeListener(autoListener) }
@@ -504,11 +510,12 @@ class MainActivity : Activity() {
         val (title, sub, bg) = when {
             e != null && AppState.simulated -> Triple("SIMULATED CAR", "not a real car", 0xFFC62828.toInt())
             e != null -> Triple((AppState.carName.ifEmpty { nameOf(AppState.vehicle) }).uppercase(),
-                if (AppState.vin.isNotEmpty()) "identified by its VIN …${AppState.vin.takeLast(6)}" + (if (AppState.vehicle == "generic-obd2") ": no profile for this car, standard channels only" else "")
-                else if (AppState.manual) "MANUAL: you stop it yourself" else "chosen from the list", colour(AppState.vehicleId.ifEmpty { AppState.vehicle }))
+                if (AppState.manual) "CHOSEN BY HAND: you stop it yourself (the VIN was not read)"
+                else if (AppState.vin.isNotEmpty()) "identified by its VIN …${AppState.vin.takeLast(6)}" + (if (AppState.vehicle == "generic-obd2") ": no profile for this car, standard channels only" else "")
+                else "chosen from the list", colour(AppState.vehicleId.ifEmpty { AppState.vehicle }))
             AppState.needCar.isNotEmpty() -> Triple("NO VEHICLE CHOSEN", "the VIN could not be read: choose the vehicle in the list", 0xFFC62828.toInt())
             sel == RecorderService.AUTO -> Triple("CAR: AUTO", "the VIN is read when recording starts", 0xFF455A64.toInt())
-            else -> Triple(nameOf(sel).uppercase(), "MANUAL: you press Start and Stop yourself", colour(sel))
+            else -> Triple(nameOf(sel).uppercase(), "CHOSEN BY HAND: you press Start and Stop yourself", colour(sel))
         }
         val sb = android.text.SpannableStringBuilder(title).append("\n").append(sub)
         sb.setSpan(android.text.style.RelativeSizeSpan(0.65f), title.length + 1, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)

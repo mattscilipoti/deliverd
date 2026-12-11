@@ -227,3 +227,12 @@ by hand is **started and stopped by the person only**: the screen says so in an 
 while recording), the Vehicles screen marks its card, and the auto-start line says Auto start cannot start it. Auto start still reads the VIN, so for a vehicle whose VIN does not read (the
 Miata) it will fail each time the adapter appears and ask you to choose the vehicle; leave auto start off for such a vehicle, or accept the notice. A saved choice from before (a dialect id)
 is not in the list and falls back to Auto. Lights, Check car and the odometer follow the chosen vehicle's dialect. Not run on a phone.
+
+2026-12-11, missed starts. The user reported that after a delivery stop the Miata sometimes was not recording on return. The phone's data (19 VIN reads in `db-221379`, none failed on record) says the VIN does read; a start that never
+happens leaves nothing in the database, so the cause is not proven. The likely one was the 5-minute hold-off (commit `7287014`, "Stop that sticks": after you press Stop the adapter is still in range and
+must not restart the recorder; the 5 minutes was a guess, not a measurement) which a failed VIN read also set, so a stop of under 5 minutes after one failed read started nothing. Changed: (1) the VIN
+read is tried 5 times over about a minute (waits of 0, 5, 10, 15, 20 s) and the link is closed after the last failure; (2) a failed VIN read no longer sets the hold-off (only your Stop does), so the adapter
+appearing again tries again; (3) `files/autostart.log` (new, `AutoLog.kt`, UTC) records every adapter appearance and disappearance, each VIN try, each hold-off and why, and Start/Stop by hand; read it with
+`adb shell run-as obdx.logger cat files/autostart.log`; (4) the Vehicle list now holds every vehicle in the garage (one with a VIN too), not only those added by hand: choose the Miata there when its VIN will
+not read and it starts into its own folder with no VIN read (marker `vehicle chosen by hand: …`, not `vin:`); the add dialog lists what is already there. Auto is still the only choice that starts by itself.
+Not run on a phone.
