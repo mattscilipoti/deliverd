@@ -226,3 +226,6 @@ which also fired while the service only waited up to 2.7 minutes for the car's V
 "Not recording"). It now reads the service's notification text: "RECORDING" or "on, <state>" ask first; "starting" or an
 error text (no engine, no run) says it is safe and does not ask; an unreadable state is treated as recording. Smoke-run
 with --dry-run against the phone while it waited for a VIN. Not run: a real install over a recording, or over "on, watching".
+
+2026-12-11: pull-phone-log.sh copies the app's autostart.log from the phone to tools/obdx/archive/phone/autostart.log (gitignored host data), so it can be read without pasting. Works through the host's adb from the container too (ADB_SERVER_SOCKET).
+First log read from a real run: the Elantra's VIN read on try 4 (34 s) the evening before, and on try 1 (2 s) at 11:02 on 2026-12-11; a run with the adapter not really answering took ten tries over 5 minutes and gave up cleanly. A second run shows try 9 at 10:46:50 and then nothing until 11:02:49: most likely the install killed the waiting service (not confirmed).
