@@ -53,6 +53,8 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     before). Compared without regard to case (fixed 2026-12-11 after the first settings build). If it will not connect, the log says "the chosen adapter … is not in range": tell me, the scan filter may need loosening.
 21. [ ] **Auto start log screen.** Menu → "Auto start log": lines newest first with local and Z times, the "settings: moved…" line among
     them; the text can be selected; it updates while open.
+22. [ ] **Menu.** ☰ shows three groups separated by lines (Vehicle, Recorder, Records), each alphabetical, every entry still opens what it did
+    (Check car is dimmed while recording, Simulate car ticks, Background use is dimmed once allowed). Text readable with a large font.
 
 ## Confirmed
 

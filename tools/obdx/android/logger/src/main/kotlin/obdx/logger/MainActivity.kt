@@ -434,26 +434,27 @@ class MainActivity : Activity() {
         val running = AppState.engine != null
         val allowed = backgroundAllowed()
         val pm = PopupMenu(this, anchor)
-        pm.menu.add(0, 7, 0, "Lights (reset a warning light)")
-        pm.menu.add(0, 1, 0, "Simulate car (no Bluetooth; separate database)").apply { isCheckable = true; isChecked = simulateOn; isEnabled = !running }
-        pm.menu.add(0, 2, 1, "Check car (codes, VIN, readiness)").apply { isEnabled = !running && !checking }
-        pm.menu.add(0, 3, 2, if (allowed) "✓ Background use allowed" else "Allow background use…").apply { isEnabled = !allowed }
-        pm.menu.add(0, 6, 3, "Release the adapter (for another program)")
-        pm.menu.add(0, 5, 4, "Vehicles (garage)")
-        pm.menu.add(0, 4, 5, "Databases (sizes, delete)")
-        pm.menu.add(0, 8, 6, "Diagnostics (log, readings, build)")
-        pm.menu.add(0, 9, 7, "Auto start log (why it did or did not start)")
+        // The entries and their order are in MainMenu (three groups, each alphabetical); what changes with the state is set here.
+        for ((i, e) in MainMenu.entries.withIndex()) {
+            val item = pm.menu.add(e.group, e.id, i, e.title(allowed))
+            when (e.id) {
+                MainMenu.SIMULATE -> item.apply { isCheckable = true; isChecked = simulateOn; isEnabled = !running }
+                MainMenu.CHECK_CAR -> item.isEnabled = !running && !checking
+                MainMenu.BACKGROUND -> item.isEnabled = !allowed
+            }
+        }
+        pm.menu.setGroupDividerEnabled(true)
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
-                1 -> { simulateOn = !simulateOn; true }
-                2 -> { checkCar(); true }
-                3 -> { batteryExemption(); true }
-                7 -> { startActivity(Intent(this, LightsActivity::class.java)); true }
-                6 -> { releaseAdapter(); true }
-                5 -> { startActivity(Intent(this, GarageActivity::class.java)); true }
-                4 -> { startActivity(Intent(this, DatabasesActivity::class.java)); true }
-                8 -> { startActivity(Intent(this, DiagnosticsActivity::class.java)); true }
-                9 -> { startActivity(Intent(this, AutoLogActivity::class.java)); true }
+                MainMenu.SIMULATE -> { simulateOn = !simulateOn; true }
+                MainMenu.CHECK_CAR -> { checkCar(); true }
+                MainMenu.BACKGROUND -> { batteryExemption(); true }
+                MainMenu.LIGHTS -> { startActivity(Intent(this, LightsActivity::class.java)); true }
+                MainMenu.RELEASE -> { releaseAdapter(); true }
+                MainMenu.VEHICLES -> { startActivity(Intent(this, GarageActivity::class.java)); true }
+                MainMenu.DATABASES -> { startActivity(Intent(this, DatabasesActivity::class.java)); true }
+                MainMenu.DIAGNOSTICS -> { startActivity(Intent(this, DiagnosticsActivity::class.java)); true }
+                MainMenu.AUTO_LOG -> { startActivity(Intent(this, AutoLogActivity::class.java)); true }
                 else -> false
             }
         }
