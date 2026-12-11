@@ -50,7 +50,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 func TestSearchesWhenNoAdapterAndStopsCleanly(t *testing.T) {
 	tr, lg := &noAdapter{}, &fakeLog{}
-	e, err := Start(t.TempDir(), "", "", tr, lg)
+	e, err := Start(t.TempDir(), "", "prius-v", tr, lg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestSearchesWhenNoAdapterAndStopsCleanly(t *testing.T) {
 }
 
 func TestStartNeedsATransport(t *testing.T) {
-	if _, err := Start(t.TempDir(), "", "", nil, nil); err == nil {
+	if _, err := Start(t.TempDir(), "", "prius-v", nil, nil); err == nil {
 		t.Error("Start with no transport succeeded")
 	}
 }
@@ -89,7 +89,7 @@ func TestBadConfigFallsBackToDefaultsAndSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	lg := &fakeLog{}
-	e, err := Start(dir, bad, "", &noAdapter{}, lg)
+	e, err := Start(dir, bad, "prius-v", &noAdapter{}, lg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,8 +154,11 @@ func TestSimulatedCarRecordsASession(t *testing.T) {
 
 func TestVehicleChoosesPlanAndFolder(t *testing.T) {
 	v := Dialects()
-	if !strings.HasPrefix(v, "prius-v\t") || !strings.Contains(v, "mazda-nc\t") {
-		t.Fatalf("Dialects() = %q: want the default first and the Miata listed", v)
+	if !strings.Contains(v, "prius-v\t") || !strings.Contains(v, "mazda-nc\t") || !strings.HasPrefix(v, "buick-encore\t") {
+		t.Fatalf("Dialects() = %q: want every dialect, in id order, with no default first", v)
+	}
+	if _, err := Start(t.TempDir(), "", "", &noAdapter{}, nil); err == nil {
+		t.Error("a start with no dialect must fail: there is no default")
 	}
 	if DBFolder("") != "db" || DBFolder("prius-v") != "db" || DBFolder("mazda-nc") != "db-mazda-nc" {
 		t.Errorf("DBFolder: %q %q %q", DBFolder(""), DBFolder("prius-v"), DBFolder("mazda-nc"))
@@ -228,7 +231,7 @@ func (c *countingTransport) count() int { c.mu.Lock(); defer c.mu.Unlock(); retu
 // (the recorder's own wake would drop the link and end a recording).
 func TestLookNowOnlyWhileSearching(t *testing.T) {
 	ct := &countingTransport{}
-	e, err := Start(t.TempDir(), "", "", ct, nil)
+	e, err := Start(t.TempDir(), "", "prius-v", ct, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +266,7 @@ func TestLookNowOnlyWhileSearching(t *testing.T) {
 
 	// Connected (the simulated car): Look now must leave the link alone.
 	sc := &countingTransport{inner: simTransport{sim.New(sim.Options{})}}
-	e2, err := Start(t.TempDir(), "", "", sc, nil)
+	e2, err := Start(t.TempDir(), "", "prius-v", sc, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

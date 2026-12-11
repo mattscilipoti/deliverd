@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -76,11 +75,10 @@ func (a adapter) Listen(d time.Duration) (string, error) {
 }
 
 // Dialects lists the OBD_dialects the recorder knows (package dialect), one per line as "id<TAB>name", for the
-// phone's chooser. The first line is the default.
+// phone's chooser, in id order (there is no default dialect).
 func Dialects() string {
 	var sb strings.Builder
 	ids := dialect.IDs()
-	sort.SliceStable(ids, func(i, j int) bool { return ids[i] == dialect.Default && ids[j] != dialect.Default })
 	for _, id := range ids {
 		p, _ := dialect.Get(id)
 		sb.WriteString(id + "\t" + p.Name + "\n")
@@ -92,7 +90,7 @@ func Dialects() string {
 // dialect "db", the others "db-<id>". Vehicles identified by VIN have their own folder (db-<last 6 of the VIN>, see garage.go);
 // these names are now the pre-VIN folders that migrate.go copies from, and the one a hand-chosen dialect still records into.
 func DBFolder(dialectID string) string {
-	if dialectID == "" || dialectID == dialect.Default {
+	if dialectID == "" || dialectID == legacyDefault {
 		return "db"
 	}
 	return "db-" + dialectID
@@ -277,6 +275,9 @@ func (e *Engine) StatusJSON() string {
 // emulator-free check on a phone. The cycle lengths are in seconds; zero takes the default (20 s asleep, 4 s
 // waking, 240 s awake). Use a database folder of its own: simulated readings must never mix with real ones.
 func StartSimulated(dir, configPath, vehicle string, asleepS, wakeS, awakeS int64, log Logger) (*Engine, error) {
+	if vehicle == "" {
+		vehicle = "prius-v" // the simulated car is a Prius, whatever else is chosen
+	}
 	car := sim.New(sim.Options{
 		Asleep: time.Duration(asleepS) * time.Second,
 		Wake:   time.Duration(wakeS) * time.Second,
@@ -333,7 +334,7 @@ func Check(vehicle, note string, t Transport) (string, error) {
 		s, _ := a.Listen(d)
 		return s
 	}
-	res := carcheck.Run(send, listen, carcheck.Options{Init: prof.Init, Odometer: prof.Powertrain == dialect.Hybrid, Note: note})
+	res := carcheck.Run(send, listen, carcheck.Options{Init: prof.Init, Odometer: prof.Odometer != "", Note: note})
 	return res.Report() + "\n---\n" + res.JSON(), nil
 }
 

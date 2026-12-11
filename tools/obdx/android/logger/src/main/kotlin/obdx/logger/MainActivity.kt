@@ -502,6 +502,13 @@ class MainActivity : Activity() {
     // The active car, big, under the title: its name, in a colour that is the same for that car every time (so the Miata and the Prius are told
     // apart at a glance), and how the app knows it: read from the VIN, chosen from the list, or only selected (nothing recording yet).
     // Colours are never the state bar's green, amber, orange or red; red is for the simulated car and for "no car chosen".
+    // " · partly verified" (how far this OBD_dialect has been checked on a real vehicle); the full text is in Diagnostics.
+    private fun verifiedWord(dialectId: String): String {
+        if (dialectId.isEmpty()) return ""
+        val t = mobile.Mobile.dialectVerified(dialectId)
+        return if (t.isEmpty()) "" else "  ·  " + t.substringBefore(':')
+    }
+
     private fun showCar(e: mobile.Engine?) {
         val palette = longArrayOf(0xFF6A1B9A, 0xFF4E342E, 0xFF0277BD, 0xFFAD1457, 0xFF37474F, 0xFF00838F)
         fun colour(id: String) = palette[Math.floorMod(id.hashCode(), palette.size)].toInt()
@@ -510,9 +517,9 @@ class MainActivity : Activity() {
         val (title, sub, bg) = when {
             e != null && AppState.simulated -> Triple("SIMULATED CAR", "not a real car", 0xFFC62828.toInt())
             e != null -> Triple((AppState.carName.ifEmpty { nameOf(AppState.vehicle) }).uppercase(),
-                if (AppState.manual) "CHOSEN BY HAND: you stop it yourself (the VIN was not read)"
+                (if (AppState.manual) "CHOSEN BY HAND: you stop it yourself (the VIN was not read)"
                 else if (AppState.vin.isNotEmpty()) "identified by its VIN …${AppState.vin.takeLast(6)}" + (if (AppState.vehicle == "generic-obd2") ": no profile for this car, standard channels only" else "")
-                else "chosen from the list", colour(AppState.vehicleId.ifEmpty { AppState.vehicle }))
+                else "chosen from the list") + verifiedWord(AppState.vehicle), colour(AppState.vehicleId.ifEmpty { AppState.vehicle }))
             AppState.needCar.isNotEmpty() -> Triple("NO VEHICLE CHOSEN", "the VIN could not be read: choose the vehicle in the list", 0xFFC62828.toInt())
             sel == RecorderService.AUTO -> Triple("CAR: AUTO", "the VIN is read when recording starts", 0xFF455A64.toInt())
             else -> Triple(nameOf(sel).uppercase(), "chosen by hand (you press Start and Stop)", colour(sel))

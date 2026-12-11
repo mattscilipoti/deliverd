@@ -38,13 +38,25 @@ import (
 // noSleepLock is the -no-sleep-lock flag.
 var noSleepLock bool
 
+// defaultVehicle is the dialect the laptop tools use when -vehicle is not given: the Prius v, so nothing changes for the laptop recorder.
+// The phone never defaults (a vehicle is matched from its VIN), and package dialect has no default.
+const defaultVehicle = "prius-v"
+
+// laptopDialect is dialect.Get with the laptop tools' default for a blank name.
+func laptopDialect(id string) (dialect.Dialect, error) {
+	if id == "" {
+		id = defaultVehicle
+	}
+	return dialect.Get(id)
+}
+
 // runRecord runs until stopped. dbdir "" uses ~/.local/share/obdx/db.
 func runRecord(addr, dbdir, vehicle string, plainLog bool) {
-	prof, err := dialect.Get(vehicle)
+	prof, err := laptopDialect(vehicle)
 	if err != nil {
 		fatal(err.Error())
 	}
-	if dbdir == "" && prof.ID != dialect.Default {
+	if dbdir == "" && prof.ID != defaultVehicle {
 		// One database folder per car, so one car's channel table never mixes with another's.
 		dbdir = dbDirOrDefault("") + "-" + prof.ID
 	}

@@ -31,16 +31,50 @@ const (
 type Dialect struct {
 	ID         string
 	Name       string
-	Family     string // the model this car belongs to ("prius-v"): cars of one family share the start-up, thresholds and plan, until a year or a car is found to differ
+	Extends    string // the dialect this one is derived from ("prius-v" for the 2012 Prius v): everything is inherited, only what is stated differs; "" for a base
 	Year       int    // model year; 0 when not known
 	Powertrain string
 	Init       []string // adapter start-up commands
 	VoltsLow   float64  // adapter volts at or below this on an active bus mean ignition on
 	VoltsHigh  float64  // at or above this the car is running (hybrid ready, or the alternator charging)
 	Plan       func() sampling.Plan
-	Note       string // what is and is not verified
-	Match      Match  // which vehicles this OBD_dialect applies to, by the start of the VIN and the model year
+	Odometer   string       // where the odometer comes from (OdoCAN611), or "" when it has no known source: the plan then leaves it out and the screen offers typing it
+	Verified   Verification // what has been checked on a real vehicle, and what has not
+	Note       string       // anything else worth saying about this dialect
+	Match      Match        // which vehicles this OBD_dialect applies to, by the start of the VIN and the model year
 }
+
+// Level says how far a dialect has been checked on a real vehicle.
+type Level string
+
+const (
+	Unverified    Level = "not verified" // nothing captured or checked: the standard channels may or may not answer
+	Partly        Level = "partly verified"
+	FullyVerified Level = "verified" // everything the plan reads has been checked on the vehicle
+)
+
+// Verification is what has been checked and what has not, in words, with dates: the claim a screen shows next to a vehicle. It never says more
+// than was checked on the vehicle (OBD-NOTES.md has the section for each).
+type Verification struct {
+	Level      Level
+	Checked    string // "protocol, VIN, all 14 plan PIDs (2026-12-02)"
+	NotChecked string // "voltage thresholds (a guess); odometer source"
+}
+
+// Text is the level and, when there is anything to say, what was and was not checked.
+func (v Verification) Text() string {
+	t := string(v.Level)
+	if v.Checked != "" {
+		t += ": checked " + v.Checked
+	}
+	if v.NotChecked != "" {
+		t += "; not checked: " + v.NotChecked
+	}
+	return t
+}
+
+// Odometer sources.
+const OdoCAN611 = "can-611" // CAN ID 611, bytes 5-7 (the Toyota hybrids)
 
 // Match says which vehicles an OBD_dialect fits. A VIN fits when it starts with one of VINPrefixes; Years narrows that to
 // the listed model years (empty: any year). ForVIN picks the best fit, so a year's own dialect wins over its family's.
@@ -53,8 +87,8 @@ type Match struct {
 // initCAN11 is ELM reset, echo off, linefeeds off, headers on, protocol 6 (CAN 11-bit, 500 kbaud).
 var initCAN11 = []string{"ATZ", "ATE0", "ATL0", "ATH1", "ATSP6"}
 
-// Default is the profile used when none is chosen: the Prius v, so nothing changes for existing users.
-const Default = "prius-v"
+// InitCAN11 is the start-up used to read a VIN before any dialect is known (the dialect comes from the VIN).
+func InitCAN11() []string { return append([]string(nil), initCAN11...) }
 
 // Generic is the profile for a car whose VIN matches no profile: standard channels only, nothing assumed.
 const Generic = "generic-obd2"
@@ -65,10 +99,11 @@ const Generic = "generic-obd2"
 // car: its recordings (its own database folder, db-<id>), its VIN and its odometer anchor. A year's profile is
 // derived from its family's, so a fix to the family reaches every year, and a difference is stated where it is found.
 var priusV = Dialect{
-	ID: "prius-v", Name: "2013 Toyota Prius v", Family: "prius-v", Year: 2013, Powertrain: Hybrid,
+	ID: "prius-v", Name: "2013 Toyota Prius v", Year: 2013, Powertrain: Hybrid, Odometer: OdoCAN611,
 	Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
-	Plan: sampling.Default,
-	Note: "verified on the car (OBD-NOTES.md)",
+	Plan:     sampling.Default,
+	Verified: Verification{Level: FullyVerified, Checked: "start-up, thresholds, channel plan and odometer on the car (OBD-NOTES.md)"},
+	Note:     "the original dialect",
 	// The 2013 car's VIN family; the 2012 car (own dialect below) shares the prefix and wins for model year 2012.
 	Match: Match{VINPrefixes: []string{"JTDZN3EU"}},
 }
@@ -77,7 +112,8 @@ var priusV = Dialect{
 // are its own.
 func derive(base Dialect, id, name string, year int, note string) Dialect {
 	p := base
-	p.ID, p.Name, p.Year, p.Note = id, name, year, note
+	p.ID, p.Name, p.Year, p.Note, p.Extends = id, name, year, note, base.ID
+	p.Verified = Verification{Level: Unverified, NotChecked: "everything: nothing is checked on this vehicle itself (the plan is inherited from " + base.ID + ")"} // a derived dialect has checked nothing of its own, whatever its base has
 	p.Match = Match{VINPrefixes: base.Match.VINPrefixes, Years: []int{year}}
 	return p
 }
@@ -91,40 +127,42 @@ var all = []Dialect{
 		// prius-v (so the odometer and hybrid blocks are read), but its own database folder, so the
 		// candidate's rows never mix with your own car's. Verified only to the extent prius-v is: the same
 		// generation is assumed, so an earlier or later car may not answer every channel.
-		ID: "prius-v-used", Name: "Prius v being checked (used car, own database)", Family: "prius-v", Powertrain: Hybrid,
+		ID: "prius-v-used", Name: "Prius v being checked (used car, own database)", Powertrain: Hybrid,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
-		Plan: sampling.Default,
-		Note: "same as prius-v, kept apart from your own car's data",
+		Odometer: OdoCAN611,
+		Plan:     sampling.Default,
+		Verified: Verification{Level: Unverified, NotChecked: "everything: the same generation as prius-v is assumed"},
+		Note:     "same as prius-v, kept apart from your own car's data",
 	},
 	{
-		ID: "mazda-nc", Name: "2012 Mazda MX-5 Miata (NC) Grand Touring", Family: "mazda-nc", Year: 2012, Powertrain: Gas,
+		ID: "mazda-nc", Name: "2012 Mazda MX-5 Miata (NC) Grand Touring", Year: 2012, Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
-		Plan:  gasPlan,
-		Note:  "protocol, VIN and all 14 plan PIDs verified on the car (OBD-NOTES.md 11.1, 2026-12-02); voltage thresholds are still a guess and the odometer source is not found",
-		Match: Match{VINPrefixes: []string{"JM1NC"}}, // read on the car 2026-12-02
+		Plan:     gasPlan,
+		Verified: Verification{Level: Partly, Checked: "protocol, VIN and all 14 plan PIDs on the car (2026-12-02, OBD-NOTES.md 11.1)", NotChecked: "voltage thresholds (a guess); odometer source (not found)"},
+		Match:    Match{VINPrefixes: []string{"JM1NC"}}, // read on the car 2026-12-02
 	},
 	{
 		// A car with no profile of its own (its VIN matched none). Records only the standard SAE J1979 channels, with the
 		// adapter finding the protocol by itself, so nothing is assumed about the car: no hybrid blocks, no odometer.
 		// Its data goes in the car's own folder (by VIN). A profile of its own comes once a capture shows what it answers.
-		ID: Generic, Name: "Unknown car (standard OBD-II only)", Family: Generic, Powertrain: Gas,
+		ID: Generic, Name: "Unknown car (standard OBD-II only)", Powertrain: Gas,
 		Init: []string{"ATZ", "ATE0", "ATL0", "ATH1", "ATSP0"}, VoltsLow: 12.25, VoltsHigh: 13.5,
-		Plan: gasPlan,
-		Note: "not verified on any car: the standard channels the car answers are found out while recording",
+		Plan:     gasPlan,
+		Verified: Verification{Level: Unverified, NotChecked: "everything: the standard channels the car answers are found out while recording"},
 	},
 	{
-		ID: "hyundai-elantra", Name: "2014 Hyundai Elantra (MD)", Family: "hyundai-elantra", Year: 2014, Powertrain: Gas,
+		ID: "hyundai-elantra", Name: "2014 Hyundai Elantra (MD)", Year: 2014, Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
-		Plan:  elantraPlan,
-		Note:  "protocol, VIN and the supported-PID lists verified on the car (OBD-NOTES.md 11.4, 2026-12-06); values not yet checked on a drive; voltage thresholds are a guess; no odometer source",
-		Match: Match{VINPrefixes: []string{"5NPDH4AE", "5NPDH", "KMHDH"}}, // 5NPDH4AE read on the car 2026-12-06; the other two are guesses (Alabama and Korea builds)
+		Plan:     elantraPlan,
+		Verified: Verification{Level: Partly, Checked: "protocol, VIN and the supported-PID lists on the car (2026-12-06, OBD-NOTES.md 11.4)", NotChecked: "values on a drive; voltage thresholds (a guess); odometer source (none known)"},
+		Match:    Match{VINPrefixes: []string{"5NPDH4AE", "5NPDH", "KMHDH"}}, // 5NPDH4AE read on the car 2026-12-06; the other two are guesses (Alabama and Korea builds)
 	},
 	{
-		ID: "buick-encore", Name: "2018 Buick Encore Essence (1.4 L turbo)", Family: "buick-encore", Year: 2018, Powertrain: Gas,
+		ID: "buick-encore", Name: "2018 Buick Encore Essence (1.4 L turbo)", Year: 2018, Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
-		Plan:  encorePlan,
-		Note:  "unverified, and not started: nothing captured from this car yet",
-		Match: Match{VINPrefixes: []string{"KL4"}}, // a guess from the make's code
+		Plan:     encorePlan,
+		Verified: Verification{Level: Unverified, NotChecked: "everything: nothing captured from this car yet"},
+		Match:    Match{VINPrefixes: []string{"KL4"}}, // a guess from the make's code
 	},
 }
 
@@ -188,10 +226,10 @@ func containsYear(ys []int, y int) bool {
 	return false
 }
 
-// Get returns an OBD_dialect by ID; blank means Default.
+// Get returns an OBD_dialect by ID. There is no default: a blank ID is an error, so nothing is ever recorded under a dialect nobody chose.
 func Get(id string) (Dialect, error) {
 	if id == "" {
-		id = Default
+		return Dialect{}, fmt.Errorf("no OBD_dialect given (known: %s)", strings.Join(IDs(), ", "))
 	}
 	for _, p := range all {
 		if p.ID == id {

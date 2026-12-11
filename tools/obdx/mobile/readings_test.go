@@ -1,6 +1,9 @@
 package mobile
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDescribeGivesUnitsAndFahrenheitFirst(t *testing.T) {
 	for _, c := range []struct {
@@ -23,5 +26,20 @@ func TestDescribeGivesUnitsAndFahrenheitFirst(t *testing.T) {
 		if label != c.label || got != c.want {
 			t.Errorf("%s: got %q, %q; want %q, %q", c.name, label, got, c.label, c.want)
 		}
+	}
+}
+
+func TestDialectVerifiedAndLabel(t *testing.T) {
+	if v := DialectVerified("mazda-nc"); !strings.HasPrefix(v, "partly verified: checked ") {
+		t.Errorf("mazda-nc: %q", v)
+	}
+	if v := DialectVerified("prius-v"); !strings.HasPrefix(v, "verified") {
+		t.Errorf("prius-v: %q", v)
+	}
+	if DialectVerified("nope") != "" || DialectLabel("nope") != "" {
+		t.Error("an unknown dialect must give blank")
+	}
+	if l := DialectLabel("hyundai-elantra"); !strings.HasPrefix(l, "hyundai-elantra ") || len(l) != len("hyundai-elantra ")+8 {
+		t.Errorf("label %q", l)
 	}
 }

@@ -2,16 +2,17 @@ package dialect
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"obdx/decode"
 	"obdx/sampling"
 )
 
-func TestDefaultIsPriusAndUnchanged(t *testing.T) {
-	p, err := Get("")
+func TestPriusVIsUnchanged(t *testing.T) {
+	p, err := Get("prius-v")
 	if err != nil || p.ID != "prius-v" {
-		t.Fatalf("Get(\"\") = %v, %v", p.ID, err)
+		t.Fatalf("Get(prius-v) = %v, %v", p.ID, err)
 	}
 	if !reflect.DeepEqual(p.Plan(), sampling.Default()) {
 		t.Error("the Prius profile must give exactly the default plan")
@@ -75,7 +76,7 @@ func TestPriusV2012InheritsTheFamily(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if y12.Family != base.Family || y12.Year != 2012 || base.Year != 2013 || y12.ID == base.ID {
+	if y12.Extends != base.ID || y12.Year != 2012 || base.Year != 2013 || y12.ID == base.ID {
 		t.Errorf("family/year: %+v vs %+v", y12, base)
 	}
 	if !reflect.DeepEqual(y12.Plan(), base.Plan()) || !reflect.DeepEqual(y12.Init, base.Init) || y12.VoltsLow != base.VoltsLow || y12.VoltsHigh != base.VoltsHigh || y12.Powertrain != Hybrid {
@@ -152,5 +153,78 @@ func TestFingerprintMovesWithThePlanAndOnlyThen(t *testing.T) {
 	m, _ := Get("hyundai-elantra")
 	if m.Fingerprint() == a.Fingerprint() {
 		t.Error("different dialects should differ (the Elantra has no maf)")
+	}
+}
+
+// There is no default dialect: a blank ID is an error, so nothing is recorded under a dialect nobody chose.
+func TestBlankDialectIsAnError(t *testing.T) {
+	if _, err := Get(""); err == nil {
+		t.Error("Get(\"\") must fail")
+	}
+}
+
+// The odometer source says the same as the plan: a dialect that reads the odometer names where from, and one without a source leaves it out.
+func TestOdometerSourceMatchesThePlan(t *testing.T) {
+	for _, id := range IDs() {
+		d, _ := Get(id)
+		if (d.Odometer != "") != d.Plan().Has("odometer") {
+			t.Errorf("%s: Odometer %q but the plan reads the odometer = %v", id, d.Odometer, d.Plan().Has("odometer"))
+		}
+	}
+}
+
+// Every dialect says how far it has been checked, and never claims more than it can show: a partly verified one names what was checked
+// and what was not, a fully verified one names what was checked, and an unverified one says what is not known.
+func TestEveryDialectStatesWhatIsVerified(t *testing.T) {
+	for _, id := range IDs() {
+		d, _ := Get(id)
+		v := d.Verified
+		switch v.Level {
+		case FullyVerified:
+			if v.Checked == "" {
+				t.Errorf("%s: verified, but says nothing about what was checked", id)
+			}
+		case Partly:
+			if v.Checked == "" || v.NotChecked == "" {
+				t.Errorf("%s: partly verified must say what was and was not checked: %+v", id, v)
+			}
+		case Unverified:
+			if v.NotChecked == "" || v.Checked != "" {
+				t.Errorf("%s: unverified must say what is not known and claim nothing checked: %+v", id, v)
+			}
+		default:
+			t.Errorf("%s: no verification level", id)
+		}
+	}
+}
+
+// A dialect derived from another inherits the plan, but not its verification: nothing has been checked on the derived vehicle's own.
+func TestDerivedDialectsNameTheirBaseAndCheckNothing(t *testing.T) {
+	for _, id := range IDs() {
+		d, _ := Get(id)
+		if d.Extends == "" {
+			continue
+		}
+		if _, err := Get(d.Extends); err != nil {
+			t.Errorf("%s extends %q, which does not exist", id, d.Extends)
+		}
+		if d.Verified.Level == FullyVerified {
+			t.Errorf("%s is derived but claims to be verified", id)
+		}
+	}
+	y12, _ := Get("prius-v-2012")
+	if y12.Extends != "prius-v" || y12.Verified.Level != Unverified {
+		t.Errorf("prius-v-2012: %+v", y12.Verified)
+	}
+}
+
+func TestVerificationText(t *testing.T) {
+	d, _ := Get("mazda-nc")
+	got := d.Verified.Text()
+	if !strings.HasPrefix(got, "partly verified: checked ") || !strings.Contains(got, "not checked: ") {
+		t.Errorf("text = %q", got)
+	}
+	if u, _ := Get(Generic); u.Verified.Text() == "" || !strings.HasPrefix(u.Verified.Text(), "not verified") {
+		t.Errorf("generic = %q", u.Verified.Text())
 	}
 }

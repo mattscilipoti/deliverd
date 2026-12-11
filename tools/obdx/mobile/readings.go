@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"obdx/dialect"
 	"obdx/sampling"
 	"obdx/units"
 )
@@ -53,4 +54,23 @@ func unitOf(name, decode string) string {
 		return decode[i+1 : len(decode)-1]
 	}
 	return ""
+}
+
+// DialectVerified says how far an OBD_dialect has been checked on a real vehicle, and what has and has not been checked: "partly verified:
+// checked protocol, VIN and all 14 plan PIDs (2026-12-02); not checked: voltage thresholds (a guess); odometer source". Blank for an unknown id.
+func DialectVerified(id string) string {
+	d, err := dialect.Get(id)
+	if err != nil {
+		return ""
+	}
+	return d.Verified.Text()
+}
+
+// DialectLabel is the id and fingerprint a session's note carries ("hyundai-elantra 9c1e4a07"); blank for an unknown id.
+func DialectLabel(id string) string {
+	d, err := dialect.Get(id)
+	if err != nil {
+		return ""
+	}
+	return d.Label()
 }

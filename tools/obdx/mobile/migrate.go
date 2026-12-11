@@ -18,6 +18,10 @@ import (
 	"obdx/dialect"
 )
 
+// legacyDefault is the dialect whose data was kept in plain "db" before the folders were renamed per vehicle (the 2013 Prius v). It is a fact
+// about old folders only: nothing chooses a dialect by default any more.
+const legacyDefault = "prius-v"
+
 // isLegacyName says whether a folder name is one a vehicle's data had before the VIN folders: "db" or "db-<dialect id>".
 func isLegacyName(name string) bool {
 	if name == "db" {

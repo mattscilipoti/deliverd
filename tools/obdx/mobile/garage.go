@@ -189,10 +189,7 @@ func Identify(dir string, t Transport) (string, error) {
 		}
 		return s
 	}
-	init := []string{}
-	if p, err := dialect.Get(""); err == nil {
-		init = p.Init
-	}
+	init := dialect.InitCAN11()
 	vin, ok, year := carcheck.ReadVIN(send, init)
 	if vin == "" {
 		return "", errors.New("the vehicle did not give its VIN (ignition on? some vehicles do not answer)")

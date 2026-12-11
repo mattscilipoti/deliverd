@@ -17,7 +17,7 @@ Rules (all built unless marked):
    (`db`, `db-prius-v`, `db-mazda-nc`) are copied once to the vehicle's folder; the old one is kept until the person confirms (Databases).
 2. **A dialect is matched from the vehicle's identity**, never chosen from a list, never defaulted: the offline VIN table (`dialect.ForVIN`,
    longest prefix wins, a year-listing dialect beats an any-year one), else `generic-obd2`. A vehicle already in the garage is re-matched when the table improves (`Rematch`). Not built: matching on the decoded make/model (NHTSA).
-3. **Dialects say where they apply** (`Match{VINPrefixes, Years}`). Not built: `Extends`, `Version`, `Odometer`, `Verified`; `dialect.Default` is still there.
+3. **Dialects say where they apply and what is known** (`Match{VINPrefixes, Years}`; `Extends` names the base a derived dialect inherits from; `Odometer` names the source or is blank; `Verified` is a level plus what was and was not checked, shown on the vehicle bar and in Diagnostics). There is no default dialect: `Get("")` is an error, and the laptop tools keep their own `-vehicle` default (prius-v) in `main`. No `Version` field: the fingerprint (rule 4) moves when the plan does, so no number is kept by hand.
 4. **Which dialect a vehicle uses is stored on it and shown.** Every session's note carries `dialect <id> <fingerprint>` (the fingerprint moves when the start-up, thresholds or plan change), and Start writes a `dialect` marker.
 5. **Vehicle facts are not dialect facts.** Still open: "bought 2026-12-03" and "used car being checked" live in `prius-v-2012` and `prius-v-used` (the laptop's used-car check still needs the latter).
 6. **A vehicle may have no VIN** (added by hand: name, dialect, year). The person starts and stops it; the screen says so in amber. Any vehicle in the garage can also be chosen from the Vehicle list and started by hand without a VIN read (for one whose VIN will not read); Auto is the only choice that starts by itself.
@@ -32,11 +32,11 @@ Rules (all built unless marked):
 
 - Screen: the vehicle is still named in several places; no TalkBack run yet.
 - `OdometerProvider` is exported without a permission; no Kotlin tests (not even for the start race); the recorder state "watching" is not yet renamed "listening".
-- Dialect: `Extends`, `Version`, `Odometer`, `Verified`; delete `Default`; one `Resolve` that identifies, matches and picks the folder in Go.
+- Dialect: one `Resolve` that identifies, matches and picks the folder in Go (Kotlin still calls `identify`, `vehicleByID` and the start separately).
 
 ## Phases (each ends with tests passing, an APK built, and a short phone checklist)
 
-**Phase 1: Go model.** Built, except the dialect fields and `Resolve` listed above (they wait until a second user of them exists).
+**Phase 1: Go model.** Built, except `Resolve` (listed above).
 
 **Phase 2: one start path in Kotlin.** Built 2026-12-11, not run on a phone:
 - `ActiveVehicle` (id, name, dialect, folder, VIN, by-hand, simulated) is published with the engine under one lock and cleared with it; the old `AppState` fields (`vin`, `carName`, `manual`, `vehicleId`, `vehicle`, `folder`, `simulated`) are read-only views of it, so the screen never sees an engine without its vehicle.

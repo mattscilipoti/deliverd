@@ -183,7 +183,7 @@ class RecorderService : Service() {
                     val log = mobile.Logger { AppState.add(it) }
                     val started = if (sim) mobile.Mobile.startSimulated(dir.path, "", "", 0, 0, 0, log)
                     else mobile.Mobile.start(dir.path, "", car, bt, log)
-                    val dialectId = if (sim) "" else car.ifEmpty { mobile.Mobile.dialects().lines().first().substringBefore('\t') }
+                    val dialectId = if (sim) "" else car // always a dialect id here: identify or the garage gave it; nothing is defaulted
                     // Engine and vehicle are published together: the screen never sees one without the other.
                     if (!AppState.publish(gen, started, ActiveVehicle(vehicleId, carName, dialectId, folder, vin, manual, sim))) {
                         AppState.add("stopped while starting: that engine was stopped, nothing records"); return@thread
