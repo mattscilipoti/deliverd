@@ -49,12 +49,11 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
 21. [ ] **Verification follows the model year.** The Elantra (2014) and the Miata (2012) still show "partly verified" on the bar and in Diagnostics. A vehicle
     with another year (a Prius v 2012, or add a hand vehicle with no year) shows "not verified" with "model year … the checks were made on …".
     The "Add a vehicle by hand" list names dialects without years ("Toyota Prius v", …).
-22. [ ] **Backup is on.** After installing both apps: `adb shell dumpsys backup` lists `obdx.logger` and `triplog.phone`, and `adb shell bmgr backupnow obdx.logger`
-    (and `triplog.phone`) ends "Success" (if Google backup is on for the phone). Nothing here proves a restore works: that needs a reinstall or a new phone.
 23. [ ] **Back up to the laptop now and then:** `./backup-phone.sh`, with the recorder stopped.
 
 ## Confirmed
 
+- 2026-12-11: backup is on for both apps (ALLOW_BACKUP in the package flags; `bmgr backupnow` ended "Success" for `obdx.logger` (15.9 KB: only the small files, as the rules say) and `triplog.phone` (425 KB)). A restore has not been tried.
 - 2026-12-11: Auto start log screen, the three-group menu, and the Back buttons on Auto start log and Diagnostics look right (user).
 - 2026-12-11: footer on the main screen shows the build line (user). Settings carried over to the one file with every value, and the one migration line in the log (read over adb, build installed 13:46).
 - 2026-12-11: odometer permission is granted to the installed triplog (`obdx.logger.permission.ODOMETER: granted=true`, read over adb); `adb shell content query` is refused. Still to look at: triplog's odometer panel (item 16).
