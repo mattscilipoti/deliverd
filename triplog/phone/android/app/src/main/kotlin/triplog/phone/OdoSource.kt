@@ -13,10 +13,10 @@ class OdoReading(val miles: Double, val atMs: Long) {
 object OdoSource {
     // A reading older than this is not used for an entry: the logger reads the odometer about every ten minutes,
     // so this keeps a stale value (miles behind) out of the log. Blank is honest; stale is not.
-    const val MAX_AGE_MS = 12 * 60_000L
+    const val MAX_AGE_MS = ScreenRules.MAX_AGE_MS
 
     // A reading this fresh is used as it is; an older one is replaced by asking for a new read (requestRead).
-    const val FRESH_MS = 15_000L
+    const val FRESH_MS = ScreenRules.FRESH_MS
 
     private val base = Uri.parse("content://obdx.logger.odometer")
     private val uri = Uri.parse("content://obdx.logger.odometer/latest")
@@ -27,12 +27,6 @@ object OdoSource {
     } catch (e: Exception) {
         false
     }
-
-    /** What the logger is doing, to say why there is no reading. Null: the logger is not installed or did not answer. */
-    class LoggerStatus(val recording: Boolean, val vehicle: String, val simulated: Boolean, val lastVehicle: String)
-
-    /** The logger's guess: the newest odometer read or typed (base) plus the distance driven since. kind: "read" or "typed". */
-    class Estimate(val miles: Double, val kind: String, val baseMs: Long, val drivenMi: Double, val approx: Boolean, val vehicle: String)
 
     private val estUri = Uri.parse("content://obdx.logger.odometer/estimate")
 
@@ -54,6 +48,7 @@ object OdoSource {
         false
     }
 
+    /** What the logger is doing, to say why there is no reading. Null: the logger is not installed or did not answer. */
     fun status(ctx: Context): LoggerStatus? = try {
         ctx.contentResolver.call(base, "status", null, null)?.let { LoggerStatus(it.getBoolean("recording"), it.getString("vehicle") ?: "", it.getBoolean("simulated"), it.getString("last_vehicle") ?: "") }
     } catch (e: Exception) {
