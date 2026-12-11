@@ -245,3 +245,6 @@ Not run on a phone.
 2026-12-11, first phone run of the retries (Elantra, `autostart.log`): VIN tries 1 to 3 failed and try 4 read it 34 s after the adapter appeared, so the car does not answer for its first seconds and the old
 single try (plus hold-off) would have missed it. The tries are now one at once, four more 5 s apart, then gaps of 10, 20, 40 and 60 s: 150 s in all (`RecorderService.VIN_WAITS`). A second "adapter appeared"
 event while a start is under way is logged once as "nothing to do" instead of as a second start. Not run on a phone.
+
+2026-12-11, the Stop hold-off is 60 s (was 5 min, a guess; flaps seen in `autostart.log` were 1 to 10 s apart): after you press Stop with the adapter in range, its next appearance is ignored unless it was away at
+least 60 s (`AutoStart.HOLD_MS`). The VIN tries are one at once, five more 5 s apart, then 10, 20, 40 and 60 s: 160 s in all. Not run on a phone.

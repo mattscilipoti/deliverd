@@ -20,6 +20,7 @@ import java.util.regex.Pattern
 
 object AutoStart {
     private const val PREFS = "autostart"
+    const val HOLD_MS = 60_000L // how long the adapter must stay away after a Stop before its next appearance counts as a new trip (flaps seen: 1 to 10 s)
 
     fun address(ctx: Context): String? = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("address", null)
 
@@ -55,7 +56,7 @@ object AutoStart {
         return e to p.getLong("event_ms", 0)
     }
 
-    /** The person pressed Stop: ignore the adapter appearing until it has been away for 5 minutes (it can flap in and out of range) or Start is pressed. */
+    /** The person pressed Stop: ignore the adapter appearing until it has been away for HOLD_MS, 60 s (it can flap in and out of range) or Start is pressed. */
     // The hold only guards against the adapter flapping while it is in range, so it is set only then: when the adapter is already
     // out of range (the last thing Android said was "disappeared"), its next appearance is the car being started again and must start
     // the recorder. A hold from before (no "held_in_range" key) is dropped when the adapter next appears.
@@ -67,7 +68,7 @@ object AutoStart {
             return
         }
         p.edit().putLong("held_ms", System.currentTimeMillis()).putBoolean("held_in_range", true).apply()
-        AutoLog.add(ctx, "hold-off set: Stop pressed with the adapter in range; its appearing is ignored until it has been away 5 min or you press Start")
+        AutoLog.add(ctx, "hold-off set: Stop pressed with the adapter in range; its appearing is ignored until it has been away 60 s or you press Start")
     }
     fun release(ctx: Context) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("held_ms").remove("held_in_range").apply()
@@ -108,9 +109,9 @@ class AdapterPresenceService : CompanionDeviceService() {
         if (held > 0 && !own.getBoolean("held_in_range", false)) { AutoLog.add(this, "dropped an old hold-off (set while the adapter was out of range, or by an older build)"); AutoStart.release(this) }
         else if (held > 0) {
             val gone = own.getLong("gone_ms", 0)
-            if (gone > held && System.currentTimeMillis() - gone >= 5 * 60_000) AutoStart.release(this)
-            else { AppState.add("adapter in range; not starting: you stopped the recorder by hand (press Start, or take the phone away for 5 min)")
-                AutoLog.add(this, "not starting: held since you pressed Stop (away ${if (gone > held) (System.currentTimeMillis() - gone) / 1000 else 0} s of 300 s needed)"); return }
+            if (gone > held && System.currentTimeMillis() - gone >= AutoStart.HOLD_MS) AutoStart.release(this)
+            else { AppState.add("adapter in range; not starting: you stopped the recorder by hand (press Start, or take the phone away for 60 s)")
+                AutoLog.add(this, "not starting: held since you pressed Stop (away ${if (gone > held) (System.currentTimeMillis() - gone) / 1000 else 0} s of ${AutoStart.HOLD_MS / 1000} s needed)"); return }
         }
         // Never the screen's choice: only a VIN can say which vehicle is there, so an adapter that appears always means Auto (an old
         // choice of one vehicle recorded any other vehicle under it).

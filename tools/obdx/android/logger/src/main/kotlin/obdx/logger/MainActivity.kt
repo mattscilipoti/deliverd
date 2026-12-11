@@ -407,7 +407,7 @@ class MainActivity : Activity() {
 
     private fun releaseAdapter() {
         stopRecording()
-        AppState.add("adapter released: recorder stopped, no connection held, auto-start held off (press Start, or take the phone away for 5 min, to record again)")
+        AppState.add("adapter released: recorder stopped, no connection held, auto-start held off (press Start, or take the phone away for 60 s, to record again)")
     }
 
     // The menu at the top right: what is rarely used.

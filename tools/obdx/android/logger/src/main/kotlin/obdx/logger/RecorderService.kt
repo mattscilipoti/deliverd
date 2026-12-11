@@ -123,7 +123,7 @@ class RecorderService : Service() {
                         // "Auto": read the VIN from the car and use that car's profile and its own database folder. If
                         // the car does not answer, nothing is recorded and the person is asked to choose the car.
                         // The car may still be waking when the adapter appears (the ECU may not answer the VIN request in the
-                        // first seconds; the Elantra took 34 s), so the read is tried again, about 2.5 minutes in all, before giving up.
+                        // first seconds; the Elantra took 34 s), so the read is tried again, about 2.7 minutes in all, before giving up.
                         var c: JSONObject? = null
                         var why = ""
                         for ((n, wait) in VIN_WAITS.withIndex()) {
@@ -238,8 +238,8 @@ class RecorderService : Service() {
         private const val NOTE_ID = 1
         const val EXTRA_SIMULATE = "simulate"
         const val EXTRA_VEHICLE = "vehicle"
-        // Seconds to wait before each VIN try: the first at once, four more 5 s apart, then the gaps grow (10, 20, 40, 60): 150 s in all.
-        val VIN_WAITS = intArrayOf(0, 5, 5, 5, 5, 10, 20, 40, 60)
+        // Seconds to wait before each VIN try: the first at once, five more 5 s apart, then the gaps grow (10, 20, 40, 60): 160 s in all.
+        val VIN_WAITS = intArrayOf(0, 5, 5, 5, 5, 5, 10, 20, 40, 60)
         const val AUTO = "auto" // as a vehicle: identify it from its VIN (the only way anything starts by itself)
     }
 }
