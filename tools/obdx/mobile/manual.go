@@ -48,7 +48,7 @@ func AddManual(dir, dialectID, name string, year int) (string, error) {
 		}
 	}
 	stamp := time.Now().UTC().Format(time.RFC3339)
-	v := Vehicle{ID: fmt.Sprintf("manual-%d", next), Manual: true, Dialect: d.ID, Matched: true, Name: d.Name, Nickname: name,
+	v := Vehicle{ID: fmt.Sprintf("manual-%d", next), Manual: true, Dialect: d.ID, Matched: true, Name: vehicleName(d, year), Nickname: name,
 		Year: year, Folder: fmt.Sprintf("db-manual-%d", next), FirstSeen: stamp, LastSeen: stamp}
 	if err := saveGarage(dir, append(vehicles, v)); err != nil {
 		return "", err

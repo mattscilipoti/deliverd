@@ -2,6 +2,7 @@ package dialect
 
 import (
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -68,19 +69,54 @@ func TestUnknownProfile(t *testing.T) {
 	}
 }
 
-// A year's profile inherits its family's start-up and plan, so a fix to the family reaches every year; it is a car of
-// its own (own database folder, id and year).
-func TestPriusV2012InheritsTheFamily(t *testing.T) {
-	base, _ := Get("prius-v")
-	y12, err := Get("prius-v-2012")
-	if err != nil {
-		t.Fatal(err)
+// A 2012 and a 2013 Prius v read OBD the same way as far as is known, so they are one dialect; the year belongs to the vehicle.
+func TestPriusVYearsShareOneDialect(t *testing.T) {
+	for _, y := range []int{2012, 2013, 2014} {
+		if got := ForVIN("JTDZN3EU0C3000001", y); got != "prius-v" {
+			t.Errorf("year %d: %q", y, got)
+		}
 	}
-	if y12.Extends != base.ID || y12.Year != 2012 || base.Year != 2013 || y12.ID == base.ID {
-		t.Errorf("family/year: %+v vs %+v", y12, base)
+	if _, err := Get("prius-v-2012"); err == nil {
+		t.Error("prius-v-2012 is gone: a model year is not a dialect")
 	}
-	if !reflect.DeepEqual(y12.Plan(), base.Plan()) || !reflect.DeepEqual(y12.Init, base.Init) || y12.VoltsLow != base.VoltsLow || y12.VoltsHigh != base.VoltsHigh || y12.Powertrain != Hybrid {
-		t.Error("the 2012 must inherit the family's plan, start-up and thresholds")
+	if _, err := Get("prius-v-used"); err == nil {
+		t.Error("prius-v-used is gone: a car being looked at is a vehicle, not a dialect")
+	}
+}
+
+// A dialect is a group, not a vehicle: no year or trim in its name, no purchase or ownership in its note.
+func TestDialectsHoldNoVehicleFacts(t *testing.T) {
+	year := regexp.MustCompile(`\b(19|20)\d\d\b`)
+	for _, id := range IDs() {
+		d, _ := Get(id)
+		if year.MatchString(d.Name) {
+			t.Errorf("%s: the name %q has a year (that is the vehicle's)", id, d.Name)
+		}
+		for _, w := range []string{"bought", "used car", "your own", "my "} {
+			if strings.Contains(strings.ToLower(d.Note), w) {
+				t.Errorf("%s: the note says %q (a fact about one vehicle)", id, w)
+			}
+		}
+	}
+}
+
+// The claim of a check is for the model years it was made on; another year (or an unknown one) is not verified.
+func TestVerificationIsForTheYearsChecked(t *testing.T) {
+	p, _ := Get("prius-v")
+	if got := p.Verified.For(2013); got.Level != FullyVerified {
+		t.Errorf("2013: %+v", got)
+	}
+	got := p.Verified.For(2012)
+	if got.Level != Unverified || !strings.Contains(got.NotChecked, "model year 2012") || !strings.Contains(got.NotChecked, "2013") {
+		t.Errorf("2012: %+v", got)
+	}
+	if p.Verified.For(0).Level != Unverified {
+		t.Error("an unknown year is not verified")
+	}
+	// A dialect checked on nothing, or not tied to a year, is the same for every year.
+	g, _ := Get(Generic)
+	if !reflect.DeepEqual(g.Verified.For(1999), g.Verified) {
+		t.Error("the generic dialect has no years: the same for every year")
 	}
 }
 
@@ -106,8 +142,8 @@ func TestProfileIDsAreUnique(t *testing.T) {
 	}
 }
 
-// The VIN table lives here: a year's own dialect wins over its family's, an unknown VIN fits none (the caller uses Generic),
-// and a Prius v of another year falls to the family's dialect.
+// The VIN table lives here: the longest prefix wins, an unknown VIN fits none (the caller uses Generic), and any model year of a family
+// that has no dialect of its own for it falls to the family's.
 func TestForVIN(t *testing.T) {
 	cases := []struct {
 		vin  string
@@ -115,7 +151,7 @@ func TestForVIN(t *testing.T) {
 		want string
 	}{
 		{"JTDZN3EU0D3000001", 2013, "prius-v"},
-		{"JTDZN3EU0C3000001", 2012, "prius-v-2012"},
+		{"JTDZN3EU0C3000001", 2012, "prius-v"},
 		{"JTDZN3EU0E3000001", 2014, "prius-v"},
 		{"JM1NC25F0C0000001", 2012, "mazda-nc"},
 		{"5NPDH4AE8EH000001", 2014, "hyundai-elantra"},
@@ -195,26 +231,6 @@ func TestEveryDialectStatesWhatIsVerified(t *testing.T) {
 		default:
 			t.Errorf("%s: no verification level", id)
 		}
-	}
-}
-
-// A dialect derived from another inherits the plan, but not its verification: nothing has been checked on the derived vehicle's own.
-func TestDerivedDialectsNameTheirBaseAndCheckNothing(t *testing.T) {
-	for _, id := range IDs() {
-		d, _ := Get(id)
-		if d.Extends == "" {
-			continue
-		}
-		if _, err := Get(d.Extends); err != nil {
-			t.Errorf("%s extends %q, which does not exist", id, d.Extends)
-		}
-		if d.Verified.Level == FullyVerified {
-			t.Errorf("%s is derived but claims to be verified", id)
-		}
-	}
-	y12, _ := Get("prius-v-2012")
-	if y12.Extends != "prius-v" || y12.Verified.Level != Unverified {
-		t.Errorf("prius-v-2012: %+v", y12.Verified)
 	}
 }
 

@@ -141,12 +141,12 @@ Running `install-cron.sh` again is safe. It replaces only its own entries. `inst
 A one-shot, read-only look at a car you might buy; nothing is cleared or written to the car. Ignition ON, engine off is enough.
 
 ```
-obdx -check -vehicle prius-v-used -note "listing 1234, dash odometer 98,000"
+obdx -check -vehicle prius-v -note "listing 1234, dash odometer 98,000"
 ```
 
 It prints a report and appends one JSON line to `<data folder>/carchecks.jsonl` (`-file` changes it): VIN with its check digit, the warning lamp, stored / pending / permanent trouble codes per ECU (multi-frame lists included), the readiness monitors (which self-tests have not run), how long ago the codes were cleared (distance, engine minutes, warm-ups, distance driven with the lamp on), the car's own odometer (Prius only), and coolant, ambient, battery volts and rpm for context. An ECU that did not answer a list shows "no reply", never "none". It states facts and worth-a-look items, not a verdict. The same code (`carcheck/`) runs behind the phone's **Check car** button, which keeps its results in the app's `files/checks/carchecks.jsonl`.
 
-Status: decoding is unit-tested on made-up replies; only the "no codes" reply and the Prius VIN reply have been seen on a real car, so the first real code list and the clear-history PIDs (01 31, 01 4E, 01 30, 01 21) are [unverified]. The vehicle `prius-v-used` is the Prius v profile with its own database folder (`db-prius-v-used` on the phone, its own folder on the laptop), so a candidate's recordings never mix with your own car's.
+Status: decoding is unit-tested on made-up replies; only the "no codes" reply and the Prius VIN reply have been seen on a real car, so the first real code list and the clear-history PIDs (01 31, 01 4E, 01 30, 01 21) are [unverified]. The check writes no database, and its JSON line carries the VIN, so a candidate is told apart from your own car by that. (There used to be a `prius-v-used` dialect for this; a car being looked at is a vehicle, not a dialect. To record one on the laptop, give `-dbdir` its own folder so the rows stay apart from your own car's.)
 
 ## Exploration modes
 

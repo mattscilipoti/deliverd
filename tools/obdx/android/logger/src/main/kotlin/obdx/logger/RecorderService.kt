@@ -27,6 +27,7 @@ data class ActiveVehicle(
     val folder: String,    // the database folder inside the app files
     val vin: String,       // the VIN read from the car, or taken from the garage when chosen by hand; "" when there is none
     val byHand: Boolean,   // chosen from the list: no VIN was read, nothing starts or stops it but the person
+    val year: Int,         // the vehicle's model year (from its VIN, or typed); 0 when not known: what a dialect's "how verified" is judged against
     val simulated: Boolean,
 )
 
@@ -41,6 +42,7 @@ object AppState {
     val manual get() = active?.byHand ?: false       // chosen from the list (no VIN read from the car): the person starts and stops it, nothing else does
     val vehicleId get() = active?.id ?: ""           // the garage id of the vehicle recorded: its VIN, or manual-N
     val vin get() = active?.vin ?: ""                // the VIN the Auto choice read for this run ("" when none was read)
+    val year get() = active?.year ?: 0               // the model year of the vehicle recorded, 0 when not known
     val folder get() = active?.folder ?: ""          // the database folder (inside the app files) the engine writes
     @Volatile var needCar = "" // Auto could not read the VIN: why. Nothing is recorded; the screen asks the person to choose the car
     val simulated get() = active?.simulated ?: false // true while the engine runs against the simulated car
@@ -123,6 +125,7 @@ class RecorderService : Service() {
                     if (!sim) try { mobile.Mobile.rematch(filesDir.path).lines().filter { it.isNotBlank() }.forEach { AppState.add(it) } } catch (e: Exception) { AppState.add("re-match: $e") }
                     if (!sim) try { mobile.Mobile.migrateFolders(filesDir.path).lines().filter { it.isNotBlank() }.forEach { AppState.add(it) } } catch (e: Exception) { AppState.add("folder migration: $e") }
                     var folder = "db-sim"
+                    var year = 0
                     var vehicleId = ""
                     var manual = false
                     if (!sim && vehicle != AUTO) {
@@ -130,7 +133,7 @@ class RecorderService : Service() {
                         // from the garage and the VIN is not read from the car, so nothing starts or stops it but the person.
                         try {
                             val v = JSONObject(mobile.Mobile.resolve(filesDir.path, vehicle, null))
-                            car = v.getString("dialect"); folder = v.getString("folder"); vehicleId = v.getString("id"); manual = v.getBoolean("by_hand")
+                            car = v.getString("dialect"); folder = v.getString("folder"); vehicleId = v.getString("id"); manual = v.getBoolean("by_hand"); year = v.optInt("year")
                             carName = v.getString("display")
                             vin = v.optString("vin")
                             AppState.add("vehicle chosen by hand: $carName (${if (vin.isEmpty()) "no VIN" else "VIN $vin from the garage, not read from the car"}), OBD_dialect $car, folder $folder")
@@ -176,7 +179,7 @@ class RecorderService : Service() {
                             stopSelf()
                             return@thread
                         }
-                        car = c.getString("dialect"); folder = c.getString("folder"); vin = c.getString("vin"); vehicleId = c.getString("id")
+                        car = c.getString("dialect"); folder = c.getString("folder"); vin = c.getString("vin"); vehicleId = c.getString("id"); year = c.optInt("year")
                         carName = c.getString("display")
                         AppState.add("VIN ${c.getString("vin")}: ${c.getString("name")}, folder $folder")
                     }
@@ -188,7 +191,7 @@ class RecorderService : Service() {
                     else mobile.Mobile.start(dir.path, "", car, bt, log)
                     val dialectId = if (sim) "" else car // always a dialect id here: identify or the garage gave it; nothing is defaulted
                     // Engine and vehicle are published together: the screen never sees one without the other.
-                    if (!AppState.publish(gen, started, ActiveVehicle(vehicleId, carName, dialectId, folder, vin, manual, sim))) {
+                    if (!AppState.publish(gen, started, ActiveVehicle(vehicleId, carName, dialectId, folder, vin, manual, year, sim))) {
                         AppState.add("stopped while starting: that engine was stopped, nothing records"); return@thread
                     }
                     // Remembered for the odometer estimate (OdometerProvider), which must work when the recorder is off or this

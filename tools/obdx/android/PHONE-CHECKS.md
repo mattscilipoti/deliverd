@@ -46,15 +46,13 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     bar still reads "CONNECTED: LISTENING FOR THE CAR" (or "CAR QUIET" after 10 min); Look now does nothing then, as before.
 20. [ ] **One adapter, by a recording** (needs a vehicle). With auto start on, the adapter appears and the recorder connects to it (VIN read as
     before). Compared without regard to case (fixed 2026-12-11 after the first settings build). If it will not connect, the log says "the chosen adapter … is not in range": tell me, the scan filter may need loosening.
-21. [ ] **Auto start log screen.** Menu → "Auto start log": lines newest first with local and Z times, the "settings: moved…" line among
-    them; the text can be selected; it updates while open.
-22. [ ] **Menu.** ☰ shows three groups separated by lines (Vehicle, Recorder, Records), each alphabetical, every entry still opens what it did
-    (Check car is dimmed while recording, Simulate car ticks, Background use is dimmed once allowed). Text readable with a large font.
-23. [ ] **Back buttons.** Auto start log and Diagnostics each have a "← Back" button at the top (like Vehicles, Databases and Lights) that closes
-    them; TalkBack reads it as "Back".
+21. [ ] **Verification follows the model year.** The Elantra (2014) and the Miata (2012) still show "partly verified" on the bar and in Diagnostics. A vehicle
+    with another year (a Prius v 2012, or add a hand vehicle with no year) shows "not verified" with "model year … the checks were made on …".
+    The "Add a vehicle by hand" list names dialects without years ("Toyota Prius v", …).
 
 ## Confirmed
 
+- 2026-12-11: Auto start log screen, the three-group menu, and the Back buttons on Auto start log and Diagnostics look right (user).
 - 2026-12-11: footer on the main screen shows the build line (user). Settings carried over to the one file with every value, and the one migration line in the log (read over adb, build installed 13:46).
 - 2026-12-11: odometer permission is granted to the installed triplog (`obdx.logger.permission.ODOMETER: granted=true`, read over adb); `adb shell content query` is refused. Still to look at: triplog's odometer panel (item 16).
 - 2026-12-11: Elantra bar reads "partly verified" while recording (user).

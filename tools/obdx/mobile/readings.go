@@ -56,14 +56,15 @@ func unitOf(name, decode string) string {
 	return ""
 }
 
-// DialectVerified says how far an OBD_dialect has been checked on a real vehicle, and what has and has not been checked: "partly verified:
-// checked protocol, VIN and all 14 plan PIDs (2026-12-02); not checked: voltage thresholds (a guess); odometer source". Blank for an unknown id.
-func DialectVerified(id string) string {
+// DialectVerified says how far an OBD_dialect has been checked on a real vehicle of this model year (0: not known), and what has and has not
+// been checked: "partly verified: checked protocol, VIN and all 14 plan PIDs (2026-12-02); not checked: voltage thresholds (a guess); odometer
+// source". A year the checks were not made on is "not verified" and says so. Blank for an unknown id.
+func DialectVerified(id string, year int) string {
 	d, err := dialect.Get(id)
 	if err != nil {
 		return ""
 	}
-	return d.Verified.Text()
+	return d.Verified.For(year).Text()
 }
 
 // DialectLabel is the id and fingerprint a session's note carries ("hyundai-elantra 9c1e4a07"); blank for an unknown id.

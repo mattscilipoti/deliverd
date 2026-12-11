@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private val vehicleNames = mutableListOf<String>()
     private val vehicleTitles = mutableMapOf<String, String>() // key -> the vehicle's own name (no suffix)
     private val manualIds = mutableSetOf<String>()
+    private val vehicleYears = mutableMapOf<String, Int>() // vehicle id -> its model year (0: not known), for the same
     private val vehicleDialects = mutableMapOf<String, String>() // vehicle id -> its OBD_dialect id (blank in the garage means generic), for "how verified" before a start
     private lateinit var manualLine: TextView // says plainly that a hand-added vehicle is started and stopped by the person
     private var wasRunning = false
@@ -192,7 +193,7 @@ class MainActivity : Activity() {
     // Rebuilds the Vehicle list from the garage: Auto first, then every vehicle (one with a VIN too: if its VIN will not read, choosing it
     // here starts it into its own folder without reading the VIN), then the entry that adds a vehicle that has no VIN.
     private fun loadVehicles() {
-        vehicleIds.clear(); vehicleNames.clear(); vehicleTitles.clear(); manualIds.clear(); vehicleDialects.clear()
+        vehicleIds.clear(); vehicleNames.clear(); vehicleTitles.clear(); manualIds.clear(); vehicleDialects.clear(); vehicleYears.clear()
         vehicleIds.add(RecorderService.AUTO); vehicleNames.add("Auto: read the VIN (starts by itself when auto start is on)")
         try {
             val g = org.json.JSONArray(mobile.Mobile.garage(filesDir.path))
@@ -201,6 +202,7 @@ class MainActivity : Activity() {
                 val title = v.optString("nickname").ifEmpty { v.getString("name") }
                 vehicleIds.add(v.getString("id")); manualIds.add(v.getString("id")); vehicleTitles[v.getString("id")] = title
                 vehicleDialects[v.getString("id")] = v.optString("dialect").ifEmpty { "generic-obd2" }
+                vehicleYears[v.getString("id")] = v.optInt("year")
                 vehicleNames.add(if (v.optBoolean("manual")) "$title  (no VIN: you start and stop it)" else "$title  (choose by hand: no VIN read)")
             }
         } catch (e: Exception) { AppState.add("vehicle list: $e") }
@@ -253,7 +255,6 @@ class MainActivity : Activity() {
     private fun addVehicleByHand() {
         if (AppState.engine != null) { AppState.add("stop the recorder before adding a vehicle"); return }
         val dialects = mobile.Mobile.dialects().lines().filter { it.contains('\t') }.map { it.split('\t', limit = 2) }
-            .filter { it[0] != "prius-v-used" }
         val name = EditText(this).apply { inputType = InputType.TYPE_CLASS_TEXT; hint = "name, for example: my Miata" }
         val year = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; hint = "model year (optional)" }
         val which = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, dialects.map { it[1] }) }
@@ -527,9 +528,9 @@ class MainActivity : Activity() {
     // apart at a glance), and how the app knows it: read from the VIN, chosen from the list, or only selected (nothing recording yet).
     // Colours are never the state bar's green, amber, orange or red; red is for the simulated car and for "no car chosen".
     // " · partly verified" (how far this OBD_dialect has been checked on a real vehicle); the full text is in Diagnostics.
-    private fun verifiedWord(dialectId: String): String {
+    private fun verifiedWord(dialectId: String, year: Int): String {
         if (dialectId.isEmpty()) return ""
-        val t = mobile.Mobile.dialectVerified(dialectId)
+        val t = mobile.Mobile.dialectVerified(dialectId, year.toLong())
         return if (t.isEmpty()) "" else "  ·  " + t.substringBefore(':')
     }
 
@@ -543,10 +544,10 @@ class MainActivity : Activity() {
             e != null -> Triple((AppState.carName.ifEmpty { nameOf(AppState.vehicle) }).uppercase(),
                 (if (AppState.manual) "CHOSEN BY HAND: you stop it yourself (the VIN was not read)"
                 else if (AppState.vin.isNotEmpty()) "identified by its VIN …${AppState.vin.takeLast(6)}" + (if (AppState.vehicle == "generic-obd2") ": no profile for this car, standard channels only" else "")
-                else "chosen from the list") + verifiedWord(AppState.vehicle), colour(AppState.vehicleId.ifEmpty { AppState.vehicle }))
+                else "chosen from the list") + verifiedWord(AppState.vehicle, AppState.year), colour(AppState.vehicleId.ifEmpty { AppState.vehicle }))
             AppState.needCar.isNotEmpty() -> Triple("NO VEHICLE CHOSEN", "the VIN could not be read: choose the vehicle in the list", 0xFFC62828.toInt())
             sel == RecorderService.AUTO -> Triple("CAR: AUTO", "the VIN is read when recording starts", 0xFF455A64.toInt())
-            else -> Triple(nameOf(sel).uppercase(), "chosen by hand (you press Start and Stop)" + verifiedWord(vehicleDialects[sel].orEmpty()), colour(sel))
+            else -> Triple(nameOf(sel).uppercase(), "chosen by hand (you press Start and Stop)" + verifiedWord(vehicleDialects[sel].orEmpty(), vehicleYears[sel] ?: 0), colour(sel))
         }
         val hint = if (e == null && !starting) "  ·  tap to change the vehicle" else "  ·  wrong vehicle? tap to stop and choose" // the bar is the vehicle chooser; during a run it offers Stop and choose
         val sb = android.text.SpannableStringBuilder(title).append("\n").append(sub + hint)

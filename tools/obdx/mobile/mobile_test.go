@@ -169,7 +169,7 @@ func TestVehicleChoosesPlanAndFolder(t *testing.T) {
 }
 
 func TestCheckReturnsReportAndJSON(t *testing.T) {
-	out, err := CheckSimulated("prius-v-used", "test")
+	out, err := CheckSimulated("prius-v", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,8 +180,8 @@ func TestCheckReturnsReportAndJSON(t *testing.T) {
 	if _, err := Check("no-such-car", "", simTransport{}); err == nil {
 		t.Error("an unknown vehicle was checked")
 	}
-	if DBFolder("prius-v-used") != "db-prius-v-used" {
-		t.Errorf("DBFolder = %q", DBFolder("prius-v-used"))
+	if DBFolder("mazda-nc") != "db-mazda-nc" {
+		t.Errorf("DBFolder = %q", DBFolder("mazda-nc"))
 	}
 }
 
@@ -286,7 +286,7 @@ func TestLookNowOnlyWhileSearching(t *testing.T) {
 
 // The status says whether the car's plan reads the odometer, so the screen offers to type it only for a car that cannot give it.
 func TestStatusSaysWhetherTheOdometerIsPlanned(t *testing.T) {
-	for car, want := range map[string]string{"prius-v": `"odometer_planned":true`, "prius-v-2012": `"odometer_planned":true`, "mazda-nc": `"odometer_planned":false`} {
+	for car, want := range map[string]string{"prius-v": `"odometer_planned":true`, "hyundai-elantra": `"odometer_planned":false`, "mazda-nc": `"odometer_planned":false`} {
 		e, err := Start(t.TempDir(), "", car, &countingTransport{}, nil)
 		if err != nil {
 			t.Fatal(err)

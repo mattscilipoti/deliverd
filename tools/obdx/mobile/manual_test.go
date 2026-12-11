@@ -17,7 +17,7 @@ func TestAddManualVehicles(t *testing.T) {
 	}
 	var a Vehicle
 	json.Unmarshal([]byte(out), &a)
-	if a.ID != "manual-1" || !a.Manual || a.VIN != "" || a.Folder != "db-manual-1" || a.Dialect != "mazda-nc" || a.Nickname != "Miata" || a.Name != "2012 Mazda MX-5 Miata (NC) Grand Touring" {
+	if a.ID != "manual-1" || !a.Manual || a.VIN != "" || a.Folder != "db-manual-1" || a.Dialect != "mazda-nc" || a.Nickname != "Miata" || a.Name != "2012 Mazda MX-5 Miata (NC)" {
 		t.Fatalf("%+v", a)
 	}
 	out, _ = AddManual(dir, "mazda-nc", "Friend's Miata", 0)

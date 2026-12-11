@@ -138,11 +138,11 @@ func TestPriusYearsAndUnknown(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
 	c, _ := register(dir, "JTDZN3EU0C3123456", true, 2012, now)
-	if c.Dialect != "prius-v-2012" {
-		t.Fatalf("2012: %+v", c)
+	if c.Dialect != "prius-v" || c.Name != "2012 Toyota Prius v" {
+		t.Fatalf("2012: %+v", c) // one dialect for both years; the year is in the vehicle's name
 	}
 	d, _ := register(dir, "JTDZN3EU0D3123456", true, 2013, now)
-	if d.Dialect != "prius-v" {
+	if d.Dialect != "prius-v" || d.Name != "2013 Toyota Prius v" {
 		t.Fatalf("2013: %+v", d)
 	}
 	u, _ := register(dir, "1HGCM82633A004352", true, 2003, now)

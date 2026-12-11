@@ -71,7 +71,7 @@ class DiagnosticsActivity : Activity() {
             val j = JSONObject(e.statusJSON())
             val who = AppState.carName.takeIf { it.isNotEmpty() && !AppState.simulated }
             val sb = StringBuilder("${if (AppState.simulated) "SIMULATED CAR: " else if (who != null) "$who: " else ""}${j.getString("state")}\n")
-            if (AppState.vehicle.isNotEmpty()) sb.append("OBD_dialect ${mobile.Mobile.dialectLabel(AppState.vehicle)}\n${mobile.Mobile.dialectVerified(AppState.vehicle)}\n")
+            if (AppState.vehicle.isNotEmpty()) sb.append("OBD_dialect ${mobile.Mobile.dialectLabel(AppState.vehicle)}\n${mobile.Mobile.dialectVerified(AppState.vehicle, AppState.year.toLong())}\n")
             sb.append("${j.getInt("reads")} readings stored, ${j.getInt("missed")} requests unanswered\n")
             // Volts is the adapter's own reading while listening, and the ECU's while recording. The recorder only reads the adapter's after it
             // hears bus traffic (a silent bus costs nothing), so it can be unknown.

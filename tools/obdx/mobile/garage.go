@@ -92,6 +92,15 @@ func saveGarage(dir string, vehicles []Vehicle) error {
 	return os.Rename(tmp, garagePath(dir))
 }
 
+// vehicleName is what a vehicle is called when the person has not named it: its model year (from its VIN) and its dialect's name, "2013 Toyota
+// Prius v". The year is the vehicle's, the name the dialect's; neither is stored in the other.
+func vehicleName(d dialect.Dialect, year int) string {
+	if year > 0 {
+		return fmt.Sprintf("%d %s", year, d.Name)
+	}
+	return d.Name
+}
+
 // register finds the VIN in the garage or adds it, and returns its entry. A new vehicle gets a folder of its own, db-<last 6 of the
 // VIN>; data in an older folder is copied onto it by claimLegacy, never adopted in place.
 func register(dir, vin string, checkOK bool, year int, now time.Time) (Vehicle, error) {
@@ -112,7 +121,7 @@ func register(dir, vin string, checkOK bool, year int, now time.Time) (Vehicle, 
 	c.Matched = c.Dialect != ""
 	tail := vin[len(vin)-6:]
 	if p, err := dialect.Get(c.Dialect); c.Matched && err == nil {
-		c.Name = p.Name
+		c.Name = vehicleName(p, year)
 	} else {
 		c.Name = "Unknown vehicle (VIN ..." + tail + ")"
 	}
@@ -143,7 +152,7 @@ func rematch(v *Vehicle) string {
 	if was == "" {
 		was = "no dialect (generic)"
 	}
-	v.Dialect, v.Matched, v.Name = now, true, d.Name
+	v.Dialect, v.Matched, v.Name = now, true, vehicleName(d, v.Year)
 	return fmt.Sprintf("%s: now read as %s (was %s)", v.VIN, now, was)
 }
 
