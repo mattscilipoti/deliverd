@@ -143,8 +143,8 @@ jobs:
 
   govulncheck:
     # Known-vulnerable code that we call, in our dependencies or the Go standard library. It uses the newest
-    # Go ("stable"), the same as the dev container, because a go.mod "go 1.27.3" line would scan 1.27.3's
-    # standard library, which has fixed vulnerabilities. Weekly, so a new advisory shows up without a push.
+    # Go ("stable"), the same as the dev container, so a new standard-library fix is picked up before go.mod
+    # moves to it. Weekly, so a new advisory shows up without a push.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

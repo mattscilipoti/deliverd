@@ -1,6 +1,6 @@
 module triplog/phone
 
-go 1.27.3
+go 1.27.5
 
 require triplog/core v0.0.0
 

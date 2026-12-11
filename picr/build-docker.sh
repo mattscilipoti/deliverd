@@ -18,7 +18,7 @@ command -v docker >/dev/null || { echo "docker is not installed or not on PATH" 
 
 cd "$(dirname "$0")"
 mkdir -p ../dist
-# The image tag follows go.mod's Go version (e.g. 1.27.3); override with GO_IMAGE.
+# The image tag follows go.mod's Go version (e.g. 1.27.5); override with GO_IMAGE.
 gover="$(awk '/^go /{print $2; exit}' go.mod)"
 image="${GO_IMAGE:-golang:${gover}}"
 out="picr-linux-${arch}"
