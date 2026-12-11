@@ -56,13 +56,11 @@ class MainActivity : Activity() {
     private lateinit var autoListener: CompoundButton.OnCheckedChangeListener
     private lateinit var toggle: Button
     private var starting = false // Start was pressed and the recorder is not up yet
-    private lateinit var vehicle: Spinner
     // The Vehicle list: Auto (read the VIN), the vehicles added by hand, and "add a vehicle". Keys are "auto", the garage id (manual-N) or "add".
     private val vehicleIds = mutableListOf<String>()
     private val vehicleNames = mutableListOf<String>()
     private val vehicleTitles = mutableMapOf<String, String>() // key -> the vehicle's own name (no suffix)
     private val manualIds = mutableSetOf<String>()
-    private lateinit var vehicleAdapter: ArrayAdapter<String>
     private lateinit var manualLine: TextView // says plainly that a hand-added vehicle is started and stopped by the person
     private var wasRunning = false
     private lateinit var report: TextView
@@ -111,9 +109,14 @@ class MainActivity : Activity() {
         body.addView(bgWarning, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(4) })
         carBar = TextView(this).apply {
             textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = android.view.Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt()); setPadding(dp(16), dp(16), dp(16), dp(16))
+            setTextColor(0xFFFFFFFF.toInt()); setPadding(dp(16), dp(16), dp(16), dp(16)); minHeight = dp(48)
+            setOnClickListener { chooseVehicle() }
         }
         body.addView(carBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+        // Right under the vehicle bar, where it applies: a vehicle chosen by hand is started and stopped by the person only.
+        manualLine = TextView(this).apply { textSize = 14f; setTextColor(0xFFFFB74D.toInt()); setPadding(dp(4), dp(4), dp(4), dp(8)); visibility = android.view.View.GONE
+            text = "CHOSEN BY HAND: press Start when you set off and Stop when you finish. Nothing starts or stops it by itself, not even the adapter. Choose Auto to have the VIN read and the recorder start by itself." }
+        body.addView(manualLine)
         // The big bar says, in one glance, whether anything is being recorded: grey off, amber on and waiting for the
         // car, green recording (with how long), red when the last start failed.
         stateBar = TextView(this).apply {
@@ -148,31 +151,7 @@ class MainActivity : Activity() {
         odoButton = button("Type odometer (from the dash)") { typeOdometer() }.apply { visibility = android.view.View.GONE }
         body.addView(odoButton)
         // Which vehicle the recorder is for: Auto reads the VIN (the only way anything starts by itself); a vehicle added by hand is chosen here.
-        body.addView(TextView(this).apply { text = "Vehicle"; setPadding(dp(0), dp(16), dp(0), dp(0)) })
-        vehicleAdapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, vehicleNames) {
-            // Both the chosen vehicle and the list use the strongest text colour (the defaults are dim) at a readable size.
-            private fun strong(v: android.view.View): android.view.View { (v as? TextView)?.apply { setTextColor(textPrimary()); textSize = 17f }; return v }
-            override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup) = strong(super.getView(position, convertView, parent))
-            override fun getDropDownView(position: Int, convertView: android.view.View?, parent: ViewGroup) = strong(super.getDropDownView(position, convertView, parent))
-        }
         loadVehicles()
-        vehicle = Spinner(this).apply {
-            adapter = vehicleAdapter
-            contentDescription = "Vehicle"; minimumHeight = dp(48)
-            val saved = getPreferences(MODE_PRIVATE).getString("vehicle", RecorderService.AUTO)
-            setSelection(vehicleIds.indexOf(saved).coerceAtLeast(0))
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(p: AdapterView<*>?, v: android.view.View?, i: Int, id: Long) {
-                    if (vehicleIds[i] == ADD_VEHICLE) { selectSaved(); addVehicleByHand(); return }
-                    getPreferences(MODE_PRIVATE).edit().putString("vehicle", vehicleIds[i]).apply()
-                }
-                override fun onNothingSelected(p: AdapterView<*>?) {}
-            }
-        }
-        body.addView(vehicle)
-        manualLine = TextView(this).apply { textSize = 14f; setTextColor(0xFFFFB74D.toInt()); setPadding(dp(4), dp(4), dp(4), dp(8)); visibility = android.view.View.GONE
-            text = "CHOSEN BY HAND: press Start when you set off and Stop when you finish. Nothing starts or stops it by itself, not even the adapter. Choose Auto to have the VIN read and the recorder start by itself." }
-        body.addView(manualLine)
         // Auto start: a dot and a line say which state it is in (the box only turns it on or off).
         val autoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         autoDot = TextView(this).apply { text = "●"; textSize = 26f; setPadding(dp(0), dp(0), dp(12), dp(0)); importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO }
@@ -219,11 +198,28 @@ class MainActivity : Activity() {
             }
         } catch (e: Exception) { AppState.add("vehicle list: $e") }
         vehicleIds.add(ADD_VEHICLE); vehicleNames.add("＋ Add a vehicle by hand…")
-        if (::vehicleAdapter.isInitialized) vehicleAdapter.notifyDataSetChanged()
     }
 
-    private fun selectedKey() = vehicleIds.getOrElse(vehicle.selectedItemPosition) { RecorderService.AUTO }.let { if (it == ADD_VEHICLE) RecorderService.AUTO else it }
-    private fun selectSaved() { vehicle.setSelection(vehicleIds.indexOf(getPreferences(MODE_PRIVATE).getString("vehicle", RecorderService.AUTO)).coerceAtLeast(0)) }
+    // The chosen vehicle: the saved key if it is still in the list (a saved choice from an older build, or a deleted vehicle, is not), else Auto.
+    private fun selectedKey(): String {
+        val k = getPreferences(MODE_PRIVATE).getString("vehicle", RecorderService.AUTO) ?: RecorderService.AUTO
+        return if (k != ADD_VEHICLE && k in vehicleIds) k else RecorderService.AUTO
+    }
+
+    // The vehicle bar is the one place the vehicle is shown and changed: tap it (while nothing records) to choose Auto, a vehicle of the
+    // garage, or to add one by hand. The choice is saved and the bar shows it at once.
+    private fun chooseVehicle() {
+        if (AppState.engine != null || starting) { AppState.add("the vehicle is fixed for a run: press Stop first to change it"); return }
+        loadVehicles()
+        val now = vehicleIds.indexOf(selectedKey()).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Vehicle")
+            .setSingleChoiceItems(vehicleNames.toTypedArray(), now) { d, i ->
+                d.dismiss()
+                if (vehicleIds[i] == ADD_VEHICLE) addVehicleByHand()
+                else getPreferences(MODE_PRIVATE).edit().putString("vehicle", vehicleIds[i]).apply()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
 
     // The vehicles already in the garage, as a line for the add dialog: one that is already there must not be added a second time.
     private fun existingNote(): String {
@@ -250,7 +246,7 @@ class MainActivity : Activity() {
                     getPreferences(MODE_PRIVATE).edit().putString("vehicle", v.getString("id")).apply()
                     AppState.add("vehicle added by hand: ${v.getString("nickname")} (${v.getString("folder")})")
                 } catch (e: Exception) { AppState.add("vehicle not added: ${e.message}") }
-                loadVehicles(); selectSaved()
+                loadVehicles()
             }
             .setNegativeButton("Cancel", null).show()
     }
@@ -265,7 +261,7 @@ class MainActivity : Activity() {
         fun at(ms: Long): String {
             val mins = ((System.currentTimeMillis() - ms) / 60000).coerceAtLeast(0)
             val ago = if (mins < 1) "just now" else if (mins < 120) "$mins min ago" else "${mins / 60} h ago"
-            return "${Clock.hm(ms)} ($ago)"
+            return "$ago, ${Clock.hm(ms)}"
         }
         val lastEvent = AutoStart.lastEvent(this)?.let { (kind, ms) -> "Last event: the adapter $kind at ${at(ms)}." }
             ?: AutoStart.armedAt(this).takeIf { it > 0 }?.let { "No event yet since it was armed at ${at(it)}." } ?: ""
@@ -464,7 +460,7 @@ class MainActivity : Activity() {
         fun at(ms: Long): String {
             val mins = ((now - ms) / 60000).coerceAtLeast(0)
             val ago = if (mins < 1) "just now" else if (mins < 120) "$mins min ago" else if (mins < 2880) "${mins / 60} h ago" else "${mins / 1440} days ago"
-            return "${Clock.dayHm(ms)} ($ago)"
+            return "$ago, ${Clock.dayHm(ms)}"
         }
         val kind = j.optString("kind", "none")
         if (kind == "none") { showOdo("ODOMETER", "none yet", "not read from this car and not typed in"); return }
@@ -519,9 +515,10 @@ class MainActivity : Activity() {
                 else "chosen from the list", colour(AppState.vehicleId.ifEmpty { AppState.vehicle }))
             AppState.needCar.isNotEmpty() -> Triple("NO VEHICLE CHOSEN", "the VIN could not be read: choose the vehicle in the list", 0xFFC62828.toInt())
             sel == RecorderService.AUTO -> Triple("CAR: AUTO", "the VIN is read when recording starts", 0xFF455A64.toInt())
-            else -> Triple(nameOf(sel).uppercase(), "CHOSEN BY HAND: you press Start and Stop yourself", colour(sel))
+            else -> Triple(nameOf(sel).uppercase(), "chosen by hand (you press Start and Stop)", colour(sel))
         }
-        val sb = android.text.SpannableStringBuilder(title).append("\n").append(sub)
+        val hint = if (e == null && !starting) "  ·  tap to change the vehicle" else "" // the bar is the vehicle chooser while nothing records
+        val sb = android.text.SpannableStringBuilder(title).append("\n").append(sub + hint)
         sb.setSpan(android.text.style.RelativeSizeSpan(0.65f), title.length + 1, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.NORMAL), title.length + 1, sb.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         carBar.text = sb; carBar.setBackgroundColor(bg)
@@ -637,7 +634,7 @@ class MainActivity : Activity() {
         showOdometer(e)
         manualLine.visibility = if ((e != null && AppState.manual) || (e == null && selectedKey() in manualIds)) android.view.View.VISIBLE else android.view.View.GONE
         showOdometerLine()
-        vehicle.isEnabled = e == null  // the car is fixed for a run: Stop first to change it
+        carBar.isEnabled = e == null && !starting // the vehicle is fixed for a run: Stop first to change it
     }
 }
 
