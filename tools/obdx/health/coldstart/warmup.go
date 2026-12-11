@@ -69,5 +69,10 @@ func MeasureWarmUp(coolant []store.Reading, s Start, nextStart time.Time, p Warm
 	if w.Samples == 0 {
 		w.Complete = false
 	}
+	// Without the last target, the series must run to the end of the window:
+	// a series that stops early leaves a gap nobody saw.
+	if w.Complete && !w.Reached80 && end.Sub(prev) > p.MaxGap {
+		w.Complete = false
+	}
 	return w
 }
