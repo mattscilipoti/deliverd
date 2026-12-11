@@ -8,8 +8,9 @@ read pull requests, review comments, issues and CI results, and cannot push, mer
 1. On GitHub: your avatar, Settings, Developer settings, Personal access tokens, **Fine-grained tokens**, Generate new token.
 2. Token name `deliverd devcontainer (read-only)`. Expiration: 90 days (it is a read-only token; renew it when it lapses).
 3. Resource owner: your account. **Repository access: Only select repositories** and choose `mattscilipoti/deliverd`.
-4. Repository permissions, all **Read-only**: Contents, Pull requests, Issues, Actions, Checks, Metadata (Metadata is added for you).
-   Leave every other permission at "No access".
+4. Repository permissions, all **Read-only**: Contents, Pull requests, Issues, Actions, Metadata (Metadata is added for you). Add "Commit
+   statuses" too if the list has it. There is no "Checks" permission for this kind of token, and none is needed: review comments come with
+   Pull requests, and the results of GitHub Actions runs with Actions. Leave every other permission at "No access".
 5. Generate token and copy it now (GitHub shows it once).
 
 ## Give it to the container
