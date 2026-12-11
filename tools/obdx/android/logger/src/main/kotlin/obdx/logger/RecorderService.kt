@@ -26,7 +26,7 @@ object AppState {
     @Volatile var autoStarted = false // the recorder was started by the adapter coming into range (AutoStart), so going out of range stops it
     @Volatile var adapterInRange = false // the system last told us the watched adapter appeared (true) or went away (false)
     @Volatile var carName = "" // the garage's name for the car Auto identified (the nickname when there is one), "" when not identified
-    @Volatile var manual = false // the vehicle was added by hand (no VIN): the person starts and stops it, nothing else does
+    @Volatile var manual = false // the vehicle was chosen from the list (no VIN read from the car): the person starts and stops it, nothing else does
     @Volatile var vehicleId = "" // the garage id of the vehicle recorded: its VIN, or manual-N
     @Volatile var vin = "" // the VIN the "Auto" choice read from the car for this run ("" when not identified by VIN)
     @Volatile var folder = "" // the database folder (inside the app files) the engine writes: the garage marks that car
@@ -103,13 +103,15 @@ class RecorderService : Service() {
                     var vehicleId = ""
                     var manual = false
                     if (!sim && vehicle != AUTO) {
-                        // A vehicle added by hand: its dialect, name and folder come from the garage. It is never identified by VIN here.
+                        // A vehicle chosen from the list (added by hand, or any vehicle in the garage): its dialect, name and folder come
+                        // from the garage and the VIN is not read from the car, so nothing starts or stops it but the person.
                         try {
                             val v = JSONObject(mobile.Mobile.vehicleByID(filesDir.path, vehicle))
-                            car = v.getString("dialect"); folder = v.getString("folder"); vehicleId = v.getString("id"); manual = v.optBoolean("manual")
+                            car = v.getString("dialect"); folder = v.getString("folder"); vehicleId = v.getString("id"); manual = true
                             carName = v.optString("nickname").ifEmpty { v.getString("name") }
                             vin = v.optString("vin")
-                            AppState.add("vehicle: $carName (${if (manual) "added by hand, no VIN" else "VIN $vin"}), OBD_dialect $car, folder $folder")
+                            AppState.add("vehicle chosen by hand: $carName (${if (vin.isEmpty()) "no VIN" else "VIN $vin from the garage, not read from the car"}), OBD_dialect $car, folder $folder")
+                            AutoLog.add(this, "started by hand: $carName, folder $folder")
                         } catch (e: Exception) {
                             AppState.error = "unknown vehicle $vehicle: ${e.message}"
                             AppState.add("could not start: ${AppState.error}")
@@ -120,20 +122,39 @@ class RecorderService : Service() {
                     if (!sim && vehicle == AUTO) {
                         // "Auto": read the VIN from the car and use that car's profile and its own database folder. If
                         // the car does not answer, nothing is recorded and the person is asked to choose the car.
-                        try {
-                            val c = JSONObject(mobile.Mobile.identify(filesDir.path, bt))
-                            car = c.getString("dialect"); folder = c.getString("folder"); vin = c.getString("vin"); vehicleId = c.optString("id", vin)
-                            carName = c.optString("nickname").ifEmpty { c.getString("name") }
-                            AppState.add("VIN ${c.getString("vin")}: ${c.getString("name")}, folder $folder")
-                        } catch (e: Exception) {
+                        // The car may still be waking when the adapter appears (the ECU may not answer the VIN request in the
+                        // first seconds), so the read is tried again a few times, about a minute in all, before giving up.
+                        var c: JSONObject? = null
+                        var why = ""
+                        for ((n, wait) in intArrayOf(0, 5, 10, 15, 20).withIndex()) {
+                            if (wait > 0) {
+                                AppState.add("VIN not read yet ($why); trying again in $wait s")
+                                Thread.sleep(wait * 1000L)
+                            }
+                            if (AppState.startGen != gen) { AutoLog.add(this, "VIN read abandoned: Stop pressed"); AppState.add("stopped while reading the VIN"); return@thread }
+                            try {
+                                c = JSONObject(mobile.Mobile.identify(filesDir.path, bt))
+                                AutoLog.add(this, "VIN read on try ${n + 1}: ${c.getString("vin")}")
+                                break
+                            } catch (e: Exception) {
+                                why = e.message ?: "no answer"
+                                AutoLog.add(this, "VIN read try ${n + 1} failed: $why")
+                            }
+                        }
+                        if (c == null) {
                             // Never guess: a Prius profile on a Miata (or the reverse) records the wrong channels under the wrong car.
-                            // Stop, say so, and let the person choose the car (the list is locked while recording).
-                            AppState.needCar = e.message ?: "no answer"
-                            AppState.add("could not identify the car (${AppState.needCar}): not recording; choose the car from the list")
-                            AutoStart.holdOff(this) // the adapter appearing again must not retry and fail in a loop
+                            // Stop, say so, and let the person choose the car (the list is locked while recording). No hold-off: the
+                            // adapter appearing again (the car started again) must get a new try; each try is bounded.
+                            AppState.needCar = why
+                            AppState.add("could not identify the car ($why): not recording; choose the car from the list")
+                            AutoLog.add(this, "gave up: no VIN after 5 tries; nothing recorded, the next time the adapter appears it tries again")
+                            bt.close()
                             stopSelf()
                             return@thread
                         }
+                        car = c.getString("dialect"); folder = c.getString("folder"); vin = c.getString("vin"); vehicleId = c.optString("id", vin)
+                        carName = c.optString("nickname").ifEmpty { c.getString("name") }
+                        AppState.add("VIN ${c.getString("vin")}: ${c.getString("name")}, folder $folder")
                     }
                     // One database folder per car, and one for the simulated car: readings of different cars, or
                     // simulated ones, must never mix. The simulated car is a Prius, whatever vehicle is chosen.
@@ -147,7 +168,9 @@ class RecorderService : Service() {
                     // process was restarted: which car's database, and which profile, the last real run used.
                     if (!sim) getSharedPreferences("lastcar", MODE_PRIVATE).edit().putString("folder", folder).putString("vehicle", car.ifEmpty { mobile.Mobile.dialects().lines().first().substringBefore('\t') }).apply()
                     // A marker that says which car this recording belongs to (the garage knows it by folder too).
-                    if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin") else if (manual) AppState.engine?.mark("vehicle added by hand: $carName")
+                    // "vin:" only when the VIN was read from the car; a vehicle chosen from the list says so instead.
+                    if (manual) AppState.engine?.mark("vehicle chosen by hand: $carName" + (if (vin.isNotEmpty()) " (VIN $vin from the garage, not read)" else " (no VIN)"))
+                    else if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin")
                     AppState.vin = vin
                     AppState.manual = manual
                     AppState.vehicleId = vehicleId

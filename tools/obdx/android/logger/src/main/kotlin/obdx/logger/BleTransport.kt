@@ -23,6 +23,10 @@ class BleTransport(private val ctx: Context, private val say: (String) -> Unit) 
     private val bt: BluetoothAdapter = ctx.getSystemService(BluetoothManager::class.java).adapter
     private var current: BleLink? = null
 
+    /** Closes the link if one is open (after a failed VIN read the adapter must not stay held). */
+    @Synchronized
+    fun close() { current?.close(); current = null }
+
     @Synchronized
     override fun connect(): mobile.Link {
         current?.close()

@@ -56,8 +56,14 @@ object AutoStart {
     }
 
     /** The person pressed Stop: ignore the adapter appearing until it has been away for 5 minutes (it can flap in and out of range) or Start is pressed. */
-    fun holdOff(ctx: Context) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("held_ms", System.currentTimeMillis()).apply() }
-    fun release(ctx: Context) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("held_ms").apply() }
+    fun holdOff(ctx: Context) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("held_ms", System.currentTimeMillis()).apply()
+        AutoLog.add(ctx, "hold-off set: you pressed Stop; the adapter appearing is ignored until it has been away 5 min or you press Start")
+    }
+    fun release(ctx: Context) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("held_ms").apply()
+        AutoLog.add(ctx, "hold-off cleared")
+    }
 
     fun armedAt(ctx: Context): Long = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("armed_ms", 0)
 
@@ -84,6 +90,7 @@ class AdapterPresenceService : CompanionDeviceService() {
     // Only a run this service started is stopped by it: one started by hand stays until the person stops it.
     override fun onDeviceAppeared(associationInfo: AssociationInfo) {
         AppState.adapterInRange = true
+        AutoLog.add(this, "adapter appeared (recorder running: ${AppState.engine != null}, starting: ${AppState.startingGen >= 0})")
         getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "appeared").putLong("event_ms", System.currentTimeMillis()).apply()
         if (AppState.engine != null) { AppState.add("adapter in range; recorder already running"); LookSoon.now("the adapter appeared", force = true); return }
         val own = getSharedPreferences("autostart", MODE_PRIVATE)
@@ -91,23 +98,27 @@ class AdapterPresenceService : CompanionDeviceService() {
         if (held > 0) {
             val gone = own.getLong("gone_ms", 0)
             if (gone > held && System.currentTimeMillis() - gone >= 5 * 60_000) AutoStart.release(this)
-            else { AppState.add("adapter in range; not starting: you stopped the recorder by hand (press Start, or take the phone away for 5 min)"); return }
+            else { AppState.add("adapter in range; not starting: you stopped the recorder by hand (press Start, or take the phone away for 5 min)")
+                AutoLog.add(this, "not starting: held since you pressed Stop (away ${if (gone > held) (System.currentTimeMillis() - gone) / 1000 else 0} s of 300 s needed)"); return }
         }
         // Never the screen's choice: only a VIN can say which vehicle is there, so an adapter that appears always means Auto (an old
         // choice of one vehicle recorded any other vehicle under it).
         val vehicle = RecorderService.AUTO
         AppState.add("adapter in range: starting the recorder; the vehicle is identified by its VIN")
         AppState.autoStarted = true
+        AutoLog.add(this, "starting the recorder: Auto (the VIN says which vehicle)")
         try {
             startForegroundService(Intent(this, RecorderService::class.java).putExtra(RecorderService.EXTRA_VEHICLE, vehicle))
         } catch (e: Exception) {
             AppState.autoStarted = false
             AppState.add("auto start refused: $e")
+            AutoLog.add(this, "auto start refused by Android: $e")
         }
     }
 
     override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
         AppState.adapterInRange = false
+        AutoLog.add(this, "adapter disappeared (started by auto start: ${AppState.autoStarted})")
         getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "disappeared").putLong("event_ms", System.currentTimeMillis()).putLong("gone_ms", System.currentTimeMillis()).apply()
         if (!AppState.autoStarted) return
         AppState.autoStarted = false
