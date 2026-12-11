@@ -248,3 +248,10 @@ event while a start is under way is logged once as "nothing to do" instead of as
 
 2026-12-11, the Stop hold-off is 60 s (was 5 min, a guess; flaps seen in `autostart.log` were 1 to 10 s apart): after you press Stop with the adapter in range, its next appearance is ignored unless it was away at
 least 60 s (`AutoStart.HOLD_MS`). The VIN tries are one at once, five more 5 s apart, then 10, 20, 40 and 60 s: 160 s in all. Not run on a phone.
+
+2026-12-11, Phase 2 of `PLAN.md` (one start path), built, not run on a phone. (1) `ActiveVehicle` is published with the engine in one step, so a simulated run no longer shows as real for a tick;
+`AppState.vin`, `carName`, `manual`, `vehicleId`, `vehicle`, `folder` and `simulated` are now read-only views of it. (2) "Started by the adapter" is a preference (`auto_started`), not memory, and
+it is cleared by every stop and by a start by hand: before, an auto start, then Stop, then a Start by hand left it set, and the adapter leaving stopped the hand-started run (the log of 2026-12-10
+showed "disappeared (started by auto start: true)" after a Stop). (3) A Start waits up to 15 s for the previous engine to finish closing, and Check closes its link. Checklist for the start race
+(no Kotlin test yet): with auto start on, (a) press Start, then Stop, then Start again at once: the log says "waiting for the last recording to finish closing" or starts clean, never two recorders; (b) auto start, Stop,
+Start by hand, then take the phone away: the hand-started run keeps going (`autostart.log` says "started by auto start: false"); (c) Check car, then Start at once: the Start connects.

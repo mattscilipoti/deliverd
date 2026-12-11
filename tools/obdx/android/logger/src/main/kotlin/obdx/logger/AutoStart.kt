@@ -75,6 +75,11 @@ object AutoStart {
         AutoLog.add(ctx, "hold-off cleared")
     }
 
+    /** The recorder was started by the adapter appearing, so the adapter going away stops it. Kept in preferences, not memory: a restarted
+     *  process must still stop what the adapter started. Cleared by every stop and by a start by hand (a run you started is yours to stop). */
+    fun startedByAdapter(ctx: Context): Boolean = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("auto_started", false)
+    fun setStartedByAdapter(ctx: Context, on: Boolean) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("auto_started", on).apply() }
+
     fun armedAt(ctx: Context): Long = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("armed_ms", 0)
 
     /** True when Android still has the association we saved the address for (it can drop it: the adapter was unpaired, app data cleared). */
@@ -117,12 +122,12 @@ class AdapterPresenceService : CompanionDeviceService() {
         // choice of one vehicle recorded any other vehicle under it).
         val vehicle = RecorderService.AUTO
         AppState.add("adapter in range: starting the recorder; the vehicle is identified by its VIN")
-        AppState.autoStarted = true
+        AutoStart.setStartedByAdapter(this, true)
         AutoLog.add(this, "starting the recorder: Auto (the VIN says which vehicle)")
         try {
             startForegroundService(Intent(this, RecorderService::class.java).putExtra(RecorderService.EXTRA_VEHICLE, vehicle))
         } catch (e: Exception) {
-            AppState.autoStarted = false
+            AutoStart.setStartedByAdapter(this, false)
             AppState.add("auto start refused: $e")
             AutoLog.add(this, "auto start refused by Android: $e")
         }
@@ -130,10 +135,10 @@ class AdapterPresenceService : CompanionDeviceService() {
 
     override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
         AppState.adapterInRange = false
-        AutoLog.add(this, "adapter disappeared (started by auto start: ${AppState.autoStarted})")
+        AutoLog.add(this, "adapter disappeared (started by auto start: ${AutoStart.startedByAdapter(this)})")
         getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "disappeared").putLong("event_ms", System.currentTimeMillis()).putLong("gone_ms", System.currentTimeMillis()).apply()
-        if (!AppState.autoStarted) return
-        AppState.autoStarted = false
+        if (!AutoStart.startedByAdapter(this)) return
+        AutoStart.setStartedByAdapter(this, false)
         AppState.add("adapter out of range: stopping the recorder")
         stopService(Intent(this, RecorderService::class.java))
     }

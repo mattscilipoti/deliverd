@@ -19,19 +19,31 @@ import java.io.File
 import java.util.concurrent.ConcurrentLinkedDeque
 import kotlin.concurrent.thread
 
+/** What one run records: who, under which OBD_dialect, into which folder. Immutable: a run's vehicle never changes, a new run makes a new one. */
+data class ActiveVehicle(
+    val id: String,        // the garage id: the VIN, or manual-N; "" for the simulated car
+    val name: String,      // the garage's name (the nickname when there is one)
+    val dialect: String,   // the OBD_dialect id; "" for the simulated car
+    val folder: String,    // the database folder inside the app files
+    val vin: String,       // the VIN read from the car, or taken from the garage when chosen by hand; "" when there is none
+    val byHand: Boolean,   // chosen from the list: no VIN was read, nothing starts or stops it but the person
+    val simulated: Boolean,
+)
+
 object AppState {
     @Volatile var engine: mobile.Engine? = null
     @Volatile var error: String? = null
-    @Volatile var vehicle = "" // the OBD_dialect id the engine runs for
-    @Volatile var autoStarted = false // the recorder was started by the adapter coming into range (AutoStart), so going out of range stops it
     @Volatile var adapterInRange = false // the system last told us the watched adapter appeared (true) or went away (false)
-    @Volatile var carName = "" // the garage's name for the car Auto identified (the nickname when there is one), "" when not identified
-    @Volatile var manual = false // the vehicle was chosen from the list (no VIN read from the car): the person starts and stops it, nothing else does
-    @Volatile var vehicleId = "" // the garage id of the vehicle recorded: its VIN, or manual-N
-    @Volatile var vin = "" // the VIN the "Auto" choice read from the car for this run ("" when not identified by VIN)
-    @Volatile var folder = "" // the database folder (inside the app files) the engine writes: the garage marks that car
+    /** The vehicle the engine records, set together with the engine (never one field at a time) and cleared with it; null when nothing runs. */
+    @Volatile var active: ActiveVehicle? = null
+    val vehicle get() = active?.dialect ?: ""        // the OBD_dialect id the engine runs for
+    val carName get() = active?.name ?: ""           // the garage's name (the nickname when there is one), "" when not running
+    val manual get() = active?.byHand ?: false       // chosen from the list (no VIN read from the car): the person starts and stops it, nothing else does
+    val vehicleId get() = active?.id ?: ""           // the garage id of the vehicle recorded: its VIN, or manual-N
+    val vin get() = active?.vin ?: ""                // the VIN the Auto choice read for this run ("" when none was read)
+    val folder get() = active?.folder ?: ""          // the database folder (inside the app files) the engine writes
     @Volatile var needCar = "" // Auto could not read the VIN: why. Nothing is recorded; the screen asks the person to choose the car
-    @Volatile var simulated = false // true while the engine runs against the simulated car
+    val simulated get() = active?.simulated ?: false // true while the engine runs against the simulated car
     private val lines = ConcurrentLinkedDeque<String>()
     private val lock = Any()
     @Volatile var startGen = 0 // bumped by every stop: a start that finishes under an older number is stale and must not publish its engine
@@ -39,19 +51,27 @@ object AppState {
 
     /** Stops whatever engine there is, whether or not the service still exists (a stale start can leave an engine behind). Idempotent. */
     fun stopEngine() {
-        val e = synchronized(lock) { startGen++; val x = engine; engine = null; x }
-        vin = ""; carName = ""; manual = false; vehicleId = ""
-        if (e != null) thread(name = "obdx-stop") {
+        val e = synchronized(lock) { startGen++; val x = engine; engine = null; active = null; x }
+        if (e != null) closing = thread(name = "obdx-stop") {
             try { e.stop(); add("recorder stopped") } catch (x: Exception) { add("stop: $x") }
         }
     }
 
+    /** The thread still closing the last engine (database and Bluetooth link). A start waits for it, so a quick Start never opens the same folder or link beside the old close. */
+    @Volatile var closing: Thread? = null
+
+    /** Waits (at most 15 s) for the last engine to finish closing. Called by a start thread before it connects. */
+    fun waitForClose() {
+        val t = closing ?: return
+        if (t.isAlive) { add("waiting for the last recording to finish closing"); t.join(15_000) }
+    }
+
     /** Publishes a started engine unless a stop came while it was starting: then the engine is stopped at once and false is returned. */
-    fun publish(gen: Int, e: mobile.Engine): Boolean {
+    fun publish(gen: Int, e: mobile.Engine, v: ActiveVehicle): Boolean {
         synchronized(lock) {
-            if (gen == startGen) { engine = e; return true }
+            if (gen == startGen) { engine = e; active = v; return true }
         }
-        thread(name = "obdx-stop-stale") { try { e.stop() } catch (x: Exception) { } }
+        closing = thread(name = "obdx-stop-stale") { try { e.stop() } catch (x: Exception) { } }
         return false
     }
 
@@ -89,6 +109,7 @@ class RecorderService : Service() {
             val vehicle = intent?.getStringExtra(EXTRA_VEHICLE).orEmpty().ifEmpty { AUTO }
             thread(name = "obdx-start") {
                 try {
+                    AppState.waitForClose()
                     mobile.Mobile.touch()
                     // One database folder per car, and one for the simulated car: readings of different cars, or
                     // simulated ones, must never mix. The simulated car is a Prius, whatever vehicle is chosen.
@@ -162,21 +183,18 @@ class RecorderService : Service() {
                     val log = mobile.Logger { AppState.add(it) }
                     val started = if (sim) mobile.Mobile.startSimulated(dir.path, "", "", 0, 0, 0, log)
                     else mobile.Mobile.start(dir.path, "", car, bt, log)
-                    if (!AppState.publish(gen, started)) { AppState.add("stopped while starting: that engine was stopped, nothing records"); return@thread }
-                    AppState.folder = folder
+                    val dialectId = if (sim) "" else car.ifEmpty { mobile.Mobile.dialects().lines().first().substringBefore('\t') }
+                    // Engine and vehicle are published together: the screen never sees one without the other.
+                    if (!AppState.publish(gen, started, ActiveVehicle(vehicleId, carName, dialectId, folder, vin, manual, sim))) {
+                        AppState.add("stopped while starting: that engine was stopped, nothing records"); return@thread
+                    }
                     // Remembered for the odometer estimate (OdometerProvider), which must work when the recorder is off or this
                     // process was restarted: which car's database, and which profile, the last real run used.
-                    if (!sim) getSharedPreferences("lastcar", MODE_PRIVATE).edit().putString("folder", folder).putString("vehicle", car.ifEmpty { mobile.Mobile.dialects().lines().first().substringBefore('\t') }).apply()
+                    if (!sim) getSharedPreferences("lastcar", MODE_PRIVATE).edit().putString("folder", folder).putString("vehicle", dialectId).apply()
                     // A marker that says which car this recording belongs to (the garage knows it by folder too).
                     // "vin:" only when the VIN was read from the car; a vehicle chosen from the list says so instead.
                     if (manual) AppState.engine?.mark("vehicle chosen by hand: $carName" + (if (vin.isNotEmpty()) " (VIN $vin from the garage, not read)" else " (no VIN)"))
                     else if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin")
-                    AppState.vin = vin
-                    AppState.manual = manual
-                    AppState.vehicleId = vehicleId
-                    AppState.carName = carName
-                    AppState.vehicle = if (sim) "" else car.ifEmpty { mobile.Mobile.dialects().lines().first().substringBefore('\t') }
-                    AppState.simulated = sim
                     AppState.error = null
                     AppState.add((if (sim) "SIMULATED car: " else "") + "recorder started, database ${dir.path}")
                 } catch (e: Exception) {
@@ -199,6 +217,7 @@ class RecorderService : Service() {
         triggers.unregister()
         // The "Simulate car" box is for one run only (MainActivity keeps it in its own preferences file).
         getSharedPreferences("MainActivity", MODE_PRIVATE).edit().putBoolean("simulate", false).apply()
+        AutoStart.setStartedByAdapter(this, false) // any stop ends "started by the adapter"; a run started later by hand is not stopped by the adapter leaving
         AppState.stopEngine()
         super.onDestroy()
     }

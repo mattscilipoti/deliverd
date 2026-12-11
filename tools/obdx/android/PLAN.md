@@ -30,20 +30,19 @@ Rules (all built unless marked):
 
 ## Still open
 
-- Ordering: `AppState` fields are still published one by one after the engine (a simulated run can show as real for a tick); `autoStarted` is memory only; Stop is asynchronous (a quick Start can overlap the old close); the BLE link is not closed after Check.
 - Screen: the main screen does not scroll; text sizes, TalkBack labels, dp padding, hardcoded 10 min / 5 s / 30 min / 10 s, readings in raw °C without units or age, log oldest-first, the vehicle named in several places.
-- `OdometerProvider` is exported without a permission; no Kotlin tests; the recorder state "watching" is not yet renamed "listening".
+- `OdometerProvider` is exported without a permission; no Kotlin tests (not even for the start race); the recorder state "watching" is not yet renamed "listening".
 - Dialect: `Extends`, `Version`, `Odometer`, `Verified`; delete `Default`; one `Resolve` that identifies, matches and picks the folder in Go.
 
 ## Phases (each ends with tests passing, an APK built, and a short phone checklist)
 
 **Phase 1: Go model.** Built, except the dialect fields and `Resolve` listed above (they wait until a second user of them exists).
 
-**Phase 2: one start path in Kotlin** (next).
-- One immutable `ActiveVehicle` (vehicle id, name, dialect, folder, VIN, by-hand) published together with the engine under the lock, replacing the six loose `AppState` fields and the flicker.
-- `autoStarted` kept in preferences so a restarted process still stops what the adapter started.
-- Stop made safe against a quick Start (the old close finishes before the next start publishes); close the link after Check.
-- A Kotlin test or written checklist for the start race.
+**Phase 2: one start path in Kotlin.** Built 2026-12-11, not run on a phone:
+- `ActiveVehicle` (id, name, dialect, folder, VIN, by-hand, simulated) is published with the engine under one lock and cleared with it; the old `AppState` fields (`vin`, `carName`, `manual`, `vehicleId`, `vehicle`, `folder`, `simulated`) are read-only views of it, so the screen never sees an engine without its vehicle.
+- "Started by the adapter" is kept in preferences (`AutoStart.startedByAdapter`), and every stop and every start by hand clears it (before, a run you started by hand after an auto start was stopped when the adapter left).
+- A Start waits (at most 15 s) for the last engine to finish closing (`AppState.waitForClose`); the link is closed after Check and after a failed VIN read.
+- Left: a Kotlin test for the start race; the checklist is in the README (2026-12-11, Phase 2).
 
 **Phase 3: the screen.** One **Vehicle** row (name, dialect, how verified) replaces the list and the auto-start duplicate. Main screen scrolls; one state bar with one short line; build lines, log and readings go to a Diagnostics screen; readings come from Go as name, value, unit, age, °F first; timer settings come through the status. Accessibility pass (descriptions, live region on stage change, dp, 48 dp targets).
 

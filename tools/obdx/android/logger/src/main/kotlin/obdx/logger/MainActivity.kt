@@ -271,7 +271,7 @@ class MainActivity : Activity() {
         val (color, text) = when {
             addr == null -> 0xFFBDBDBDL to "AUTO START OFF: recording starts only when you press Start"
             !linked -> 0xFFEF5350L to "AUTO START LOST: Android no longer watches the adapter. Tick the box to choose the adapter again"
-            e != null && AppState.autoStarted -> 0xFF81C784L to "AUTO: the adapter came into range and the recorder started by itself; it stops when the adapter leaves"
+            e != null && AutoStart.startedByAdapter(this) -> 0xFF81C784L to "AUTO: the adapter came into range and the recorder started by itself; it stops when the adapter leaves"
             e != null -> 0xFF64B5F6L to "AUTO ARMED, but this run was started by hand, so it will not stop by itself"
             AppState.adapterInRange -> 0xFF81C784L to "AUTO: the adapter is in range, starting the recorder…"
             else -> 0xFF64B5F6L to "AUTO ARMED: waiting for the OBD adapter to come into range (the phone can be locked).\n" +
@@ -322,7 +322,7 @@ class MainActivity : Activity() {
         if (AppState.engine != null) { AppState.add("already running; press Stop first to change the mode"); return }
         AppState.error = null
         AppState.needCar = ""
-        AutoStart.release(this)
+        AutoStart.release(this); AutoStart.setStartedByAdapter(this, false) // started by hand: the adapter leaving must not stop it
         starting = true
         startForegroundService(Intent(this, RecorderService::class.java).putExtra(RecorderService.EXTRA_SIMULATE, simulateOn)
             .putExtra(RecorderService.EXTRA_VEHICLE, selectedKey()))
@@ -347,7 +347,7 @@ class MainActivity : Activity() {
             val text = try {
                 mobile.Mobile.touch()
                 val out = if (sim) mobile.Mobile.checkSimulated(car, "from the phone (simulated)")
-                else mobile.Mobile.check(car, "from the phone", BleTransport(this, AppState::add))
+                else BleTransport(this, AppState::add).let { bt -> try { mobile.Mobile.check(car, "from the phone", bt) } finally { bt.close() } } // the adapter takes one link: never leave it held
                 val (rep, json) = out.split("\n---\n", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                 if (json.isNotEmpty() && !sim) {
                     val dir = java.io.File(filesDir, "checks").apply { mkdirs() }
