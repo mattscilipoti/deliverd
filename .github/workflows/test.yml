@@ -141,6 +141,40 @@ jobs:
           node-version: 24
       - run: npm test # unit tests only; the Playwright e2e run needs a browser and is not run here
 
+  obdx-logger:
+    # The Kotlin unit tests of the phone logger. Gradle builds the Go core (gomobile, Android NDK) by itself, so the
+    # runner needs the same tools as the dev container: install-android.sh installs them (cached below).
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANDROID_HOME: /home/runner/android-sdk
+    defaults:
+      run:
+        working-directory: tools/obdx/android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/obdx/go.mod
+          cache-dependency-path: tools/obdx/go.sum
+      - uses: actions/cache@v6
+        with:
+          path: /home/runner/android-sdk
+          key: android-sdk-${{ hashFiles('.devcontainer/install-android.sh') }}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('tools/obdx/android/**/*.gradle.kts', 'tools/obdx/android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: bash ../../../.devcontainer/install-android.sh
+      - run: ./gradlew --no-daemon :logger:testDebugUnitTest
+
   govulncheck:
     # Known-vulnerable code that we call, in our dependencies or the Go standard library. It uses the newest
     # Go ("stable"), the same as the dev container, so a new standard-library fix is picked up before go.mod
