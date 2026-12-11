@@ -18,15 +18,16 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 class LightsActivity : Activity() {
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt() // sizes in dp, so they scale with the screen
     private lateinit var col: LinearLayout
     private val ink = Color.parseColor("#4A4A4A")
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(16)) }
         col.setOnApplyWindowInsetsListener { v, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(24 + bars.left, 24 + bars.top, 24 + bars.right, 24 + bars.bottom)
+            v.setPadding(dp(16) + bars.left, dp(16) + bars.top, dp(16) + bars.right, dp(16) + bars.bottom)
             WindowInsets.CONSUMED
         }
         setContentView(ScrollView(this).apply { addView(col) })
@@ -34,10 +35,10 @@ class LightsActivity : Activity() {
     }
 
     private fun text(t: String, size: Float, bold: Boolean = false, color: Int = Color.BLACK) = TextView(this).apply {
-        text = t; textSize = size; setTextColor(color); setPadding(0, 12, 0, 12); if (bold) setTypeface(typeface, Typeface.BOLD)
+        text = t; textSize = size; setTextColor(color); setPadding(dp(0), dp(12), dp(0), dp(12)); if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
-    private fun back(label: String, f: () -> Unit) = Button(this).apply { text = label; isAllCaps = false; setOnClickListener { f() } }
+    private fun back(label: String, f: () -> Unit) = Button(this).apply { minHeight = dp(48); text = label; isAllCaps = false; setOnClickListener { f() } }
 
     // The car the lights are for, as (profile id, name): the one being recorded, else the one chosen on the main screen, else (Auto) the
     // last car recorded, found through the garage by its database folder. ("", "no car yet") when none is known.
@@ -76,11 +77,11 @@ class LightsActivity : Activity() {
         // A light is offered only for a car whose reset procedure is known (the steps below are the Prius v's); for any other car the
         // entry is switched off and says why, rather than showing another car's steps.
         val tpmsKnown = car.first.startsWith("prius-v")
-        col.addView(Button(this).apply {
+        col.addView(Button(this).apply { minHeight = dp(48);
             text = if (tpmsKnown) "Tire pressure (TPMS)" else "Tire pressure (TPMS): no procedure for this car"
             isAllCaps = false; textSize = 20f; isEnabled = tpmsKnown; setOnClickListener { tpms() }
         })
-        col.addView(Button(this).apply { text = "Check engine (clear codes): not built"; isAllCaps = false; textSize = 16f; isEnabled = false })
+        col.addView(Button(this).apply { minHeight = dp(48); text = "Check engine (clear codes): not built"; isAllCaps = false; textSize = 16f; isEnabled = false })
         col.addView(text("Check engine is not built because clearing codes is a write to the car: it erases freeze-frame data and resets the readiness monitors (an emissions inspection fails until they set again), and the light returns if the fault is still there.", 14f, color = ink))
     }
 

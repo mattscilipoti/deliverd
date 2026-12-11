@@ -30,7 +30,7 @@ Rules (all built unless marked):
 
 ## Still open
 
-- Screen: the vehicle is still named in several places; Vehicles, Databases and Lights still use pixel padding and small targets; no TalkBack run yet.
+- Screen: the vehicle is still named in several places; no TalkBack run yet.
 - `OdometerProvider` is exported without a permission; no Kotlin tests (not even for the start race); the recorder state "watching" is not yet renamed "listening".
 - Dialect: `Extends`, `Version`, `Odometer`, `Verified`; delete `Default`; one `Resolve` that identifies, matches and picks the folder in Go.
 
@@ -44,7 +44,7 @@ Rules (all built unless marked):
 - A Start waits (at most 15 s) for the last engine to finish closing (`AppState.waitForClose`); the link is closed after Check and after a failed VIN read.
 - Left: a Kotlin test for the start race; the checklist is in the README (2026-12-11, Phase 2).
 
-**Phase 3: the screen.** First part built 2026-12-11, not seen on a phone: the main screen scrolls (title and Start/Stop fixed), one short line under the state bar (tap for the explanation), build lines, readings and log on a Diagnostics screen, readings as label + unit (°F first) + age from Go, the back-off numbers from the status, dp sizes, 48 dp targets, a stage announcement for TalkBack. Left: one **Vehicle** row (name, dialect, how verified) replacing the list and the auto-start duplicate; the same pass on Vehicles, Databases and Lights; a TalkBack run; the Vehicle list locked while recording except one confirmed "Wrong car? Stop and switch".
+**Phase 3: the screen.** First part built 2026-12-11, not seen on a phone: the main screen scrolls (title and Start/Stop fixed), one short line under the state bar (tap for the explanation), build lines, readings and log on a Diagnostics screen, readings as label + unit (°F first) + age from Go, the back-off numbers from the status, dp sizes, 48 dp targets, a stage announcement for TalkBack. The same dp and 48 dp pass is done on Vehicles, Databases and Lights. Left: one **Vehicle** row (name, dialect, how verified) replacing the list and the auto-start duplicate; a TalkBack run; the Vehicle list locked while recording except one confirmed "Wrong car? Stop and switch".
 
 **Phase 4: tidy.** One `Settings` object instead of four preference files; one adapter address; a permission on the odometer provider; Kotlin unit tests for the screen model.
 
