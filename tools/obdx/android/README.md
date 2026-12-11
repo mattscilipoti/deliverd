@@ -213,3 +213,10 @@ on the generic dialect). `mobile.Rematch(dir)` asks `dialect.ForVIN` again for e
 moves to the dialect that now fits (its name becomes the dialect's; its nickname, folder and data do not change). It never moves a vehicle to "none"
 and needs no connection: it runs when Cars is opened and before each start, and a vehicle met again is re-matched on the spot. Also: a
 vehicle's old folder is `db` or `db-<dialect>` (the 2013 Prius v's is `db-prius-v`), both are looked for when its VIN is first read. Not run on a phone.
+
+2026-12-11, known vehicles first: (1) an adapter that comes into range always starts **Auto** (reads the VIN). It used to start whatever the Vehicle list last
+said, so a different vehicle than the one chosen was recorded under it. (2) **Check car** with Auto selected works: it reads as the generic dialect (before, `auto`
+was rejected as an unknown profile); the odometer part of the check needs a chosen dialect. (3) Every session's note, and a `dialect` marker at each start,
+says which OBD_dialect and which **state** of it recorded it: `dialect hyundai-elantra 9c1e4a07` (`dialect.Fingerprint`: eight hex digits of the start-up, thresholds and channel plan, so it moves
+when the plan does, with no version number kept by hand). Data recorded before this build has no such note; the Elantra's earlier rows read on the generic plan. Vehicles added by
+hand (no VIN) exist in the Go core (`mobile.AddManual`, tests) and are **not in the app yet**, by decision. Not run on a phone.

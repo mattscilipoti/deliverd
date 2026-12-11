@@ -93,9 +93,10 @@ class AdapterPresenceService : CompanionDeviceService() {
             if (gone > held && System.currentTimeMillis() - gone >= 5 * 60_000) AutoStart.release(this)
             else { AppState.add("adapter in range; not starting: you stopped the recorder by hand (press Start, or take the phone away for 5 min)"); return }
         }
-        val prefs = getSharedPreferences("MainActivity", MODE_PRIVATE) // the main screen's own choices
-        val vehicle = prefs.getString("vehicle", "") ?: ""
-        AppState.add("adapter in range: starting the recorder for ${vehicle.ifEmpty { "the default car" }}")
+        // Never the screen's choice: only a VIN can say which vehicle is there, so an adapter that appears always means Auto (an old
+        // choice of one vehicle recorded any other vehicle under it).
+        val vehicle = RecorderService.AUTO
+        AppState.add("adapter in range: starting the recorder; the vehicle is identified by its VIN")
         AppState.autoStarted = true
         try {
             startForegroundService(Intent(this, RecorderService::class.java).putExtra(RecorderService.EXTRA_VEHICLE, vehicle))
