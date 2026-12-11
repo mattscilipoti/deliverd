@@ -55,6 +55,8 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     them; the text can be selected; it updates while open.
 22. [ ] **Menu.** ☰ shows three groups separated by lines (Vehicle, Recorder, Records), each alphabetical, every entry still opens what it did
     (Check car is dimmed while recording, Simulate car ticks, Background use is dimmed once allowed). Text readable with a large font.
+23. [ ] **Back buttons.** Auto start log and Diagnostics each have a "← Back" button at the top (like Vehicles, Databases and Lights) that closes
+    them; TalkBack reads it as "Back".
 
 ## Confirmed
 

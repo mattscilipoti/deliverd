@@ -39,6 +39,7 @@ class DiagnosticsActivity : Activity() {
             v.setPadding(dp(16) + bars.left, dp(16) + bars.top, dp(16) + bars.right, dp(16) + bars.bottom)
             WindowInsets.CONSUMED
         }
+        col.addView(android.widget.Button(this).apply { minHeight = dp(48); text = "← Back"; contentDescription = "Back"; isAllCaps = false; setOnClickListener { finish() } })
         col.addView(TextView(this).apply { text = "Diagnostics"; textSize = 22f; setTextColor(ink()) })
         // Which Go source this app's core was built from (core-stamp.sh): if it is not what you expect, the phone is behind the code: run check-installed.sh on the host.
         col.addView(heading("Build"))

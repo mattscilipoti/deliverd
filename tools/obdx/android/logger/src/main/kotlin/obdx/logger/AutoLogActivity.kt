@@ -33,6 +33,7 @@ class AutoLogActivity : Activity() {
             v.setPadding(dp(16) + bars.left, dp(16) + bars.top, dp(16) + bars.right, dp(16) + bars.bottom)
             WindowInsets.CONSUMED
         }
+        col.addView(android.widget.Button(this).apply { minHeight = dp(48); text = "← Back"; contentDescription = "Back"; isAllCaps = false; setOnClickListener { finish() } })
         col.addView(TextView(this).apply { text = "Auto start log"; textSize = 22f; setTextColor(ink()); isFocusable = true })
         note = TextView(this).apply { textSize = 14f; setTextColor(ink()); setPadding(0, dp(8), 0, dp(8)) }
         col.addView(note)
