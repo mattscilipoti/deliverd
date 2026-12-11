@@ -153,6 +153,7 @@ class RecorderService : Service() {
                                 Thread.sleep(wait * 1000L)
                             }
                             if (AppState.startGen != gen) { AutoLog.add(this, "VIN read abandoned: Stop pressed"); AppState.add("stopped while reading the VIN"); return@thread }
+                            AutoLog.add(this, "VIN read try ${n + 1} of ${VIN_WAITS.size} started")
                             try {
                                 c = JSONObject(mobile.Mobile.identify(filesDir.path, bt))
                                 AutoLog.add(this, "VIN read on try ${n + 1}: ${c.getString("vin")}")

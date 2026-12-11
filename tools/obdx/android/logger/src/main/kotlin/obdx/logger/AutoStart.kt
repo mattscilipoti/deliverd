@@ -135,6 +135,10 @@ class AdapterPresenceService : CompanionDeviceService() {
 
     override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
         AppState.adapterInRange = false
+        // The flag is saved on disk, so it can outlive the run it described (the process was killed, e.g. by an install, and no stop ever cleared it).
+        // With no recorder alive in this process (no engine, no start under way) it is stale: clear it, there is nothing to stop.
+        val alive = AppState.engine != null || AppState.startingGen >= 0
+        if (AutoStart.startedByAdapter(this) && !alive) { AutoStart.setStartedByAdapter(this, false); AutoLog.add(this, "dropped a stale 'started by auto start' flag (no recorder is running in this process)") }
         AutoLog.add(this, "adapter disappeared (started by auto start: ${AutoStart.startedByAdapter(this)})")
         getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "disappeared").putLong("event_ms", System.currentTimeMillis()).putLong("gone_ms", System.currentTimeMillis()).apply()
         if (!AutoStart.startedByAdapter(this)) return

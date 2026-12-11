@@ -229,3 +229,5 @@ with --dry-run against the phone while it waited for a VIN. Not run: a real inst
 
 2026-12-11: pull-phone-log.sh copies the app's autostart.log from the phone to tools/obdx/archive/phone/autostart.log (gitignored host data), so it can be read without pasting. Works through the host's adb from the container too (ADB_SERVER_SOCKET).
 First log read from a real run: the Elantra's VIN read on try 4 (34 s) the evening before, and on try 1 (2 s) at 11:02 on 2026-12-11; a run with the adapter not really answering took ten tries over 5 minutes and gave up cleanly. A second run shows try 9 at 10:46:50 and then nothing until 11:02:49: most likely the install killed the waiting service (not confirmed).
+
+2026-12-11: (1) A saved "started by auto start" flag that outlived its run (the process was killed, e.g. by an install, so no stop cleared it) is dropped when the adapter disappears and no recorder is alive in the process; the log says so. (2) Each VIN read logs "try n of 10 started" before it begins, so a hung or killed try shows in autostart.log. Built; not run on the phone.
