@@ -49,6 +49,9 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
 21. [ ] **Verification follows the model year.** The Elantra (2014) and the Miata (2012) still show "partly verified" on the bar and in Diagnostics. A vehicle
     with another year (a Prius v 2012, or add a hand vehicle with no year) shows "not verified" with "model year … the checks were made on …".
     The "Add a vehicle by hand" list names dialects without years ("Toyota Prius v", …).
+22. [ ] **Backup is on.** After installing both apps: `adb shell dumpsys backup` lists `obdx.logger` and `triplog.phone`, and `adb shell bmgr backupnow obdx.logger`
+    (and `triplog.phone`) ends "Success" (if Google backup is on for the phone). Nothing here proves a restore works: that needs a reinstall or a new phone.
+23. [ ] **Back up to the laptop now and then:** `./backup-phone.sh`, with the recorder stopped.
 
 ## Confirmed
 

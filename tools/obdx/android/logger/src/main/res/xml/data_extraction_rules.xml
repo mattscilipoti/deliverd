@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- data_extraction_rules.xml: what Android may back up of the obdx logger (allowBackup is on).
+     Cloud backup (Google's Auto Backup) is capped at 25 MB per app, and one byte over stops the whole backup, so it carries only the small
+     files: the garage (vehicles and their folders), the car checks and the auto start log. The recordings (the databases, 25 MB and
+     growing: the Miata alone is 17 MB) are not in it; tools/obdx/android/backup-phone.sh copies them to the laptop.
+     Device-to-device transfer (setting up a new phone) has no such cap, so it carries everything except the simulated car's folder.
+     Neither carries the preference files: they hold things tied to this phone (the companion-device association behind auto start,
+     the hold-off, "started by the adapter"), which would be wrong on another phone. The app starts with its defaults there. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="garage.json" />
+        <include domain="file" path="checks" />
+        <include domain="file" path="autostart.log" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="db-sim" />
+        <exclude domain="sharedpref" path="settings.xml" />
+        <exclude domain="sharedpref" path="obdx.xml" />
+        <exclude domain="sharedpref" path="autostart.xml" />
+        <exclude domain="sharedpref" path="MainActivity.xml" />
+        <exclude domain="sharedpref" path="lastcar.xml" />
+    </device-transfer>
+</data-extraction-rules>
