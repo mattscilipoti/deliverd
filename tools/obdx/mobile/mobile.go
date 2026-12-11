@@ -57,7 +57,8 @@ type Engine struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	odoPlanned bool // the car's plan reads the odometer (a Prius does; a gas car has no known source)
+	quiet      quietTimers // how the recorder backs off a silent bus, for the screen's explanation (the numbers live in one place: Start)
+	odoPlanned bool        // the car's plan reads the odometer (a Prius does; a gas car has no known source)
 
 	mu     sync.Mutex
 	runErr error
@@ -128,8 +129,10 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 	say(log, "vehicle: "+prof.ID+" ("+prof.Name+"), database "+dir)
 	// A car parked at home for hours is listened to rarely: after 10 min of a silent bus every 5 s, after 30 min every 10 s (the most
 	// a drive's first seconds can be missed), and back to continuous at the first traffic. Saves the phone's and the adapter's power.
+	quiet := quietTimers{AfterS: 600, GapS: 5, LongAfterS: 1800, LongGapS: 10}
 	cfg := recorder.Config{Log: func(s string) { say(log, s) }, Init: prof.Init, Dialect: label, VoltsLow: prof.VoltsLow, VoltsHigh: prof.VoltsHigh,
-		QuietAfter: 10 * time.Minute, QuietGap: 5 * time.Second, QuietLongAfter: 30 * time.Minute, QuietLongGap: 10 * time.Second}
+		QuietAfter: time.Duration(quiet.AfterS) * time.Second, QuietGap: time.Duration(quiet.GapS) * time.Second,
+		QuietLongAfter: time.Duration(quiet.LongAfterS) * time.Second, QuietLongGap: time.Duration(quiet.LongGapS) * time.Second}
 	rec, err := recorder.New(nil, st, plan, recorder.RealClock{}, cfg, func() (recorder.Adapter, error) {
 		l, err := t.Connect()
 		if err != nil {
@@ -142,7 +145,7 @@ func Start(dir, configPath, vehicle string, t Transport, log Logger) (*Engine, e
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &Engine{rec: rec, cancel: cancel, done: make(chan struct{}), odoPlanned: plan.Has("odometer")}
+	e := &Engine{rec: rec, cancel: cancel, done: make(chan struct{}), odoPlanned: plan.Has("odometer"), quiet: quiet}
 	go func() {
 		err := rec.Run(ctx)
 		e.mu.Lock()
@@ -213,9 +216,11 @@ func (e *Engine) State() string { return string(e.rec.State()) }
 func (e *Engine) StatusJSON() string {
 	s := e.rec.Status()
 	type reading struct {
-		Value float64 `json:"value"`
-		Text  string  `json:"text,omitempty"`
-		AtMs  int64   `json:"at_ms"`
+		Value   float64 `json:"value"`
+		Text    string  `json:"text,omitempty"`
+		AtMs    int64   `json:"at_ms"`
+		Label   string  `json:"label"`   // "Engine coolant"
+		Display string  `json:"display"` // "194 F (90 C)": the value with its unit, Fahrenheit first (see describe)
 	}
 	out := struct {
 		State          string             `json:"state"`
@@ -234,8 +239,10 @@ func (e *Engine) StatusJSON() string {
 		LookNextS  int64 `json:"look_next_wait_s"`
 		LookMaxS   int64 `json:"look_max_wait_s"`
 		// Whether this car's plan reads the odometer at all: when it does not, the person can type it (the screen offers that).
-		OdoPlanned bool   `json:"odometer_planned"`
-		LookWhy    string `json:"look_why,omitempty"`
+		OdoPlanned bool `json:"odometer_planned"`
+		// How a silent bus is backed off (seconds): after QuietAfter listen every QuietGap, after QuietLongAfter every QuietLongGap.
+		Quiet   quietTimers `json:"quiet"`
+		LookWhy string      `json:"look_why,omitempty"`
 		// Watching: how long the bus has been silent, the gap between listens now (0: continuous) and when the next listen is due.
 		SilentS      int64 `json:"silent_s"`
 		ListenGapS   int64 `json:"listen_gap_s"`
@@ -244,7 +251,7 @@ func (e *Engine) StatusJSON() string {
 	if !s.SessionStart.IsZero() {
 		out.SessionStartMs = s.SessionStart.UnixMilli()
 	}
-	out.OdoPlanned = e.odoPlanned
+	out.OdoPlanned, out.Quiet = e.odoPlanned, e.quiet
 	if s.State == recorder.Watching {
 		out.SilentS, out.ListenGapS = int64(s.SilentFor.Seconds()), int64(s.WatchGap.Seconds())
 		if !s.NextListen.IsZero() {
@@ -259,7 +266,8 @@ func (e *Engine) StatusJSON() string {
 		out.LookMaxS = int64(s.SearchMaxWait.Seconds())
 	}
 	for k, v := range s.Latest {
-		out.Latest[k] = reading{Value: v.Value, Text: v.Text, AtMs: v.At.UnixMilli()}
+		label, display := describe(k, v.Value, v.Text)
+		out.Latest[k] = reading{Value: v.Value, Text: v.Text, AtMs: v.At.UnixMilli(), Label: label, Display: display}
 	}
 	b, _ := json.Marshal(out)
 	return string(b)
@@ -333,4 +341,12 @@ func Check(vehicle, note string, t Transport) (string, error) {
 // answers only what the recorder asks, so most of the report says "no reply"; it proves the plumbing only.
 func CheckSimulated(vehicle, note string) (string, error) {
 	return Check(vehicle, note, simTransport{sim.New(sim.Options{Asleep: time.Millisecond, Wake: time.Millisecond, Awake: time.Hour})})
+}
+
+// quietTimers are the silent-bus back-off settings in seconds, passed to the screen so it never repeats the numbers.
+type quietTimers struct {
+	AfterS     int64 `json:"after_s"`
+	GapS       int64 `json:"gap_s"`
+	LongAfterS int64 `json:"long_after_s"`
+	LongGapS   int64 `json:"long_gap_s"`
 }

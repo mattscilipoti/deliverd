@@ -14,7 +14,7 @@ screen. It records every vehicle you own into its own database. Where it is goin
 - `../mobile/` (Go): the engine: `Start`, `Stop`, `Wake`, `Mark`, `StatusJSON`, the garage (`garage.go`), folder migration, `Identify`, `Check`. Built into an .aar with gomobile. Kotlin implements `Transport`, `Link` and `Logger`.
 - `../dialect/` (Go): the dialects and `ForVIN`, which picks one from a VIN.
 - `../sim/` (Go): a simulated Prius behind an ELM327 adapter. "Simulate car" (menu) runs the real recorder against it: no Bluetooth, no car, its own folder `db-sim`.
-- `logger/` (Kotlin): `BleLink`/`BleTransport` (Bluetooth), `RecorderService` (foreground service, `AppState`, `ActiveVehicle`), `MainActivity` (the screen), `AutoStart` (starts when the adapter appears), `AutoLog`, `LookSoon` (look at once), `Clock`, `GarageActivity`, `DatabasesActivity`, `LightsActivity`, `OdometerProvider` (the odometer estimate for the triplog phone app).
+- `logger/` (Kotlin): `BleLink`/`BleTransport` (Bluetooth), `RecorderService` (foreground service, `AppState`, `ActiveVehicle`), `MainActivity` (the screen), `DiagnosticsActivity`, `AutoStart` (starts when the adapter appears), `AutoLog`, `LookSoon` (look at once), `Clock`, `GarageActivity`, `DatabasesActivity`, `LightsActivity`, `OdometerProvider` (the odometer estimate for the triplog phone app).
 
 ## Build and install
 The build runs in the devcontainer (JDK 17, Android SDK, gomobile: `.devcontainer/install-android.sh`). The install runs on the host, with the phone on USB.
@@ -52,10 +52,14 @@ cd tools/obdx/android && ./gradlew -q :logger:assembleDebug     # container: bui
 - **A start waits** up to 15 s for the previous engine to finish closing; only one start can be in flight.
 
 ## The screen
-- A big bar says the state: grey NOT RECORDING; amber starting or looking; orange adapter not found (with the next look's countdown and clock time); blue connected, listening for the car; indigo connected, car quiet (back-off on); green RECORDING m:ss; red a failed start or the simulated car. Each stage stays on screen at least 3 s.
-- A vehicle bar under it: the vehicle's name in a colour of its own, and how the app knows it (read from the VIN, or chosen by hand). Dots beside the title and the auto-start box say: grey off, blue armed, green started by the adapter, red Android dropped the adapter link.
-- **Odometer line:** read from the car (and when), typed by you (and when), or ESTIMATED: the newest of the two plus the distance driven since, from the speed readings (shown "≈ N mi" with the base). The estimate counts only what was recorded. **Type odometer** shows when a vehicle's plan does not read it. Estimates and typed values are saved as markers (`odometer typed: N mi`).
-- **Menu (☰):** Lights (reset a warning light), Simulate car (clears whenever the recorder stops), Check car (VIN, lamp, trouble codes, readiness monitors; needs the recorder stopped; the JSON goes to `files/checks/carchecks.jsonl`), Allow background use, Release the adapter, Vehicles, Databases.
+The title and the Start / Stop row stay put; everything between them scrolls.
+- A **vehicle bar**: the vehicle's name in a colour of its own, and how the app knows it (read from the VIN, or chosen by hand).
+- A **state bar** with one short line under it: grey NOT RECORDING; amber starting or looking; orange adapter not found (next look's countdown and clock time); blue connected, listening for the car; indigo connected, car quiet (back-off on); green RECORDING m:ss; red a failed start or the simulated car. Each stage stays on screen at least 3 s. **Tap the bar** for the longer explanation (the waits, the back-off numbers, which prompts look at once); TalkBack announces each new stage once.
+- The **odometer line**: read from the car (and when), typed by you (and when), or ESTIMATED: the newest of the two plus the distance driven since, from the speed readings (shown "≈ N mi" with the base). The estimate counts only what was recorded. **Type odometer** shows when a vehicle's plan does not read it; typed values are saved as markers (`odometer typed: N mi`).
+- The **Vehicle** list and the **auto-start box** with one line under it (tap it for more). The dots beside the title and the box are colour only (grey off, blue armed, green started by the adapter, red Android dropped the link) and are hidden from TalkBack; the lines say the same in words.
+- **Start / Stop**, **Look now** (enabled only while searching) and **Mark**, at the bottom.
+- **Menu (☰):** Lights (reset a warning light), Simulate car (clears whenever the recorder stops), Check car (VIN, lamp, trouble codes, readiness monitors; needs the recorder stopped; the report shows on the main screen and the JSON goes to `files/checks/carchecks.jsonl`), Allow background use, Release the adapter, Vehicles, Databases, **Diagnostics**.
+- **Diagnostics** holds what is for finding out, not for using: the build (app and core), the recorder's state line and volts, the latest readings (label, value with its unit and temperatures in °F first, how old), and the log, newest first. The text of each reading comes from Go (`mobile/readings.go`), and the back-off numbers in the explanations come from the recorder's status, so the screen repeats neither.
 - Every time is shown in the phone's zone and in Z, for example `21:42:13 (02:42:13Z)` (`Clock.kt`).
 
 ## Data
@@ -71,5 +75,5 @@ adb exec-out run-as obdx.logger cat files/db-221379/obdx-2026-12.db > obdx-2026-
 
 ## What has run on the phone, and what has not
 - **Run on the phone:** the simulated car; real Bluetooth recording in the Miata and the Elantra; Auto reading both VINs; the folder migration; auto start with the VIN retries (Elantra, 2026-12-10: tries 1 to 3 failed, try 4 read it at 34 s).
-- **Built; not confirmed on the phone** (no evidence either way in the data): the 60 s Stop hold-off, the 160 s retry schedule, `ActiveVehicle` and the other Phase 2 changes, starting a chosen vehicle by hand, adding a vehicle by hand, the odometer fallbacks on the Miata, look-at-once triggers, Check car on a real car.
+- **Built; not confirmed on the phone** (no evidence either way in the data): the Phase 3 screen (scrolling main screen, Diagnostics), the 60 s Stop hold-off, the 160 s retry schedule, `ActiveVehicle` and the other Phase 2 changes, starting a chosen vehicle by hand, adding a vehicle by hand, the odometer fallbacks on the Miata, look-at-once triggers, Check car on a real car.
 - **Checks for the start race** (no Kotlin test yet), with auto start on: (a) Start, Stop, Start again at once: the log says "waiting for the last recording to finish closing" or starts clean, never two recorders; (b) auto start, Stop, Start by hand, then take the phone away: the run keeps going (`autostart.log` says "started by auto start: false"); (c) Check car, then Start at once: the Start connects.
