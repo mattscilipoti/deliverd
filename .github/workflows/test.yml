@@ -3,9 +3,12 @@ name: test
 on:
   push:
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays: the other jobs skip a scheduled run; govulncheck does not
 
 jobs:
   loadcheck:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -21,6 +24,7 @@ jobs:
       - run: ./build.sh
 
   triplog-core:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,6 +39,7 @@ jobs:
       - run: go test -race ./...
 
   triplog-scanin:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -49,6 +54,7 @@ jobs:
       - run: go test -race ./...
 
   triplog-tui:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -63,6 +69,7 @@ jobs:
       - run: go test -race ./...
 
   picr:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -77,6 +84,7 @@ jobs:
       - run: go test -race ./...
 
   obdx:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -91,6 +99,7 @@ jobs:
       - run: go test -race ./...
 
   triplog-phone:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -105,6 +114,7 @@ jobs:
       - run: go test -race ./...
 
   common:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -119,6 +129,7 @@ jobs:
       - run: go test -race ./...
 
   picr-web:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -129,3 +140,25 @@ jobs:
         with:
           node-version: 24
       - run: npm test # unit tests only; the Playwright e2e run needs a browser and is not run here
+
+  govulncheck:
+    # Known-vulnerable code that we call, in our dependencies or the Go standard library. It uses the newest
+    # Go ("stable"), the same as the dev container, because a go.mod "go 1.27.3" line would scan 1.27.3's
+    # standard library, which has fixed vulnerabilities. Weekly, so a new advisory shows up without a push.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: govulncheck every module
+        run: |
+          fail=0
+          for m in common loadcheck picr tools/obdx triplog/core triplog/phone triplog/scanin triplog/tui; do
+            echo "::group::$m"
+            (cd "$m" && GOTOOLCHAIN=local govulncheck ./...) || fail=1
+            echo "::endgroup::"
+          done
+          exit $fail
