@@ -77,7 +77,7 @@ class BleTransport(private val ctx: Context, private val say: (String) -> Unit) 
             override fun onScanResult(callbackType: Int, r: ScanResult) {
                 seen.add(r.device.address)
                 val name = (r.scanRecord?.deviceName ?: r.device.name ?: "").lowercase()
-                if (if (only != null) r.device.address == only else HINTS.any { name.contains(it) }) found.offer(r.device)
+                if (if (only != null) r.device.address.equals(only, ignoreCase = true) else HINTS.any { name.contains(it) }) found.offer(r.device)
             }
         }
         scanner.startScan(cb)

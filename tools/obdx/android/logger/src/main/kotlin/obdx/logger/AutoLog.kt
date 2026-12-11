@@ -13,6 +13,15 @@ object AutoLog {
     private const val NAME = "autostart.log"
     private const val MAX = 200_000
 
+    /** The log's lines, newest first, at most [max] of them (a long file is cut to its newest lines). Blank lines are dropped. */
+    fun newestFirst(text: String, max: Int = 400): List<String> = text.lines().filter { it.isNotBlank() }.asReversed().take(max)
+
+    /** The file as a list of lines, newest first; empty when there is none yet. */
+    fun read(ctx: Context, max: Int = 400): List<String> = try {
+        val f = File(ctx.filesDir, NAME)
+        if (f.exists()) newestFirst(f.readText(), max) else emptyList()
+    } catch (e: Exception) { listOf("could not read $NAME: $e") }
+
     @Synchronized
     fun add(ctx: Context, what: String) {
         try {

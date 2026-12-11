@@ -10,13 +10,15 @@ import obdx.logger.AppSettingsMigration.K
 
 class AppSettings private constructor(private val p: SharedPreferences) {
     /** The adapter this phone uses. Set by choosing it for auto start, or by a scan that found one when none was chosen. */
-    var adapter: String? get() = p.getString(K.ADAPTER, null); set(v) { p.edit().putString(K.ADAPTER, v).apply() }
+    // Always upper case: Android's own calls (BluetoothAdapter.getRemoteDevice, scan results) use upper case, the companion-device picker gives
+    // lower case, and the two must compare equal. Read back upper-cased too, so a value saved in lower case by an earlier build still works.
+    var adapter: String? get() = p.getString(K.ADAPTER, null)?.uppercase(); set(v) { p.edit().putString(K.ADAPTER, v?.uppercase()).apply() }
     /** Auto start is on: the adapter was chosen in Android's picker and Android watches for it. */
     val autoStart: Boolean get() = p.getBoolean(K.AUTO_START, false)
     val armedMs: Long get() = p.getLong(K.ARMED_MS, 0)
 
     /** The person chose [mac] in the picker: it is the adapter, and auto start is on. */
-    fun arm(mac: String) { p.edit().putString(K.ADAPTER, mac).putBoolean(K.AUTO_START, true).putLong(K.ARMED_MS, System.currentTimeMillis()).remove(K.EVENT).apply() }
+    fun arm(mac: String) { p.edit().putString(K.ADAPTER, mac.uppercase()).putBoolean(K.AUTO_START, true).putLong(K.ARMED_MS, System.currentTimeMillis()).remove(K.EVENT).apply() }
     /** Auto start is off. The adapter address stays: the recorder still connects to it directly. */
     fun disarm() { p.edit().putBoolean(K.AUTO_START, false).remove(K.ARMED_MS).remove(K.EVENT).apply() }
 

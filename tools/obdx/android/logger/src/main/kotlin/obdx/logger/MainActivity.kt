@@ -442,6 +442,7 @@ class MainActivity : Activity() {
         pm.menu.add(0, 5, 4, "Vehicles (garage)")
         pm.menu.add(0, 4, 5, "Databases (sizes, delete)")
         pm.menu.add(0, 8, 6, "Diagnostics (log, readings, build)")
+        pm.menu.add(0, 9, 7, "Auto start log (why it did or did not start)")
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> { simulateOn = !simulateOn; true }
@@ -452,6 +453,7 @@ class MainActivity : Activity() {
                 5 -> { startActivity(Intent(this, GarageActivity::class.java)); true }
                 4 -> { startActivity(Intent(this, DatabasesActivity::class.java)); true }
                 8 -> { startActivity(Intent(this, DiagnosticsActivity::class.java)); true }
+                9 -> { startActivity(Intent(this, AutoLogActivity::class.java)); true }
                 else -> false
             }
         }

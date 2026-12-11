@@ -35,8 +35,9 @@ object AppSettingsMigration {
         fun str(m: Map<String, Any?>, k: String) = (m[k] as? String)?.takeIf { it.isNotEmpty() }
 
         // The adapter: the one Android was told to watch (auto start) wins over the one the scan last found. They are normally the same.
-        val assoc = str(old.autostart, "address")
-        val scanned = str(old.obdx, "last")
+        // (Upper case: the picker gave lower case, the scan upper case; they are the same address.)
+        val assoc = str(old.autostart, "address")?.uppercase()
+        val scanned = str(old.obdx, "last")?.uppercase()
         val adapter = assoc ?: scanned
         if (adapter != null) v[K.ADAPTER] = adapter
         if (assoc != null) v[K.AUTO_START] = true

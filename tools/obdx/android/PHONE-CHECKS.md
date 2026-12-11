@@ -50,7 +50,9 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     the vehicle choice on the bar is what it was, Databases/Lights still show the last car, and `./pull-phone-log.sh` shows one line
     "settings: moved the saved choices from four preference files into one (adapter …)", once, not on later starts.
 20. [ ] **One adapter, by a recording** (needs a vehicle). With auto start on, the adapter appears and the recorder connects to it (VIN read as
-    before). If it will not connect, the log says "the chosen adapter … is not in range": tell me, the scan filter may need loosening.
+    before). Compared without regard to case (fixed 2026-12-11 after the first settings build). If it will not connect, the log says "the chosen adapter … is not in range": tell me, the scan filter may need loosening.
+21. [ ] **Auto start log screen.** Menu → "Auto start log": lines newest first with local and Z times, the "settings: moved…" line among
+    them; the text can be selected; it updates while open.
 
 ## Confirmed
 

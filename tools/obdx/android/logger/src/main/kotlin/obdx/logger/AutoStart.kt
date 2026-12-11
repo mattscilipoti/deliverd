@@ -84,15 +84,15 @@ object AutoStart {
     /** True when Android still has the association we saved the address for (it can drop it: the adapter was unpaired, app data cleared). */
     fun associated(ctx: Context): Boolean {
         val mac = address(ctx) ?: return false
-        return try { ctx.getSystemService(CompanionDeviceManager::class.java).myAssociations.any { it.deviceMacAddress?.toString() == mac } }
+        return try { ctx.getSystemService(CompanionDeviceManager::class.java).myAssociations.any { it.deviceMacAddress?.toString().equals(mac, ignoreCase = true) } }
         catch (e: Exception) { false }
     }
 
     fun disable(ctx: Context) {
         val cdm = ctx.getSystemService(CompanionDeviceManager::class.java)
         val mac = address(ctx) ?: return
-        try { @Suppress("DEPRECATION") cdm.stopObservingDevicePresence(mac) } catch (e: Exception) { AppState.add("stop watching: $e") }
-        cdm.myAssociations.filter { it.deviceMacAddress?.toString() == mac }.forEach {
+        try { @Suppress("DEPRECATION") cdm.stopObservingDevicePresence(mac.lowercase()) } catch (e: Exception) { AppState.add("stop watching: $e") }
+        cdm.myAssociations.filter { it.deviceMacAddress?.toString().equals(mac, ignoreCase = true) }.forEach {
             try { cdm.disassociate(it.id) } catch (e: Exception) { AppState.add("disassociate: $e") }
         }
         AppSettings.of(ctx).disarm() // the adapter address stays: the recorder still connects to it directly

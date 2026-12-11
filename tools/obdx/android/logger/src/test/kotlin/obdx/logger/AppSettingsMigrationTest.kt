@@ -47,6 +47,13 @@ class AppSettingsMigrationTest {
         assertTrue(r.notes.any { "differ" in it && "22:22" in it && "11:11" in it })
     }
 
+    // Found on the phone 2026-12-11: the picker gave "66:1e:87:05:04:78" and the scan "66:1E:87:05:04:78". Same adapter: upper case, no "differ" note.
+    @Test fun theSameAddressInTwoCasesIsOneAddressInUpperCase() {
+        val r = AppSettingsMigration.plan(Old(obdx = mapOf("last" to "66:1E:87:05:04:78"), autostart = mapOf("address" to "66:1e:87:05:04:78")))
+        assertEquals("66:1E:87:05:04:78", r.values[K.ADAPTER])
+        assertTrue(r.notes.none { "differ" in it })
+    }
+
     @Test fun aScannedAdapterAloneIsTheAdapterButAutoStartStaysOff() {
         val r = AppSettingsMigration.plan(Old(obdx = mapOf("last" to "11:11")))
         assertEquals("11:11", r.values[K.ADAPTER]); assertNull(r.values[K.AUTO_START])
