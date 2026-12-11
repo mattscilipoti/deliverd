@@ -47,11 +47,11 @@ class GarageActivity : Activity() {
         try { mobile.Mobile.rematch(filesDir.path) } catch (e: Exception) { AppState.add("re-match: $e") } // the list is right without a connection
         col.removeAllViews()
         col.addView(Button(this).apply { text = "← Back"; isAllCaps = false; setOnClickListener { finish() } })
-        col.addView(TextView(this).apply { text = "Cars (by VIN)"; textSize = 20f })
+        col.addView(TextView(this).apply { text = "Vehicles"; textSize = 20f })
         val cars = try { JSONArray(mobile.Mobile.garage(filesDir.path)) } catch (e: Exception) { JSONArray() }
         if (cars.length() == 0) {
             col.addView(TextView(this).apply { textSize = 15f; setPadding(0, 24, 0, 0)
-                text = "No car yet. Choose \"Auto\" as the vehicle and start the recorder with the car on: its VIN is read and the car is added here." })
+                text = "No vehicle yet. Choose \"Auto\" and start the recorder with the vehicle on: its VIN is read and it is added here. A vehicle that does not give its VIN is added by hand from the main screen's Vehicle list." })
             return
         }
         // Most recently seen first.
@@ -76,13 +76,13 @@ class GarageActivity : Activity() {
         val dir = File(filesDir, folder)
         val data = if (dir.isDirectory) fmtSize(size(dir)) else "no data yet"
         box.addView(TextView(this).apply { textSize = 13f; setTextColor(ink); typeface = android.graphics.Typeface.MONOSPACE
-            text = "VIN ${c.getString("vin")}${if (c.optBoolean("check_ok")) "" else "  (check digit does not match)"}\n" +
+            text = (if (c.optBoolean("manual")) "ADDED BY HAND, no VIN: you press Start and Stop yourself;\nnothing starts or stops it by itself\n" else "VIN ${c.getString("vin")}${if (c.optBoolean("check_ok")) "" else "  (check digit does not match)"}\n") +
                 "year ${c.optInt("year")}  OBD_dialect ${c.optString("dialect").ifEmpty { "none matched (generic used)" }}\n" +
                 "first seen ${day(c.getString("first_seen"))} UTC\nlast seen  ${day(c.getString("last_seen"))} UTC\n" +
                 "folder $folder: $data" })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(Button(this).apply { text = "Rename"; isAllCaps = false; setOnClickListener { rename(c.getString("vin"), nick) } })
-        if (d == null) row.addView(Button(this).apply { text = "Look up model"; isAllCaps = false; setOnClickListener { lookUp(c.getString("vin")) } })
+        row.addView(Button(this).apply { text = "Rename"; isAllCaps = false; setOnClickListener { rename(c.getString("id"), nick) } })
+        if (d == null && !c.optBoolean("manual")) row.addView(Button(this).apply { text = "Look up model"; isAllCaps = false; setOnClickListener { lookUp(c.getString("vin")) } })
         box.addView(row)
         return box
     }
@@ -117,11 +117,11 @@ class GarageActivity : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun rename(vin: String, current: String) {
+    private fun rename(id: String, current: String) {
         val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_TEXT; setText(current); hint = "for example: my Prius" }
-        AlertDialog.Builder(this).setTitle("Name for this car").setView(input)
+        AlertDialog.Builder(this).setTitle("Name for this vehicle").setView(input)
             .setPositiveButton("Save") { _, _ ->
-                try { mobile.Mobile.setNickname(filesDir.path, vin, input.text.toString()) } catch (e: Exception) { AppState.add("nickname not saved: ${e.message}") }
+                try { mobile.Mobile.setNickname(filesDir.path, id, input.text.toString()) } catch (e: Exception) { AppState.add("nickname not saved: ${e.message}") }
                 render()
             }
             .setNegativeButton("Cancel", null).show()

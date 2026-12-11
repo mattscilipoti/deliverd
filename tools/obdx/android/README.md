@@ -220,3 +220,10 @@ was rejected as an unknown profile); the odometer part of the check needs a chos
 says which OBD_dialect and which **state** of it recorded it: `dialect hyundai-elantra 9c1e4a07` (`dialect.Fingerprint`: eight hex digits of the start-up, thresholds and channel plan, so it moves
 when the plan does, with no version number kept by hand). Data recorded before this build has no such note; the Elantra's earlier rows read on the generic plan. Vehicles added by
 hand (no VIN) exist in the Go core (`mobile.AddManual`, tests) and are **not in the app yet**, by decision. Not run on a phone.
+
+2026-12-11, vehicles added by hand are in the app. The **Vehicle** list on the main screen is now: Auto (reads the VIN), each vehicle added by hand, and "＋ Add a vehicle by hand…"
+(a name, the OBD_dialect that fits, an optional model year; it gets its own folder `db-manual-<n>`). The list no longer offers a dialect as if it were a vehicle. A vehicle added
+by hand is **started and stopped by the person only**: the screen says so in an amber line under the list, the vehicle bar says "MANUAL: you press Start and Stop yourself" (and "you stop it yourself"
+while recording), the Vehicles screen marks its card, and the auto-start line says Auto start cannot start it. Auto start still reads the VIN, so for a vehicle whose VIN does not read (the
+Miata) it will fail each time the adapter appears and ask you to choose the vehicle; leave auto start off for such a vehicle, or accept the notice. A saved choice from before (a dialect id)
+is not in the list and falls back to Auto. Lights, Check car and the odometer follow the chosen vehicle's dialect. Not run on a phone.

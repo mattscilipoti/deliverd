@@ -22,10 +22,12 @@ import kotlin.concurrent.thread
 object AppState {
     @Volatile var engine: mobile.Engine? = null
     @Volatile var error: String? = null
-    @Volatile var vehicle = "" // the profile id the engine runs for (the car whose database it writes)
+    @Volatile var vehicle = "" // the OBD_dialect id the engine runs for
     @Volatile var autoStarted = false // the recorder was started by the adapter coming into range (AutoStart), so going out of range stops it
     @Volatile var adapterInRange = false // the system last told us the watched adapter appeared (true) or went away (false)
     @Volatile var carName = "" // the garage's name for the car Auto identified (the nickname when there is one), "" when not identified
+    @Volatile var manual = false // the vehicle was added by hand (no VIN): the person starts and stops it, nothing else does
+    @Volatile var vehicleId = "" // the garage id of the vehicle recorded: its VIN, or manual-N
     @Volatile var vin = "" // the VIN the "Auto" choice read from the car for this run ("" when not identified by VIN)
     @Volatile var folder = "" // the database folder (inside the app files) the engine writes: the garage marks that car
     @Volatile var needCar = "" // Auto could not read the VIN: why. Nothing is recorded; the screen asks the person to choose the car
@@ -38,7 +40,7 @@ object AppState {
     /** Stops whatever engine there is, whether or not the service still exists (a stale start can leave an engine behind). Idempotent. */
     fun stopEngine() {
         val e = synchronized(lock) { startGen++; val x = engine; engine = null; x }
-        vin = ""; carName = ""
+        vin = ""; carName = ""; manual = false; vehicleId = ""
         if (e != null) thread(name = "obdx-stop") {
             try { e.stop(); add("recorder stopped") } catch (x: Exception) { add("stop: $x") }
         }
@@ -97,13 +99,30 @@ class RecorderService : Service() {
                     // Data kept in a pre-VIN folder (db, db-mazda-nc...) is copied onto its vehicle's own folder first; the old folder stays until confirmed.
                     if (!sim) try { mobile.Mobile.rematch(filesDir.path).lines().filter { it.isNotBlank() }.forEach { AppState.add(it) } } catch (e: Exception) { AppState.add("re-match: $e") }
                     if (!sim) try { mobile.Mobile.migrateFolders(filesDir.path).lines().filter { it.isNotBlank() }.forEach { AppState.add(it) } } catch (e: Exception) { AppState.add("folder migration: $e") }
-                    var folder = if (sim) "db-sim" else mobile.Mobile.dbFolder(vehicle)
+                    var folder = "db-sim"
+                    var vehicleId = ""
+                    var manual = false
+                    if (!sim && vehicle != AUTO) {
+                        // A vehicle added by hand: its dialect, name and folder come from the garage. It is never identified by VIN here.
+                        try {
+                            val v = JSONObject(mobile.Mobile.vehicleByID(filesDir.path, vehicle))
+                            car = v.getString("dialect"); folder = v.getString("folder"); vehicleId = v.getString("id"); manual = v.optBoolean("manual")
+                            carName = v.optString("nickname").ifEmpty { v.getString("name") }
+                            vin = v.optString("vin")
+                            AppState.add("vehicle: $carName (${if (manual) "added by hand, no VIN" else "VIN $vin"}), OBD_dialect $car, folder $folder")
+                        } catch (e: Exception) {
+                            AppState.error = "unknown vehicle $vehicle: ${e.message}"
+                            AppState.add("could not start: ${AppState.error}")
+                            stopSelf()
+                            return@thread
+                        }
+                    }
                     if (!sim && vehicle == AUTO) {
                         // "Auto": read the VIN from the car and use that car's profile and its own database folder. If
                         // the car does not answer, nothing is recorded and the person is asked to choose the car.
                         try {
                             val c = JSONObject(mobile.Mobile.identify(filesDir.path, bt))
-                            car = c.getString("dialect"); folder = c.getString("folder"); vin = c.getString("vin")
+                            car = c.getString("dialect"); folder = c.getString("folder"); vin = c.getString("vin"); vehicleId = c.optString("id", vin)
                             carName = c.optString("nickname").ifEmpty { c.getString("name") }
                             AppState.add("VIN ${c.getString("vin")}: ${c.getString("name")}, folder $folder")
                         } catch (e: Exception) {
@@ -128,8 +147,10 @@ class RecorderService : Service() {
                     // process was restarted: which car's database, and which profile, the last real run used.
                     if (!sim) getSharedPreferences("lastcar", MODE_PRIVATE).edit().putString("folder", folder).putString("vehicle", car.ifEmpty { mobile.Mobile.dialects().lines().first().substringBefore('\t') }).apply()
                     // A marker that says which car this recording belongs to (the garage knows it by folder too).
-                    if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin")
+                    if (vin.isNotEmpty()) AppState.engine?.mark("vin: $vin") else if (manual) AppState.engine?.mark("vehicle added by hand: $carName")
                     AppState.vin = vin
+                    AppState.manual = manual
+                    AppState.vehicleId = vehicleId
                     AppState.carName = carName
                     AppState.vehicle = if (sim) "" else car.ifEmpty { mobile.Mobile.dialects().lines().first().substringBefore('\t') }
                     AppState.simulated = sim
@@ -194,6 +215,6 @@ class RecorderService : Service() {
         private const val NOTE_ID = 1
         const val EXTRA_SIMULATE = "simulate"
         const val EXTRA_VEHICLE = "vehicle"
-        const val AUTO = "auto" // as a vehicle: identify the car from its VIN
+        const val AUTO = "auto" // as a vehicle: identify it from its VIN (the only way anything starts by itself)
     }
 }

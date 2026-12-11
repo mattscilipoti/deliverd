@@ -49,7 +49,11 @@ class LightsActivity : Activity() {
         }
         val prefs = getSharedPreferences("MainActivity", MODE_PRIVATE)
         val chosen = prefs.getString("vehicle", "") ?: ""
-        if (chosen.isNotEmpty() && chosen != RecorderService.AUTO) return named(chosen)
+        if (chosen.isNotEmpty() && chosen != RecorderService.AUTO) {
+            try { val v = org.json.JSONObject(mobile.Mobile.vehicleByID(filesDir.path, chosen)); return v.getString("dialect") to v.optString("nickname").ifEmpty { v.getString("name") } }
+            catch (e: Exception) { /* not a garage vehicle: an older choice, which was a dialect id */ }
+            return named(chosen)
+        }
         val folder = prefs.getString("last_folder", "") ?: ""
         if (folder.isEmpty()) return "" to "no car yet"
         try {

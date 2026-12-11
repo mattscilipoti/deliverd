@@ -46,7 +46,7 @@ class DatabasesActivity : Activity() {
             for (i in 0 until cars.length()) {
                 val c = cars.getJSONObject(i)
                 if (c.optString("legacy_folder") == folder) return "old copy of " + c.optString("nickname").ifEmpty { c.getString("name") } + " (now in " + c.getString("folder") + "; delete it when you have checked the copy)"
-                if (c.getString("folder") == folder) return c.optString("nickname").ifEmpty { c.getString("name") } + " (identified by VIN)"
+                if (c.getString("folder") == folder) return c.optString("nickname").ifEmpty { c.getString("name") } + (if (c.optBoolean("manual")) " (added by hand)" else " (identified by VIN)")
             }
         } catch (e: Exception) { }
         val names = mobile.Mobile.dialects().lines().filter { it.isNotBlank() }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
