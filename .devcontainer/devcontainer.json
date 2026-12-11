@@ -13,6 +13,8 @@
     "ghcr.io/devcontainers/features/node:1": {
       "version": "lts"
     },
+    // GitHub CLI (gh), so Claude can read pull requests, review comments and CI. It is signed in by the GH_TOKEN below, not by a login.
+    "ghcr.io/devcontainers/features/github-cli:1": {},
     // JDK 17 for the Android build (Gradle, sdkmanager) of the obdx phone apps.
     "ghcr.io/devcontainers/features/java:1": {
       "version": "17",
@@ -39,7 +41,10 @@
     "ANDROID_NDK_HOME": "/home/vscode/android-sdk/ndk/27.2.12479018"
   },
   "remoteEnv": {
-    "PATH": "${containerEnv:PATH}:/home/vscode/android-sdk/cmdline-tools/latest/bin:/home/vscode/android-sdk/platform-tools"
+    "PATH": "${containerEnv:PATH}:/home/vscode/android-sdk/cmdline-tools/latest/bin:/home/vscode/android-sdk/platform-tools",
+    // A read-only, fine-grained GitHub token for this repo, taken from the HOST's environment variable GH_TOKEN_DELIVERD (never written in
+    // the repo). Unset on the host: gh is installed but not signed in. Setup steps: .devcontainer/github-token.md
+    "GH_TOKEN": "${localEnv:GH_TOKEN_DELIVERD}"
   },
   "mounts": [
     // Persist module and build caches across container rebuilds.
