@@ -32,6 +32,11 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
 13. [ ] **A real stop-and-return with the 10-try log** (try "n started" lines): park, walk away until the adapter goes, return, start;
     pull the log.
 
+14. [ ] **Check car, then Start at once** (the one start-race case with no unit test): after Check car finishes, press Start straight away;
+    it connects and records (the Check closes its link).
+15. [ ] **Everything still works after the rules moved** (2026-12-11 refactor, `StartRules.kt`): one auto start, one Stop, one auto start
+    again, and the log lines read as before ("adapter appeared", "hold-off set", "not starting: held…").
+
 ## Confirmed
 
 - 2026-12-11: Elantra bar reads "partly verified" while recording (user).

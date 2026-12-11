@@ -31,7 +31,7 @@ Rules (all built unless marked):
 ## Still open
 
 - Screen: the vehicle is still named in several places; no TalkBack run yet.
-- `OdometerProvider` is exported without a permission; no Kotlin tests (not even for the start race); the recorder state "watching" is not yet renamed "listening".
+- `OdometerProvider` is exported without a permission; Kotlin tests cover only the plain-Kotlin rules (start gate, adapter rules, clock), not the service, the screens or Bluetooth; the recorder state "watching" is not yet renamed "listening".
 
 ## Phases (each ends with tests passing, an APK built, and a short phone checklist)
 
@@ -41,7 +41,7 @@ Rules (all built unless marked):
 - `ActiveVehicle` (id, name, dialect, folder, VIN, by-hand, simulated) is published with the engine under one lock and cleared with it; the old `AppState` fields (`vin`, `carName`, `manual`, `vehicleId`, `vehicle`, `folder`, `simulated`) are read-only views of it, so the screen never sees an engine without its vehicle.
 - "Started by the adapter" is kept in preferences (`AutoStart.startedByAdapter`), and every stop and every start by hand clears it (before, a run you started by hand after an auto start was stopped when the adapter left).
 - A Start waits (at most 15 s) for the last engine to finish closing (`AppState.waitForClose`); the link is closed after Check and after a failed VIN read.
-- Left: a Kotlin test for the start race; the checklist is in the README (2026-12-11, Phase 2).
+- Kotlin unit tests for the start race and the adapter rules built 2026-12-11 (`./gradlew :logger:testDebugUnitTest`); the Check-then-Start case needs a vehicle (PHONE-CHECKS.md).
 
 **Phase 3: the screen.** First part built 2026-12-11, not seen on a phone: the main screen scrolls (title and Start/Stop fixed), one short line under the state bar (tap for the explanation), build lines, readings and log on a Diagnostics screen, readings as label + unit (°F first) + age from Go, the back-off numbers from the status, dp sizes, 48 dp targets, a stage announcement for TalkBack. The same dp and 48 dp pass is done on Vehicles, Databases and Lights. The single Vehicle row is built (the vehicle bar is the chooser; "how verified" waits for the dialect's `Verified` field). "Wrong vehicle? Stop and choose" is built (tap the bar during a run; one confirmation; nothing recorded is moved or deleted; not run on a phone). Left: a fuller TalkBack run, and what to do with data already recorded under the wrong vehicle (a move or merge needs its own decision).
 

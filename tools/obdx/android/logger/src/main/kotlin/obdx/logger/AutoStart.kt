@@ -20,7 +20,7 @@ import java.util.regex.Pattern
 
 object AutoStart {
     private const val PREFS = "autostart"
-    const val HOLD_MS = 60_000L // how long the adapter must stay away after a Stop before its next appearance counts as a new trip (flaps seen: 1 to 10 s)
+    const val HOLD_MS = AdapterRules.HOLD_MS // how long the adapter must stay away after a Stop before its next appearance counts as a new trip (flaps seen: 1 to 10 s)
 
     fun address(ctx: Context): String? = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("address", null)
 
@@ -62,7 +62,7 @@ object AutoStart {
     // the recorder. A hold from before (no "held_in_range" key) is dropped when the adapter next appears.
     fun holdOff(ctx: Context) {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (p.getString("event", null) == "disappeared") {
+        if (!AdapterRules.holdAfterStop(p.getString("event", null))) {
             p.edit().remove("held_ms").remove("held_in_range").apply()
             AutoLog.add(ctx, "Stop pressed with the adapter out of range: no hold-off, the next time it appears the recorder starts")
             return
@@ -105,18 +105,21 @@ class AdapterPresenceService : CompanionDeviceService() {
     // Only a run this service started is stopped by it: one started by hand stays until the person stops it.
     override fun onDeviceAppeared(associationInfo: AssociationInfo) {
         AppState.adapterInRange = true
-        AutoLog.add(this, "adapter appeared (recorder running: ${AppState.engine != null}, starting: ${AppState.startingGen >= 0})")
+        AutoLog.add(this, "adapter appeared (recorder running: ${AppState.engine != null}, starting: ${AppState.gate.starting})")
         getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "appeared").putLong("event_ms", System.currentTimeMillis()).apply()
-        if (AppState.startingGen >= 0) { AutoLog.add(this, "adapter appeared again while a start is under way: nothing to do"); return } // a second event a second later
-        if (AppState.engine != null) { AppState.add("adapter in range; recorder already running"); LookSoon.now("the adapter appeared", force = true); return }
         val own = getSharedPreferences("autostart", MODE_PRIVATE)
-        val held = own.getLong("held_ms", 0)
-        if (held > 0 && !own.getBoolean("held_in_range", false)) { AutoLog.add(this, "dropped an old hold-off (set while the adapter was out of range, or by an older build)"); AutoStart.release(this) }
-        else if (held > 0) {
-            val gone = own.getLong("gone_ms", 0)
-            if (gone > held && System.currentTimeMillis() - gone >= AutoStart.HOLD_MS) AutoStart.release(this)
-            else { AppState.add("adapter in range; not starting: you stopped the recorder by hand (press Start, or take the phone away for 60 s)")
-                AutoLog.add(this, "not starting: held since you pressed Stop (away ${if (gone > held) (System.currentTimeMillis() - gone) / 1000 else 0} s of ${AutoStart.HOLD_MS / 1000} s needed)"); return }
+        val hold = AdapterRules.Hold(own.getLong("held_ms", 0), own.getBoolean("held_in_range", false), own.getLong("gone_ms", 0))
+        when (val d = AdapterRules.onAppeared(AppState.engine != null, AppState.gate.starting, hold, System.currentTimeMillis())) {
+            AdapterRules.Appeared.StartUnderWay -> { AutoLog.add(this, "adapter appeared again while a start is under way: nothing to do"); return } // a second event a second later
+            AdapterRules.Appeared.AlreadyRunning -> { AppState.add("adapter in range; recorder already running"); LookSoon.now("the adapter appeared", force = true); return }
+            is AdapterRules.Appeared.Held -> {
+                AppState.add("adapter in range; not starting: you stopped the recorder by hand (press Start, or take the phone away for 60 s)")
+                AutoLog.add(this, "not starting: held since you pressed Stop (away ${d.awayS} s of ${AutoStart.HOLD_MS / 1000} s needed)"); return
+            }
+            is AdapterRules.Appeared.Start -> {
+                if (d.droppedOld) AutoLog.add(this, "dropped an old hold-off (set while the adapter was out of range, or by an older build)")
+                if (d.clearHold) AutoStart.release(this)
+            }
         }
         // Never the screen's choice: only a VIN can say which vehicle is there, so an adapter that appears always means Auto (an old
         // choice of one vehicle recorded any other vehicle under it).
@@ -137,11 +140,11 @@ class AdapterPresenceService : CompanionDeviceService() {
         AppState.adapterInRange = false
         // The flag is saved on disk, so it can outlive the run it described (the process was killed, e.g. by an install, and no stop ever cleared it).
         // With no recorder alive in this process (no engine, no start under way) it is stale: clear it, there is nothing to stop.
-        val alive = AppState.engine != null || AppState.startingGen >= 0
-        if (AutoStart.startedByAdapter(this) && !alive) { AutoStart.setStartedByAdapter(this, false); AutoLog.add(this, "dropped a stale 'started by auto start' flag (no recorder is running in this process)") }
+        val what = AdapterRules.onDisappeared(AutoStart.startedByAdapter(this), AppState.engine != null || AppState.gate.starting)
+        if (what == AdapterRules.Disappeared.DropStaleFlag) { AutoStart.setStartedByAdapter(this, false); AutoLog.add(this, "dropped a stale 'started by auto start' flag (no recorder is running in this process)") }
         AutoLog.add(this, "adapter disappeared (started by auto start: ${AutoStart.startedByAdapter(this)})")
         getSharedPreferences("autostart", MODE_PRIVATE).edit().putString("event", "disappeared").putLong("event_ms", System.currentTimeMillis()).putLong("gone_ms", System.currentTimeMillis()).apply()
-        if (!AutoStart.startedByAdapter(this)) return
+        if (what != AdapterRules.Disappeared.Stop) return
         AutoStart.setStartedByAdapter(this, false)
         AppState.add("adapter out of range: stopping the recorder")
         stopService(Intent(this, RecorderService::class.java))

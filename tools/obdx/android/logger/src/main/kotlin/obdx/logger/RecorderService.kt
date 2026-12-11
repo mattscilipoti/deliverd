@@ -46,12 +46,15 @@ object AppState {
     val simulated get() = active?.simulated ?: false // true while the engine runs against the simulated car
     private val lines = ConcurrentLinkedDeque<String>()
     private val lock = Any()
-    @Volatile var startGen = 0 // bumped by every stop: a start that finishes under an older number is stale and must not publish its engine
-    @Volatile var startingGen = -1 // the startGen of the start thread that is working (reading the VIN, connecting), or -1: a second start must not begin beside it, but one after a stop may
+    /** Which start may run, and which are stale after a Stop (StartRules.kt). Changed under [lock] together with the engine. */
+    val gate = StartGate()
+
+    /** May a start begin now? The generation it runs under, or null (an engine runs, or a start of this generation is already working). Under the same lock as a Stop. */
+    fun beginStart(): Int? = synchronized(lock) { gate.begin(engine != null) }
 
     /** Stops whatever engine there is, whether or not the service still exists (a stale start can leave an engine behind). Idempotent. */
     fun stopEngine() {
-        val e = synchronized(lock) { startGen++; val x = engine; engine = null; active = null; x }
+        val e = synchronized(lock) { gate.stop(); val x = engine; engine = null; active = null; x }
         if (e != null) closing = thread(name = "obdx-stop") {
             try { e.stop(); add("recorder stopped") } catch (x: Exception) { add("stop: $x") }
         }
@@ -69,7 +72,7 @@ object AppState {
     /** Publishes a started engine unless a stop came while it was starting: then the engine is stopped at once and false is returned. */
     fun publish(gen: Int, e: mobile.Engine, v: ActiveVehicle): Boolean {
         synchronized(lock) {
-            if (gen == startGen) { engine = e; active = v; return true }
+            if (gate.current(gen)) { engine = e; active = v; return true }
         }
         closing = thread(name = "obdx-stop-stale") { try { e.stop() } catch (x: Exception) { } }
         return false
@@ -101,9 +104,8 @@ class RecorderService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Recorder", NotificationManager.IMPORTANCE_LOW))
         startForeground(NOTE_ID, build("starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        if (AppState.engine == null && AppState.startingGen != AppState.startGen) {
-            val gen = AppState.startGen
-            AppState.startingGen = gen
+        val gen = AppState.beginStart()
+        if (gen != null) {
             val sim = intent?.getBooleanExtra(EXTRA_SIMULATE, false) ?: false
             // No choice saved yet (a start before the screen was ever opened) means Auto, never the default car: nothing is guessed.
             val vehicle = intent?.getStringExtra(EXTRA_VEHICLE).orEmpty().ifEmpty { AUTO }
@@ -152,7 +154,7 @@ class RecorderService : Service() {
                                 AppState.add("VIN not read yet ($why); trying again in $wait s")
                                 Thread.sleep(wait * 1000L)
                             }
-                            if (AppState.startGen != gen) { AutoLog.add(this, "VIN read abandoned: Stop pressed"); AppState.add("stopped while reading the VIN"); return@thread }
+                            if (!AppState.gate.current(gen)) { AutoLog.add(this, "VIN read abandoned: Stop pressed"); AppState.add("stopped while reading the VIN"); return@thread }
                             AutoLog.add(this, "VIN read try ${n + 1} of ${VIN_WAITS.size} started")
                             try {
                                 c = JSONObject(mobile.Mobile.resolve(filesDir.path, RecorderService.AUTO, bt))
@@ -203,7 +205,7 @@ class RecorderService : Service() {
                     AppState.add("could not start: $e")
                     stopSelf() // do not leave an idle foreground service behind
                 } finally {
-                    if (AppState.startingGen == gen) AppState.startingGen = -1
+                    AppState.gate.finish(gen)
                 }
             }
         }

@@ -21,6 +21,7 @@ The build runs in the devcontainer (JDK 17, Android SDK, gomobile: `.devcontaine
 
 ```
 cd tools/obdx/android && ./gradlew -q :logger:assembleDebug     # container: builds the Go core first if its sources changed
+./gradlew -q :logger:testDebugUnitTest                           # container: the Kotlin unit tests (start gate, adapter rules, clock)
 ./install-pixel-debug.sh                                         # host: installs, keeps data, then runs check-installed.sh
 ```
 
@@ -76,4 +77,4 @@ adb exec-out run-as obdx.logger cat files/db-221379/obdx-2026-12.db > obdx-2026-
 ## What has run on the phone, and what has not
 - **Run on the phone:** the simulated car; real Bluetooth recording in the Miata and the Elantra; Auto reading both VINs; the folder migration; auto start with the VIN retries (Elantra, 2026-12-10: tries 1 to 3 failed, try 4 read it at 34 s).
 - **Built; not confirmed on the phone** (no evidence either way in the data): the Phase 3 screen (scrolling main screen, Diagnostics), the 60 s Stop hold-off, the 160 s retry schedule, `ActiveVehicle` and the other Phase 2 changes, starting a chosen vehicle by hand, adding a vehicle by hand, the odometer fallbacks on the Miata, look-at-once triggers, Check car on a real car.
-- **Checks for the start race** (no Kotlin test yet), with auto start on: (a) Start, Stop, Start again at once: the log says "waiting for the last recording to finish closing" or starts clean, never two recorders; (b) auto start, Stop, Start by hand, then take the phone away: the run keeps going (`autostart.log` says "started by auto start: false"); (c) Check car, then Start at once: the Start connects.
+- **Checks for the start race.** (a) Start, Stop, Start again at once never gives two recorders, and (b) a run started by hand is not stopped by the adapter leaving, are now unit tests (`StartGateTest`, `AdapterRulesTest`). Still by hand, with a vehicle: (c) Check car, then Start at once: the Start connects (in `PHONE-CHECKS.md`).
