@@ -39,7 +39,7 @@ Rules (all built unless marked):
 
 **Phase 2: one start path in Kotlin.** Built 2026-12-11, not run on a phone:
 - `ActiveVehicle` (id, name, dialect, folder, VIN, by-hand, simulated) is published with the engine under one lock and cleared with it; the old `AppState` fields (`vin`, `carName`, `manual`, `vehicleId`, `vehicle`, `folder`, `simulated`) are read-only views of it, so the screen never sees an engine without its vehicle.
-- "Started by the adapter" is kept in preferences (`AutoStart.startedByAdapter`), and every stop and every start by hand clears it (before, a run you started by hand after an auto start was stopped when the adapter left).
+- "Started by the adapter" is kept in the settings file (`AutoStart.startedByAdapter`), and every stop and every start by hand clears it (before, a run you started by hand after an auto start was stopped when the adapter left).
 - A Start waits (at most 15 s) for the last engine to finish closing (`AppState.waitForClose`); the link is closed after Check and after a failed VIN read.
 - Kotlin unit tests for the start race and the adapter rules built 2026-12-11 (`./gradlew :logger:testDebugUnitTest`); the Check-then-Start case needs a vehicle (PHONE-CHECKS.md).
 

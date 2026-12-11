@@ -42,13 +42,8 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     before). In triplog the panel still gets the odometer or the estimate, as before. From the host, `adb shell content query --uri
     content://obdx.logger.odometer/estimate` is now refused ("Permission Denial"). If triplog shows "The obdx logger did not answer", the
     permission was not granted: reinstall triplog after the logger.
-17. [ ] **Footer.** The main screen ends with "app built <local> (<Z>) · core src …, commit …" under the Start/Stop row, readable and not
-    hiding a button, also with a large font; the built time is the one in `./install-pixel-debug.sh`'s APK line.
 18. [ ] **"listening" rename.** With the adapter in range and the car off, the notification reads "on, listening (not recording)" and the
     bar still reads "CONNECTED: LISTENING FOR THE CAR" (or "CAR QUIET" after 10 min); Look now does nothing then, as before.
-19. [ ] **Settings carried over** (needs the phone only). After installing this build and opening the app once: the auto start box is still ticked,
-    the vehicle choice on the bar is what it was, Databases/Lights still show the last car, and `./pull-phone-log.sh` shows one line
-    "settings: moved the saved choices from four preference files into one (adapter …)", once, not on later starts.
 20. [ ] **One adapter, by a recording** (needs a vehicle). With auto start on, the adapter appears and the recorder connects to it (VIN read as
     before). Compared without regard to case (fixed 2026-12-11 after the first settings build). If it will not connect, the log says "the chosen adapter … is not in range": tell me, the scan filter may need loosening.
 21. [ ] **Auto start log screen.** Menu → "Auto start log": lines newest first with local and Z times, the "settings: moved…" line among
@@ -60,6 +55,8 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
 
 ## Confirmed
 
+- 2026-12-11: footer on the main screen shows the build line (user). Settings carried over to the one file with every value, and the one migration line in the log (read over adb, build installed 13:46).
+- 2026-12-11: odometer permission is granted to the installed triplog (`obdx.logger.permission.ODOMETER: granted=true`, read over adb); `adb shell content query` is refused. Still to look at: triplog's odometer panel (item 16).
 - 2026-12-11: Elantra bar reads "partly verified" while recording (user).
 - 2026-12-11: auto start after a delivery stop works on the Elantra: VIN read on try 1, sessions 24 and 25 recorded (log and database read).
 - 2026-12-10: Elantra VIN read on try 4 (34 s after the adapter appeared); retries work.
