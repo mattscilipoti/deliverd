@@ -149,6 +149,7 @@ jobs:
     timeout-minutes: 30
     env:
       ANDROID_HOME: /home/runner/android-sdk
+      ANDROID_SDK_ROOT: /home/runner/android-sdk # the runner image sets this to its own SDK; Gradle refuses two different paths
     defaults:
       run:
         working-directory: tools/obdx/android
