@@ -176,6 +176,43 @@ jobs:
       - run: bash ../../../.devcontainer/install-android.sh
       - run: ./gradlew --no-daemon :logger:testDebugUnitTest
 
+  triplog-phone-app:
+    # The Kotlin unit tests of the triplog phone app. Its Go core (triplog/phone, built with gomobile) is a build input,
+    # so the runner installs the Android tools as the obdx-logger job does, then builds the core before Gradle.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANDROID_HOME: /home/runner/android-sdk
+      ANDROID_SDK_ROOT: /home/runner/android-sdk # the runner image sets this to its own SDK; Gradle refuses two different paths
+    defaults:
+      run:
+        working-directory: triplog/phone/android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: triplog/phone/go.mod
+          cache-dependency-path: triplog/phone/go.sum
+      - uses: actions/cache@v6
+        with:
+          path: /home/runner/android-sdk
+          key: android-sdk-${{ hashFiles('.devcontainer/install-android.sh') }}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-triplog-${{ hashFiles('triplog/phone/android/**/*.gradle.kts', 'triplog/phone/android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: bash ../../../.devcontainer/install-android.sh
+      - run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH" # gomobile
+      - run: ./build-core.sh
+      - run: ./gradlew --no-daemon :app:testDebugUnitTest
+
   govulncheck:
     # Known-vulnerable code that we call, in our dependencies or the Go standard library. It uses the newest
     # Go ("stable"), the same as the dev container, so a new standard-library fix is picked up before go.mod
