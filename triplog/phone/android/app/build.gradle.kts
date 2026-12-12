@@ -6,7 +6,6 @@ import java.time.format.DateTimeFormatter
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 // The version says which build is installed: "0.1+<git commit>[-dirty].<UTC build time>". It is shown at the bottom of the
