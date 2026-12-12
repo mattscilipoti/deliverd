@@ -51,7 +51,6 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     The "Add a vehicle by hand" list names dialects without years ("Toyota Prius v", …).
 23. [ ] **Back up to the laptop now and then:** `./backup-phone.sh`, with the recorder stopped.
 
-
 ## Confirmed
 
 - 2026-12-12: the AGP 9.5.3 / Kotlin 2.5.0 / Gradle 9.9.3 builds of both phone apps (logger and triplog) run on the phone and "look good" (user, after installing them; no detail given on which screens were tapped).
