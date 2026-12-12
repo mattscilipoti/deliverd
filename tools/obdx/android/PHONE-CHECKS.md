@@ -50,12 +50,10 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     with another year (a Prius v 2012, or add a hand vehicle with no year) shows "not verified" with "model year … the checks were made on …".
     The "Add a vehicle by hand" list names dialects without years ("Toyota Prius v", …).
 23. [ ] **Back up to the laptop now and then:** `./backup-phone.sh`, with the recorder stopped.
-24. [ ] **The AGP 9 builds run on the phone** (no vehicle needed). Install both newest APKs (`triplog/phone/install.sh`), open each, and tap
-    through: the logger's menu and Back buttons, a triplog delivery entry (time box, odometer line, save, undo). They build and pass their unit
-    tests on AGP 9.5.3 / Kotlin 2.5.0 / Gradle 9.9.3; nothing has been run on the phone yet. (Built 2026-12-12.)
 
 ## Confirmed
 
+- 2026-12-12: the AGP 9.5.3 / Kotlin 2.5.0 / Gradle 9.9.3 builds of both phone apps (logger and triplog) run on the phone and "look good" (user, after installing them; no detail given on which screens were tapped).
 - 2026-12-11: backup is on for both apps (ALLOW_BACKUP in the package flags; `bmgr backupnow` ended "Success" for `obdx.logger` (15.9 KB: only the small files, as the rules say) and `triplog.phone` (425 KB)). A restore has not been tried.
 - 2026-12-11: Auto start log screen, the three-group menu, and the Back buttons on Auto start log and Diagnostics look right (user).
 - 2026-12-11: footer on the main screen shows the build line (user). Settings carried over to the one file with every value, and the one migration line in the log (read over adb, build installed 13:46).
