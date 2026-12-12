@@ -9,7 +9,6 @@ import java.time.temporal.ChronoUnit
 // source hash, so ../check-installed.sh can tell from the phone whether it runs the current Go code.
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 val coreScript = file("../core-stamp.sh").path
@@ -19,7 +18,7 @@ val coreHash = script("--hash")
 file("build").mkdirs()
 file("build/core-hash.txt").writeText(coreHash + "\n")
 
-val buildCore by tasks.registering(Exec::class) {
+val buildCore = tasks.register<Exec>("buildCore") {
     description = "Builds the Go core (libs/obdx-core.aar) when the Go source it is built from has changed."
     val obdx = file("../..")
     inputs.files(script("--files").lines().filter { it.isNotBlank() }.map { obdx.resolve(it) })
