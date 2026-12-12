@@ -54,4 +54,5 @@ kotlin {
 
 dependencies {
     implementation(files("libs/triplog-core.aar"))
+    testImplementation("junit:junit:4.13.2") // JVM tests of the plain-Kotlin rules (src/test); run: ./gradlew :app:testDebugUnitTest
 }

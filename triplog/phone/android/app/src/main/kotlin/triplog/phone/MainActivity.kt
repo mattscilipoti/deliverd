@@ -41,6 +41,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private typealias F = Field
+
 class MainActivity : Activity() {
     private companion object {
         val INFO = Color.parseColor("#4A4A4A") // secondary text: 8.9:1 on white (the stock grey was 3.5:1, below the 4.5:1 minimum)
@@ -64,7 +66,6 @@ class MainActivity : Activity() {
     /** An entry being reviewed: what was tapped, when, and where the phone was. Nothing is stored until Save. */
     private class Draft(val action: String, val tapMs: Long, var lat: Double, var lon: Double, val asked: Boolean)
     private var draft: Draft? = null
-    private enum class F { TIME, ODO, VENDOR, PAY, EXP_KIND, EXP_AMOUNT, REASON, NOTE }
     private val rows = mutableMapOf<F, View>()     // each field's caption and input, for showing and highlighting
     private var fields = listOf<F>()               // the fields of the open draft, in the order the voice walks them
     private var cursor = -1                        // the field being asked for by voice; -1: not walking
@@ -333,45 +334,28 @@ class MainActivity : Activity() {
     }
 
     /** Why the logger cannot give an odometer for the chosen car, or null when it can be asked. */
-    private fun whyNoOdo(): String? {
-        val st = OdoSource.status(this) ?: return "The obdx logger did not answer (is it installed?): type the odometer"
-        if (!st.recording) return "The obdx logger is not recording: start it for $vehicle, or type the odometer"
-        if (st.simulated) return "The logger is on its simulated car: type the odometer"
-        val want = vehicles.firstOrNull { it.first == vehicle }?.second
-        val has = vehicles.firstOrNull { it.second == st.vehicle }?.first ?: st.vehicle
-        if (want != null && st.vehicle != want) return "The logger is recording $has, not $vehicle: stop it and start it for $vehicle, or type the odometer"
-        if (vehicle == "Miata" || vehicle == "Elantra") return "The $vehicle has no odometer source yet: type it"
-        return null
-    }
+    private fun whyNoOdo(): String? = ScreenRules.whyNoOdo(OdoSource.status(this), vehicle, vehicles)
 
     /** The logger's guess for the chosen car, or null: none yet, or it belongs to another car. */
-    private fun estimateForCar(): OdoSource.Estimate? {
+    private fun estimateForCar(): Estimate? {
         val want = vehicles.firstOrNull { it.first == vehicle }?.second ?: return null
         return OdoSource.estimate(this)?.takeIf { it.vehicle == want }
     }
 
-    private fun fillEstimate(e: OdoSource.Estimate) {
+    private fun fillEstimate(e: Estimate) {
         setting = true; odoBox.setText(fmtOdo(Math.round(e.miles).toDouble())); setting = false
         waitingOdo = false
-        val who = if (e.kind == "typed") "typed" else "read from the car"
-        showOdoStatus("ESTIMATED ${fmtOdo(Math.round(e.miles).toDouble())}: $who ${fmtOdo(e.miles - e.drivenMi)} at ${clock.format(Date(e.baseMs))}, plus ${"%.1f".format(e.drivenMi)} mi driven since (from recorded speed). Change it to the real reading if you can.")
+        showOdoStatus(ScreenRules.estimateText(e) { clock.format(Date(it)) })
         if (cursor in fields.indices && fields[cursor] == F.ODO) armSilence(2500)
     }
 
-    private fun fmtOdo(v: Double) = if (v == Math.floor(v)) "%.0f".format(v) else "%.1f".format(v)
+    private fun fmtOdo(v: Double) = ScreenRules.fmtOdo(v)
 
     /** The number in a box, or NaN when it is empty or not a number (a blank stays blank). */
-    private fun odoValue(): Double = odoBox.text.toString().replace(",", "").trim().toDoubleOrNull() ?: Double.NaN
+    private fun odoValue(): Double = ScreenRules.parseOdo(odoBox.text.toString())
 
     /** "H:mm" or "HHmm" on the day of [day]; a time more than a minute ahead of now is taken as yesterday's. Null: not a time. */
-    private fun parseTime(text: String, day: Long): Long? {
-        val m = Regex("^(\\d{1,2}):?(\\d{2})$").matchEntire(text.trim()) ?: return null
-        val h = m.groupValues[1].toInt(); val mi = m.groupValues[2].toInt()
-        if (h > 23 || mi > 59) return null
-        val c = java.util.Calendar.getInstance().apply { timeInMillis = day; set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, mi); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
-        if (c.timeInMillis > System.currentTimeMillis() + 60_000) c.add(java.util.Calendar.DAY_OF_YEAR, -1)
-        return c.timeInMillis
-    }
+    private fun parseTime(text: String, day: Long): Long? = ScreenRules.parseTime(text, day)
 
     private fun strings(json: String): List<String> { val a = org.json.JSONArray(json); return List(a.length()) { a.getString(it) } }
 
@@ -395,15 +379,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun fieldsFor(action: String): List<F> = buildList {
-        add(F.TIME); add(F.ODO); add(F.VENDOR)
-        when (action) {
-            "pickup" -> add(F.PAY)
-            "delivery" -> { add(F.EXP_KIND); add(F.EXP_AMOUNT) }
-            "cancel" -> add(F.REASON)
-        }
-        add(F.NOTE)
-    }
+    private fun fieldsFor(action: String): List<F> = ScreenRules.fieldsFor(action)
 
     /** An action was tapped: open the review panel with the time of the tap, and start getting the odometer and a position. */
     private fun startDraft(action: String) {
@@ -415,7 +391,7 @@ class MainActivity : Activity() {
         setting = false
         odoEdited = false; timeEdited = false; kindPick = null; reasonPick = null; paintChips()
         val r = OdoSource.read(this)
-        val fresh = r?.takeIf { it.ageMs <= OdoSource.FRESH_MS }
+        val fresh = r?.takeIf { ScreenRules.isFresh(it.ageMs) }
         val why = if (fresh == null) whyNoOdo() else null
         val asked = fresh == null && why == null && OdoSource.requestRead(this)
         draft = Draft(action, now, fix?.latitude ?: Double.NaN, fix?.longitude ?: Double.NaN, asked)
@@ -426,7 +402,7 @@ class MainActivity : Activity() {
             else -> {
                 val est = estimateForCar()
                 if (est != null) fillEstimate(est)
-                else showOdoStatus((why ?: "No odometer from the logger") + (if (why != null && why.contains("no odometer source")) ". Type it once: the logger then guesses from it" else ": type one, or save without"))
+                else showOdoStatus(ScreenRules.noOdoMessage(why))
             }
         }
         if (fix == null) Gps.current(this) { f -> draft?.let { if (it.lat.isNaN()) { it.lat = f.latitude; it.lon = f.longitude } } }
@@ -445,8 +421,8 @@ class MainActivity : Activity() {
         if (!waitingOdo) return
         val r = OdoSource.read(this)
         when {
-            r != null && r.atMs >= d.tapMs -> fillOdo(r)
-            System.currentTimeMillis() - d.tapMs > 25_000 -> {
+            r != null && ScreenRules.answersTap(r.atMs, d.tapMs) -> fillOdo(r)
+            ScreenRules.waitExpired(System.currentTimeMillis(), d.tapMs) -> {
                 waitingOdo = false
                 val est = estimateForCar()
                 if (est != null && !odoEdited) fillEstimate(est) else showOdoStatus("No odometer reading arrived: type one, or save without")
@@ -585,7 +561,7 @@ class MainActivity : Activity() {
         setting = false; paintChips()
     }
 
-    private fun centsText(c: Long) = "%.2f".format(c / 100.0)
+    private fun centsText(c: Long) = ScreenRules.centsText(c)
 
     /** Puts what was heard into the field; false when it could not be read as that kind of value. */
     private fun applyHeard(f: F, text: String): Boolean {
@@ -623,7 +599,7 @@ class MainActivity : Activity() {
 
     private fun cancelDraft() { closePanel(); render() }
 
-    private fun cents(t: EditText) = Math.round((t.text.toString().toDoubleOrNull() ?: 0.0) * 100)
+    private fun cents(t: EditText) = ScreenRules.cents(t.text.toString())
 
     /** The driver confirmed: write the entry as shown (a blank odometer stays blank; typed values are stored as typed). */
     private fun saveDraft() {
@@ -683,9 +659,9 @@ class MainActivity : Activity() {
 
     private fun edit(e: JSONObject) {
         val pay = EditText(this).apply { hint = "Pay $"; inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            if (e.getInt("pay_cents") > 0) setText("%.2f".format(e.getInt("pay_cents") / 100.0)) }
+            if (e.getInt("pay_cents") > 0) setText(ScreenRules.centsText(e.getInt("pay_cents").toLong())) }
         val exp = EditText(this).apply { hint = "Expense $"; inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            if (e.getInt("expense_cents") > 0) setText("%.2f".format(e.getInt("expense_cents") / 100.0)) }
+            if (e.getInt("expense_cents") > 0) setText(ScreenRules.centsText(e.getInt("expense_cents").toLong())) }
         val note = EditText(this).apply { hint = "Note"; setText(e.optString("note")) }
         val vend = AutoCompleteTextView(this).apply { hint = "Vendor"; threshold = 1; setSingleLine(); setText(e.optString("vendor"))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
@@ -698,7 +674,7 @@ class MainActivity : Activity() {
             addView(odo); addView(time); addView(vend); addView(pay); addView(exp); addView(note) }
         AlertDialog.Builder(this).setTitle(label(e.getString("action")) + " " + clock.format(Date(e.getLong("at_ms")))).setView(col)
             .setPositiveButton("Save") { _, _ ->
-                fun cents(t: EditText) = Math.round((t.text.toString().toDoubleOrNull() ?: 0.0) * 100)
+                fun cents(t: EditText) = ScreenRules.cents(t.text.toString())
                 val id = e.getString("id")
                 app.updateEntry(id, vend.text.toString(), cents(pay), cents(exp), note.text.toString().trim())
                 val v = odo.text.toString().replace(",", "").trim().toDoubleOrNull() ?: Double.NaN

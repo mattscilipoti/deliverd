@@ -23,6 +23,10 @@ Dead-simple trip logging on the Pixel: pick an action, check, confirm. Tapping a
 - Vendor: autocomplete, in the panel (and in an entry's dialog). A typed vendor takes the spelling in use ("cvs" becomes "CVS", as in picr). Suggestions are the vendors logged here, most used first, plus the vendors of gigs picr recorded in the same database (`gigs` table). picr's own vendor history is not on the phone: gigs will bring its vendors once they reach the phone (sync, on hold).
 - GPS: taken at the tap (Android's last fix, under 2 minutes old; with none, a current fix is added while the panel is open or after Save). No permission or fix leaves the location blank.
 
+## Tests
+- Go: `go test ./...` here (`phone_test.go`, `voice_test.go`, `contract_test.go`: the lists the screen reads, the no-op and error paths).
+- Kotlin: `cd android && ./gradlew :app:testDebugUnitTest`. `ScreenRules.kt` holds the screen's rules that need no Android (fields per action, number and time reading, odometer freshness, the wording when there is no odometer); `MainActivity` calls it, and `app/src/test` tests it. Nothing that draws the screen or talks to the phone is tested yet.
+
 ## Build (in the devcontainer)
 `./build.sh` does all of it (Go tests, core, APK; `--logger` adds the obdx logger APK, `--install` runs adb on the host, `--no-test` skips the tests). On the host (phone on USB), `./install.sh` installs the built APKs (`--triplog` or `--logger` for one). By hand:
 ```
