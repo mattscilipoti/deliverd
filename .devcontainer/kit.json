@@ -1,0 +1,12 @@
+{
+  "name": "deliverd",
+  "stacks": [
+    "go",
+    "web"
+  ],
+  "node": "lts",
+  "database": "sqlite",
+  "browser_tests": false,
+  "lighthouse": false,
+  "docker_in_docker": false
+}
