@@ -55,7 +55,13 @@ jobs:
           output: trivy-fs.sarif
       - name: Scan the base image
         run: |
-          base="$(grep -m1 '^FROM ' .devcontainer/Dockerfile | cut -d' ' -f2)"
+          # This project has no Dockerfile: the image is the "image" line of devcontainer.json (JSONC, so no jq).
+          base="$(sed -n 's/^[[:space:]]*"image":[[:space:]]*"\([^"]*\)".*/\1/p' .devcontainer/devcontainer.json | head -n1)"
+          if [ -z "$base" ]; then
+            base="$(grep -m1 '^FROM ' .devcontainer/Dockerfile 2>/dev/null | cut -d' ' -f2 || true)"
+          fi
+          [ -n "$base" ] || { echo "no base image found in devcontainer.json or a Dockerfile" >&2; exit 1; }
+          echo "Scanning $base"
           echo "BASE_IMAGE=$base" >> "$GITHUB_ENV"
       - id: scan_image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
