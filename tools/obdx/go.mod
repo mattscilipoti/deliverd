@@ -6,6 +6,7 @@ require (
 	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/mattn/go-isatty v0.0.24
+	golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca
 	modernc.org/sqlite v1.64.0
 	tinygo.org/x/bluetooth v0.17.0
 )
@@ -41,9 +42,11 @@ require (
 	github.com/tinygo-org/pio v0.3.0 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	golang.org/x/exp v0.0.0-20260727155853-b88d891fe743 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/mod v0.44.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.17.0 // indirect
-	golang.org/x/tools v0.53.0 // indirect
+	golang.org/x/tools v0.54.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
