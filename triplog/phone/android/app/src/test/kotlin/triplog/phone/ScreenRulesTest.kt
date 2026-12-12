@@ -3,15 +3,23 @@
 package triplog.phone
 
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class ScreenRulesTest {
     private val utc = TimeZone.getTimeZone("UTC")
+    private lateinit var savedLocale: Locale
+
+    // The suite runs under a comma-decimal locale: text for a box must still come out with a dot.
+    @Before fun useGerman() { savedLocale = Locale.getDefault(); Locale.setDefault(Locale.GERMANY) }
+    @After fun restoreLocale() { Locale.setDefault(savedLocale) }
     private fun at(h: Int, m: Int, day: Int = 10): Long = Calendar.getInstance(utc).apply {
         clear(); set(2026, Calendar.DECEMBER, day, h, m, 0)
     }.timeInMillis
@@ -64,6 +72,13 @@ class ScreenRulesTest {
         assertEquals(0L, ScreenRules.cents(""))
         assertEquals(0L, ScreenRules.cents("abc"))
         assertEquals(1999L, ScreenRules.cents("19.99")) // floating point must not give 1998
+    }
+
+    @Test fun textForABoxRoundTripsInACommaLocale() {
+        assertEquals("Locale.GERMANY is set by the fixture", ",", java.text.DecimalFormatSymbols.getInstance().decimalSeparator.toString())
+        assertEquals(725L, ScreenRules.cents(ScreenRules.centsText(725)))
+        assertEquals(1234.5, ScreenRules.parseOdo(ScreenRules.fmtOdo(1234.5)), 0.0)
+        assertEquals(88000.0, ScreenRules.parseOdo(ScreenRules.fmtOdo(88000.0)), 0.0)
     }
 
     @Test fun centsBecomeDollarsWithTwoDecimals() {

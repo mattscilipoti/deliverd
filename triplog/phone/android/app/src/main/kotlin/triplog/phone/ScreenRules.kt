@@ -4,6 +4,7 @@
 package triplog.phone
 
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 /** The fields of the review panel. */
@@ -36,8 +37,11 @@ object ScreenRules {
         add(Field.NOTE)
     }
 
+    // Text that goes into a box is read back by parseOdo and cents with a dot, so it is always written with a dot
+    // (Locale.US), whatever language the phone is set to. A comma there would read as a thousands separator.
+
     /** A whole number without ".0", else one decimal: 1234.0 is "1234", 1234.5 is "1234.5". */
-    fun fmtOdo(v: Double): String = if (v == Math.floor(v)) "%.0f".format(v) else "%.1f".format(v)
+    fun fmtOdo(v: Double): String = if (v == Math.floor(v)) "%.0f".format(Locale.US, v) else "%.1f".format(Locale.US, v)
 
     /** The number in a box, or NaN when it is empty or not a number (a blank stays blank). Commas are ignored. */
     fun parseOdo(text: String): Double = text.replace(",", "").trim().toDoubleOrNull() ?: Double.NaN
@@ -45,7 +49,7 @@ object ScreenRules {
     /** Dollars typed in a box as whole cents; empty or not a number is 0. */
     fun cents(text: String): Long = Math.round((text.toDoubleOrNull() ?: 0.0) * 100)
 
-    fun centsText(c: Long): String = "%.2f".format(c / 100.0)
+    fun centsText(c: Long): String = "%.2f".format(Locale.US, c / 100.0)
 
     /**
      * "H:mm" or "HHmm" on the day of [day]; a time more than a minute ahead of [now] is taken as yesterday's.
@@ -95,6 +99,6 @@ object ScreenRules {
     fun estimateText(e: Estimate, clock: (Long) -> String): String {
         val who = if (e.kind == "typed") "typed" else "read from the car"
         val shown = fmtOdo(Math.round(e.miles).toDouble())
-        return "ESTIMATED $shown: $who ${fmtOdo(e.miles - e.drivenMi)} at ${clock(e.baseMs)}, plus ${"%.1f".format(e.drivenMi)} mi driven since (from recorded speed). Change it to the real reading if you can."
+        return "ESTIMATED $shown: $who ${fmtOdo(e.miles - e.drivenMi)} at ${clock(e.baseMs)}, plus ${"%.1f".format(Locale.US, e.drivenMi)} mi driven since (from recorded speed). Change it to the real reading if you can."
     }
 }

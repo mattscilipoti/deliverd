@@ -659,9 +659,9 @@ class MainActivity : Activity() {
 
     private fun edit(e: JSONObject) {
         val pay = EditText(this).apply { hint = "Pay $"; inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            if (e.getInt("pay_cents") > 0) setText("%.2f".format(e.getInt("pay_cents") / 100.0)) }
+            if (e.getInt("pay_cents") > 0) setText(ScreenRules.centsText(e.getInt("pay_cents").toLong())) }
         val exp = EditText(this).apply { hint = "Expense $"; inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            if (e.getInt("expense_cents") > 0) setText("%.2f".format(e.getInt("expense_cents") / 100.0)) }
+            if (e.getInt("expense_cents") > 0) setText(ScreenRules.centsText(e.getInt("expense_cents").toLong())) }
         val note = EditText(this).apply { hint = "Note"; setText(e.optString("note")) }
         val vend = AutoCompleteTextView(this).apply { hint = "Vendor"; threshold = 1; setSingleLine(); setText(e.optString("vendor"))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
