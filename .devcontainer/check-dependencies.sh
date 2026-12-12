@@ -32,9 +32,11 @@ show_version 'govulncheck' govulncheck -version
 # gomobile and sdkmanager print warnings on their first version line, so check presence.
 show_present 'gomobile'
 show_present 'gobind'
+# A failed test to the left of && does not stop a script under set -e, so each of these says MISSING and exits itself.
+sdkmanager="${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager"
 printf '==> %-28s' 'sdkmanager'
-test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" && echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+if [ -x "$sdkmanager" ]; then echo "$sdkmanager"; else echo "MISSING ($sdkmanager)"; exit 1; fi
 printf '==> %-28s' 'Android NDK'
-test -d "$ANDROID_NDK_HOME" && echo "$ANDROID_NDK_HOME"
+if [ -d "${ANDROID_NDK_HOME:-}" ]; then echo "$ANDROID_NDK_HOME"; else echo "MISSING (ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-unset})"; exit 1; fi
 
 printf '\nAll dependency checks passed.\n'
