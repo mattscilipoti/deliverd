@@ -49,10 +49,10 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
 21. [ ] **Verification follows the model year.** The Elantra (2014) and the Miata (2012) still show "partly verified" on the bar and in Diagnostics. A vehicle
     with another year (a Prius v 2012, or add a hand vehicle with no year) shows "not verified" with "model year … the checks were made on …".
     The "Add a vehicle by hand" list names dialects without years ("Toyota Prius v", …).
+23. [ ] **Back up to the laptop now and then:** `./backup-phone.sh`, with the recorder stopped.
 24. [ ] **The AGP 9 builds run on the phone** (no vehicle needed). Install both newest APKs (`triplog/phone/install.sh`), open each, and tap
     through: the logger's menu and Back buttons, a triplog delivery entry (time box, odometer line, save, undo). They build and pass their unit
     tests on AGP 9.5.3 / Kotlin 2.5.0 / Gradle 9.9.3; nothing has been run on the phone yet. (Built 2026-12-12.)
-23. [ ] **Back up to the laptop now and then:** `./backup-phone.sh`, with the recorder stopped.
 
 ## Confirmed
 
