@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Smoke check after a rebuild: prints each tool's version and fails if one is
+# missing. Started from devcontainer-kit's go,web reference; the tools below the
+# kit's own list are this project's (postCreateCommand and install-android.sh).
+
+show_version() {
+  printf '==> %-28s' "$1"
+  shift
+  "$@" 2>&1 | sed -n '1p'
+}
+
+show_present() {
+  printf '==> %-28s' "$1"
+  command -v "$1"
+}
+
+# From the kit's go,web stacks.
+show_version 'go' go version
+show_version 'node' node --version
+show_version 'npm' npm --version
+show_version 'git' git --version
+show_version 'jq' jq --version
+
+# Specific to deliverd.
+show_version 'gh' gh --version
+show_version 'java' java -version
+show_version 'gopls' gopls version
+show_version 'dlv' dlv version
+show_version 'govulncheck' govulncheck -version
+# gomobile and sdkmanager print warnings on their first version line, so check presence.
+show_present 'gomobile'
+show_present 'gobind'
+# A failed test to the left of && does not stop a script under set -e, so each of these says MISSING and exits itself.
+sdkmanager="${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager"
+printf '==> %-28s' 'sdkmanager'
+if [ -x "$sdkmanager" ]; then echo "$sdkmanager"; else echo "MISSING ($sdkmanager)"; exit 1; fi
+printf '==> %-28s' 'Android NDK'
+if [ -d "${ANDROID_NDK_HOME:-}" ]; then echo "$ANDROID_NDK_HOME"; else echo "MISSING (ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-unset})"; exit 1; fi
+
+printf '\nAll dependency checks passed.\n'

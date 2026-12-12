@@ -28,9 +28,10 @@
   // phone on the same network or hotspot can open http://<laptop-ip>:8090. Needs a container rebuild.
   "appPort": ["0.0.0.0:8090:8080"],
   "remoteUser": "vscode",
-  // Runs on the HOST before the container starts: creates the Claude state folder (a bind mount
-  // fails if its source is missing) and seeds its README. The folder is outside the repo on purpose.
-  "initializeCommand": "d=\"$HOME/.claude-devcontainers/deliverd\"; mkdir -p \"$d\" && { [ -f \"$d/README.md\" ] || cp .devcontainer/claude-config-README.md \"$d/README.md\"; }",
+  // Runs on the HOST before the container starts: creates the Claude state folder and the shared
+  // AI config folder (a bind mount fails if its source is missing) and seeds the state README.
+  // The state folder is outside the repo on purpose. Kit script, refreshed by update-devcontainer.
+  "initializeCommand": "bash .devcontainer/create-host-claude-folders.sh",
   "containerEnv": {
     "GOFLAGS": "-buildvcs=false",
     // Keep all Claude Code state (including ~/.claude.json) inside the host folder bind-mounted below.
@@ -58,10 +59,13 @@
     // Claude Code sign-in, history and memory live in a plain host folder (a bind mount, not a
     // volume), so rebuilds, volume prunes and a changed devcontainerId cannot lose them.
     "source=${localEnv:HOME}/.claude-devcontainers/deliverd,target=/home/vscode/.claude,type=bind",
+    // Personal AI rules, skills, commands and agents shared by every project, read-only. Filled on the
+    // host by the kit's script/install-shared; linked into each tool's config by link-shared-ai-config.sh.
+    "source=${localEnv:HOME}/.ai-shared,target=/home/vscode/.ai-shared,type=bind,readonly",
     // Persist deliverd's saved loads (~/.config/deliverd/loads) across container rebuilds.
     "source=deliverd-saved-loads,target=/home/vscode/.config/deliverd,type=volume"
   ],
-  "postCreateCommand": "sudo chown -R vscode:vscode /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config /home/vscode/.npm /home/vscode/android-sdk /home/vscode/.gradle && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest && go install golang.org/x/vuln/cmd/govulncheck@latest && bash .devcontainer/install-android.sh",
+  "postCreateCommand": "sudo chown -R vscode:vscode /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config /home/vscode/.npm /home/vscode/android-sdk /home/vscode/.gradle && bash .devcontainer/link-shared-ai-config.sh && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest && go install golang.org/x/vuln/cmd/govulncheck@latest && bash .devcontainer/install-android.sh",
   "customizations": {
     "vscode": {
       "extensions": [
