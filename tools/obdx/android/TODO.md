@@ -93,3 +93,24 @@ VeePeak cannot read.
 
 **Not worth doing.** More guessing at Mazda mode 22 on 7E0 (the probes found nothing), and reading the dash by camera.
 
+
+## Buick Encore and Elantra odometer: find it, or work without it
+
+**Why.** Neither car's odometer is found. Buick (2018 Encore): two parked canmaps (`buick-canmap-1.log` dash 64958,
+`buick-canmap-2.log` dash 64962) were searched as miles, km, tenths and hundredths with tolerance windows, plus a
+"rose by about 4 mi" test on steady IDs (2026-12-14). Nothing matched, so it is very probably not broadcast on the
+diagnostic bus while parked. `OBD-NOTES.md` 11.2 and 11.4 hold the details. The Buick answers service 22 two-byte
+DIDs (`22000D`, `22002F` verified), but OBDb's Buick-Encore list has no odometer.
+
+**Options (unscheduled; the first needs a drive, the rest are free).**
+1. **Buick, capture while driving:** run `-canmap` (or `-listen`) with the car moving, then repeat the 4-mile delta
+   test. Some modules only send mileage when the car moves.
+2. **Buick, probe other module addresses with service 22** (cluster and body module). A long shot: there is no known
+   target address or DID.
+3. **Elantra, test OBDb's lead:** interactive `:init`, `ATSH7C6`, `22B002` (km at bit offset 48, miles at 72, 24 bits
+   each; the signal set may be for a newer generation). Needs the car; save the session with `tee`.
+4. **Prius v, test OBDb's lead:** `22 0103` on address 700 (also 701/747). If any of 2 to 4 works, allow service 22 in
+   `recorder.checkRequest` and `elm.ReadOnly` (read-only, per-vehicle dialect) and add a service 22 read channel.
+5. **Fallbacks already built, use them if nothing is found:** `dist_cleared` (`0131`), speed-integrated miles
+   (marked estimated) and the typed dash reading as an anchor (see the Miata section above). The odometer stays blank
+   rather than guessed.

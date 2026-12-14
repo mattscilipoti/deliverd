@@ -155,6 +155,7 @@ func TestForVIN(t *testing.T) {
 		{"JTDZN3EU0E3000001", 2014, "prius-v"},
 		{"JM1NC25F0C0000001", 2012, "mazda-nc"},
 		{"5NPDH4AE8EH000001", 2014, "hyundai-elantra"},
+		{"KL4CJGSB3JB000001", 2018, "buick-encore"},
 		{"1HGCM82633A000001", 2003, ""},
 	}
 	for _, c := range cases {
@@ -242,5 +243,15 @@ func TestVerificationText(t *testing.T) {
 	}
 	if u, _ := Get(Generic); u.Verified.Text() == "" || !strings.HasPrefix(u.Verified.Text(), "not verified") {
 		t.Errorf("generic = %q", u.Verified.Text())
+	}
+}
+
+// The 2018 Encore advertises mass air flow (0110), manifold pressure and distance since codes cleared: its plan keeps all three, unlike the Elantra's.
+func TestEncorePlanKeepsMAF(t *testing.T) {
+	p, _ := Get("buick-encore")
+	for _, n := range []string{"maf", "map", "dist_cleared", "ambient_ecu"} {
+		if !p.Plan().Has(n) {
+			t.Errorf("the Encore plan lost %s, which the car answers", n)
+		}
 	}
 }
