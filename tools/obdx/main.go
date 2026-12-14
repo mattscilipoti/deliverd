@@ -471,7 +471,7 @@ func main() {
 		case *odo:
 			runOdo(lw, send, listen)
 		case *canmap:
-			runCanMap(lw, send, listen, time.Duration(*secs)*time.Second, *note)
+			runCanMap(lw, send, listen, time.Duration(*secs)*time.Second, *note, func(m string) { fmt.Fprintln(os.Stderr, m) })
 		case *listenMode:
 			runListen(lw, send, listen, time.Duration(*secs)*time.Second, *note)
 		case *scan:

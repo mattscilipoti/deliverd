@@ -209,6 +209,22 @@ type frame struct {
 	data string
 }
 
+// canMapLeft is the time left in a phase of total equal steps when done of them took elapsed (0 when nothing is done yet or all are).
+func canMapLeft(done, total int, elapsed time.Duration) time.Duration {
+	if done <= 0 || done >= total {
+		return 0
+	}
+	return time.Duration(float64(elapsed) / float64(done) * float64(total-done))
+}
+
+// shortDur says a duration to the nearest second under a minute, else to the nearest minute ("45s", "9m").
+func shortDur(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Round(time.Second)/time.Second))
+	}
+	return fmt.Sprintf("%dm", int((d+30*time.Second)/time.Minute))
+}
+
 // parseFrames reads ATMA output lines ("7E8 06 41 ..."), dropping markers like
 // "<DATA ERROR", "BUFFER FULL" and "STOPPED".
 func parseFrames(raw string) []frame {
@@ -236,14 +252,30 @@ func parseFrames(raw string) []frame {
 // busy bus, so: (1) walk every 16-ID group (ATCF/ATCM) for ~1.2s to find active
 // IDs, then (2) capture each active ID alone (ATCRA) for N seconds. The log gets
 // a per-ID table (frames, distinct payloads, first/last payload). Passive only.
-func runCanMap(w io.Writer, send func(string, time.Duration) string, listen func(time.Duration) string, perID time.Duration, note string) {
+//
+// progress (nil: none) gets short status lines for the person at the terminal, not for the log: which phase, how many steps are done,
+// the time elapsed and about how much is left (see canMapLeft). A busy bus (a GM car had 95 active IDs) takes over 10 minutes.
+func runCanMap(w io.Writer, send func(string, time.Duration) string, listen func(time.Duration) string, perID time.Duration, note string, progress func(string)) {
+	if progress == nil {
+		progress = func(string) {}
+	}
 	fmt.Fprintf(w, "# obdx canmap %s perID=%s\n# note: %s\n", time.Now().Format(time.RFC3339), perID, note)
 	for _, c := range initCmds {
 		fmt.Fprintf(w, "> %s -> %s\n", c, oneLine(send(c, 8*time.Second)))
 	}
 	active := map[string]bool{}
 	send("ATCM7F0", 3*time.Second)
-	for g := 0; g <= 0x7F; g++ {
+	const groups = 0x80
+	progress(fmt.Sprintf("canmap: phase 1 of 2, finding the active IDs (%d groups of 16); then each ID found is captured alone for %s", groups, perID))
+	start1 := time.Now()
+	for g := 0; g < groups; g++ {
+		if g > 0 && g%8 == 0 {
+			el := time.Since(start1)
+			// Each ID found costs the capture time plus about a second to set the filter: said as "at least", more IDs may come.
+			later := time.Duration(len(active)) * (perID + time.Second)
+			progress(fmt.Sprintf("canmap: phase 1 of 2, group %d of %d, %s elapsed, about %s left in this phase, then at least %s for the %d IDs found so far",
+				g, groups, shortDur(el), shortDur(canMapLeft(g, groups, el)), shortDur(later), len(active)))
+		}
 		cf := send(fmt.Sprintf("ATCF%03X", g*16), 3*time.Second)
 		raw := listen(1200 * time.Millisecond)
 		frames := parseFrames(raw)
@@ -269,7 +301,13 @@ func runCanMap(w io.Writer, send func(string, time.Duration) string, listen func
 	send("ATCF000", 3*time.Second)
 
 	fmt.Fprintf(w, "\n=== per-ID captures ===\n")
-	for _, id := range ids {
+	progress(fmt.Sprintf("canmap: phase 2 of 2, capturing %d IDs for %s each: about %s", len(ids), perID, shortDur(time.Duration(len(ids))*(perID+time.Second))))
+	start2 := time.Now()
+	for k, id := range ids {
+		if k > 0 && k%10 == 0 {
+			el := time.Since(start2)
+			progress(fmt.Sprintf("canmap: phase 2 of 2, ID %d of %d, %s elapsed, about %s left", k, len(ids), shortDur(el), shortDur(canMapLeft(k, len(ids), el))))
+		}
 		send("ATCRA"+id, 3*time.Second)
 		frames := parseFrames(listen(perID))
 		seen := map[string]int{}
