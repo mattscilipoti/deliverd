@@ -49,7 +49,8 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
 21. [ ] **Verification follows the model year.** The Elantra (2014) and the Miata (2012) still show "partly verified" on the bar and in Diagnostics. A vehicle
     with another year (a Prius v 2012, or add a hand vehicle with no year) shows "not verified" with "model year … the checks were made on …".
     The "Add a vehicle by hand" list names dialects without years ("Toyota Prius v", …).
-23. [ ] **Back up to the laptop now and then:** `./backup-phone.sh`, with the recorder stopped.
+23. [ ] **Ticking the auto start box releases the adapter** (2026-12-14). With a run going (or a hold-off from a Stop), tick the box: the run stops, the status line says "auto start ticked: recorder stopped, no connection held, hold-off cleared", and Android's picker lists the adapter. `autostart.log` has the line "auto start ticked: released any hold". Nothing then starts by itself until the adapter leaves and returns (or you press Start).
+24. [ ] **Back up to the laptop now and then:** `./backup-phone.sh`, with the recorder stopped.
 
 ## Confirmed
 

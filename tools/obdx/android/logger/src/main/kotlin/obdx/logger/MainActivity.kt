@@ -179,6 +179,7 @@ class MainActivity : Activity() {
         text = "Start when the OBD adapter is in range"; setTextColor(textPrimary()); textSize = 16f; minHeight = dp(48)
         isChecked = AutoStart.enabled(this@MainActivity)
         autoListener = CompoundButton.OnCheckedChangeListener { b, on ->
+            if (on) releaseHolds() // before Android's picker searches: an adapter this app is connected to does not advertise, so the picker would not list it
             if (on && !AutoStart.associated(this@MainActivity)) { // no saved adapter, or Android dropped the link: set it up (again)
                 val missing = needed().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                 if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); b.isChecked = false; return@OnCheckedChangeListener }
@@ -423,6 +424,20 @@ class MainActivity : Activity() {
         AutoStart.holdOff(this) // you stopped it: the adapter flapping in and out of range must not start it again
         stopService(Intent(this, RecorderService::class.java))
         AppState.stopEngine() // also when the service is already gone and only an engine is left
+    }
+
+    // Ticking "Start when the OBD adapter is in range" lets go of everything this app holds on the adapter, just in case: a run in progress or
+    // starting (its Bluetooth link: the adapter takes one connection and an adapter with a connection does not advertise, so Android's search
+    // would not list it), and the hold-off a Stop left (so auto start is not ignoring the adapter). Unlike releaseAdapter() it sets no hold-off.
+    private fun releaseHolds() {
+        val held = AppState.engine != null || starting || AppState.gate.starting
+        starting = false
+        stopService(Intent(this, RecorderService::class.java))
+        AppState.stopEngine() // idempotent; closes the database and the Bluetooth link
+        AutoStart.release(this); AutoStart.setStartedByAdapter(this, false)
+        val said = if (held) "recorder stopped, " else ""
+        AppState.add("auto start ticked: ${said}no connection held, hold-off cleared")
+        AutoLog.add(this, "auto start ticked: released any hold on the adapter (${said}hold-off cleared)")
     }
 
     private fun releaseAdapter() {
