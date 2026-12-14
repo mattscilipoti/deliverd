@@ -98,6 +98,8 @@ class MainActivity : Activity() {
     private var vehicles = listOf<Pair<String, String>>() // short name to the logger's vehicle id
     private var vehicle = "" // the car being driven; the open shift keeps it, and every new shift starts with it
     private lateinit var odoBox: EditText
+    private lateinit var scroll: ScrollView
+    private var focusedBox: View? = null
     private lateinit var timeBox: EditText
     private var odoEdited = false  // the driver typed in the odometer box: a reading that arrives later must not replace it
     private var timeEdited = false // the driver changed the time: it is used instead of the moment of the tap
@@ -201,7 +203,7 @@ class MainActivity : Activity() {
         kindGrid = chips(kindList) { kindPick = if (kindPick == it) null else it; paintChips() }
         reasonGrid = chips(reasonList) { reasonPick = if (reasonPick == it) null else it; paintChips() }
         // Touching a field to type stops the voice walk.
-        listOf<View>(timeBox, odoBox, vendorBox, payBox, expenseBox, noteBox).forEach { v -> v.setOnFocusChangeListener { _, f -> if (f) stopWalk() } }
+        listOf<View>(timeBox, odoBox, vendorBox, payBox, expenseBox, noteBox).forEach { v -> v.setOnFocusChangeListener { _, f -> if (f) { stopWalk(); focusedBox = v; revealWithNext(v) } } }
 
         voiceBtn = Button(this).apply { isAllCaps = false; textSize = 16f; setOnClickListener { setVoice(!voiceOn) } }
         voiceStatus = TextView(this).apply { textSize = 16f; setTextColor(Color.parseColor("#1B5E20")); setPadding(px(4), 0, 0, px(4)) }
@@ -277,7 +279,14 @@ class MainActivity : Activity() {
             textSize = 13f; setTextColor(INFO); gravity = Gravity.CENTER
             text = "triplog " + try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
         })
-        setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
+        scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
+        // The keyboard covers the bottom of the page: pad by its height (a no-op where the system already resizes), then show the focused field again.
+        scroll.setOnApplyWindowInsetsListener { v, ins ->
+            v.setPadding(0, 0, 0, ins.getInsets(android.view.WindowInsets.Type.ime()).bottom)
+            focusedBox?.let { f -> if (f.hasFocus()) revealWithNext(f) }
+            ins
+        }
+        setContentView(scroll)
 
         // Back closes an open draft instead of leaving the app.
         onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
@@ -598,6 +607,30 @@ class MainActivity : Activity() {
     }
 
     private fun cancelDraft() { closePanel(); render() }
+
+    /** Scroll so the focused field and the next visible row (or the Cancel/Skip/Save buttons after the last one) are both on screen; if they do not fit together, the field wins. */
+    private fun revealWithNext(field: View) {
+        val reveal = Runnable {
+            var row: View = field
+            while (row.parent != null && row.parent !== panel) row = row.parent as? View ?: return@Runnable
+            if (row.parent !== panel) return@Runnable
+            val i = panel.indexOfChild(row)
+            var next: View? = null
+            for (j in i + 1 until panel.childCount) if (panel.getChildAt(j).visibility == View.VISIBLE) { next = panel.getChildAt(j); break }
+            val pad = (8 * resources.displayMetrics.density).toInt()
+            val top = panel.top + row.top - pad
+            val bottom = panel.top + (next ?: row).bottom + pad
+            val shown = scroll.height - scroll.paddingBottom
+            val y = when {
+                bottom - top > shown || top < scroll.scrollY -> top
+                bottom > scroll.scrollY + shown -> bottom - shown
+                else -> return@Runnable
+            }
+            scroll.smoothScrollTo(0, maxOf(0, y))
+        }
+        scroll.post(reveal)
+        scroll.postDelayed(reveal, 300) // again once the keyboard has finished opening
+    }
 
     private fun cents(t: EditText) = ScreenRules.cents(t.text.toString())
 
