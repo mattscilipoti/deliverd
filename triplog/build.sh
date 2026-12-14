@@ -5,7 +5,8 @@
 #   -f   rebuild everything, changed or not
 #   -n   say what would be built, and build nothing
 #
-# A program is any directory here with a build.sh and a go.mod. It is rebuilt when a hash of its source
+# A program is any directory here with a build.sh and a go.mod, except phone (an Android app: it has no host binary and
+# takes minutes, so it is built by its own script, ./phone/build.sh). It is rebuilt when a hash of its source
 # differs from the one recorded at its last successful build, or when its binary is missing. The source is
 # the program's own .go, go.mod, go.sum, build.sh, .html, .js and .css files (tests do not count: they do not
 # change the binary), plus triplog/core and go.work when the program uses core, so a change to core rebuilds
@@ -55,6 +56,7 @@ current=0
 for script in */build.sh; do
   app="${script%/build.sh}"
   [[ -f "$app/go.mod" ]] || continue
+  if [[ "$app" == phone ]]; then echo "skipped: phone (an Android app: run ./phone/build.sh)"; continue; fi
   dirs=("$app")
   extra=""
   if grep -q 'triplog/core' "$app/go.mod"; then
