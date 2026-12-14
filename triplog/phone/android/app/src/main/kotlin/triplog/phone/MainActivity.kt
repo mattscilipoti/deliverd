@@ -44,7 +44,8 @@ import java.util.Locale
 private typealias F = Field
 
 class MainActivity : Activity() {
-    private companion object {
+    companion object {
+        val ERROR = Color.parseColor("#B71C1C") // a failed check: 7.1:1 on white
         val INFO = Color.parseColor("#4A4A4A") // secondary text: 8.9:1 on white (the stock grey was 3.5:1, below the 4.5:1 minimum)
     }
 
@@ -100,6 +101,7 @@ class MainActivity : Activity() {
     private lateinit var odoBox: EditText
     private lateinit var scroll: ScrollView
     private var focusedBox: View? = null
+    private lateinit var panelError: TextView
     private lateinit var timeBox: EditText
     private var odoEdited = false  // the driver typed in the odometer box: a reading that arrives later must not replace it
     private var timeEdited = false // the driver changed the time: it is used instead of the moment of the tap
@@ -224,6 +226,8 @@ class MainActivity : Activity() {
             addView(row(F.EXP_AMOUNT, "Expense amount", expenseBox))
             addView(row(F.REASON, "Reason for the cancel (optional)", reasonGrid))
             addView(row(F.NOTE, "Note", noteBox))
+            panelError = TextView(this@MainActivity).apply { textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(ERROR); visibility = View.GONE; setPadding(px(4), px(8), px(4), 0) }
+            addView(panelError)
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL; setPadding(0, px(16), 0, px(8))
                 addView(Button(this@MainActivity).apply { text = "Cancel"; isAllCaps = false; textSize = 16f; setOnClickListener { cancelDraft() } },
@@ -635,10 +639,18 @@ class MainActivity : Activity() {
     private fun cents(t: EditText) = ScreenRules.cents(t.text.toString())
 
     /** The driver confirmed: write the entry as shown (a blank odometer stays blank; typed values are stored as typed). */
+    /** Says why a save did not happen, in red in the panel (a toast is gone before it is read), and puts the cursor on the field to fix. */
+    private fun fail(why: String, field: View) {
+        panelError.text = why; panelError.visibility = View.VISIBLE
+        field.requestFocus(); revealWithNext(panelError)
+        panelError.announceForAccessibility(why)
+    }
+
     private fun saveDraft() {
         val d = draft ?: return
         val at = if (timeEdited) parseTime(timeBox.text.toString(), d.tapMs) else d.tapMs
-        if (at == null) { Toast.makeText(this, "Time not understood: use 14:05", Toast.LENGTH_SHORT).show(); return }
+        panelError.visibility = View.GONE
+        if (at == null) { fail("Not saved: the time is not understood. Type it like 14:05.", timeBox); return }
         val odo = odoValue()
         lastOdo?.let { if (!odo.isNaN() && odo < it) Toast.makeText(this, "Odometer is lower than the last reading (${fmtOdo(it)}); saved as shown", Toast.LENGTH_LONG).show() }
         if (d.lat.isNaN()) Gps.lastFix(this)?.let { d.lat = it.latitude; d.lon = it.longitude }
@@ -676,10 +688,32 @@ class MainActivity : Activity() {
         ui.removeCallbacks(hideUndo); hideUndo.run(); render()
     }
 
+    /** End shift asks for the end odometer (the live reading, else the logger's estimate for this car, else blank) and what the whole shift paid. */
     private fun endShift() {
-        val r = OdoSource.read(this)?.takeIf { it.ageMs <= OdoSource.MAX_AGE_MS }
-        ask("End shift: odometer (miles, optional)", r?.let { fmtOdo(it.miles) } ?: "", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL) {
-            app.endShift(it.replace(",", "").toDoubleOrNull() ?: Double.NaN); render()
+        val live = OdoSource.read(this)?.takeIf { it.ageMs <= OdoSource.MAX_AGE_MS }
+        val est = if (live == null) estimateForCar() else null
+        val typeNum = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        val odo = EditText(this).apply { hint = "Odometer (miles)"; inputType = typeNum; textSize = 28f; setSelectAllOnFocus(true)
+            (live?.miles ?: est?.miles)?.let { setText(fmtOdo(Math.round(it).toDouble())) } }
+        val pay = EditText(this).apply { hint = "Shift pay $ (optional)"; inputType = typeNum; textSize = 28f; setSelectAllOnFocus(true) }
+        val note = TextView(this).apply { textSize = 16f; setTextColor(INFO)
+            text = when { live != null -> "Odometer read from the car just now"; est != null -> ScreenRules.estimateText(est) { clock.format(Date(it)) }; else -> "No odometer from the logger: type it, or leave it blank" } }
+        val err = TextView(this).apply { textSize = 17f; setTypeface(typeface, Typeface.BOLD); setTextColor(ERROR); visibility = View.GONE }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; val d = resources.displayMetrics.density; setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), 0)
+            addView(odo); addView(note); addView(pay); addView(err) }
+        val dlg = AlertDialog.Builder(this).setTitle("End shift").setView(box)
+            .setPositiveButton("End shift", null).setNegativeButton("Cancel", null).show()
+        // Set after show() so a mistake keeps the dialog open, with the reason in red, instead of closing it.
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val o = odo.text.toString().replace(",", "").trim(); val p = pay.text.toString().replace(",", "").trim().removePrefix("$")
+            val bad = when {
+                o.isNotEmpty() && o.toDoubleOrNull() == null -> "Not ended: the odometer is not a number." to odo
+                p.isNotEmpty() && (p.toDoubleOrNull() == null || p.toDouble() < 0) -> "Not ended: the pay is not an amount like 42.96." to pay
+                else -> null
+            }
+            if (bad != null) { err.text = bad.first; err.visibility = View.VISIBLE; bad.second.requestFocus(); err.announceForAccessibility(bad.first); return@setOnClickListener }
+            app.endShift(o.toDoubleOrNull() ?: Double.NaN, ScreenRules.cents(p))
+            dlg.dismiss(); render()
         }
     }
 
@@ -715,7 +749,7 @@ class MainActivity : Activity() {
                 if (!(v.isNaN() && old.isNaN()) && v != old) app.setOdometer(id, v)
                 if (time.text.toString().trim() != clock.format(Date(e.getLong("at_ms")))) {
                     val t = parseTime(time.text.toString(), e.getLong("at_ms"))
-                    if (t == null) Toast.makeText(this, "Time not understood: use 14:05", Toast.LENGTH_SHORT).show() else app.setTime(id, t)
+                    if (t == null) Toast.makeText(this, "Not saved: the time is not understood. Type it like 14:05.", Toast.LENGTH_LONG).show() else app.setTime(id, t)
                 }
                 render()
             }

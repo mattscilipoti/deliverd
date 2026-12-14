@@ -12,7 +12,7 @@ Dead-simple trip logging on the Pixel: pick an action, check, confirm. Tapping a
   `content://obdx.logger.odometer/latest`, readable only with the logger's permission `obdx.logger.permission.ODOMETER` (this app declares it; the logger grants it to this app's signing key only). Install the obdx logger first, then this app; an app installed before the logger knew the permission needs reinstalling (an update is enough). The OBD adapter takes one Bluetooth connection and the logger owns it.
 
 ## Behaviour
-- The first Save starts a shift; "End shift" ends it. Undo (6 s bar, or Delete in an entry's dialog) removes an entry and a
+- The first Save starts a shift; "End shift" ends it and asks for the end odometer (the live reading, else the logger's estimate for the car, else blank) and what the whole shift paid (stored on the session as `PayCents`; summaries still add up the entries' pay, and History shows both). Undo (6 s bar, or Delete in an entry's dialog) removes an entry and a
   shift left empty.
 - The carrier chip (Roadie, DoorDash, Other) is remembered from the last entry.
 - The vehicle chips (Prius v, Miata) set the car of the shift (the open shift keeps its own; tapping the other car changes it). When there is no odometer the panel says why, from the logger's `status` call: not installed, not recording, recording a different car, or the Miata (no source yet).

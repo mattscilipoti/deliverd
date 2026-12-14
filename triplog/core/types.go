@@ -81,6 +81,9 @@ type Session struct {
 	Vehicle *string
 	// Tax is what was verified for tax from a scanned log (nil: nothing). It is one record, stored whole.
 	Tax *SessionTax
+	// PayCents is what the whole session paid, as typed when it ended (0: not entered). It is not the sum of the entries'
+	// pay (summaries still add up the entries); it is the total the app or platform reported, to compare with that sum.
+	PayCents int
 }
 
 // Categories are what an entry or session can be for tax. This is a record of what was decided, not tax advice.

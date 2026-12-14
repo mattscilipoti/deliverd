@@ -234,8 +234,9 @@ func (a *App) UpdateEntry(id, vendor string, payCents, expenseCents int64, note 
 	return a.st.PutEntry(*e)
 }
 
-// EndShift ends the open shift now, with an end odometer when known (NaN: none). It is a no-op with none open.
-func (a *App) EndShift(odo float64) error {
+// EndShift ends the open shift now, with an end odometer when known (NaN: none) and what the whole shift paid in cents
+// (0 or less: not entered). It is a no-op with none open.
+func (a *App) EndShift(odo float64, payCents int64) error {
 	open, err := a.st.OpenSessions()
 	if err != nil || len(open) == 0 {
 		return err
@@ -244,7 +245,35 @@ func (a *App) EndShift(odo float64) error {
 	t := a.now().UTC().Truncate(time.Second)
 	s.EndedAt = &t
 	s.EndOdometer = num(odo)
+	if payCents > 0 {
+		s.PayCents = int(payCents)
+	}
 	return a.st.PutSession(s)
+}
+
+// EditSession corrects an ended shift: when it ended (ms since 1970), the end odometer (NaN: none) and what the whole shift
+// paid in cents (0 or less: none). The end must be after the start. It fails for a shift that is still open.
+func (a *App) EditSession(id string, endedMs int64, endOdo float64, payCents int64) error {
+	ended, err := a.st.EndedSessions()
+	if err != nil {
+		return err
+	}
+	for _, s := range ended {
+		if s.ID != id {
+			continue
+		}
+		t := time.UnixMilli(endedMs).UTC().Truncate(time.Second)
+		if !t.After(s.StartedAt) {
+			return fmt.Errorf("the end must be after the start")
+		}
+		s.EndedAt, s.EndOdometer = &t, num(endOdo)
+		s.PayCents = 0
+		if payCents > 0 {
+			s.PayCents = int(payCents)
+		}
+		return a.st.PutSession(s)
+	}
+	return fmt.Errorf("no ended shift %s", id)
 }
 
 type entryJSON struct {
@@ -432,25 +461,26 @@ func (a *App) Vendors() string {
 }
 
 type sessionJSON struct {
-	ID           string   `json:"id"`
-	StartedMs    int64    `json:"started_ms"`
-	EndedMs      *int64   `json:"ended_ms"` // nil: still open
-	Vehicle      string   `json:"vehicle,omitempty"`
-	Carrier      string   `json:"carrier,omitempty"`
-	DurationSec  int64    `json:"duration_sec"`
-	BreakSec     int64    `json:"break_sec"`
-	Miles        float64  `json:"miles"` // odometer range; 0 with fewer than two readings
-	GrossCents   int64    `json:"gross_cents"`
-	ExpenseCents int64    `json:"expense_cents"`
-	NetCents     int64    `json:"net_cents"`
-	Entries      int      `json:"entries"`
-	Deliveries   int      `json:"deliveries"`
-	Cancels      int      `json:"cancels"`
-	GrossPerHour *float64 `json:"gross_per_hour"`
-	NetPerHour   *float64 `json:"net_per_hour"`
-	GrossPerMile *float64 `json:"gross_per_mile"`
-	StartOdo     *float64 `json:"start_odometer"`
-	EndOdo       *float64 `json:"end_odometer"`
+	ID            string   `json:"id"`
+	StartedMs     int64    `json:"started_ms"`
+	EndedMs       *int64   `json:"ended_ms"` // nil: still open
+	Vehicle       string   `json:"vehicle,omitempty"`
+	Carrier       string   `json:"carrier,omitempty"`
+	DurationSec   int64    `json:"duration_sec"`
+	BreakSec      int64    `json:"break_sec"`
+	Miles         float64  `json:"miles"`          // odometer range; 0 with fewer than two readings
+	GrossCents    int64    `json:"gross_cents"`    // the entries' pay added up
+	ReportedCents int64    `json:"reported_cents"` // what the whole shift paid, as typed when it ended (0: not entered)
+	ExpenseCents  int64    `json:"expense_cents"`
+	NetCents      int64    `json:"net_cents"`
+	Entries       int      `json:"entries"`
+	Deliveries    int      `json:"deliveries"`
+	Cancels       int      `json:"cancels"`
+	GrossPerHour  *float64 `json:"gross_per_hour"`
+	NetPerHour    *float64 `json:"net_per_hour"`
+	GrossPerMile  *float64 `json:"gross_per_mile"`
+	StartOdo      *float64 `json:"start_odometer"`
+	EndOdo        *float64 `json:"end_odometer"`
 }
 
 func (a *App) sessionRow(s core.Session, now time.Time) (sessionJSON, []core.Entry, error) {
@@ -460,7 +490,7 @@ func (a *App) sessionRow(s core.Session, now time.Time) (sessionJSON, []core.Ent
 	}
 	sm := core.Summarize(s, es, now)
 	j := sessionJSON{ID: s.ID, StartedMs: s.StartedAt.UnixMilli(), DurationSec: sm.DurationSec, BreakSec: sm.BreakSec, Miles: sm.Miles,
-		GrossCents: sm.GrossCents, ExpenseCents: sm.ExpenseCents, NetCents: sm.NetCents, Entries: len(es),
+		GrossCents: sm.GrossCents, ReportedCents: int64(s.PayCents), ExpenseCents: sm.ExpenseCents, NetCents: sm.NetCents, Entries: len(es),
 		GrossPerHour: sm.GrossPerHour, NetPerHour: sm.NetPerHour, GrossPerMile: sm.GrossPerMile, StartOdo: s.StartOdometer, EndOdo: s.EndOdometer}
 	if s.EndedAt != nil {
 		ms := s.EndedAt.UnixMilli()
