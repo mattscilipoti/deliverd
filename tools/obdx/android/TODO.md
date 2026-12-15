@@ -116,5 +116,4 @@ DIDs (`22000D`, `22002F` verified), but OBDb's Buick-Encore list has no odometer
    rather than guessed.
 
 **Mazda 3 (2011), added 2026-12-15.** Same situation as the Miata: canmap searched, nothing; OBDb's service 22 odometer DIDs
-(`F817`, `DD01`, `F4A6`) are refused on 7E0 (`OBD-NOTES.md` 11.6). Left: a drive capture, a second parked canmap after the
-odometer rises (delta test), then the fallbacks above (`dist_cleared` is `0131`: 11,455 km on this car).
+(`F817`, `DD01`, `F4A6`) are refused on 7E0 (`OBD-NOTES.md` 11.6). The parked delta test (191007 to 191015) also found nothing. Left: a capture while driving, then the fallbacks above (`dist_cleared` is `0131`: 11,455 km on this car).
