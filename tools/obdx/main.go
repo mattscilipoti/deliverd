@@ -384,6 +384,16 @@ func main() {
 			mu.Unlock()
 			return text
 		}
+		// A one-shot tool that talks to the car: stop now, with advice, if the adapter is out of step.
+		if *probe || *sweeps || *scan || *odo || *listenMode || *canmap || *hybridlog || *check {
+			if why := adapterProblem(send, 2*time.Second); why != "" {
+				fmt.Println()
+				fmt.Println(why)
+				fmt.Println(adapterAdvice)
+				disconnect()
+				fatal("adapter out of step: " + why)
+			}
+		}
 	}
 
 	if *hybridlog {
