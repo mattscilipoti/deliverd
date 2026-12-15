@@ -44,6 +44,7 @@ func (g *Guide) Say(format string, a ...any) { fmt.Fprintf(g.w, format+"\n", a..
 // Step prints the instruction and waits for Enter. Anything typed before Enter is
 // returned (a note). ok is false if input ended or the person typed "skip".
 func (g *Guide) Step(instruction string) (text string, ok bool) {
+	Bell()
 	g.Say("\n>>> %s\n    Press Enter when done (type a note first if you like; \"skip\" skips this step).", instruction)
 	l, open := <-g.lines
 	if !open || strings.EqualFold(l, "skip") {
@@ -54,6 +55,7 @@ func (g *Guide) Step(instruction string) (text string, ok bool) {
 
 // Ask prints a question and returns the answer ("" when skipped).
 func (g *Guide) Ask(question string) string {
+	Bell()
 	g.Say("\n>>> %s", question)
 	l, _ := <-g.lines
 	return l
@@ -70,6 +72,7 @@ func (g *Guide) Hold(d time.Duration, what string) {
 // keep. An empty answer skips the question and returns "".
 func (g *Guide) AskValid(question, hint string, check func(string) (string, error)) string {
 	for try := 0; try < 3; try++ {
+		Bell()
 		g.Say("\n>>> %s\n    Format: %s (Enter to skip)", question, hint)
 		l, open := <-g.lines
 		if !open || l == "" {

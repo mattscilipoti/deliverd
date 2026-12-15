@@ -126,7 +126,9 @@ func main() {
 	summaries := flag.Int("summaries", 0, "print the totals of the last N recorded sessions (miles, coolant, inverter, engine starts, trouble codes), then exit")
 	redecode := flag.String("redecode", "", "rebuild the decoded rows of these channels (comma-separated, e.g. mg1_inv,inv_coolant) in every database file of -dbdir from the stored raw rows, then exit")
 	ctlOp := flag.String("ctl", "", "talk to the running recorder and exit: wake | status | mark:<label> (uses -dbdir)")
+	nobell := flag.Bool("nobell", false, "no beep when a run finishes, fails or waits for you (also OBDX_NOBELL=1; the beep only happens on a terminal)")
 	flag.Parse()
+	bellEnabled = bellWanted(*nobell, os.Getenv("OBDX_NOBELL"), stderrIsTerminal())
 	events.SetMode(*devFlag, *prodFlag)
 	if b := events.Banner(); b != "" && !*quietFlag {
 		fmt.Fprintln(os.Stderr, b)
@@ -405,6 +407,7 @@ func main() {
 		runHybridLog(send, file, *rounds, *every, *note)
 		if hybridGuide != nil {
 			// The adapter takes one connection: let go of it so a phone app can read.
+			Bell()
 			fmt.Println("\nHybrid log written to", file, "\nDisconnecting from the adapter now.")
 			disconnect()
 			for _, r := range hybridGuide.ReferenceReadings(time.Now()) {
@@ -439,6 +442,7 @@ func main() {
 		must(err, "create log")
 		defer f.Close()
 		runCapabilities(io.MultiWriter(os.Stdout, f), send, listen, *note, NewGuide(os.Stdin, os.Stdout))
+		Bell()
 		fmt.Println("log written to", *out)
 		return
 	}
@@ -497,6 +501,7 @@ func main() {
 		default:
 			runProbe(lw, send, *note)
 		}
+		Bell()
 		fmt.Println("log written to", *out)
 		return
 	}
@@ -677,6 +682,7 @@ func stamped(msg string) string {
 }
 
 func fatal(msg string) {
+	Bell()
 	rlog("RESULT error: %s", msg)
 	runFail(events.ResultError, msg)
 	fmt.Fprintln(os.Stderr, stamped("error: "+msg))
