@@ -114,3 +114,7 @@ DIDs (`22000D`, `22002F` verified), but OBDb's Buick-Encore list has no odometer
 5. **Fallbacks already built, use them if nothing is found:** `dist_cleared` (`0131`), speed-integrated miles
    (marked estimated) and the typed dash reading as an anchor (see the Miata section above). The odometer stays blank
    rather than guessed.
+
+**Mazda 3 (2011), added 2026-12-15.** Same situation as the Miata: canmap searched, nothing; OBDb's service 22 odometer DIDs
+(`F817`, `DD01`, `F4A6`) are refused on 7E0 (`OBD-NOTES.md` 11.6). Left: a drive capture, a second parked canmap after the
+odometer rises (delta test), then the fallbacks above (`dist_cleared` is `0131`: 11,455 km on this car).
