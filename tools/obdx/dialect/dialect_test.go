@@ -156,6 +156,7 @@ func TestForVIN(t *testing.T) {
 		{"JM1NC25F0C0000001", 2012, "mazda-nc"},
 		{"5NPDH4AE8EH000001", 2014, "hyundai-elantra"},
 		{"KL4CJGSB3JB000001", 2018, "buick-encore"},
+		{"JM1BL1VF9B1000001", 2011, "mazda-3"},
 		{"1HGCM82633A000001", 2003, ""},
 	}
 	for _, c := range cases {

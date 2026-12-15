@@ -138,6 +138,13 @@ var all = []Dialect{
 		Match:    Match{VINPrefixes: []string{"JM1NC"}}, // read on the car 2026-12-02
 	},
 	{
+		ID: "mazda-3", Name: "Mazda 3 (BL)", Powertrain: Gas,
+		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
+		Plan:     gasPlan,
+		Verified: Verification{Level: Partly, Years: []int{2011}, Checked: "protocol, VIN and the supported-PID lists on a 2011 (2026-12-15, OBD-NOTES.md 11.6)", NotChecked: "values on a drive; voltage thresholds (a guess); odometer source (none known)"},
+		Match:    Match{VINPrefixes: []string{"JM1BL1VF", "JM1BL"}}, // JM1BL1VF read on the car 2026-12-15; JM1BL is the family (a guess)
+	},
+	{
 		// A car with no profile of its own (its VIN matched none). Records only the standard SAE J1979 channels, with the
 		// adapter finding the protocol by itself, so nothing is assumed about the car: no hybrid blocks, no odometer.
 		// Its data goes in the car's own folder (by VIN). A profile of its own comes once a capture shows what it answers.

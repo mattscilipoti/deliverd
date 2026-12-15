@@ -596,7 +596,22 @@ First capture 2026-12-06 (`elantra-probe-1.log` ignition on, engine off; `elantr
 - **Other places the searches turned up (not opened, so not checked):** commaai's `opendbc` (DBC files, signal layouts for broadcast CAN frames, by platform); CSS Electronics' OBD2 data pack (DBC files and PID tables); `iDoka/awesome-automotive-can-id` (an index of CAN databases by maker); AutoPi's community PID library; the OBDChat vehicle-database wiki; Wikipedia's OBD-II PIDs page.
 - **Interactive mode for one-off requests** (no flags; it saves nothing by itself, so keep the output with `tee`): `:init`, then `ATSH7C6`, then `22B002`. `:quit` leaves.
 
+### 11.6 2011 Mazda 3 (BL), `mazda-3`
+- **Capture:** `mazda3-probe-2.log` (2026-12-15, engine running, dash odometer 191007). `mazda3-probe-1.log` is unusable: every reply STOPPED (replies out of step with the commands, as in `buick-probe-1.log`); after the adapter was replugged the second probe was clean.
+- **Protocol [verified]:** ISO 15765-4 CAN 11-bit/500 kbaud (`ATSP6`), so the shared start-up works.
+- **VIN [verified]:** `JM1BL1VF9B1427824` (0902, and `22F190` on 7E0 gives the same). The 10th character `B` is model year 2011. Prefix `JM1BL1VF` is in the dialect; `JM1BL` is a guess for the family.
+- **ECUs answering 0100 [verified]:** the engine ECU on 7E0/7E8 and a second ECU on 7E9 (probably the transmission [guess]). 7E9 supports a short list (01 04 05 0C 0D 0E 0F 11 1C 1F 20, 21 30 31 40, 41 42 49). Nothing answered on 7C0, 7C2, 7C4, 7D0, 7B0, 7E2, 7E4 or 7A0.
+- **Supported PIDs, engine ECU 7E8 [verified, decoded from the bitmaps]:**
+  - 0100: 01 03 04 05 06 07 0B 0C 0D 0E 0F 10 11 13 15 1C 1F 20
+  - 0120: 21 2C 2E 2F 30 31 32 33 34 3C 40
+  - 0140: 41 42 43 44 45 46 47 49 4A 4C 60
+  - 0160: 67 only; `0180` NO DATA, so **no `01A6`**: no standard odometer PID.
+- **Plan [verified]:** all 15 gas-plan PIDs are in the 7E8 lists (coolant 05, rpm 0C, speed 0D, load 04, throttle 11, ambient 46, voltage 42, intake 0F, run time 1F, MAP 0B, fuel trims 06/07, timing 0E, MAF 10, distance since cleared 31), so the dialect uses the gas plan unchanged. Values on a drive are not checked.
+- **Services on 7E0 [verified]:** service 21 refused (`7F 21 11`); `2201` gives `7F 22 13`; `22F190` works (VIN, see above); `22F186` gives `7F 22 31`. TesterPresent `3E00` answers.
+- **Odometer:** not found yet. `-listen` and `-canmap` not run on this car (to do).
+
 ## Change log
+- 2026-12-15: 2011 Mazda 3 (BL) first clean capture (`mazda3-probe-2.log`) and `mazda-3` dialect: CAN 11/500, VIN JM1BL1VF9B1427824, engine ECU 7E0 plus a second on 7E9, all 15 plan PIDs advertised, no 01A6; odometer not searched yet (section 11.6).
 - 2026-12-14: Buick canmap complete (95 IDs, no odometer); `-canmap` now prints progress and time left; OBDb (section 11.5) found: it has repos for all four cars and gives a service 22 odometer for the Elantra (7C6, B002, untested) and the Prius v (700, 0103, untested).
 - 2026-12-14: Buick Encore (2018) first clean capture (`buick-probe-2.log`): CAN 11/500, VIN KL4CJGSB3JB688738, engine ECU 7E0 plus two small ECUs, all 15 plan PIDs advertised including MAF, no 01A6, no boost PID, service 22 exists but unprobed; `buick-probe-1.log` unusable (section 11.2). The dialect is partly verified for 2018.
 - 2026-12-07: Elantra (2014) first capture and `hyundai-elantra` profile: CAN 11/500, VIN 5NPDH4AE8EH545238, engine ECU 7E0 plus a second ECU on 7E9, no MAF, no 01A6; canmap complete (31 IDs), odometer not found (section 11.4).
