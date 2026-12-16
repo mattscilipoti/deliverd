@@ -93,3 +93,28 @@ func TestSharedVehiclesFileFeedsTheList(t *testing.T) {
 		t.Errorf("no listed volume, so none is claimed: %q", got)
 	}
 }
+
+func TestVehiclesWithoutABoxAreNamedNotSilentlyDropped(t *testing.T) {
+	saved, savedHidden := Vehicles, HiddenVehicles
+	t.Cleanup(func() { Vehicles, HiddenVehicles = saved, savedHidden })
+	dir := t.TempDir()
+	nobox := vehicle.Vehicle{Make: "Mazda", Model: "3", Active: true} // the active one has no box either
+	van := vehicle.Vehicle{Make: "Ford", Model: "Transit", SeatsDown: vehicle.Cargo{L: 120, W: 60, H: 50}}
+	gone := vehicle.Vehicle{Make: "Old", Model: "Car", Deleted: true}
+	if err := vehicle.Save(filepath.Join(dir, vehicle.FileName), []vehicle.Vehicle{nobox, van, gone, {Make: "Bike"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := UseSharedVehicles(dir); err != nil {
+		t.Fatal(err)
+	}
+	if len(Vehicles) != 1 || Vehicles[0].Name != "Ford Transit" {
+		t.Errorf("only the one with a box is listed: %+v", Vehicles)
+	}
+	if len(HiddenVehicles) != 2 || HiddenVehicles[0] != "Mazda 3" || HiddenVehicles[1] != "Bike" {
+		t.Errorf("each hidden vehicle is named once, and a deleted one is not hidden but gone: %v", HiddenVehicles)
+	}
+	m := startModel(options{})
+	if v := m.View(); !strings.Contains(v, "2 vehicle(s) not listed, no cargo box: Mazda 3, Bike") {
+		t.Errorf("the screen says which are missing:\n%s", v)
+	}
+}

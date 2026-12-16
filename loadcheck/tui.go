@@ -33,6 +33,7 @@ var (
 	dimStyle   = lipgloss.NewStyle().Faint(true)
 	okStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)
 	badStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true)
+	warnStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 )
 
 type model struct {
@@ -607,6 +608,9 @@ func (m model) View() string {
 	b.WriteString(titleStyle.Render("loadcheck — will it fit?") + "  " + dimStyle.Render(buildLabel()) + devBar(m.dev) + "\n")
 	veh := Vehicles[m.vehicle]
 	fmt.Fprintf(&b, "Vehicle: %s (%d of %d) — %s\n", veh.Name, m.vehicle+1, len(Vehicles), seatsLabel(m.seatsDown))
+	if n := len(HiddenVehicles); n > 0 {
+		b.WriteString(warnStyle.Render(fmt.Sprintf("%d vehicle(s) not listed, no cargo box: %s (add one in picr's Vehicles screen)", n, strings.Join(HiddenVehicles, ", "))) + "\n")
+	}
 	label := "Cargo space"
 	if m.custom {
 		label = "Cargo space (custom override)"

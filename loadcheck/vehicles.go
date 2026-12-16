@@ -67,20 +67,28 @@ func fromShared(v vehicle.Vehicle) Vehicle {
 	return out
 }
 
+// HiddenVehicles are the names of the shared vehicles left out of Vehicles because they have no cargo box (picr does not
+// require one): the screen says so, so a vehicle is never missing without a reason.
+var HiddenVehicles []string
+
 // UseSharedVehicles replaces Vehicles with the shared vehicles file's (the active vehicle first, then the others; a vehicle
 // with no cargo box, or one that was deleted, is left out). dir is the file's folder (vehicle.Dir). With no file the list is
 // the default vehicle.
 func UseSharedVehicles(dir string) error {
 	list, err := vehicle.Load(filepath.Join(dir, vehicle.FileName))
 	var out []Vehicle
-	if len(list) > 0 {
-		first := vehicle.Current(list)
-		for _, v := range append([]vehicle.Vehicle{first}, list...) {
-			if v.Deleted || v.SeatsDown.IsZero() || (len(out) > 0 && v.ID == first.ID) {
-				continue
-			}
-			out = append(out, fromShared(v))
+	HiddenVehicles = nil
+	seen := map[string]bool{}
+	for _, v := range append([]vehicle.Vehicle{vehicle.Current(list)}, list...) { // the active vehicle first
+		if v.Deleted || seen[v.ID] {
+			continue
 		}
+		seen[v.ID] = true
+		if v.SeatsDown.IsZero() {
+			HiddenVehicles = append(HiddenVehicles, v.DisplayName())
+			continue
+		}
+		out = append(out, fromShared(v))
 	}
 	if len(out) > 0 {
 		Vehicles = out
