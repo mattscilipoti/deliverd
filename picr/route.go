@@ -686,7 +686,9 @@ type Filter struct {
 	Search         string        // the search box (/): words, numbers, from:, to:, vendor: that every shown route has (see search.go); "" is off
 }
 
-func (f Filter) Active() bool { return f.PostedWithin > 0 || f.DuplicatesOnly || f.Vendor != "" || strings.TrimSpace(f.Search) != "" }
+func (f Filter) Active() bool {
+	return f.PostedWithin > 0 || f.DuplicatesOnly || f.Vendor != "" || strings.TrimSpace(f.Search) != ""
+}
 
 // Match applies the filters that look at one route alone; DuplicatesOnly needs
 // the other routes too, so Ranked applies it.

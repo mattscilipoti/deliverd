@@ -35,7 +35,8 @@ func main() {
 	flag.BoolVar(write, "w", false, "short for --write")
 	flag.BoolVar(vendors, "N", false, "short for --vendors (Names)")
 	flag.BoolVar(verbose, "v", false, "short for --verbose")
-	seedDev := flag.Bool("seed-dev", false, "put demo sets and a second vehicle into the development data, then exit (reports only without --write; never overwrites)")
+	seedDev := flag.Bool("seed-dev", false, "put demo sets and a second vehicle into the development data, then exit (reports only without --write; leaves existing demo sets and vehicles alone unless --force)")
+	force := flag.Bool("force", false, "with --seed-dev: replace the demo sets and the demo vehicles that already exist")
 	flag.Parse()
 
 	dev := DevMode(*devFlag, *prodFlag)
@@ -69,7 +70,7 @@ func main() {
 		v.Apply()
 	}
 	if *seedDev {
-		report, err := SeedDev(store, dev, time.Now(), *write)
+		report, err := SeedDev(store, dev, time.Now(), *write, *force)
 		for _, l := range report {
 			fmt.Println(l)
 		}

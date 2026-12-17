@@ -2,7 +2,7 @@
 // alerts, the same-vendor tint, bids, closing, the fit icons) and the analysis (enough offers per vendor, hour, weekday, length
 // and weight to rank, with some patterns in them), and to put the edge cases in front of the eyes (a route that does not fit, a
 // zero, a missing time, a duplicate). --seed-dev reports what it would write; with --write it writes it, and only in development
-// data. The dates are counted back from today, so the 7 and 30 day filters always have something. It never overwrites a set.
+// data. The dates are counted back from today, so the 7 and 30 day filters always have something. It never overwrites a set unless --force says to replace the demo ones.
 
 package main
 
@@ -163,9 +163,22 @@ func DevSeedVehicles() []Vehicle {
 	return []Vehicle{prius, van}
 }
 
+// A seedEntry is one thing --seed-dev writes: a demo set, or the vehicles. Each is its own entry, so each is
+// reported on and (with --force) replaced on its own.
+type seedEntry struct {
+	name   string
+	what   string // "3 routes", "the Prius v and a demo van"
+	exists bool
+	save   func() error
+}
+
+// DevSeedVehiclesName is the vehicles' entry in the report, apart from the demo sets.
+const DevSeedVehiclesName = "vehicles"
+
 // SeedDev writes (or, without write, only reports) the demo sets and vehicles into the store, which must be development
-// data. Nothing that exists is overwritten: a set that is already saved is skipped.
-func SeedDev(store Store, dev bool, now time.Time, write bool) (report []string, err error) {
+// data. Each set and the vehicles are separate entries. An entry that already exists is left alone, unless force replaces
+// it; only the demo sets and the demo vehicles are ever replaced, never another set.
+func SeedDev(store Store, dev bool, now time.Time, write, force bool) (report []string, err error) {
 	if !dev {
 		return nil, errors.New("--seed-dev only writes development data: this is real data (use --dev, or --dir with a folder of your own)")
 	}
@@ -178,29 +191,34 @@ func SeedDev(store Store, dev bool, now time.Time, write bool) (report []string,
 		have[n] = true
 	}
 	sets := DevSeedSets(now)
+	var entries []seedEntry
 	for _, name := range DevSeedNames {
-		switch {
-		case have[name]:
-			report = append(report, fmt.Sprintf("%s: already saved, left alone", name))
-		case !write:
-			report = append(report, fmt.Sprintf("%s: would save %d routes", name, len(sets[name])))
-		default:
-			if err := store.Save(name, sets[name]); err != nil {
-				return report, err
-			}
-			report = append(report, fmt.Sprintf("%s: saved %d routes", name, len(sets[name])))
-		}
+		entries = append(entries, seedEntry{name, fmt.Sprintf("%d routes", len(sets[name])), have[name],
+			func() error { return store.Save(name, sets[name]) }})
 	}
 	_, statErr := os.Stat(store.vehiclesPath())
-	if statErr != nil && write {
-		if err := store.SaveVehicles(DevSeedVehicles()); err != nil {
-			return report, err
+	entries = append(entries, seedEntry{DevSeedVehiclesName, "the Prius v and a demo van", statErr == nil,
+		func() error { return store.SaveVehicles(DevSeedVehicles()) }})
+	for _, e := range entries {
+		switch {
+		case e.exists && !force:
+			report = append(report, fmt.Sprintf("%s: already saved, left alone (--force replaces it)", e.name))
+		case !write:
+			verb := "would save"
+			if e.exists {
+				verb = "would replace with"
+			}
+			report = append(report, fmt.Sprintf("%s: %s %s", e.name, verb, e.what))
+		default:
+			if err := e.save(); err != nil {
+				return report, err
+			}
+			verb := "saved"
+			if e.exists {
+				verb = "replaced with"
+			}
+			report = append(report, fmt.Sprintf("%s: %s %s", e.name, verb, e.what))
 		}
-		report = append(report, "vehicles: saved the Prius v and a demo van")
-	} else if statErr != nil {
-		report = append(report, "vehicles: would save the Prius v and a demo van")
-	} else {
-		report = append(report, "vehicles: already saved, left alone")
 	}
 	return report, nil
 }
