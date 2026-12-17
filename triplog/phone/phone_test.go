@@ -124,13 +124,17 @@ func TestLateLocationAndDetails(t *testing.T) {
 func TestEndShift(t *testing.T) {
 	a := open(t)
 	a.Log("pickup", "", "", 1000, nan, nan)
-	if err := a.EndShift(1020); err != nil {
+	if err := a.EndShift(1020, 8550); err != nil {
 		t.Fatal(err)
 	}
 	if get(t, a).Shift != nil {
 		t.Error("shift still open")
 	}
-	if err := a.EndShift(nan); err != nil {
+	ended, err := a.st.EndedSessions()
+	if err != nil || len(ended) != 1 || ended[0].PayCents != 8550 || ended[0].EndOdometer == nil || *ended[0].EndOdometer != 1020 {
+		t.Errorf("the ended shift should keep its pay and end odometer: %+v %v", ended, err)
+	}
+	if err := a.EndShift(nan, 0); err != nil {
 		t.Error(err)
 	}
 }
@@ -258,7 +262,7 @@ func TestHistoryAndDetail(t *testing.T) {
 	if _, err := a.LogJSON(`{"action":"delivery","carrier":"roadie","odometer":1012,"at_ms":1700003600000}`); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.EndShift(1015); err != nil {
+	if err := a.EndShift(1015, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.LogJSON(`{"action":"pickup","odometer":1020,"at_ms":1700100000000}`); err != nil { // a second shift, left open
@@ -312,5 +316,29 @@ func TestHistoryAndDetail(t *testing.T) {
 	_ = id1
 	if _, err := a.SessionDetail("nope"); err == nil {
 		t.Fatal("unknown id must fail")
+	}
+}
+
+func TestEditSession(t *testing.T) {
+	a := open(t)
+	a.Log("pickup", "", "", 1000, nan, nan)
+	if err := a.EndShift(1020, 0); err != nil {
+		t.Fatal(err)
+	}
+	ended, _ := a.st.EndedSessions()
+	id, start := ended[0].ID, ended[0].StartedAt
+	end := start.Add(5 * time.Hour)
+	if err := a.EditSession(id, end.UnixMilli(), 1031, 4296); err != nil {
+		t.Fatal(err)
+	}
+	ended, _ = a.st.EndedSessions()
+	if s := ended[0]; s.PayCents != 4296 || !s.EndedAt.Equal(end.Truncate(time.Second)) || *s.EndOdometer != 1031 {
+		t.Errorf("%+v", s)
+	}
+	if err := a.EditSession(id, start.Add(-time.Hour).UnixMilli(), nan, 0); err == nil {
+		t.Error("an end before the start was accepted")
+	}
+	if err := a.EditSession("nope", end.UnixMilli(), nan, 0); err == nil {
+		t.Error("an unknown shift was accepted")
 	}
 }

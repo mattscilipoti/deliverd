@@ -39,16 +39,16 @@ func TestTheDemoSetsShowOffTheAlertsAndTheEdgeCases(t *testing.T) {
 func TestSeedingOnlyWritesDevelopmentDataAndNeverOverwrites(t *testing.T) {
 	store := Store{Dir: t.TempDir()}
 	now := time.Now()
-	if _, err := SeedDev(store, false, now, true); err == nil {
+	if _, err := SeedDev(store, false, now, true, false); err == nil {
 		t.Error("real data is refused")
 	}
-	if rep, err := SeedDev(store, true, now, false); err != nil || strings.Contains(strings.Join(rep, "\n"), "saved ") {
+	if rep, err := SeedDev(store, true, now, false, false); err != nil || strings.Contains(strings.Join(rep, "\n"), "saved ") {
 		t.Errorf("without --write only a report: %v %v", rep, err)
 	}
 	if names, _ := store.List(); len(names) != 0 {
 		t.Errorf("nothing written yet: %v", names)
 	}
-	if _, err := SeedDev(store, true, now, true); err != nil {
+	if _, err := SeedDev(store, true, now, true, false); err != nil {
 		t.Fatal(err)
 	}
 	names, _ := store.List()
@@ -59,8 +59,37 @@ func TestSeedingOnlyWritesDevelopmentDataAndNeverOverwrites(t *testing.T) {
 	if len(vs) != 2 {
 		t.Errorf("two vehicles: %+v", vs)
 	}
-	rep, _ := SeedDev(store, true, now, true)
+	rep, _ := SeedDev(store, true, now, true, false)
 	if !strings.Contains(strings.Join(rep, "\n"), "already saved") {
 		t.Errorf("a second run leaves them alone: %v", rep)
+	}
+}
+
+func TestForceReplacesTheDemoSetsAndTheVehiclesEachOnItsOwn(t *testing.T) {
+	store := Store{Dir: t.TempDir()}
+	now := time.Now()
+	SeedDev(store, true, now, true, false)
+	store.Save("mine", []Route{{Pay: 1, Miles: 1, Duration: time.Hour, Deliveries: 1}})
+	store.Save("demo-week", []Route{{Pay: 99, Miles: 1, Duration: time.Hour, Deliveries: 1}}) // a changed demo set
+	rep, _ := SeedDev(store, true, now, true, false)
+	if got := strings.Join(rep, "\n"); strings.Contains(got, "replaced") {
+		t.Errorf("without --force nothing is replaced: %s", got)
+	}
+	if rs, _ := store.Load("demo-week"); len(rs) != 1 {
+		t.Error("demo-week is left alone without --force")
+	}
+	rep, _ = SeedDev(store, true, now, false, true)
+	if got := strings.Join(rep, "\n"); !strings.Contains(got, "demo-week: would replace") || !strings.Contains(got, DevSeedVehiclesName+": would replace") {
+		t.Errorf("--force without --write only reports: %s", got)
+	}
+	rep, _ = SeedDev(store, true, now, true, true)
+	if got := strings.Join(rep, "\n"); !strings.Contains(got, "demo-week: replaced") || !strings.Contains(got, DevSeedVehiclesName+": replaced") {
+		t.Errorf("--force replaces: %s", got)
+	}
+	if rs, _ := store.Load("demo-week"); len(rs) < 5 {
+		t.Errorf("demo-week is the demo set again: %d routes", len(rs))
+	}
+	if rs, _ := store.Load("mine"); len(rs) != 1 {
+		t.Error("another set is never touched")
 	}
 }

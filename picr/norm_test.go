@@ -264,7 +264,7 @@ func devRoutes() []Route {
 func tableTop(table string) []string {
 	lines := strings.Split(table, "\n")
 	for i, l := range lines {
-		if strings.Contains(l, "Basis(") && i+1 < len(lines) && lines[i+1] == "" {
+		if strings.Contains(l, "Basis(") && i+1 < len(lines) && (lines[i+1] == "" || strings.HasPrefix(lines[i+1], "Filtered by (")) {
 			return append(lines[:i+1:i+1], lines[i+2:]...)
 		}
 	}

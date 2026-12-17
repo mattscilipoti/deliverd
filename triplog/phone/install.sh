@@ -4,13 +4,18 @@
 #   ./install.sh              the obdx logger, then triplog (that order: see the end of this file)
 #   ./install.sh --triplog    triplog only
 #   ./install.sh --logger     the obdx logger only
+#   ./install.sh --force     install even when the code on the phone is the same (also combine: --force --triplog)
 #   ./install.sh --restore [tar]  put the newest backup in ~/triplog-backups (or the tar given) back into the installed triplog
+# An app is installed only when its code changed since the last install here: a fingerprint of the APK's code, libraries and
+# resources (not its manifest or version stamp) is kept in ~/.cache/triplog-install, and must also match what the phone reports.
+# A change to the manifest alone (a permission, say) needs --force.
 # adb install -r keeps each app's data. A running logger is stopped by the install: start it again afterwards.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 triplog_apk="$here/android/app/build/outputs/apk/debug/app-debug.apk"
 logger_apk="$here/../../tools/obdx/android/logger/build/outputs/apk/debug/logger-debug.apk"
-want_triplog=1; want_logger=1
+want_triplog=1; want_logger=1; force=0
+[ "${1:-}" = --force ] && { force=1; shift; }
 case "${1:-}" in
   --triplog) want_logger=0 ;;
   --logger) want_triplog=0 ;;
@@ -19,7 +24,7 @@ case "${1:-}" in
     command -v adb >/dev/null && [ "$(adb get-state 2>/dev/null)" = device ] || { echo "install.sh: no phone on USB"; exit 1; }
     RESTORE_ONLY="$t" ;;
   "") ;;
-  *) echo "install.sh: unknown option $1 (--triplog or --logger)"; exit 2 ;;
+  *) echo "install.sh: unknown option $1 (--force, --triplog, --logger or --restore)"; exit 2 ;;
 esac
 command -v adb >/dev/null || { echo "install.sh: adb not found. Run this on the host, not in the devcontainer."; exit 1; }
 state="$(adb get-state 2>/dev/null)"
@@ -53,16 +58,33 @@ reinstall_triplog() {  # apk
   adb install "$1" || { echo "   INSTALL FAILED after uninstall; your data is in $tar"; return 1; }
   restore_triplog "$tar" || return 1
 }
+# Fingerprint of an APK's code: the dex files, native libraries, resources and assets. The version stamp (which changes with every
+# build) lives in the manifest and is left out. Empty if it cannot be computed (no unzip): then the app is always installed.
+fingerprint() {  # apk
+  command -v unzip >/dev/null || return 0
+  unzip -Z1 "$1" 2>/dev/null | grep -Ev '^(AndroidManifest\.xml|META-INF/)' | LC_ALL=C sort | while read -r f; do
+    printf '%s ' "$f"; unzip -p "$1" "$f" | sha256sum
+  done | sha256sum | cut -d' ' -f1
+}
+phone_version() {  # package
+  adb shell dumpsys package "$1" 2>/dev/null | tr -d '\r' | sed -n 's/^ *versionName=//p' | head -1
+}
 install() {  # name apk
   if [ ! -f "$2" ]; then echo "$1: no APK at $2 (build it in the container: ./build.sh --logger)"; fail=1; return; fi
+  pkg=triplog.phone; [ "$1" != triplog ] && pkg=obdx.logger
+  fp="$(fingerprint "$2")"; seen="$HOME/.cache/triplog-install/$pkg"
+  if [ "$force" = 0 ] && [ -n "$fp" ] && [ -f "$seen" ] && [ "$(sed -n 1p "$seen")" = "$fp" ] \
+     && [ "$(sed -n 2p "$seen")" = "$(phone_version "$pkg")" ] && [ -n "$(phone_version "$pkg")" ]; then
+    echo "== $1  unchanged since the last install ($(phone_version "$pkg") on the phone): skipped (--force to install anyway)"; return
+  fi
   echo "== $1  ($(date -r "$2" '+built %Y-%m-%d %H:%M'))"
   out="$(adb install -r "$2" 2>&1)"; echo "$out"
   if echo "$out" | grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' && [ "$1" = triplog ]; then
     reinstall_triplog "$2" || fail=1
   elif ! echo "$out" | grep -q '^Success'; then fail=1; fi
   # what the phone reports now (the triplog screen shows the same stamp at the bottom)
-  pkg=triplog.phone; [ "$1" != triplog ] && pkg=obdx.logger
-  echo "   on the phone: $(adb shell dumpsys package $pkg 2>/dev/null | tr -d '\r' | sed -n 's/^ *versionName=//p' | head -1)"
+  now="$(phone_version "$pkg")"; echo "   on the phone: $now"
+  if [ "$fail" = 0 ] && [ -n "$fp" ] && [ -n "$now" ]; then mkdir -p "${seen%/*}"; printf '%s\n%s\n' "$fp" "$now" > "$seen"; fi
 }
 if [ -n "${RESTORE_ONLY:-}" ]; then restore_triplog "$RESTORE_ONLY"; exit $?; fi
 # The logger first, then triplog: the logger defines the permission (obdx.logger.permission.ODOMETER) that triplog needs to read the

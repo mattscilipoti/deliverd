@@ -86,7 +86,7 @@ object ScreenRules {
         val want = vehicles.firstOrNull { it.first == vehicle }?.second
         val has = vehicles.firstOrNull { it.second == st.vehicle }?.first ?: st.vehicle
         if (want != null && st.vehicle != want) return "The logger is recording $has, not $vehicle: stop it and start it for $vehicle, or type the odometer"
-        if (vehicle == "Miata" || vehicle == "Elantra") return "The $vehicle has no odometer source yet: type it"
+        if (vehicle == "Miata" || vehicle == "Elantra" || vehicle == "Buick") return "The $vehicle has no odometer source yet: type it"
         return null
     }
 

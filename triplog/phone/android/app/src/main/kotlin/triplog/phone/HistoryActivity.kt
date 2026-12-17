@@ -100,8 +100,10 @@ class HistoryActivity : Activity() {
         col.addView(text("Duration  ${dur(s.getLong("duration_sec"))}" + (if (s.getLong("break_sec") > 0) "  (breaks ${dur(s.getLong("break_sec"))})" else "") +
             "\nMiles  ${mi(s.getDouble("miles"))}" + (if (odo.isNotEmpty()) "  ($odo)" else "") +
             "\nPay  ${money(s.getLong("gross_cents"))}   Expenses  ${money(s.getLong("expense_cents"))}   Net  ${money(s.getLong("net_cents"))}" +
+            (if (s.getLong("reported_cents") > 0) "\nShift paid  ${money(s.getLong("reported_cents"))}  (as typed when it ended)" else "") +
             "\nPer hour  ${rate(nul("gross_per_hour"), "")} pay, ${rate(nul("net_per_hour"), "")} net   Per mile  ${rate(nul("gross_per_mile"), "")}" +
             "\n${s.getInt("deliveries")} deliveries" + (if (s.getInt("cancels") > 0) ", ${s.getInt("cancels")} canceled" else ""), 18f))
+        if (!s.isNull("ended_ms")) col.addView(Button(this).apply { text = "Edit end time and pay"; isAllCaps = false; setOnClickListener { editEnd(s) } })
         col.addView(text("Entries", 20f, true, pad = 14))
         val es = d.getJSONArray("entries")
         for (i in 0 until es.length()) {
@@ -114,6 +116,40 @@ class HistoryActivity : Activity() {
                 (if (e.getInt("expense_cents") > 0) "  ${e.optString("expense_kind", "exp")} ${money(e.getLong("expense_cents"))}" else "") +
                 (if (e.getBoolean("has_location")) "  📍" else "") +
                 (if (e.optString("note").isNotEmpty()) "  ✎ ${e.getString("note")}" else ""), 17f, pad = 10))
+        }
+    }
+
+    /** A dialog to correct an ended shift's end time (on the day it ended, 24-hour HH:mm), end odometer and what it paid. */
+    private fun editEnd(s: JSONObject) {
+        val ended = Date(s.getLong("ended_ms"))
+        val num = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        fun box(hint: String, type: Int, v: String) = android.widget.EditText(this).apply { this.hint = hint; inputType = type; textSize = 24f; setText(v); setSelectAllOnFocus(true) }
+        val timeBox = box("End time HH:mm", android.text.InputType.TYPE_CLASS_DATETIME or android.text.InputType.TYPE_DATETIME_VARIATION_TIME, clock.format(ended))
+        val odo = box("End odometer (optional)", num, if (s.isNull("end_odometer")) "" else "%.0f".format(s.getDouble("end_odometer")))
+        val pay = box("Shift pay $ (optional)", num, if (s.getLong("reported_cents") > 0) "%.2f".format(Locale.US, s.getLong("reported_cents") / 100.0) else "")
+        val d = resources.displayMetrics.density
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), 0)
+            addView(TextView(this@HistoryActivity).apply { text = "Ended on ${day.format(ended)}"; textSize = 16f; setTextColor(ink) }); addView(timeBox); addView(odo); addView(pay) }
+        val err = TextView(this).apply { textSize = 17f; setTypeface(typeface, Typeface.BOLD); setTextColor(MainActivity.ERROR); visibility = View.GONE }
+        v.addView(err)
+        val dlg = android.app.AlertDialog.Builder(this).setTitle("Edit shift end").setView(v)
+            .setPositiveButton("Save", null).setNegativeButton("Cancel", null).show()
+        // Set after show() so a mistake keeps the dialog open with the reason in red (a toast is gone before it is read, and the typing with it).
+        dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            fun bad(why: String, f: View) { err.text = why; err.visibility = View.VISIBLE; f.requestFocus(); err.announceForAccessibility(why) }
+            val m = Regex("""^(\d{1,2}):?(\d{2})$""").find(timeBox.text.toString().trim())
+            val h = m?.groupValues?.get(1)?.toInt() ?: -1; val mi = m?.groupValues?.get(2)?.toInt() ?: -1
+            val o = odo.text.toString().replace(",", "").trim(); val p = pay.text.toString().replace(",", "").trim().removePrefix("$")
+            when {
+                h !in 0..23 || mi !in 0..59 -> return@setOnClickListener bad("Not saved: the time must be like 17:26.", timeBox)
+                o.isNotEmpty() && o.toDoubleOrNull() == null -> return@setOnClickListener bad("Not saved: the odometer is not a number.", odo)
+                p.isNotEmpty() && (p.toDoubleOrNull() == null || p.toDouble() < 0) -> return@setOnClickListener bad("Not saved: the pay is not an amount like 42.96.", pay)
+            }
+            val c = java.util.Calendar.getInstance().apply { time = ended; set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, mi); set(java.util.Calendar.SECOND, 0) }
+            try {
+                app.editSession(s.getString("id"), c.timeInMillis, o.toDoubleOrNull() ?: Double.NaN, Math.round((p.toDoubleOrNull() ?: 0.0) * 100))
+            } catch (e: Exception) { return@setOnClickListener bad("Not saved: ${e.message}", timeBox) } // e.g. an end before the start
+            dlg.dismiss(); detail(s.getString("id"))
         }
     }
 }

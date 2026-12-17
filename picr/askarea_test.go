@@ -146,3 +146,17 @@ func TestANewSessionLeavesTheCursorInTheFormReadyForARoute(t *testing.T) {
 		t.Errorf("typing goes to Vendor: %q", m.inputs[fVendor].Value())
 	}
 }
+
+func TestAskedTimesNameTheRouteTheyApplyTo(t *testing.T) {
+	m := bidModel()
+	m.width, m.height = 80, 24
+	want := routeName(m.routes[m.bidRoute], m.bidRoute+1, m.routeMode, m.settings.HomeState)
+	m = typeInto(m, "b")
+	if !strings.Contains(plainText(m.askHeading("x")+m.timeForSuffix()), want) {
+		t.Errorf("the bid heading should name %q", want)
+	}
+	m.mode = modeCommand
+	if m.timeForSuffix() != "" {
+		t.Error("nothing is asked, so no route is named")
+	}
+}

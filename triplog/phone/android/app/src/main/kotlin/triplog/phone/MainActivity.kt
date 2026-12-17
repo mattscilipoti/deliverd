@@ -44,7 +44,8 @@ import java.util.Locale
 private typealias F = Field
 
 class MainActivity : Activity() {
-    private companion object {
+    companion object {
+        val ERROR = Color.parseColor("#B71C1C") // a failed check: 7.1:1 on white
         val INFO = Color.parseColor("#4A4A4A") // secondary text: 8.9:1 on white (the stock grey was 3.5:1, below the 4.5:1 minimum)
     }
 
@@ -98,6 +99,9 @@ class MainActivity : Activity() {
     private var vehicles = listOf<Pair<String, String>>() // short name to the logger's vehicle id
     private var vehicle = "" // the car being driven; the open shift keeps it, and every new shift starts with it
     private lateinit var odoBox: EditText
+    private lateinit var scroll: ScrollView
+    private var focusedBox: View? = null
+    private lateinit var panelError: TextView
     private lateinit var timeBox: EditText
     private var odoEdited = false  // the driver typed in the odometer box: a reading that arrives later must not replace it
     private var timeEdited = false // the driver changed the time: it is used instead of the moment of the tap
@@ -201,7 +205,7 @@ class MainActivity : Activity() {
         kindGrid = chips(kindList) { kindPick = if (kindPick == it) null else it; paintChips() }
         reasonGrid = chips(reasonList) { reasonPick = if (reasonPick == it) null else it; paintChips() }
         // Touching a field to type stops the voice walk.
-        listOf<View>(timeBox, odoBox, vendorBox, payBox, expenseBox, noteBox).forEach { v -> v.setOnFocusChangeListener { _, f -> if (f) stopWalk() } }
+        listOf<View>(timeBox, odoBox, vendorBox, payBox, expenseBox, noteBox).forEach { v -> v.setOnFocusChangeListener { _, f -> if (f) { stopWalk(); focusedBox = v; revealWithNext(v) } } }
 
         voiceBtn = Button(this).apply { isAllCaps = false; textSize = 16f; setOnClickListener { setVoice(!voiceOn) } }
         voiceStatus = TextView(this).apply { textSize = 16f; setTextColor(Color.parseColor("#1B5E20")); setPadding(px(4), 0, 0, px(4)) }
@@ -222,6 +226,8 @@ class MainActivity : Activity() {
             addView(row(F.EXP_AMOUNT, "Expense amount", expenseBox))
             addView(row(F.REASON, "Reason for the cancel (optional)", reasonGrid))
             addView(row(F.NOTE, "Note", noteBox))
+            panelError = TextView(this@MainActivity).apply { textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(ERROR); visibility = View.GONE; setPadding(px(4), px(8), px(4), 0) }
+            addView(panelError)
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL; setPadding(0, px(16), 0, px(8))
                 addView(Button(this@MainActivity).apply { text = "Cancel"; isAllCaps = false; textSize = 16f; setOnClickListener { cancelDraft() } },
@@ -277,7 +283,14 @@ class MainActivity : Activity() {
             textSize = 13f; setTextColor(INFO); gravity = Gravity.CENTER
             text = "triplog " + try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
         })
-        setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
+        scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
+        // The keyboard covers the bottom of the page: pad by its height (a no-op where the system already resizes), then show the focused field again.
+        scroll.setOnApplyWindowInsetsListener { v, ins ->
+            v.setPadding(0, 0, 0, ins.getInsets(android.view.WindowInsets.Type.ime()).bottom)
+            focusedBox?.let { f -> if (f.hasFocus()) revealWithNext(f) }
+            ins
+        }
+        setContentView(scroll)
 
         // Back closes an open draft instead of leaving the app.
         onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
@@ -599,13 +612,45 @@ class MainActivity : Activity() {
 
     private fun cancelDraft() { closePanel(); render() }
 
+    /** Scroll so the focused field and the next visible row (or the Cancel/Skip/Save buttons after the last one) are both on screen; if they do not fit together, the field wins. */
+    private fun revealWithNext(field: View) {
+        val reveal = Runnable {
+            var row: View = field
+            while (row.parent != null && row.parent !== panel) row = row.parent as? View ?: return@Runnable
+            if (row.parent !== panel) return@Runnable
+            val i = panel.indexOfChild(row)
+            var next: View? = null
+            for (j in i + 1 until panel.childCount) if (panel.getChildAt(j).visibility == View.VISIBLE) { next = panel.getChildAt(j); break }
+            val pad = (8 * resources.displayMetrics.density).toInt()
+            val top = panel.top + row.top - pad
+            val bottom = panel.top + (next ?: row).bottom + pad
+            val shown = scroll.height - scroll.paddingBottom
+            val y = when {
+                bottom - top > shown || top < scroll.scrollY -> top
+                bottom > scroll.scrollY + shown -> bottom - shown
+                else -> return@Runnable
+            }
+            scroll.smoothScrollTo(0, maxOf(0, y))
+        }
+        scroll.post(reveal)
+        scroll.postDelayed(reveal, 300) // again once the keyboard has finished opening
+    }
+
     private fun cents(t: EditText) = ScreenRules.cents(t.text.toString())
 
     /** The driver confirmed: write the entry as shown (a blank odometer stays blank; typed values are stored as typed). */
+    /** Says why a save did not happen, in red in the panel (a toast is gone before it is read), and puts the cursor on the field to fix. */
+    private fun fail(why: String, field: View) {
+        panelError.text = why; panelError.visibility = View.VISIBLE
+        field.requestFocus(); revealWithNext(panelError)
+        panelError.announceForAccessibility(why)
+    }
+
     private fun saveDraft() {
         val d = draft ?: return
         val at = if (timeEdited) parseTime(timeBox.text.toString(), d.tapMs) else d.tapMs
-        if (at == null) { Toast.makeText(this, "Time not understood: use 14:05", Toast.LENGTH_SHORT).show(); return }
+        panelError.visibility = View.GONE
+        if (at == null) { fail("Not saved: the time is not understood. Type it like 14:05.", timeBox); return }
         val odo = odoValue()
         lastOdo?.let { if (!odo.isNaN() && odo < it) Toast.makeText(this, "Odometer is lower than the last reading (${fmtOdo(it)}); saved as shown", Toast.LENGTH_LONG).show() }
         if (d.lat.isNaN()) Gps.lastFix(this)?.let { d.lat = it.latitude; d.lon = it.longitude }
@@ -643,10 +688,32 @@ class MainActivity : Activity() {
         ui.removeCallbacks(hideUndo); hideUndo.run(); render()
     }
 
+    /** End shift asks for the end odometer (the live reading, else the logger's estimate for this car, else blank) and what the whole shift paid. */
     private fun endShift() {
-        val r = OdoSource.read(this)?.takeIf { it.ageMs <= OdoSource.MAX_AGE_MS }
-        ask("End shift: odometer (miles, optional)", r?.let { fmtOdo(it.miles) } ?: "", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL) {
-            app.endShift(it.replace(",", "").toDoubleOrNull() ?: Double.NaN); render()
+        val live = OdoSource.read(this)?.takeIf { it.ageMs <= OdoSource.MAX_AGE_MS }
+        val est = if (live == null) estimateForCar() else null
+        val typeNum = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        val odo = EditText(this).apply { hint = "Odometer (miles)"; inputType = typeNum; textSize = 28f; setSelectAllOnFocus(true)
+            (live?.miles ?: est?.miles)?.let { setText(fmtOdo(Math.round(it).toDouble())) } }
+        val pay = EditText(this).apply { hint = "Shift pay $ (optional)"; inputType = typeNum; textSize = 28f; setSelectAllOnFocus(true) }
+        val note = TextView(this).apply { textSize = 16f; setTextColor(INFO)
+            text = when { live != null -> "Odometer read from the car just now"; est != null -> ScreenRules.estimateText(est) { clock.format(Date(it)) }; else -> "No odometer from the logger: type it, or leave it blank" } }
+        val err = TextView(this).apply { textSize = 17f; setTypeface(typeface, Typeface.BOLD); setTextColor(ERROR); visibility = View.GONE }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; val d = resources.displayMetrics.density; setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), 0)
+            addView(odo); addView(note); addView(pay); addView(err) }
+        val dlg = AlertDialog.Builder(this).setTitle("End shift").setView(box)
+            .setPositiveButton("End shift", null).setNegativeButton("Cancel", null).show()
+        // Set after show() so a mistake keeps the dialog open, with the reason in red, instead of closing it.
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val o = odo.text.toString().replace(",", "").trim(); val p = pay.text.toString().replace(",", "").trim().removePrefix("$")
+            val bad = when {
+                o.isNotEmpty() && o.toDoubleOrNull() == null -> "Not ended: the odometer is not a number." to odo
+                p.isNotEmpty() && (p.toDoubleOrNull() == null || p.toDouble() < 0) -> "Not ended: the pay is not an amount like 42.96." to pay
+                else -> null
+            }
+            if (bad != null) { err.text = bad.first; err.visibility = View.VISIBLE; bad.second.requestFocus(); err.announceForAccessibility(bad.first); return@setOnClickListener }
+            app.endShift(o.toDoubleOrNull() ?: Double.NaN, ScreenRules.cents(p))
+            dlg.dismiss(); render()
         }
     }
 
@@ -682,7 +749,7 @@ class MainActivity : Activity() {
                 if (!(v.isNaN() && old.isNaN()) && v != old) app.setOdometer(id, v)
                 if (time.text.toString().trim() != clock.format(Date(e.getLong("at_ms")))) {
                     val t = parseTime(time.text.toString(), e.getLong("at_ms"))
-                    if (t == null) Toast.makeText(this, "Time not understood: use 14:05", Toast.LENGTH_SHORT).show() else app.setTime(id, t)
+                    if (t == null) Toast.makeText(this, "Not saved: the time is not understood. Type it like 14:05.", Toast.LENGTH_LONG).show() else app.setTime(id, t)
                 }
                 render()
             }

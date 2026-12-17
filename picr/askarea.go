@@ -5,6 +5,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -20,7 +21,7 @@ var askStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true)
 // asking is true while one of the modes that wait for your answer has the keys.
 func (m model) asking() bool {
 	switch m.mode {
-	case modeConfirm, modeSave, modeClose, modeBid, modeFilter:
+	case modeConfirm, modeSave, modeClose, modeBid, modeFilter, modeSearch:
 		return true
 	}
 	return false
@@ -58,8 +59,28 @@ func (m model) askTitle() string {
 		return "bid time"
 	case modeFilter:
 		return "filter"
+	case modeSearch:
+		return "search"
 	}
 	return ""
+}
+
+// timeForSuffix ends the heading while a time is asked for, saying which route it will be applied to as a last
+// look before Enter: its name as the Route column shows it, and its pay. It is on the heading, not a line of its
+// own, so the area stays as short as it was.
+func (m model) timeForSuffix() string {
+	i := -1
+	switch {
+	case m.mode == modeClose:
+		i = m.closeRoute
+	case m.mode == modeBid && !m.bidClear:
+		i = m.bidRoute
+	}
+	if i < 0 || i >= len(m.routes) {
+		return ""
+	}
+	r := m.routes[i]
+	return dimStyle.Render("  ·  ") + routeName(r, i+1, m.routeMode, m.settings.HomeState) + dimStyle.Render(fmt.Sprintf("  ·  $%.2f", r.Pay))
 }
 
 // hintLines is the footer while the area is open: one line, the keys that answer it.
@@ -80,7 +101,7 @@ func (m model) askArea() string {
 	}
 	bar := askBar
 	var b strings.Builder
-	b.WriteString(m.askHeading(m.askTitle()) + "\n")
+	b.WriteString(m.askHeading(m.askTitle()) + m.timeForSuffix() + "\n")
 	switch m.mode {
 	case modeConfirm:
 		for _, l := range m.confirmContextLines() {
@@ -99,6 +120,8 @@ func (m model) askArea() string {
 		}
 	case modeFilter:
 		b.WriteString(bar + m.filterInput.View() + "\n")
+	case modeSearch:
+		b.WriteString(bar + m.searchInput.View() + "\n")
 	}
 	return b.String()
 }

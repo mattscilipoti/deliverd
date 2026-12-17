@@ -11,7 +11,7 @@
 //
 // prius-v is the original behaviour, unchanged (checked on a 2013). mazda-nc is the Miata (NC), plan verified on a 2012 on 2026-12-02;
 // hyundai-elantra is the Elantra (MD), protocol, VIN and supported PIDs verified on a 2014 on 2026-12-06; buick-encore is the Encore
-// (1.4 L turbo), unverified: its channel list is the standard SAE J1979 one, and a vehicle is only known to answer a channel
+// (1.4 L turbo), protocol, VIN and supported PIDs verified on a 2018 on 2026-12-13. A vehicle is only known to answer a channel
 // after a capture (OBD-NOTES.md has a section per vehicle).
 package dialect
 
@@ -138,6 +138,13 @@ var all = []Dialect{
 		Match:    Match{VINPrefixes: []string{"JM1NC"}}, // read on the car 2026-12-02
 	},
 	{
+		ID: "mazda-3", Name: "Mazda 3 (BL)", Powertrain: Gas,
+		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
+		Plan:     gasPlan,
+		Verified: Verification{Level: Partly, Years: []int{2011}, Checked: "protocol, VIN and the supported-PID lists on a 2011 (2026-12-15, OBD-NOTES.md 11.6)", NotChecked: "values on a drive; voltage thresholds (a guess); odometer source (none known)"},
+		Match:    Match{VINPrefixes: []string{"JM1BL1VF", "JM1BL"}}, // JM1BL1VF read on the car 2026-12-15; JM1BL is the family (a guess)
+	},
+	{
 		// A car with no profile of its own (its VIN matched none). Records only the standard SAE J1979 channels, with the
 		// adapter finding the protocol by itself, so nothing is assumed about the car: no hybrid blocks, no odometer.
 		// Its data goes in the car's own folder (by VIN). A profile of its own comes once a capture shows what it answers.
@@ -157,8 +164,8 @@ var all = []Dialect{
 		ID: "buick-encore", Name: "Buick Encore (1.4 L turbo)", Powertrain: Gas,
 		Init: initCAN11, VoltsLow: 12.25, VoltsHigh: 13.5,
 		Plan:     encorePlan,
-		Verified: Verification{Level: Unverified, NotChecked: "everything: nothing captured from this car yet"},
-		Match:    Match{VINPrefixes: []string{"KL4"}}, // a guess from the make's code
+		Verified: Verification{Level: Partly, Years: []int{2018}, Checked: "protocol, VIN and the supported-PID lists on a 2018 (2026-12-13, OBD-NOTES.md 11.2)", NotChecked: "values on a drive; voltage thresholds (a guess); odometer source (none known); boost (PID 70 is not supported)"},
+		Match:    Match{VINPrefixes: []string{"KL4CJGSB", "KL4"}}, // KL4CJGSB read on the car 2026-12-13; KL4 is the make's code (a guess)
 	},
 }
 
@@ -188,7 +195,8 @@ func elantraPlan() sampling.Plan {
 	return p
 }
 
-// encorePlan starts as the gas plan; it will gain boost once a capture shows which PID answers.
+// encorePlan is the gas plan: every channel in it is in the 2018 Encore's supported lists (OBD-NOTES.md 11.2), including maf. Boost has no
+// PID of its own on this car (0170 is not supported); the manifold pressure (map) is what there is.
 func encorePlan() sampling.Plan { return gasPlan() }
 
 // ForVIN returns the ID of the OBD_dialect that fits a VIN and model year, or "" when none does (the caller then uses Generic).
