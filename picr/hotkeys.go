@@ -60,6 +60,7 @@ var tableHotkeys = []hotkey{
 	{"y", "copy the highlighted route to the clipboard"},
 	{"z", "the bid was denied (also marks it offered)"},
 	{"1 / 2 / 3 / 4", "panel tab: Analysis (the verdict), Alerts, Activity, Working (the key of the tab shown goes back to Analysis)"},
+	{"/", "search: words and numbers (all must match) in any field; from:city, to:city, vendor:name; blank clears"},
 	{":", "the command palette (every command by name)"},
 	{"?", "this help"},
 	{"Ctrl+A / Alt+A", "turn autosave off and on"},

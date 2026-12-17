@@ -204,6 +204,7 @@ const (
 	modeCommand              // inputs blurred; single-key commands active
 	modeSave                 // typing a name to save the routes under
 	modeFilter               // typing how recently a route must have been posted to show
+	modeSearch               // typing a search: words, numbers, from:, to:, vendor:
 	modeCosts                // editing mpg, gas price and the IRS rate
 	modeOpen                 // choosing a saved set to open
 	modeConfirm              // waiting for y/n
@@ -316,6 +317,7 @@ type model struct {
 	noCtrlP       bool        // Ctrl+P is left alone (VS Code keeps it when picr is run with go run there)
 	paletteReturn mode        // mode to go back to when the palette closes
 	filterInput   textinput.Model
+	searchInput   textinput.Model
 	openDir       string // the folder the Open dialog is showing, "" for the sets directory
 	openEntries   []openEntry
 	openSel       int
@@ -398,6 +400,11 @@ func newModel(store Store) model {
 	m.filterInput.Placeholder = "1h:30m, 1 30, 90m, 90 (blank clears)"
 	m.filterInput.CharLimit = 20
 	m.filterInput.Width = 36
+	m.searchInput = textinput.New()
+	m.searchInput.Prompt = "Search: "
+	m.searchInput.Placeholder = "vendor, number, from:city, to:city (blank clears)"
+	m.searchInput.CharLimit = 80
+	m.searchInput.Width = 52
 	for i := range m.inputs {
 		t := textinput.New()
 		t.Placeholder = fieldHints[i]
@@ -1165,6 +1172,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateSave(key)
 	case modeFilter:
 		return m.updateFilter(key)
+	case modeSearch:
+		return m.updateSearch(key)
 	case modeCosts:
 		return m.updateCosts(key)
 	case modeOpen:
@@ -1631,6 +1640,7 @@ func (m *model) enterCommandMode() {
 	m.inputs[m.focus].Blur()
 	m.nameInput.Blur()
 	m.filterInput.Blur()
+	m.searchInput.Blur()
 	m.closeInput.Blur()
 }
 
@@ -1652,6 +1662,7 @@ func (m *model) askConfirm(prompt string, action func(*model) tea.Cmd) {
 	m.inputs[m.focus].Blur()
 	m.nameInput.Blur()
 	m.filterInput.Blur()
+	m.searchInput.Blur()
 	m.closeInput.Blur()
 }
 
@@ -1667,6 +1678,26 @@ func (m model) updateConfirm(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.mode == modeConfirm {
 		m.enterCommandMode()
 	}
+	return m, cmd
+}
+
+func (m model) updateSearch(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch key.String() {
+	case "esc":
+		m.enterCommandMode()
+		return m, nil
+	case "enter":
+		m.filter.Search, m.sel = strings.TrimSpace(m.searchInput.Value()), 0
+		if m.filter.Search == "" {
+			m.status = "Search cleared"
+		} else {
+			m.status = fmt.Sprintf("Search %q: %d routes (/ to change or clear)", m.filter.Search, len(m.ranked()))
+		}
+		m.enterCommandMode()
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.searchInput, cmd = m.searchInput.Update(key)
 	return m, cmd
 }
 
@@ -2101,6 +2132,12 @@ func (m model) updateCommand(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, start(&m)
+	case "/":
+		m.mode = modeSearch
+		m.err = nil
+		m.searchInput.SetValue(m.filter.Search)
+		m.searchInput.CursorEnd()
+		return m, m.searchInput.Focus()
 	case "f":
 		m.mode = modeFilter
 		m.err = nil
@@ -2603,6 +2640,8 @@ func (m model) footer() string {
 		return hintLines("Enter set it  Esc cancel  (a time is on the day it was posted, or add a date: 11/2 " + map[bool]string{true: "15:45", false: "3:45pm"}[Clock24] + ")")
 	case modeFilter:
 		return hintLines("Enter apply  Esc cancel")
+	case modeSearch:
+		return two("Enter search  Esc cancel  blank clears", "every word or number must match; from:city  to:city  vendor:name  \"quotes for spaces\"")
 	case modeCosts:
 		if m.costsAsk {
 			return two("y keep the address  n remove it and save", "Esc go back to editing")
@@ -2688,6 +2727,40 @@ func (m model) shown() string {
 	return name + ":" + routes
 }
 
+// filtersOn lists the filters that are on, each with its value in quotes: search "walm", filter "1h:30m".
+func (m model) filtersOn() string {
+	var on []string
+	if q := strings.TrimSpace(m.filter.Search); q != "" {
+		on = append(on, fmt.Sprintf("search %q", q))
+	}
+	if m.filter.PostedWithin > 0 {
+		on = append(on, fmt.Sprintf("filter %q", FormatDuration(m.filter.PostedWithin)))
+	}
+	if m.filter.DuplicatesOnly {
+		on = append(on, "duplicates only")
+	}
+	if m.filter.Vendor != "" {
+		on = append(on, fmt.Sprintf("vendor %q", m.filter.Vendor))
+	}
+	return strings.Join(on, ", ")
+}
+
+// filterKeys are the keys that change a filter, listed whether or not it is on.
+const filterKeys = "Keys: / f D alt-v"
+
+// hiddenByFilterLine is the message for when the filters hide every route.
+func (m model) hiddenByFilterLine() string {
+	return fmt.Sprintf("All %d routes are hidden by the filter (%s). %s", len(m.routes), m.filtersOn(), filterKeys)
+}
+
+// filteredByLine is the line above the table while a filter is on and some routes are shown; "" when none is.
+func (m model) filteredByLine(shown int) string {
+	if !m.filter.Active() {
+		return ""
+	}
+	return fmt.Sprintf("Filtered by (%s): showing %d of %d routes. %s", m.filtersOn(), shown, len(m.routes), filterKeys)
+}
+
 // table is the whole table, whatever the terminal's height.
 func (m model) table() string { return m.tableIn(0) }
 
@@ -2703,8 +2776,7 @@ func (m model) tableIn(room int) string {
 		return warnStyle.Render("No possible duplicates among the routes shown. Press D to show all routes.") + "\n"
 	}
 	if len(order) == 0 {
-		return warnStyle.Render(fmt.Sprintf("All %d routes are hidden by the filter (%s). Press f to change it.",
-			len(m.routes), m.filter)) + "\n"
+		return warnStyle.Render(m.hiddenByFilterLine()) + "\n"
 	}
 	ws := m.warnings()
 	rowKinds := RowAlerts(ws) // displayed position (from 1) to that row's alert kinds
@@ -2822,7 +2894,11 @@ func (m model) tableIn(room int) string {
 	head += "  Notes"
 	// A blank line above the table, then the typical values and the headings as one reversed band.
 	band := lipgloss.NewStyle().Reverse(true)
-	b.WriteString("\n")
+	if line := m.filteredByLine(len(order)); line != "" {
+		b.WriteString(warnStyle.Render(line) + "\n") // takes the blank line's place, so the table is no taller
+	} else {
+		b.WriteString("\n")
+	}
 	if m.norm != normOff {
 		b.WriteString(band.Render(padRight(normLine, lipgloss.Width(head))) + "\n")
 	}

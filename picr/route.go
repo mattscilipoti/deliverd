@@ -683,14 +683,18 @@ type Filter struct {
 	PostedWithin   time.Duration // show only routes posted this recently; 0 is off. A route with no posted time is not recent
 	DuplicatesOnly bool          // show only routes that may be duplicates of another
 	Vendor         string        // show only this vendor's routes (the same brand: "Home Depot" and "The Home Depot"); "" is off
+	Search         string        // the search box (/): words, numbers, from:, to:, vendor: that every shown route has (see search.go); "" is off
 }
 
-func (f Filter) Active() bool { return f.PostedWithin > 0 || f.DuplicatesOnly || f.Vendor != "" }
+func (f Filter) Active() bool { return f.PostedWithin > 0 || f.DuplicatesOnly || f.Vendor != "" || strings.TrimSpace(f.Search) != "" }
 
 // Match applies the filters that look at one route alone; DuplicatesOnly needs
 // the other routes too, so Ranked applies it.
 func (f Filter) Match(r Route) bool {
 	if f.Vendor != "" && !sameBrand(r.Vendor, f.Vendor) {
+		return false
+	}
+	if !searchMatch(r, parseSearch(f.Search)) {
 		return false
 	}
 	return f.PostedWithin <= 0 || !r.PostedAt.IsZero() && filterNow().Sub(r.PostedAt) <= f.PostedWithin
@@ -709,6 +713,9 @@ func (f Filter) String() string {
 	}
 	if f.Vendor != "" {
 		parts = append(parts, "vendor "+f.Vendor)
+	}
+	if q := strings.TrimSpace(f.Search); q != "" {
+		parts = append(parts, "search "+q)
 	}
 	if len(parts) == 0 {
 		return "none"

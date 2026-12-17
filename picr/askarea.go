@@ -20,7 +20,7 @@ var askStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Bold(true)
 // asking is true while one of the modes that wait for your answer has the keys.
 func (m model) asking() bool {
 	switch m.mode {
-	case modeConfirm, modeSave, modeClose, modeBid, modeFilter:
+	case modeConfirm, modeSave, modeClose, modeBid, modeFilter, modeSearch:
 		return true
 	}
 	return false
@@ -58,6 +58,8 @@ func (m model) askTitle() string {
 		return "bid time"
 	case modeFilter:
 		return "filter"
+	case modeSearch:
+		return "search"
 	}
 	return ""
 }
@@ -99,6 +101,8 @@ func (m model) askArea() string {
 		}
 	case modeFilter:
 		b.WriteString(bar + m.filterInput.View() + "\n")
+	case modeSearch:
+		b.WriteString(bar + m.searchInput.View() + "\n")
 	}
 	return b.String()
 }
