@@ -63,6 +63,11 @@ func main() {
 	} else if ok {
 		l.Apply()
 	}
+	if v, ok, err := store.LoadVendorUsual(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	} else if ok {
+		v.Apply()
+	}
 	if *seedDev {
 		report, err := SeedDev(store, dev, time.Now(), *write)
 		for _, l := range report {

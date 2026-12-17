@@ -593,8 +593,13 @@ func Warnings(routes []Route, order []int, s Settings) []Warning {
 		if r.VeryHeavy() && r.Fit == FitEasy {
 			add(AlertFit, p, fmt.Sprintf("is marked an easy fit but its heaviest item is %g lb.", r.HeaviestLb))
 		}
-		if r.Deliveries > ManyDeliveries {
-			add(AlertMany, p, fmt.Sprintf("has %d deliveries, more than %d: a lot of stops to get through.", r.Deliveries, ManyDeliveries))
+		if r.Many() {
+			if limit, u := ManyLimit(r.Vendor); u.Offers > 0 {
+				add(AlertMany, p, fmt.Sprintf("has %d deliveries, more than %g (%g × %s's usual %g, the median of %d offers, worked out %s): a lot of stops for them.",
+					r.Deliveries, limit, VendorManyFactor, strings.TrimSpace(r.Vendor), u.Median, u.Offers, vendorUsualDate.Format("2006-01-02")))
+			} else {
+				add(AlertMany, p, fmt.Sprintf("has %d deliveries, more than %d: a lot of stops to get through.", r.Deliveries, ManyDeliveries))
+			}
 		}
 		if maxItems := MaxItems(s.Vehicle); r.ItemCount() > maxItems && r.Fit != FitNo {
 			if r.Items > 0 {

@@ -67,11 +67,15 @@ func (f *Fit) UnmarshalJSON(data []byte) error {
 }
 
 // ManyDeliveries is the delivery count above which a route's count is shown in
-// the warning colour.
+// the warning colour, for a vendor without a usual count of its own (vendorusual.go).
 var ManyDeliveries = 8
 
-// Many reports a delivery count over ManyDeliveries.
-func (r Route) Many() bool { return r.Deliveries > ManyDeliveries }
+// Many reports a delivery count over the limit for its vendor (ManyLimit: 1.5 times the vendor's median, else
+// ManyDeliveries).
+func (r Route) Many() bool {
+	limit, _ := ManyLimit(r.Vendor)
+	return float64(r.Deliveries) > limit
+}
 
 // HeavyLb is the heaviest-item weight from which a route is flagged as heavy.
 const HeavyLb = 70

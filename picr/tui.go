@@ -265,6 +265,7 @@ type model struct {
 	hereBusy                int                                     // measurements from Here still out; the home lookups wait until it is 0
 	hereOK, hereFailed      int                                     // the finished ones since the last summary
 	hereLimited             int                                     // measurements the map service refused for going too fast, this session
+	vendorUsualFailed       bool                                    // a refresh of the vendors' usual counts failed: not tried again until picr restarts
 	hereRefreshing          bool                                    // a read of the phone to refresh an old Here is out
 	hereRecalc              map[string]bool                         // routes that had a measurement when Here last changed: measured again whatever their verdict
 	hereLowered, hereRaised int                                     // verdicts the drives from Here changed since the last summary
@@ -463,7 +464,7 @@ func newCostInputs() []textinput.Model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(textinput.Blink, m.autoGas(), m.autoTax(), m.autoPayLimits(), m.markCmds(), m.phoneCmd(true), dayTick())
+	return tea.Batch(textinput.Blink, m.autoGas(), m.autoTax(), m.autoPayLimits(), m.autoVendorUsual(), m.markCmds(), m.phoneCmd(true), dayTick())
 }
 
 func (m *model) setFocus(i int) tea.Cmd {
@@ -1050,6 +1051,10 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyPayLimits(pm)
 		return m, nil
 	}
+	if vm, ok := msg.(vendorUsualMsg); ok {
+		m.applyVendorUsual(vm)
+		return m, nil
+	}
 	if em, ok := msg.(epaMsg); ok {
 		m.applyEPA(em)
 		return m, nil
@@ -1090,7 +1095,8 @@ func (m model) step(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if n := m.autoClose(); n > 0 {
 			m.status = fmt.Sprintf("The day ended: %d %s auto-closed", n, plural(n, "route", "routes"))
 		}
-		return m, tea.Batch(dayTick(), m.refreshHereCmd()) // once a minute: a phone's Here that has gone old is read again
+		// once a minute: a phone's Here that has gone old is read again, and the vendors' usual counts when a week old
+		return m, tea.Batch(dayTick(), m.refreshHereCmd(), m.autoVendorUsual())
 	}
 	if tm, ok := msg.(travelMsg); ok {
 		retry := m.applyTravel(tm)
@@ -3127,7 +3133,7 @@ Esc switches to command mode (a or Enter goes back to the form):
       (the Prius v: ` + fmt.Sprint(MaxItemsInCar) + `, other boxes in proportion), or a heavy item on a multi-pickup route
     ⇅ outside the norm: far above or below the rest in miles, duration or deliveries
     ☍ (red) details that cannot be true: the heaviest item outweighs the total
-    ⋮ many deliveries (over ` + fmt.Sprint(ManyDeliveries) + `)    ⇢ travel leaves under ` + fmt.Sprintf("%.0f%%", TravelWarnKept*100) + ` of the pay (red under ` + fmt.Sprintf("%.0f%%", TravelBadKept*100) + `)
+    ⋮ many deliveries (over ` + fmt.Sprint(ManyDeliveries) + `, or more: ` + fmt.Sprintf("%g", VendorManyFactor) + ` × the vendor's usual)    ⇢ travel leaves under ` + fmt.Sprintf("%.0f%%", TravelWarnKept*100) + ` of the pay (red under ` + fmt.Sprintf("%.0f%%", TravelBadKept*100) + `)
     ↻ origin and destination are the same     ? a top route with no fit or heaviest item
     ∅ missing required info (a route with no posted time)
     ⊟ (yellow) a tight fit      ⊘ (red) does not fit: marked no, or an item longer or a load heavier
@@ -3168,7 +3174,7 @@ Esc switches to command mode (a or Enter goes back to the form):
   n      the row above the headings: the median of each column, then the middle half
          where it fits (the median where it does not), then the mean, then off
   D      show only the routes that may be duplicates (a toggle; f keeps the posted filter)
-  Del    turns yellow over ` + fmt.Sprint(ManyDeliveries) + ` deliveries
+  Del    turns yellow over ` + fmt.Sprint(ManyDeliveries) + ` deliveries (more for a vendor whose usual is over ` + fmt.Sprint(int(float64(ManyDeliveries)/VendorManyFactor)) + `: ` + fmt.Sprintf("%g", VendorManyFactor) + ` × it, from ` + fmt.Sprint(MinGroupN) + ` offers)
   ¹ ² ³  a gray superscript after a value ranks the ` + fmt.Sprint(TopRoutesMarked) + ` best routes in that column
          (fewest or shortest for miles, dur, deliveries), whatever the ranking
          is. A route that does not fit is never ranked.
