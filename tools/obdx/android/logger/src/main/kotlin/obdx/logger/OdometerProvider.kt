@@ -17,6 +17,8 @@ import android.os.Bundle
 import org.json.JSONObject
 
 class OdometerProvider : ContentProvider() {
+    private companion object { const val MAX_ODOMETER_MI = 2_000_000.0 }
+
     override fun onCreate() = true
 
     /** The last real run's car: database folder and profile id (also after the recorder stopped or the process restarted). */
@@ -62,10 +64,11 @@ class OdometerProvider : ContentProvider() {
         }
         if (method == "set_odometer") {
             // triplog saved an odometer the driver typed: keep it as the logger's anchor (the marker "odometer typed: N mi"), so the
-            // estimate carries on from it. Needs a running recorder (the marker goes in its database); ok=false otherwise.
+            // estimate carries on from it. A reading outside 0 to 2,000,000 mi (or not a number) is refused. Needs a running recorder (the marker goes in its database); ok=false otherwise.
             val e = AppState.engine
             val mi = arg?.toDoubleOrNull()
-            if (e == null || mi == null || AppState.simulated) return Bundle().apply { putBoolean("ok", false) }
+            // A reading that is not a plausible odometer (NaN, infinity, negative, absurdly large) is refused, not rounded into the anchor.
+            if (e == null || mi == null || !mi.isFinite() || mi < 0 || mi > MAX_ODOMETER_MI || AppState.simulated) return Bundle().apply { putBoolean("ok", false) }
             return try { e.setOdometer(Math.round(mi)); Bundle().apply { putBoolean("ok", true) } } catch (x: Exception) { Bundle().apply { putBoolean("ok", false) } }
         }
         if (method != "read_now") return null
