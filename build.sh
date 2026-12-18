@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Build every program in this repository whose source changed since it was last built.
 #
-# Usage: ./build.sh [-f] [-n] [amd64|arm64]
+# Usage: ./build.sh [-f] [-n] [--no-android] [amd64|arm64]
 #   -f   rebuild everything, changed or not
 #   -n   say what would be built, and build nothing
+#   --no-android   leave the phone apps (the slow Gradle build) out; the last line says they were not checked
 #
 # An app is any directory with a build.sh, looking two levels down (loadcheck/, picr/, tools/obdx/, triplog/).
 # A directory inside an app that has its own build.sh (triplog/scanin) is that app's business: the app's
@@ -12,25 +13,28 @@
 # (dist/<name>-linux-<arch>, when it has one named after its directory) is missing. The source is the app's own
 # .go, go.mod, go.sum, .sh, .html, .js, .css, .json, .sql, .csv and .gz files (not under build/ or .gradle/, where Gradle
 # writes its output); tests do not count (they do not
-# change the binary). The hashes live in dist/.stamps/, one file per app and architecture. An app such as
-# triplog/ that decides for itself what needs building is simply run when anything under it changed.
+# change the binary). The hashes live in dist/.stamps/, one file per app and architecture. triplog/ and tools/obdx
+# decide for themselves what needs building (triplog builds tui and scanin, each only when its own source or
+# triplog/core changed, or its binary is missing; obdx builds obdx, obdx-tui and coolmon likewise), so they are run
+# every time, with -f, -n and the architecture passed down.
 # The two phone apps (the triplog app in triplog/phone and the obdx logger in tools/obdx/android) are built together, by
 # triplog/phone/build.sh --logger, when the source of either changed (Go, Kotlin, Gradle, manifest and resources; the obdx
 # core and triplog/core included). That takes minutes and needs the JDK and the Android SDK, so it is skipped with a
-# message where they are missing (the host). Nothing is installed: run triplog/phone/install.sh on the host afterwards.
+# message where they are missing (the host), or with --no-android; either way the last line says the phone apps were not checked. Nothing is installed: run triplog/phone/install.sh on the host afterwards.
 # The architecture argument does not apply to them (arm64 phones only). -f and -n work as for the rest.
-# tools/obdx also decides for itself (it builds obdx, obdx-tui and coolmon, each only when its own source
-# changed), so it is run every time, and -f and -n are passed down to it.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-usage() { echo "usage: $0 [-f] [-n] [amd64|arm64]" >&2; exit 2; }
+usage() { echo "usage: $0 [-f] [-n] [--no-android] [amd64|arm64]" >&2; exit 2; }
 force=0
 dry=0
+skip_android=0
+phone_note="" # why the phone apps were not checked, said again on the last line
 while [[ "${1:-}" == -* ]]; do
   case "$1" in
     -f) force=1 ;;
     -n) dry=1 ;;
+    --no-android) skip_android=1 ;;
     *) usage ;;
   esac
   shift
@@ -67,7 +71,7 @@ built=0
 would=0
 current=0
 for app in "${apps[@]}"; do
-  if [[ "$app" == tools/obdx ]]; then
+  if [[ "$app" == tools/obdx || "$app" == triplog ]]; then
     flags=()
     [[ $force -eq 1 ]] && flags+=(-f)
     [[ $dry -eq 1 ]] && flags+=(-n)
@@ -84,7 +88,7 @@ for app in "${apps[@]}"; do
   if [[ $force -eq 1 ]]; then reason="forced"
   elif [[ ! -f "$stamp" ]]; then reason="never built by this script"
   elif [[ "$(cat "$stamp")" != "$hash" ]]; then reason="source changed"
-  elif [[ "$app" != triplog && ! -f "$binary" && "$(basename "$app")" != obdx ]]; then reason="no binary yet"
+  elif [[ ! -f "$binary" ]]; then reason="no binary yet"
   fi
 
   if [[ -z "$reason" ]]; then
@@ -116,8 +120,12 @@ android_hash() {
 
 # the phone apps: one build, two APKs
 android=triplog/phone
-if [[ -x "$android/build.sh" ]]; then
+if [[ $skip_android -eq 1 ]]; then
+  phone_note="phone apps NOT checked: --no-android"
+  echo "skipped: $android and the obdx logger (--no-android)"
+elif [[ -x "$android/build.sh" ]]; then
   if ! command -v java >/dev/null 2>&1 || [[ ! -d "${ANDROID_HOME:-$HOME/android-sdk}" ]]; then
+    phone_note="phone apps NOT checked: no JDK or Android SDK here (build them in the devcontainer)"
     echo "skipped: $android and the obdx logger (no JDK or Android SDK here: build them in the devcontainer)"
   else
     hash="$(android_hash)"
@@ -150,3 +158,4 @@ if [[ $dry -eq 1 ]]; then
 else
   echo "built $built, up to date $current"
 fi
+[[ -z "$phone_note" ]] || echo "$phone_note"
