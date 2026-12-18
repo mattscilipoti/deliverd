@@ -624,6 +624,10 @@ func (r *Recorder) tickSearching(now time.Time) time.Duration {
 		return wait
 	}
 	if r.reconnect != nil {
+		// The try can take many seconds (the phone scans for 8 s). Publish "a try is under way" first (nextSearch zero),
+		// so a screen shows "looking now" instead of the old countdown until the try ends.
+		r.nextSearch = time.Time{}
+		r.publish()
 		ad, err := r.reconnect()
 		if err != nil {
 			now = r.clk.Now()

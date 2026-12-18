@@ -262,3 +262,8 @@ First log read from a real run: the Elantra's VIN read on try 4 (34 s) the eveni
 
 2026-12-14: ticking "Start when the OBD adapter is in range" now lets go of everything the app holds on the adapter first (`MainActivity.releaseHolds`): a run in progress or starting is stopped (which closes its Bluetooth link), and the hold-off a Stop left is cleared. It sets no new hold-off. Why: the user's search in Android's picker listed no adapter (Buick, 2026-12-13 about 17:25); an adapter with a connection does not advertise, so a picker started while this app was connected cannot list it [likely, not proven: `autostart.log` has no entry between 17:23:21 and 17:26:12, so the app made no attempt then, and the cause of the empty list is not shown by it]. Built (debug APK compiled), not run on the phone.
 
+
+2026-12-17: "Look now" showed no change on screen: the status the screen reads is published once per recorder loop pass, and a try
+(an 8 s scan on the phone) runs inside the pass, so the old "next look in …" countdown stayed up until the try ended. The recorder now
+publishes "a try is under way" (searching, no next-try time) before it starts one, so the bar says "LOOKING FOR THE ADAPTER…". Test:
+`TestStatusSaysATryIsUnderWayWhileItRuns`. Not yet seen on the phone.
