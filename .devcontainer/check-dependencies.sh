@@ -26,9 +26,11 @@ show_version 'jq' jq --version
 # Specific to deliverd.
 show_version 'gh' gh --version
 show_version 'java' java -version
+show_version 'python3' python3 --version
 show_version 'gopls' gopls version
 show_version 'dlv' dlv version
 show_version 'govulncheck' govulncheck -version
+show_version 'actionlint' actionlint -version
 # gomobile and sdkmanager print warnings on their first version line, so check presence.
 show_present 'gomobile'
 show_present 'gobind'
