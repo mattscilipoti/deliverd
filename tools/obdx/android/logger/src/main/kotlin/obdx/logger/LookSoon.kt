@@ -70,7 +70,7 @@ class LookTriggers(private val ctx: Context) {
         if (registered) return
         registered = true
         val f = IntentFilter().apply { addAction(Intent.ACTION_POWER_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_CONNECTED) }
-        ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED) // system broadcasts
+        ctx.registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED) // system broadcasts only: the system still delivers them, and other apps cannot send these actions to us
         try {
             cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifi)
         } catch (x: Exception) { AppState.add("not watching Wi-Fi: $x") }
