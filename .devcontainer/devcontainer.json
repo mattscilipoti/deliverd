@@ -15,6 +15,13 @@
     },
     // GitHub CLI (gh), so Claude can read pull requests, review comments and CI. It is signed in by the GH_TOKEN below, not by a login.
     "ghcr.io/devcontainers/features/github-cli:1": {},
+    // Python 3, the one the base image (Debian) provides: picr-web/serve.sh serves the app with it and a few tools/ scripts use
+    // it (standard library only, except tools/obd_explore.py, which needs bleak). "os-provided" declares the dependency without
+    // installing a second one: it uses the image's python3 and only installs one itself if the image ever lacks it. No pipx or linters.
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "os-provided",
+      "installTools": false
+    },
     // JDK 17 for the Android build (Gradle, sdkmanager) of the obdx phone apps.
     "ghcr.io/devcontainers/features/java:1": {
       "version": "17",
@@ -65,7 +72,7 @@
     // Persist deliverd's saved loads (~/.config/deliverd/loads) across container rebuilds.
     "source=deliverd-saved-loads,target=/home/vscode/.config/deliverd,type=volume"
   ],
-  "postCreateCommand": "sudo find /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config /home/vscode/.npm /home/vscode/android-sdk /home/vscode/.gradle ! -type l -exec chown vscode:vscode {} + && bash .devcontainer/link-shared-ai-config.sh && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest && go install golang.org/x/vuln/cmd/govulncheck@latest && bash .devcontainer/install-android.sh",
+  "postCreateCommand": "sudo find /go /home/vscode/.cache /home/vscode/.claude /home/vscode/.config /home/vscode/.npm /home/vscode/android-sdk /home/vscode/.gradle ! -type l -exec chown vscode:vscode {} + && bash .devcontainer/link-shared-ai-config.sh && go version && go install golang.org/x/tools/gopls@latest && go install github.com/go-delve/delve/cmd/dlv@latest && go install golang.org/x/vuln/cmd/govulncheck@latest && go install github.com/rhysd/actionlint/cmd/actionlint@latest && bash .devcontainer/install-android.sh",
   "customizations": {
     "vscode": {
       "extensions": [
