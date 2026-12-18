@@ -51,6 +51,20 @@ Install first (from this folder): `./install-pixel-debug.sh`. The newest APK has
     The "Add a vehicle by hand" list names dialects without years ("Toyota Prius v", …).
 23. [ ] **Ticking the auto start box releases the adapter** (2026-12-14). With a run going (or a hold-off from a Stop), tick the box: the run stops, the status line says "auto start ticked: recorder stopped, no connection held, hold-off cleared", and Android's picker lists the adapter. `autostart.log` has the line "auto start ticked: released any hold". Nothing then starts by itself until the adapter leaves and returns (or you press Start).
 24. [ ] **Back up to the laptop now and then:** `./backup-phone.sh`, with the recorder stopped.
+25. [ ] **Look now shows a try under way** (branch `recorder-publish-try-under-way`, 2026-12-17; needs the phone, not a vehicle). Start the recorder with
+    the adapter out of range, so the bar reads "ADAPTER NOT FOUND, next look in …". Press Look now: for about 8 to 12 s (the scan) the bar reads
+    "LOOKING FOR THE ADAPTER… trying now", then "ADAPTER NOT FOUND, next look in 30 s" with `try` one higher. The same at the end of an automatic
+    countdown. Diagnostics shows "looking now: you pressed Look now", "wake requested" and "no adapter (…); next try in …".
+26. [ ] **Look-now triggers after the receiver became not-exported** (branch `obdx-android-hardening`, 2026-12-17; needs the phone). The recorder must
+    be searching (bar "ADAPTER NOT FOUND") and the last automatic trigger more than 60 s ago (opening the app counts as one). Plug in a charger:
+    Diagnostics shows "looking now: the phone started charging". Connect a classic Bluetooth device (headphones): "looking now: Bluetooth connected
+    to <name>". Neither fires: the receiver change is the first suspect (revert commit "LookSoon receiver is not exported"). Overlaps item 9.
+27. [ ] **Typed odometer still anchors the guess** (branch `obdx-android-hardening`; needs a vehicle, the recorder running on a real car, not the
+    simulated one). In triplog type an odometer and save: the logger records the marker "odometer typed: N mi" and the estimate carries on from it.
+    The new limit (0 to 2,000,000 mi, refused as ok=false) cannot be tried from the phone: `adb shell content call` is refused by the permission.
+28. [ ] **The "type the odometer" notice is orange and bold** (branch `odo-no-source-notice`; triplog phone, no vehicle needed). With the logger not
+    recording (or choosing the Miata, "has no odometer source yet"), the line under the Odometer box is dark orange and bold; after an estimate or a
+    reading arrives it is grey and normal again. Readable in daylight and with TalkBack.
 
 ## Confirmed
 
