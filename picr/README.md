@@ -12,6 +12,8 @@ go run . --prod           # your real sets, from go run
 
 **Development data.** Only a build made by `build.sh` (it passes `-X main.release=true`) uses your real sets, settings and gig file (`<config dir>/deliverd/picr`). Anything else (`go run`, `go test`, a plain `go build`) uses `picr/devdata` in the source tree, which starts empty and is disposable, and writes its gig records inside it, so test gigs never reach triplog. The header then shows a red `DEV DATA` bar, and picr prints the folder on start. `--dev` and `--prod` choose either way; a `--dir` is used as given. Keys (the EIA key) and the geo cache are per folder, so a dev run starts without them: copy a key in if you want to test the gas price.
 
+**Demo data.** `go run . --seed-dev` reports what it would put into the development data: three demo sets (`demo-week`, `demo-older`, `demo-edge-cases`, with dates counted back from today) and a demo second vehicle, each its own entry; add `--write` to write them. It refuses real data. An entry that already exists is left alone; `--seed-dev --force --write` replaces the demo sets and the demo vehicles (never any other set), which is also how to move the demo dates forward.
+
 ## Install (Ubuntu / Linux)
 
 The target machine needs neither Go nor Docker. There are two ways to build the executable, both writing `../dist/picr-linux-<arch>`:
@@ -111,7 +113,7 @@ The form is two columns of seven fields, filled down the first and then down the
 
 ## Keys
 
-`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `y` / `X` / `P` copy, cut and paste a route (see below), `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, net pay, pay, posted (newest first), miles, dur, deliveries, $/mile, $/delivery), `f` filter, `D` show only possible duplicates, `1` `2` `3` choose the panel tab (`3` is Working), `PgUp` `PgDn` scroll it, `v` make it taller, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
+`Esc` switches to command mode: `↑↓` select, `e` edit, `d` delete, `y` / `X` / `P` copy, cut and paste a route (see below), `s` / `S` step forward / back through what routes are ranked by (in the order of the table columns: net $/hr, $/hr, net pay, pay, posted (newest first), miles, dur, deliveries, $/mile, $/delivery), `/` search, `f` filter, `D` show only possible duplicates, `1` `2` `3` choose the panel tab (`3` is Working), `PgUp` `PgDn` scroll it, `v` make it taller, `n` the typical-values row (median, middle half, mean, off), `g` costs, `x` net basis (estimate, IRS rate, gas only), `w` save, `W` save as, `o` open, `N` new session (clears the routes and forgets the open set, so the next save asks for a name and can't overwrite a saved set; it asks first if there are unsaved routes), `a` back to the form, `?` help, `q` quit.
 
 In the form, `?` in an empty field (or `F1`) opens help. The saved sets hold a Fit as its word (`"fit": "unsure"`); sets saved earlier hold its number (1 to 4), which is still read.
 
@@ -166,7 +168,7 @@ Each number is shown raw for both routes, then the difference **B − A** in uni
 
 ## Bids
 
-**The input area.** Whenever picr asks you for something (a bid or closing time, a set name, a filter, a yes or no) the question opens in an **input area** between the form and the routes table: a gold bar down its left, a title (`bid time`, `closing time`, `name the set`, `filter`, `answer needed`) and the input. A ✏️ beside the title blinks for about two seconds when it opens, so a question is hard to miss; the footer keeps only the keys that answer it. The command palette, the costs screen and the Open dialog open with the same heading (bar, blinking ✏️, title), and the palette's input line has the bar too. The code is in `askarea.go`.
+**The input area.** Whenever picr asks you for something (a bid or closing time, a set name, a search, a filter, a yes or no) the question opens in an **input area** between the form and the routes table: a gold bar down its left, a title (`bid time`, `closing time`, `name the set`, `search`, `filter`, `answer needed`) and the input. A ✏️ beside the title blinks for about two seconds when it opens, so a question is hard to miss; the footer keeps only the keys that answer it. The command palette, the costs screen and the Open dialog open with the same heading (bar, blinking ✏️, title), and the palette's input line has the bar too. When the question is a time (a bid or a closing time), the title ends with the route it will be applied to and its pay (`bid time  ·  →CVS  ·  $27.49`), as a last look before Enter. The code is in `askarea.go`.
 
 Flags you set by hand for a route: you **offered a bid**, and then the bid was **accepted** or **denied**. Each is the time it was marked, saved with the route as `bidOfferedAt`, `bidAcceptedAt` and `bidDeniedAt` (UTC, like the other times); a time is a flag that is set, so for everything else they are true or false. Sets saved when they were `bidOffered` and `bidAccepted` true/false still load, as flags with no time to show.
 
@@ -319,7 +321,22 @@ A row shows at most 5 cells of symbols (`MaxAlertCells`). **Red alerts come firs
 
 ## Filters
 
-`f` asks how recently a route must have been posted to be shown, in the same format as the Duration field (`2h`, `1h:30m`, `5 39`, `90m`): "posted in the last 2h:00m". Only routes posted that recently are listed (the window slides with the clock); a route with no posted time can't be said to be recent, so it is hidden. The rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set. `D` is a second filter: only the routes that may be duplicates of another (see Alerts).
+`f` asks how recently a route must have been posted to be shown, in the same format as the Duration field (`2h`, `1h:30m`, `5 39`, `90m`): "posted in the last 2h:00m". Only routes posted that recently are listed (the window slides with the clock); a route with no posted time can't be said to be recent, so it is hidden. The rest are hidden, not deleted. Leave it blank to clear. The active filter is shown under the title and is not saved with a set. `D` is a second filter: only the routes that may be duplicates of another (see Alerts). `/` is a third, a search (see Search).
+
+## Search
+
+`/` opens one search line over the table; Enter applies it and a blank search clears it. It finds routes by a word, a number, or a place, and every term you type must match (spaces mean "and"):
+
+| Type | Finds |
+|---|---|
+| `walm` | routes whose vendor, origin, destination, carrier or notes contain "walm" (a partial vendor name), ignoring case |
+| `45`, `$120`, `12.5` | routes with that number in any field: pay (with or without cents), miles, minutes, deliveries, items, weights, entry number, or text such as a street number. It is "contains", so `12` also finds 120 and 12.5 |
+| `from:austin` | routes whose origin contains "austin" |
+| `to:austin` | routes whose destination contains "austin" |
+| `vendor:cvs` | routes whose vendor contains "cvs" (a plain word also looks in the places and notes) |
+| `to:"round rock"` | quotes let a value hold spaces |
+
+The search is one of the filters, so it combines with `f` (posted), `D` (duplicates) and `alt+v` (vendor), and like them it is not saved with a set. While any filter is on, a **Filtered by** line above the table names each one with its value in quotes and ends with the keys that change them (`Keys: / f D alt-v`): `Filtered by (search "walm", filter "1h:30m"): showing 1 of 2 routes. Keys: / f D alt-v`. When the filters hide every route, the table says so in the same words. The code is in `search.go`.
 
 ## The panel under the table
 

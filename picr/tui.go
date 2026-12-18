@@ -2563,14 +2563,14 @@ func (m model) modeHeading() string {
 		case m.pointer && len(m.routes) > 0:
 			what = fmt.Sprintf("the next route  ·  the table points at the one just added (%s)", m.routeLabel(m.routeAtSel()))
 		case m.hiddenAdded:
-			what = "the next route  ·  the one just added is hidden by the filter (Esc, then f changes it)"
+			what = "the next route  ·  the one just added is hidden by the filter (Esc, then / f D alt-v change it)"
 		}
 		return formBadge.Render(" FORM ") + " " + dimStyle.Render(what)
 	}
 	what := "no routes yet  ·  a adds one"
 	order := m.ranked()
 	if len(order) == 0 && len(m.routes) > 0 {
-		what = fmt.Sprintf("all %d routes are hidden by the filter  ·  f changes it, D shows all", len(m.routes))
+		what = fmt.Sprintf("all %d routes are hidden by the filter  ·  / f D alt-v change it", len(m.routes))
 	}
 	if len(order) > 0 && m.sel >= 0 && m.sel < len(order) {
 		what = fmt.Sprintf("the form shows route %s, row %d of %d  ·  ↑↓ select, e edit, a add a route", m.routeLabel(order[m.sel]), m.sel+1, len(order))

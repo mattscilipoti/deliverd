@@ -20,3 +20,10 @@
 - **Scheduled checks:** `.github/workflows/scheduled-checks.yml` and Dependabot
   report out-of-date versions and vulnerabilities. Read their results when asked;
   do not re-run them on every change.
+
+## Documentation rules (for every AI model and tool)
+
+- **Docs are part of the feature.** When a change adds or alters a key, flag, message, screen or behaviour,
+  update the README (and the help screen, command palette, hotkey list and file header, where the app has them)
+  in the same branch, ideally the same commit. Do this before calling the work done or committing it, not
+  afterwards. Passing tests do not mean it is finished.
