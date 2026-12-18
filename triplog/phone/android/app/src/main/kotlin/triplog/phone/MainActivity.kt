@@ -46,6 +46,7 @@ private typealias F = Field
 class MainActivity : Activity() {
     companion object {
         val ERROR = Color.parseColor("#B71C1C") // a failed check: 7.1:1 on white
+        val NOTICE = Color.parseColor("#B34700") // dark orange for "type it": 5.5:1 on white (a bright orange would be about 2:1)
         val INFO = Color.parseColor("#4A4A4A") // secondary text: 8.9:1 on white (the stock grey was 3.5:1, below the 4.5:1 minimum)
     }
 
@@ -372,7 +373,10 @@ class MainActivity : Activity() {
 
     private fun strings(json: String): List<String> { val a = org.json.JSONArray(json); return List(a.length()) { a.getString(it) } }
 
-    private fun showOdoStatus(t: String) { odoStatus.text = t }
+    private fun showOdoStatus(t: String) { odoStatus.text = t; odoStatus.setTextColor(INFO); odoStatus.setTypeface(null, Typeface.NORMAL) }
+
+    /** A notice the driver must act on (no odometer arrived and none can be guessed: type it): orange and bold, not the grey of the other status lines. */
+    private fun showOdoNotice(t: String) { odoStatus.text = t; odoStatus.setTextColor(NOTICE); odoStatus.setTypeface(null, Typeface.BOLD) }
 
     private fun hideKeyboard() {
         currentFocus?.let { getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0); it.clearFocus() }
@@ -415,7 +419,7 @@ class MainActivity : Activity() {
             else -> {
                 val est = estimateForCar()
                 if (est != null) fillEstimate(est)
-                else showOdoStatus(ScreenRules.noOdoMessage(why))
+                else showOdoNotice(ScreenRules.noOdoMessage(why))
             }
         }
         if (fix == null) Gps.current(this) { f -> draft?.let { if (it.lat.isNaN()) { it.lat = f.latitude; it.lon = f.longitude } } }
@@ -438,7 +442,7 @@ class MainActivity : Activity() {
             ScreenRules.waitExpired(System.currentTimeMillis(), d.tapMs) -> {
                 waitingOdo = false
                 val est = estimateForCar()
-                if (est != null && !odoEdited) fillEstimate(est) else showOdoStatus("No odometer reading arrived: type one, or save without")
+                if (est != null && !odoEdited) fillEstimate(est) else showOdoNotice("No odometer reading arrived: type one, or save without")
             }
         }
     }
