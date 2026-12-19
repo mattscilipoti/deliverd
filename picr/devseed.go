@@ -144,7 +144,7 @@ func DevSeedSets(now time.Time) map[string][]Route {
 	ed.add("Roadie", "Two pickups", "Annapolis, MD", "Bowie, MD", 70, 30, 75, 2, FitEasy, p(2, 11, 30), pickup(), weights(2, 70, 100, 30), withNote("edge: multi-pickup with a heavy item"))
 	ed.add("Roadie", "Pays nothing", "Bowie, MD", "Bowie, MD", 0, 12, 30, 1, FitEasy, p(3, 9, 0), withNote("edge: $0 pay"))
 	ed.add("Roadie", "Loses money", "Salisbury, MD", "Baltimore, MD", 9, 140, 150, 1, FitEasy, p(3, 10, 0), withNote("edge: $9 for 140 miles: net is below zero"))
-	ed.add("Roadie", "No miles", "Bowie, MD", "Bowie, MD", 25, 0, 20, 1, FitEasy, p(3, 11, 0), withNote("edge: 0 miles"))
+	ed.add("Roadie", "Almost no miles", "Bowie, MD", "Bowie, MD", 25, 0.1, 20, 1, FitEasy, p(3, 11, 0), withNote("edge: 0.1 miles (0 is refused when a set loads), so $/mi is in the hundreds"))
 	ed.add("Roadie", "Long haul", "Annapolis, MD", "Richmond, VA", 310, 410, 480, 2, FitEasy, p(4, 8, 0), withNote("edge: 8 hours, 410 miles, out of state"))
 	ed.add("Roadie", "Many stops", "Glen Burnie, MD", "Towson, MD", 58, 36, 150, 14, FitEasy, p(4, 9, 0), withNote("edge: 14 deliveries: many stops"))
 	ed.add("Roadie", "Travel eats pay", "Frederick, MD", "Bowie, MD", 40, 15, 40, 1, FitEasy, p(4, 10, 0), travel(48, 70), withNote("edge: 48 miles of travel to get there for $40"))
