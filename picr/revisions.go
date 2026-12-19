@@ -121,3 +121,16 @@ func formChange(r Route, field int) string {
 	}
 	return st.Render(Arrow(dir) + " Δ" + delta)
 }
+
+// logDelta is what the activity log adds after a pay, miles or time that the latest edit changed: " (Δ+$4.43)",
+// " (Δ-2)"; "" for one that did not change.
+func logDelta(r Route, field int) string {
+	dir, delta := termChange(r, field)
+	switch {
+	case dir > 0:
+		return " (Δ+" + delta + ")"
+	case dir < 0:
+		return " (Δ-" + delta + ")"
+	}
+	return ""
+}

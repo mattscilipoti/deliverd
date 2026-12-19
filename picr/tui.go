@@ -3051,7 +3051,7 @@ func (m model) tableIn(room int) string {
 			}
 			// A value that moved when the offer was revised (revisions.go) gets a small arrow in the space before it,
 			// green for up and red for down.
-			if dir := c.Change(r); dir != 0 && !gone && runewidth.StringWidth(text) <= c.w {
+			if dir := c.Change(r); dir != 0 && runewidth.StringWidth(text) <= c.w {
 				mark := badStyle
 				if dir > 0 {
 					mark = okStyle

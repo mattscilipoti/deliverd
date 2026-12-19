@@ -91,3 +91,28 @@ func TestTheFormShowsTheArrowTheDeltaSymbolAndTheSizeAfterAChangedField(t *testi
 		t.Errorf("the form:\n%s", form)
 	}
 }
+
+func TestTheSeedHasOffersWhoseTermsChanged(t *testing.T) {
+	var n int
+	for _, r := range DevSeedSets(time.Now())["demo-edge-cases"] {
+		if len(r.Revisions) == 2 {
+			n++
+			if dir, _ := termChange(r, fPay); r.Vendor == "Best Buy" && dir != 1 {
+				t.Errorf("Best Buy's pay rose: %d", dir)
+			}
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d seeded offers changed, want 3", n)
+	}
+}
+
+func TestTheLogSaysHowMuchEachChangedItemMoved(t *testing.T) {
+	prev := Route{Pay: 12.56, Miles: 2, Duration: 40 * time.Minute}
+	next := prev
+	next.Pay, next.Miles = 12.67, 1.5
+	next = Revised(prev, next, time.Now())
+	if got := logDelta(next, fPay) + logDelta(next, fMiles) + logDelta(next, fDuration); got != " (Δ+$0.11) (Δ-0.5)" {
+		t.Errorf("log deltas = %q", got)
+	}
+}

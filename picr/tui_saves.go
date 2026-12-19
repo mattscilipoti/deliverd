@@ -168,7 +168,7 @@ func displayDir(dir string) string {
 func (m model) enteredSummary() string {
 	r := m.entered
 	name := routeName(r, m.enteredAt, m.routeMode, m.settings.HomeState)
-	return fmt.Sprintf("%s, %s, %g mi, %s", name, money(r.Pay), r.Miles, FormatDuration(r.Duration))
+	return fmt.Sprintf("%s, %s%s, %g mi%s, %s%s", name, money(r.Pay), logDelta(r, fPay), r.Miles, logDelta(r, fMiles), FormatDuration(r.Duration), logDelta(r, fDuration))
 }
 
 // autosave writes the open set after a route is added or edited in the form. It only happens once

@@ -58,6 +58,17 @@ func offeredOnly(t time.Time) func(*Route) { return func(r *Route) { r.BidOffere
 func closedBy(t time.Time) func(*Route)    { return func(r *Route) { r.ClosedAt = t } }
 func confirmed(t time.Time) func(*Route)   { return func(r *Route) { r.FitConfirmedAt = t } }
 
+// revisedAt makes the route one whose terms changed at t, from pay, miles and mins to the ones it was added with: its
+// revisions are the old terms (from when it was posted) and the new.
+func revisedAt(t time.Time, pay, miles float64, mins int) func(*Route) {
+	return func(r *Route) {
+		r.Revisions = []Revision{
+			{From: r.PostedAt, Pay: pay, Miles: miles, Duration: time.Duration(mins) * time.Minute},
+			{From: t, Pay: r.Pay, Miles: r.Miles, Duration: r.Duration},
+		}
+	}
+}
+
 // vendorProfile is how one vendor's offers usually look, so the analysis has something to find.
 type vendorProfile struct {
 	carrier, vendor, origin  string
@@ -151,6 +162,10 @@ func DevSeedSets(now time.Time) map[string][]Route {
 	// The same offer entered twice (the analysis counts it once; the table can show the duplicates).
 	a := ed.add("Roadie", "Walmart", "Glen Burnie, MD", "Pasadena, MD", 41.5, 19, 50, 3, FitEasy, p(2, 15, 0))
 	ed.add("Roadie", a.Vendor, a.Origin, a.Destination, a.Pay, a.Miles, int(a.Duration/time.Minute), a.Deliveries, a.Fit, a.PostedAt.Add(20*time.Minute), withNote("edge: the same offer entered twice"))
+	// Offers whose terms changed after they were posted (the arrows in the table, the Δ in the form and the log).
+	ed.add("Roadie", "Best Buy", "Bowie, MD", "Largo, MD", 42.52, 12, 45, 1, FitEasy, p(0, 9, 0), revisedAt(p(0, 10, 5), 38.09, 12, 45), withNote("edge: pay rose from $38.09 to $42.52 an hour after it was posted (↑ in Pay)"))
+	ed.add("Roadie", "Pay dropped", "Annapolis, MD", "Bowie, MD", 49, 18, 50, 2, FitEasy, p(0, 9, 30), revisedAt(p(0, 10, 15), 55, 18, 50), withNote("edge: pay fell from $55 to $49 (↓ in Pay)"))
+	ed.add("Roadie", "Miles and time changed", "Laurel, MD", "Columbia, MD", 40, 16, 65, 2, FitEasy, p(0, 10, 0), revisedAt(p(0, 11, 0), 40, 20, 50), withNote("edge: miles fell from 20 to 16 (↓) and time rose from 50m to 1h:05m (↑); pay the same"))
 	out["demo-edge-cases"] = ed.routes
 	return out
 }
