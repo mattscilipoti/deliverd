@@ -59,8 +59,10 @@ func (m *model) saveTo(name string) error {
 func (m *model) openSet(name string) error {
 	routes, err := m.store.Load(name)
 	if err != nil {
+		m.openFailed = "Could not open " + err.Error() + " (the saved file is untouched)"
 		return err
 	}
+	m.openFailed = ""
 	m.routes = routes
 	m.setName = name
 	m.clearUndo()                    // another list of routes

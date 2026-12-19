@@ -301,6 +301,7 @@ type model struct {
 	store         Store
 	setName       string // saved set currently open, or ""
 	savedKey      string // routesKey of the routes as last saved or opened
+	openFailed    string // why the last set to open could not be read, for an empty table to say instead of "No routes yet"; "" once a set opens
 	nameInput     textinput.Model
 	paletteInput  textinput.Model
 	closeInput    textinput.Model
@@ -2774,6 +2775,9 @@ func (m model) table() string { return m.tableIn(0) }
 // the rows scroll to keep the highlighted one in view, and the alerts below give
 // way before the rows do.
 func (m model) tableIn(room int) string {
+	if len(m.routes) == 0 && m.openFailed != "" { // nothing is shown because the set was refused, not because it is empty
+		return badStyle.Render(m.openFailed) + "\n"
+	}
 	if len(m.routes) == 0 {
 		return styled(lipgloss.NewStyle(), info("No routes yet. Enter one above to compare.")) + "\n" // the blue mark and normal text, like the Last message line
 	}
