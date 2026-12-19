@@ -93,3 +93,15 @@ func TestForceReplacesTheDemoSetsAndTheVehiclesEachOnItsOwn(t *testing.T) {
 		t.Error("another set is never touched")
 	}
 }
+
+func TestEveryDemoSetLoadsBackAfterBeingSaved(t *testing.T) {
+	store := Store{Dir: t.TempDir()}
+	for name, routes := range DevSeedSets(time.Now()) {
+		if err := store.Save(name, routes); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Load(name); err != nil { // a set Load refuses shows an empty table and one alert
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

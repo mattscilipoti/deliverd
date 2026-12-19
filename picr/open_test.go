@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -227,5 +229,20 @@ func TestTheOpenDialogListsFoldersThenSetsEachDescending(t *testing.T) {
 	}
 	if names, _ := m.store.List(); strings.Join(names, ",") != "20261101,20261102,20261103" {
 		t.Errorf("only the dialog is reversed: %v", names)
+	}
+}
+
+func TestAnEmptyTableSaysWhyWhenTheSetWasRefused(t *testing.T) {
+	dir := t.TempDir()
+	st := Store{Dir: dir}
+	if err := os.WriteFile(filepath.Join(dir, "bad.json"), []byte(`{"routes":[{"pay":5,"miles":0,"duration":3600000000000,"deliveries":1}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(st)
+	if err := m.openSet("bad"); err == nil {
+		t.Fatal("a route with no miles is refused")
+	}
+	if got := plainText(m.table()); !strings.Contains(got, "Could not open bad: route #1") || strings.Contains(got, "No routes yet") {
+		t.Errorf("the table:\n%s", got)
 	}
 }

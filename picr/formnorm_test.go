@@ -122,7 +122,7 @@ func TestTheFormSavesTheOpenSetOnceItHasBeenSavedByHand(t *testing.T) {
 	if got, _ := m.store.Load("today"); got[0].Pay != 41 {
 		t.Errorf("the edit was saved: %+v", got)
 	}
-	if m.status != `Saved "today" in `+displayDir(m.store.Dir)+`: updated Route 1, $41.00, 10 mi, 1h:00m (U undoes it)` {
+	if m.status != `Saved "today" in `+displayDir(m.store.Dir)+`: updated Route 1, $41.00 (Δ+$1.00), 10 mi, 1h:00m (U undoes it)` {
 		t.Errorf("the message says which listing: %q", m.status)
 	}
 	m.loadForm(Route{Fit: FitEasy, Pay: 30, Miles: 4.5, Duration: 45 * time.Minute, Deliveries: 1, Vendor: "CVS", Origin: "Bowie, MD"})

@@ -112,6 +112,11 @@ Why it might matter:
 **Your view (2026-11-19): pricing changes are unlikely to be enough to change the verdict**, since the market is efficient
 and the changes are small. So this is low priority and should not be built before there is evidence it matters.
 
+**Second example (2026-12-18): a Best Buy route went from $38.09 to $42.52 in about an hour: +$4.43, 11.6%**, about eight
+times the Omaha Steaks move, big enough to flip a $/hr verdict. Two noticed in a month, so still anecdote, but it is
+evidence against "the changes are small". It does not say whether offers only rise: a drop or a vanished offer would
+not be noticed the same way, so the first thing the data must show is direction.
+
 Why it might be noise: most changes will be cents; the weight of a rise is small against $/hr; and it means entering
 the offer again (or editing it) each time you look, which you may not do.
 
@@ -122,5 +127,7 @@ Open questions:
   move. The id exists only once a route is accepted, so earlier ones would need a key.
 
 A cheap first step, before any screen: keep a short list of revisions on the route (when, pay, miles, duration), added
-only when pay, miles or time change on an existing route, and show nothing. After a few dozen changes, look at the data
+only when pay, miles or time change on an existing route, and show nothing. **Prototype (2026-12-18, branch offer-revisions):** `Revisions` on the route, written by `Revised` in revisions.go
+when an edit changes pay, miles or time; the first change also keeps the old terms (stamped with the posted time). The table
+marks a changed pay, miles or time with a green ↑ or red ↓ before it, and the form adds the Δ and size (README). After a few dozen changes, look at the data
 and decide whether a line in the Working or Analysis tab ("pay history: $41.19 13:45, $41.81 15:13, +1.5%") earns its place.

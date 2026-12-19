@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -142,7 +143,7 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.Load("friday")
-	if err != nil || len(got) != 1 || got[0] != want[0] {
+	if err != nil || len(got) != 1 || !reflect.DeepEqual(got[0], want[0]) {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
 	}
 	if names, _ := s.List(); len(names) != 2 || names[0] != "friday" || names[1] != "monday" {

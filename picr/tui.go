@@ -301,6 +301,7 @@ type model struct {
 	store         Store
 	setName       string // saved set currently open, or ""
 	savedKey      string // routesKey of the routes as last saved or opened
+	openFailed    string // why the last set to open could not be read, for an empty table to say instead of "No routes yet"; "" once a set opens
 	nameInput     textinput.Model
 	paletteInput  textinput.Model
 	closeInput    textinput.Model
@@ -939,6 +940,7 @@ func (m *model) submit() {
 		case homeLooked:
 			r.HomeMiles, r.HomeDuration = 0, 0 // the old destination's number; look it up again
 		}
+		r = Revised(old, r, m.now())
 		m.routes[m.editing] = r
 		m.entered, m.enteredAt = r, m.editing+1
 		m.history.Record(r, &old, m.now())
@@ -1583,6 +1585,11 @@ func (m model) formViewAt(level int) string {
 				if field == fFit { // cut to a fixed width so the confirmation lines up, then it
 					cell = ansi.Truncate(cell, fitCellWidth, "…")
 					cell += strings.Repeat(" ", max(0, fitCellWidth-lipgloss.Width(cell))) + m.fitFlagView(ins)
+				}
+				if changed := m.changeNote(ins, field); changed != "" { // pay, miles or time that moved: arrow, Δ and size
+					shown := ins[field]
+					shown.Width = runewidth.StringWidth(shown.Value())
+					cell = shown.View() + " " + changed // the input leaves a cell for its cursor, so one space more makes two
 				}
 				if width, ok := m.cueFor(field, ins[field]); ok {
 					// The cue follows the suggestion closely, in the hint's colour: the field is cut to the
@@ -2768,6 +2775,9 @@ func (m model) table() string { return m.tableIn(0) }
 // the rows scroll to keep the highlighted one in view, and the alerts below give
 // way before the rows do.
 func (m model) tableIn(room int) string {
+	if len(m.routes) == 0 && m.openFailed != "" { // nothing is shown because the set was refused, not because it is empty
+		return badStyle.Render(m.openFailed) + "\n"
+	}
 	if len(m.routes) == 0 {
 		return styled(lipgloss.NewStyle(), info("No routes yet. Enter one above to compare.")) + "\n" // the blue mark and normal text, like the Last message line
 	}
@@ -3043,6 +3053,15 @@ func (m model) tableIn(room int) string {
 			if c.key == SortPay && !gone {
 				cell = renderAs(lipgloss.NewStyle().Reverse(true), text) // the exact amount is how a gig is found in the Roadie app
 			}
+			// A value that moved when the offer was revised (revisions.go) gets a small arrow in the space before it,
+			// green for up and red for down.
+			if dir := c.Change(r); dir != 0 && runewidth.StringWidth(text) <= c.w {
+				mark := badStyle
+				if dir > 0 {
+					mark = okStyle
+				}
+				pad = render(spaces(c.w-runewidth.StringWidth(text)), false) + renderAs(mark, Arrow(dir))
+			}
 			line += pad + cell
 			line += rankMark(tops[c.key][i])
 		}
@@ -3294,4 +3313,17 @@ means the costs were last saved over ` + fmt.Sprint(CostsStaleMonths) + ` months
 
 Press any key to go back.
 `
+}
+
+// changeNote is formChange for the route the form shows, for the fields that carry it; "" for the rest and while a value
+// is being typed (it would no longer be the saved one).
+func (m model) changeNote(ins []textinput.Model, field int) string {
+	if m.mode == modeForm || (field != fPay && field != fMiles && field != fDuration) {
+		return ""
+	}
+	r, ok := m.shownRoute()
+	if !ok {
+		return ""
+	}
+	return formChange(r, field)
 }

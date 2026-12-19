@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -86,7 +87,7 @@ func TestTheOptionalDetailsSurviveSavingAndOldSetsStillLoad(t *testing.T) {
 	if err := s.Save("trip", []Route{want}); err != nil {
 		t.Fatal(err)
 	}
-	if back, err := s.Load("trip"); err != nil || len(back) != 1 || back[0] != want {
+	if back, err := s.Load("trip"); err != nil || len(back) != 1 || !reflect.DeepEqual(back[0], want) {
 		t.Errorf("round trip: %+v, %v", back, err)
 	}
 	// A route saved before these fields existed has none of them, and loads as it was.
@@ -95,7 +96,7 @@ func TestTheOptionalDetailsSurviveSavingAndOldSetsStillLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	back, err := s.Load("old")
-	if err != nil || back[0] != old || back[0].TotalMiles() != 9 || back[0].TotalDuration() != time.Hour || back[0].TravelKept() != 1 {
+	if err != nil || !reflect.DeepEqual(back[0], old) || back[0].TotalMiles() != 9 || back[0].TotalDuration() != time.Hour || back[0].TravelKept() != 1 {
 		t.Errorf("a route without details: %+v, %v", back, err)
 	}
 	// Without travel, net pay is what it was.
@@ -145,7 +146,7 @@ func TestSetsWithTheOldStartAndEndKeysLoadAndAreSavedWithTheNewOnes(t *testing.T
 			t.Errorf("saved file still has %s:\n%s", gone, data)
 		}
 	}
-	if again, err := st.Load("old"); err != nil || again[0] != routes[0] {
+	if again, err := st.Load("old"); err != nil || !reflect.DeepEqual(again[0], routes[0]) {
 		t.Errorf("reload = %+v, %v", again, err)
 	}
 }

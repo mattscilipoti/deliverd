@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -236,7 +237,7 @@ func TestTheBidFlagsAreKeptByAnEditAndCopiedAndRefusedWhileSetsAreTogether(t *te
 	before := m.routes[1]
 	m = typeInto(m, "b")
 	m = typeInto(m, "B")
-	if m.routes[1] != before || m.mode == modeBid || !strings.Contains(m.status, "Read-only") {
+	if !reflect.DeepEqual(m.routes[1], before) || m.mode == modeBid || !strings.Contains(m.status, "Read-only") {
 		t.Errorf("refused: %+v, mode %v, %q", m.routes[1], m.mode, m.status)
 	}
 }
