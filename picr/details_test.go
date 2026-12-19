@@ -6,6 +6,7 @@ import (
 	"deliverd/common/vehicle"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +109,7 @@ func TestTheOptionalFieldsRoundTripThroughTheFormAndASavedSet(t *testing.T) {
 	m.loadForm(want)
 	want.FitVehicle = m.settings.Vehicle.FitKey() // a Fit typed now is for the active vehicle
 	got, err := m.parseForm()
-	if err != nil || got != want {
+	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("form round trip: %+v, %v", got, err)
 	}
 	// Blank again when a route has none.
@@ -123,7 +124,7 @@ func TestTheOptionalFieldsRoundTripThroughTheFormAndASavedSet(t *testing.T) {
 	if err := s.Save("trip", []Route{want}); err != nil {
 		t.Fatal(err)
 	}
-	if back, err := s.Load("trip"); err != nil || len(back) != 1 || back[0] != want {
+	if back, err := s.Load("trip"); err != nil || len(back) != 1 || !reflect.DeepEqual(back[0], want) {
 		t.Errorf("saved set round trip: %+v, %v", back, err)
 	}
 }

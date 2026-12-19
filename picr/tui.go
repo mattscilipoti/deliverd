@@ -939,6 +939,7 @@ func (m *model) submit() {
 		case homeLooked:
 			r.HomeMiles, r.HomeDuration = 0, 0 // the old destination's number; look it up again
 		}
+		r = Revised(old, r, m.now())
 		m.routes[m.editing] = r
 		m.entered, m.enteredAt = r, m.editing+1
 		m.history.Record(r, &old, m.now())

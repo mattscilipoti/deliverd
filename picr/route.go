@@ -153,6 +153,9 @@ type Route struct {
 	Here HereLegs `json:"-"`
 	// Reopened says you reopened a closed route, so it is not closed automatically again.
 	Reopened bool `json:"reopened,omitempty"`
+	// Revisions is the terms the offer has had, oldest first, kept once its pay, miles or time has been edited
+	// (revisions.go). Empty for an offer that has not changed.
+	Revisions []Revision `json:"revisions,omitempty"`
 }
 
 // Closed reports that the route is no longer available.
