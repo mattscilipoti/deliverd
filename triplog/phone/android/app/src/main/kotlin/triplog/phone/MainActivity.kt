@@ -43,6 +43,23 @@ import java.util.Locale
 
 private typealias F = Field
 
+/** A button whose label is turned a quarter turn, reading upward, for a tall narrow button. Its width and height are measured swapped. */
+class VerticalButton(context: android.content.Context) : Button(context) {
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        super.onMeasure(heightSpec, widthSpec)
+        setMeasuredDimension(measuredHeight, measuredWidth)
+    }
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val l = layout ?: return
+        paint.color = currentTextColor; paint.drawableState = drawableState
+        canvas.save()
+        canvas.translate(0f, height.toFloat()); canvas.rotate(-90f)
+        canvas.translate(0f, (width - l.height) / 2f)
+        l.draw(canvas)
+        canvas.restore()
+    }
+}
+
 class MainActivity : Activity() {
     companion object {
         val ERROR = Color.parseColor("#B71C1C") // a failed check: 7.1:1 on white
@@ -103,6 +120,9 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private var focusedBox: View? = null
     private lateinit var panelError: TextView
+    private lateinit var fieldsCol: LinearLayout // the panel's fields, left of the tall Save button
+    private lateinit var fieldsBody: LinearLayout // fieldsCol and the Save button side by side
+    private lateinit var btnRow: LinearLayout // Cancel and Skip, under them
     private lateinit var timeBox: EditText
     private var odoEdited = false  // the driver typed in the odometer box: a reading that arrives later must not replace it
     private var timeEdited = false // the driver changed the time: it is used instead of the moment of the tap
@@ -219,26 +239,35 @@ class MainActivity : Activity() {
                 addView(voiceBtn)
             })
             addView(voiceStatus)
-            addView(row(F.TIME, "Time", timeBox))
-            addView(row(F.ODO, "Odometer", odoBox, odoStatus))
-            addView(row(F.VENDOR, "Vendor", vendorBox))
-            addView(row(F.PAY, "Pay (optional)", payBox))
-            addView(row(F.EXP_KIND, "Expense (optional)", kindGrid))
-            addView(row(F.EXP_AMOUNT, "Expense amount", expenseBox))
-            addView(row(F.REASON, "Reason for the cancel (optional)", reasonGrid))
-            addView(row(F.NOTE, "Note", noteBox))
-            panelError = TextView(this@MainActivity).apply { textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(ERROR); visibility = View.GONE; setPadding(px(4), px(8), px(4), 0) }
-            addView(panelError)
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL; setPadding(0, px(16), 0, px(8))
+            fieldsCol = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL
+                addView(row(F.TIME, "Time", timeBox))
+                addView(row(F.ODO, "Odometer", odoBox, odoStatus))
+                addView(row(F.VENDOR, "Vendor", vendorBox))
+                addView(row(F.PAY, "Pay (optional)", payBox))
+                addView(row(F.EXP_KIND, "Expense (optional)", kindGrid))
+                addView(row(F.EXP_AMOUNT, "Expense amount", expenseBox))
+                addView(row(F.REASON, "Reason for the cancel (optional)", reasonGrid))
+                addView(row(F.NOTE, "Note", noteBox))
+                panelError = TextView(this@MainActivity).apply { textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(ERROR); visibility = View.GONE; setPadding(px(4), px(8), px(4), 0) }
+                addView(panelError)
+            }
+            // Save stands on its side, as tall as the fields, to the right of them: the thumb finds it without reaching down.
+            val saveBtn = Button(this@MainActivity).apply { text = "Save"; isAllCaps = false; textSize = 22f; contentDescription = "Save"
+                setBackgroundColor(Color.parseColor("#2E7D32")); setTextColor(Color.WHITE); setOnClickListener { saveDraft() } }
+            fieldsBody = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL
+                addView(fieldsCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                // Skip (voice walk only) stands beside Save, its label turned to read upward.
+                skipBtn = VerticalButton(this@MainActivity).apply { text = "Skip"; isAllCaps = false; textSize = 20f; contentDescription = "Skip this field"
+                    visibility = View.GONE; setOnClickListener { advance() } }
+                addView(skipBtn, LinearLayout.LayoutParams(px(64), ViewGroup.LayoutParams.MATCH_PARENT).apply { setMargins(px(8), px(10), 0, 0) })
+                addView(saveBtn, LinearLayout.LayoutParams(px(96), ViewGroup.LayoutParams.MATCH_PARENT).apply { setMargins(px(8), px(10), 0, 0) }) }
+            addView(fieldsBody)
+            btnRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; setPadding(0, px(8), 0, px(8))
                 addView(Button(this@MainActivity).apply { text = "Cancel"; isAllCaps = false; textSize = 16f; setOnClickListener { cancelDraft() } },
-                    LinearLayout.LayoutParams(0, px(64), 1f))
-                skipBtn = Button(this@MainActivity).apply { text = "Skip ▸"; isAllCaps = false; textSize = 16f; setOnClickListener { advance() } }
-                addView(skipBtn, LinearLayout.LayoutParams(0, px(64), 1f))
-                addView(Button(this@MainActivity).apply { text = "Save"; isAllCaps = false; textSize = 22f
-                    setBackgroundColor(Color.parseColor("#2E7D32")); setTextColor(Color.WHITE); setOnClickListener { saveDraft() } },
-                    LinearLayout.LayoutParams(0, px(64), 2f))
-            })
+                    LinearLayout.LayoutParams(0, px(56), 1f))
+            }
+            addView(btnRow)
             panelSummary = TextView(this@MainActivity).apply { textSize = 22f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.BLACK); gravity = Gravity.CENTER; setPadding(0, px(4), 0, px(12)) }
             addView(panelSummary)
         }
@@ -616,18 +645,18 @@ class MainActivity : Activity() {
 
     private fun cancelDraft() { closePanel(); render() }
 
-    /** Scroll so the focused field and the next visible row (or the Cancel/Skip/Save buttons after the last one) are both on screen; if they do not fit together, the field wins. */
+    /** Scroll so the focused field and the next visible row (or Cancel and Skip after the last one) are both on screen; if they do not fit together, the field wins. */
     private fun revealWithNext(field: View) {
         val reveal = Runnable {
             var row: View = field
-            while (row.parent != null && row.parent !== panel) row = row.parent as? View ?: return@Runnable
-            if (row.parent !== panel) return@Runnable
-            val i = panel.indexOfChild(row)
+            while (row.parent != null && row.parent !== fieldsCol) row = row.parent as? View ?: return@Runnable
+            if (row.parent !== fieldsCol) return@Runnable
+            val i = fieldsCol.indexOfChild(row)
             var next: View? = null
-            for (j in i + 1 until panel.childCount) if (panel.getChildAt(j).visibility == View.VISIBLE) { next = panel.getChildAt(j); break }
+            for (j in i + 1 until fieldsCol.childCount) if (fieldsCol.getChildAt(j).visibility == View.VISIBLE) { next = fieldsCol.getChildAt(j); break }
             val pad = (8 * resources.displayMetrics.density).toInt()
-            val top = panel.top + row.top - pad
-            val bottom = panel.top + (next ?: row).bottom + pad
+            val top = panel.top + fieldsBody.top + row.top - pad
+            val bottom = if (next != null) panel.top + fieldsBody.top + next.bottom + pad else panel.top + btnRow.bottom + pad // after the last field: Cancel and Skip
             val shown = scroll.height - scroll.paddingBottom
             val y = when {
                 bottom - top > shown || top < scroll.scrollY -> top
