@@ -1585,6 +1585,11 @@ func (m model) formViewAt(level int) string {
 					cell = ansi.Truncate(cell, fitCellWidth, "…")
 					cell += strings.Repeat(" ", max(0, fitCellWidth-lipgloss.Width(cell))) + m.fitFlagView(ins)
 				}
+				if changed := m.changeNote(ins, field); changed != "" { // pay, miles or time that moved: arrow, Δ and size
+					shown := ins[field]
+					shown.Width = runewidth.StringWidth(shown.Value())
+					cell = shown.View() + " " + changed // the input leaves a cell for its cursor, so one space more makes two
+				}
 				if width, ok := m.cueFor(field, ins[field]); ok {
 					// The cue follows the suggestion closely, in the hint's colour: the field is cut to the
 					// width of what is typed (or, for Origin's suggestion, the prompt and the suggestion; the
@@ -3045,19 +3050,13 @@ func (m model) tableIn(room int) string {
 				cell = renderAs(lipgloss.NewStyle().Reverse(true), text) // the exact amount is how a gig is found in the Roadie app
 			}
 			// A value that moved when the offer was revised (revisions.go) gets a small arrow in the space before it,
-			// green for up and red for down; with room, the size of the move, signed, goes before the arrow ("+$4.43▲$42.52").
-			if dir, delta := c.Change(r); dir != 0 && !gone && runewidth.StringWidth(text) <= c.w {
+			// green for up and red for down.
+			if dir := c.Change(r); dir != 0 && !gone && runewidth.StringWidth(text) <= c.w {
 				mark := badStyle
 				if dir > 0 {
 					mark = okStyle
 				}
-				room := 1 + c.w - runewidth.StringWidth(text) // the pad, whose first space separates the columns
-				lead := map[int]string{1: "+", -1: "-"}[dir] + delta + Arrow(dir)
-				if w := runewidth.StringWidth(lead); w+1 <= room {
-					pad = render(spaces(room-w), false) + renderAs(mark, lead)
-				} else {
-					pad = render(spaces(room-1), false) + renderAs(mark, Arrow(dir))
-				}
+				pad = render(spaces(c.w-runewidth.StringWidth(text)), false) + renderAs(mark, Arrow(dir))
 			}
 			line += pad + cell
 			line += rankMark(tops[c.key][i])
@@ -3310,4 +3309,17 @@ means the costs were last saved over ` + fmt.Sprint(CostsStaleMonths) + ` months
 
 Press any key to go back.
 `
+}
+
+// changeNote is formChange for the route the form shows, for the fields that carry it; "" for the rest and while a value
+// is being typed (it would no longer be the saved one).
+func (m model) changeNote(ins []textinput.Model, field int) string {
+	if m.mode == modeForm || (field != fPay && field != fMiles && field != fDuration) {
+		return ""
+	}
+	r, ok := m.shownRoute()
+	if !ok {
+		return ""
+	}
+	return formChange(r, field)
 }

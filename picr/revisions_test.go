@@ -45,39 +45,49 @@ func TestRevisionsSurviveSavingAndLoading(t *testing.T) {
 	}
 }
 
-func TestTheTableMarksAChangedValueWithAnArrowGreenForUpAndRedForDown(t *testing.T) {
+func TestTheTableMarksOnlyPayMilesAndTimeWithASkinnyArrowGreenForUpAndRedForDown(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
 	defer lipgloss.SetColorProfile(old)
-	at := time.Date(2026, 12, 18, 14, 0, 0, 0, time.UTC)
 	r := Route{Pay: 38.09, Miles: 10, Duration: time.Hour, Deliveries: 1}
 	next := r
 	next.Pay, next.Miles = 42.52, 8
-	next = Revised(r, next, at)
+	next = Revised(r, next, time.Now())
 	m := newModel(Store{})
 	m.settings = Settings{}
 	m.routes = []Route{next}
 	table := m.table()
 	plain := plainText(table)
-	if !strings.Contains(plain, "▲$42.52") || !regexp.MustCompile("▼[$0-9]").MatchString(plain) {
-		t.Errorf("pay up and miles down are marked:\n%s", plain)
+	if !strings.Contains(plain, "↑$42.52") || !regexp.MustCompile("↓[0-9]").MatchString(plain) || strings.Count(plain, "↑")+strings.Count(plain, "↓") != 2 {
+		t.Errorf("pay up and miles down are marked, and nothing else:\n%s", plain)
 	}
-	if !strings.Contains(table, okStyle.Render("+$4.43▲")) && !strings.Contains(table, okStyle.Render("▲")) {
-		t.Errorf("the up arrow is not styled:\n%q", table)
+	if !strings.Contains(table, okStyle.Render("↑")) || !strings.Contains(table, badStyle.Render("↓")) {
+		t.Errorf("up is green, down is red:\n%q", table)
 	}
 	m.routes = []Route{r}
-	if p := plainText(m.table()); regexp.MustCompile("[▲▼][$0-9]").MatchString(p) {
+	if p := plainText(m.table()); strings.ContainsAny(p, "↑↓") {
 		t.Errorf("an unchanged route has no arrows:\n%s", p)
 	}
 }
 
-func TestAColumnChangeSaysWhichWayAndHowFar(t *testing.T) {
-	col := tableColumns(Settings{})[4] // Pay
-	prev := Route{Pay: 38.09, Miles: 10, Duration: time.Hour}
+func TestTheFormShowsTheArrowTheDeltaSymbolAndTheSizeAfterAChangedField(t *testing.T) {
+	prev := Route{Pay: 38.09, Miles: 10, Duration: time.Hour, Deliveries: 1}
 	next := prev
-	next.Pay = 42.52
+	next.Pay, next.Miles, next.Duration = 42.52, 8, 45*time.Minute
 	next = Revised(prev, next, time.Now())
-	if dir, d := col.Change(next); dir != 1 || d != "$4.43" {
-		t.Errorf("change = %d %q", dir, d)
+	for field, want := range map[int]string{fPay: "↑ Δ$4.43", fMiles: "↓ Δ2", fDuration: "↓ Δ15m"} {
+		if got := plainText(formChange(next, field)); got != want {
+			t.Errorf("field %d: %q, want %q", field, got, want)
+		}
+	}
+	if formChange(prev, fPay) != "" {
+		t.Error("no change, no note")
+	}
+	m := newModel(Store{})
+	m.settings = Settings{}
+	m.routes = []Route{next}
+	m.enterCommandMode()
+	if form := plainText(m.formView()); !strings.Contains(form, "42.52  ↑ Δ$4.43") {
+		t.Errorf("the form:\n%s", form)
 	}
 }

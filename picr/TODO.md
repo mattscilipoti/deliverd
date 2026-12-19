@@ -129,5 +129,5 @@ Open questions:
 A cheap first step, before any screen: keep a short list of revisions on the route (when, pay, miles, duration), added
 only when pay, miles or time change on an existing route, and show nothing. **Prototype (2026-12-18, branch offer-revisions):** `Revisions` on the route, written by `Revised` in revisions.go
 when an edit changes pay, miles or time; the first change also keeps the old terms (stamped with the posted time). The table
-marks changed values with a green ▲ or red ▼ before them (README). After a few dozen changes, look at the data
+marks a changed pay, miles or time with a green ↑ or red ↓ before it, and the form adds the Δ and size (README). After a few dozen changes, look at the data
 and decide whether a line in the Working or Analysis tab ("pay history: $41.19 13:45, $41.81 15:13, +1.5%") earns its place.

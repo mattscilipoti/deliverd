@@ -4,7 +4,11 @@
 
 package main
 
-import "time"
+import (
+	"math"
+	"strconv"
+	"time"
+)
 
 // Revision is the terms an offer had from a moment on. From is when you noticed the terms, not when the vendor
 // changed them: the route's PostedAt for the terms it was entered with, the time of the edit for a change.
@@ -51,31 +55,69 @@ func (r Route) Previous() (Route, bool) {
 	return r, true
 }
 
-// Change is how a column's value moved from the previous terms to the current ones: dir is +1 up, -1 down, 0 for
-// no change (or too small to show in the column's own format), and delta is the size of the move as the column
-// writes it ("$4.43"), without a sign.
-func (c column) Change(r Route) (dir int, delta string) {
+// termChange is how the offer's pay, miles or time (field fPay, fMiles or fDuration) moved from the previous terms to
+// the current ones: dir is +1 up, -1 down, 0 for none (or none that shows); delta is the size of the move as the form
+// writes the field ("$4.43", "2", "15m"), without a sign.
+func termChange(r Route, field int) (dir int, delta string) {
 	prev, ok := r.Previous()
 	if !ok {
 		return 0, ""
 	}
-	now, was := c.num(r), c.num(prev)
-	if c.format(now) == c.format(was) {
+	var now, was float64
+	var write func(float64) string
+	switch field {
+	case fPay:
+		now, was, write = r.Pay, prev.Pay, money
+	case fMiles:
+		now, was, write = r.Miles, prev.Miles, func(f float64) string { return strconv.FormatFloat(math.Round(f*10)/10, 'f', -1, 64) }
+	case fDuration:
+		now, was, write = r.Duration.Hours(), prev.Duration.Hours(), func(f float64) string { return FormatDuration(time.Duration(math.Round(f*60)) * time.Minute) }
+	default:
+		return 0, ""
+	}
+	if now == was || write(math.Abs(now-was)) == write(0) {
 		return 0, ""
 	}
 	if now > was {
-		return 1, c.format(now - was)
+		return 1, write(now - was)
 	}
-	return -1, c.format(was - now)
+	return -1, write(was - now)
 }
 
-// Arrow marks a direction: ▲ up, ▼ down, a space for none.
+// Change is the direction a table column's value moved with the offer's latest change to its pay, miles or time:
+// +1 up, -1 down, 0 for none. Only the three columns that are those numbers show it; the columns worked out from
+// them move too, but marking each one buries the change.
+func (c column) Change(r Route) int {
+	field := map[SortKey]int{SortPay: fPay, SortMiles: fMiles, SortDuration: fDuration}
+	f, ok := field[c.key]
+	if !ok {
+		return 0
+	}
+	dir, _ := termChange(r, f)
+	return dir
+}
+
+// Arrow marks a direction with a skinny arrow: ↑ up, ↓ down, a space for none.
 func Arrow(dir int) string {
 	switch {
 	case dir > 0:
-		return "▲"
+		return "↑"
 	case dir < 0:
-		return "▼"
+		return "↓"
 	}
 	return " "
+}
+
+// formChange is what the form shows after the pay, miles or time of the route it shows when that changed: the
+// arrow, the delta sign and the size, green for up and red for down ("↑ Δ$4.43"); "" for none.
+func formChange(r Route, field int) string {
+	dir, delta := termChange(r, field)
+	if dir == 0 {
+		return ""
+	}
+	st := badStyle
+	if dir > 0 {
+		st = okStyle
+	}
+	return st.Render(Arrow(dir) + " Δ" + delta)
 }
