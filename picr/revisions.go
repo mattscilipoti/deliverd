@@ -38,3 +38,44 @@ func Revised(prev, next Route, now time.Time) Route {
 	next.Revisions = append(append([]Revision(nil), next.Revisions...), Revision{From: now, Pay: next.Pay, Miles: next.Miles, Duration: next.Duration})
 	return next
 }
+
+// Previous is the route as it was before its latest change to pay, miles or time: the same route with the terms of
+// the revision before the last. ok is false for a route whose terms have not changed.
+func (r Route) Previous() (Route, bool) {
+	n := len(r.Revisions)
+	if n < 2 {
+		return r, false
+	}
+	p := r.Revisions[n-2]
+	r.Pay, r.Miles, r.Duration = p.Pay, p.Miles, p.Duration
+	return r, true
+}
+
+// Change is how a column's value moved from the previous terms to the current ones: dir is +1 up, -1 down, 0 for
+// no change (or too small to show in the column's own format), and delta is the size of the move as the column
+// writes it ("$4.43"), without a sign.
+func (c column) Change(r Route) (dir int, delta string) {
+	prev, ok := r.Previous()
+	if !ok {
+		return 0, ""
+	}
+	now, was := c.num(r), c.num(prev)
+	if c.format(now) == c.format(was) {
+		return 0, ""
+	}
+	if now > was {
+		return 1, c.format(now - was)
+	}
+	return -1, c.format(was - now)
+}
+
+// Arrow marks a direction: ▲ up, ▼ down, a space for none.
+func Arrow(dir int) string {
+	switch {
+	case dir > 0:
+		return "▲"
+	case dir < 0:
+		return "▼"
+	}
+	return " "
+}

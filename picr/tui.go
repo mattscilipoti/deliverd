@@ -3044,6 +3044,21 @@ func (m model) tableIn(room int) string {
 			if c.key == SortPay && !gone {
 				cell = renderAs(lipgloss.NewStyle().Reverse(true), text) // the exact amount is how a gig is found in the Roadie app
 			}
+			// A value that moved when the offer was revised (revisions.go) gets a small arrow in the space before it,
+			// green for up and red for down; with room, the size of the move, signed, goes before the arrow ("+$4.43▲$42.52").
+			if dir, delta := c.Change(r); dir != 0 && !gone && runewidth.StringWidth(text) <= c.w {
+				mark := badStyle
+				if dir > 0 {
+					mark = okStyle
+				}
+				room := 1 + c.w - runewidth.StringWidth(text) // the pad, whose first space separates the columns
+				lead := map[int]string{1: "+", -1: "-"}[dir] + delta + Arrow(dir)
+				if w := runewidth.StringWidth(lead); w+1 <= room {
+					pad = render(spaces(room-w), false) + renderAs(mark, lead)
+				} else {
+					pad = render(spaces(room-1), false) + renderAs(mark, Arrow(dir))
+				}
+			}
 			line += pad + cell
 			line += rankMark(tops[c.key][i])
 		}

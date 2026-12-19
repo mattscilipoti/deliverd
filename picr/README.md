@@ -270,6 +270,8 @@ A delivery count over the limit for its vendor is shown in yellow, the same warn
 
 A gray superscript `¹`, `²` or `³` after a value gives that route's rank among the three best in that column (`TopRoutesMarked` in `route.go`): biggest first, except fewest miles, shortest duration and fewest deliveries. The marks stay put as you change the ranking, so you can see each column's leaders while sorting by something else. A route that doesn't fit is never ranked.
 
+A small arrow before a value says it changed when you last edited the route's pay, miles or time (`Revisions` in `revisions.go`): a green `▲` if it went up, a red `▼` if it went down. The colour is the direction of the number, not whether it is good news (fewer miles is a red `▼`). Where the column has room the signed size of the change goes before the arrow (`-2▼8`). Every column worked out from those three numbers shows its own arrow, so a pay rise marks Pay, Net Pay, Net/hr and the rest; it is measured against the terms before the latest change only, and a closed route shows none. Editing anything else (a note, a fit) leaves the arrows as they were; nothing clears them yet.
+
 A dim row above the column headings shows what is typical, so you can see how far a route is from the norm. By default it is the **median** of each column over the routes shown: the middle value, which a few odd routes can't drag (the mean would be pulled by a single $2,000 typo; the median would not move). It is laid out exactly like the headings, using each column's own format, and a filter changes which routes it covers. `n` cycles it:
 
 1. **median** (the default);

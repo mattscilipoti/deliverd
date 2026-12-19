@@ -127,7 +127,7 @@ Open questions:
   move. The id exists only once a route is accepted, so earlier ones would need a key.
 
 A cheap first step, before any screen: keep a short list of revisions on the route (when, pay, miles, duration), added
-only when pay, miles or time change on an existing route, and show nothing. **Prototype (2026-12-18, uncommitted, branch not made):** `Revisions` on the route, written by `Revised` in revisions.go
-when an edit changes pay, miles or time; the first change also keeps the old terms (stamped with the posted time). Nothing
-shows them. After a few dozen changes, look at the data
+only when pay, miles or time change on an existing route, and show nothing. **Prototype (2026-12-18, branch offer-revisions):** `Revisions` on the route, written by `Revised` in revisions.go
+when an edit changes pay, miles or time; the first change also keeps the old terms (stamped with the posted time). The table
+marks changed values with a green ▲ or red ▼ before them (README). After a few dozen changes, look at the data
 and decide whether a line in the Working or Analysis tab ("pay history: $41.19 13:45, $41.81 15:13, +1.5%") earns its place.
