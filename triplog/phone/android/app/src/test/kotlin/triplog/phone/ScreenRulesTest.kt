@@ -29,7 +29,7 @@ class ScreenRulesTest {
     @Test fun everyActionStartsWithTimeOdometerVendorAndEndsWithNote() {
         for (a in listOf("pickup", "delivery", "cancel", "break", "gas", "home", "anything")) {
             val f = ScreenRules.fieldsFor(a)
-            assertEquals(listOf(Field.TIME, Field.ODO, Field.VENDOR), f.take(3))
+            assertEquals(listOf(Field.VENDOR, Field.ODO, Field.TIME), f.take(3))
             assertEquals(Field.NOTE, f.last())
         }
     }
@@ -38,7 +38,7 @@ class ScreenRulesTest {
         assertEquals(listOf(Field.PAY), ScreenRules.fieldsFor("pickup").filter { it == Field.PAY })
         assertEquals(listOf(Field.EXP_KIND, Field.EXP_AMOUNT), ScreenRules.fieldsFor("delivery").filter { it == Field.EXP_KIND || it == Field.EXP_AMOUNT })
         assertEquals(listOf(Field.REASON), ScreenRules.fieldsFor("cancel").filter { it == Field.REASON })
-        assertEquals(4, ScreenRules.fieldsFor("break").size) // time, odometer, vendor, note
+        assertEquals(4, ScreenRules.fieldsFor("break").size) // vendor, odometer, time, note
     }
 
     @Test fun payOnlyOnAPickupAndReasonOnlyOnACancel() {

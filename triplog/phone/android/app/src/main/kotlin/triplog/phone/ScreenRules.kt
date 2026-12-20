@@ -28,7 +28,7 @@ object ScreenRules {
 
     /** The fields the panel shows for an action, in the order the voice walk visits them. */
     fun fieldsFor(action: String): List<Field> = buildList {
-        add(Field.TIME); add(Field.ODO); add(Field.VENDOR)
+        add(Field.VENDOR); add(Field.ODO); add(Field.TIME) // most likely to need a change first: the time is nearly always the tap's own
         when (action) {
             "pickup" -> add(Field.PAY)
             "delivery" -> { add(Field.EXP_KIND); add(Field.EXP_AMOUNT) }

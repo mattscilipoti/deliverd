@@ -246,9 +246,9 @@ class MainActivity : Activity() {
             })
             addView(voiceStatus)
             fieldsCol = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL
-                addView(row(F.TIME, "Time", timeBox))
-                addView(row(F.ODO, "Odometer", odoBox, odoStatus))
                 addView(row(F.VENDOR, "Vendor", vendorBox))
+                addView(row(F.ODO, "Odometer", odoBox, odoStatus))
+                addView(row(F.TIME, "Time", timeBox))
                 addView(row(F.PAY, "Pay (optional)", payBox))
                 addView(row(F.EXP_KIND, "Expense (optional)", kindGrid))
                 addView(row(F.EXP_AMOUNT, "Expense amount", expenseBox))
