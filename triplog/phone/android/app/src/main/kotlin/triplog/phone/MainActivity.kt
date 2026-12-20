@@ -69,7 +69,7 @@ class MainActivity : Activity() {
 
     private lateinit var app: App
     private lateinit var summary: TextView
-    private lateinit var panelSummary: TextView // the shift's total time and miles, just below the Save row of the review panel
+    private lateinit var panelSummary: TextView // the same summary line as the top, just below the buttons of the review panel
     private lateinit var carrierRow: LinearLayout
     private lateinit var actions: LinearLayout // the action buttons: hidden while a draft is open
     private lateinit var panel: LinearLayout   // the review panel for the draft
@@ -844,16 +844,17 @@ class MainActivity : Activity() {
         s.optString("vehicle").takeIf { it.isNotEmpty() && it != vehicle && vehicles.any { v -> v.first == it } }?.let { vehicle = it; paintVehicles() }
         paintCarriers()
         val shift = s.optJSONObject("shift")
-        panelSummary.text = if (shift == null) "No shift yet" else {
-            val mins = (System.currentTimeMillis() - shift.getLong("started_ms")) / 60000
-            "Shift ${mins / 60}h${"%02d".format(mins % 60)}  ·  " + if (s.isNull("miles")) "— mi" else "%.1f mi".format(s.getDouble("miles"))
-        }
-        summary.text = if (shift == null) "No shift open: pick an action to start" else {
+        // One line, used twice (the top, and under the panel's buttons): time, miles, pay, pickups and deliveries.
+        val line = if (shift == null) null else {
             val mins = (System.currentTimeMillis() - shift.getLong("started_ms")) / 60000
             val miles = if (s.isNull("miles")) "" else " · %.1f mi".format(s.getDouble("miles"))
             val pay = if (s.getInt("pay_cents") > 0) " · $%.2f".format(s.getInt("pay_cents") / 100.0) else ""
-            "Shift ${mins / 60}h${"%02d".format(mins % 60)}$miles$pay"
+            val all = s.getJSONArray("entries")
+            val count = { action: String -> (0 until all.length()).count { all.getJSONObject(it).getString("action") == action } }
+            "${mins / 60}h${"%02d".format(mins % 60)}$miles$pay · P${count("pickup")} D${count("delivery")}"
         }
+        panelSummary.text = line ?: "No shift yet"
+        summary.text = line ?: "No shift open: pick an action to start"
         lastOdo = if (s.isNull("last_odo")) null else s.getDouble("last_odo")
         list.removeAllViews()
         val es = s.getJSONArray("entries")
