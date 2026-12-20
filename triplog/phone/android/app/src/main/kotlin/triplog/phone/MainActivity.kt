@@ -115,6 +115,10 @@ class MainActivity : Activity() {
     private var carrier = ""
     private lateinit var vehicleRow: LinearLayout
     private var vehicles = listOf<Pair<String, String>>() // short name to the logger's vehicle id
+    private var loggerCar: String? = null // the car the obdx logger is recording now (a chip name), or null
+    private var loggerCarId = ""           // its logger id: a change of car lifts the driver's override
+    private var overridden = false         // the driver chose a car other than the logger's: leave it until the logger's car changes
+    private lateinit var autoNote: TextView
     private var vehicle = "" // the car being driven; the open shift keeps it, and every new shift starts with it
     private lateinit var odoBox: EditText
     private lateinit var scroll: ScrollView
@@ -184,6 +188,8 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         root.addView(vehicleRow)
+        autoNote = TextView(this).apply { textSize = 14f; setTextColor(INFO); setPadding(px(4), 0, 0, px(2)); visibility = View.GONE }
+        root.addView(autoNote)
         paintVehicles()
 
         // The review panel: opens when an action is tapped, in place of the action buttons.
@@ -361,18 +367,44 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The selected chip is green and says "auto" when the obdx logger's car chose it, blue when the driver did. */
     private fun paintVehicles() {
+        val auto = loggerCar != null && !overridden && vehicle == loggerCar
         for (i in 0 until vehicleRow.childCount) {
             val v = vehicleRow.getChildAt(i) as Button
-            mark(v, v.tag == vehicle, v.tag as String, "#1565C0")
+            val on = v.tag == vehicle
+            mark(v, on, v.tag as String, if (on && auto) "#2E7D32" else "#1565C0")
+            if (on && auto) { v.text = "✓ ${v.tag}\n(auto)"; v.contentDescription = "${v.tag}, selected automatically from the obdx logger" }
+        }
+        autoNote.visibility = if (loggerCar == null) View.GONE else View.VISIBLE
+        autoNote.text = when {
+            loggerCar == null -> ""
+            auto -> "Auto: the obdx logger is recording the $loggerCar. Tap another car to choose it yourself."
+            else -> "You chose the $vehicle; the logger is recording the $loggerCar. Tap the $loggerCar to go back to auto."
         }
     }
 
-    /** The driver chose a car: remembered, and applied to the open shift (a shift is one car). */
-    private fun pickVehicle(name: String) {
+    /** Takes the obdx logger's car, unless the driver chose another one since it last changed. Called by [render]; changes no screen but the chips. */
+    private fun autoSelect() {
+        val st = OdoSource.status(this)
+        loggerCar = ScreenRules.autoCar(st, vehicles)
+        val id = if (loggerCar != null) st!!.vehicle else ""
+        if (id != loggerCarId) { loggerCarId = id; overridden = false } // another car (or none): start over
+        val car = loggerCar
+        if (car != null && !overridden && vehicle != car) applyVehicle(car)
+        paintVehicles()
+    }
+
+    private fun applyVehicle(name: String) {
         vehicle = name
         getPreferences(MODE_PRIVATE).edit().putString("vehicle", name).apply()
         app.setVehicle(name)
+    }
+
+    /** The driver chose a car: remembered, and applied to the open shift (a shift is one car). A car other than the logger's is an override. */
+    private fun pickVehicle(name: String) {
+        overridden = loggerCar != null && name != loggerCar
+        applyVehicle(name)
         paintVehicles(); render()
     }
 
@@ -806,6 +838,7 @@ class MainActivity : Activity() {
 
     private fun render() {
         refreshAddress()
+        autoSelect()
         val s = JSONObject(app.state())
         if (carrier.isEmpty()) carrier = s.optString("carrier")
         s.optString("vehicle").takeIf { it.isNotEmpty() && it != vehicle && vehicles.any { v -> v.first == it } }?.let { vehicle = it; paintVehicles() }

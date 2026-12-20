@@ -147,6 +147,19 @@ class ScreenRulesTest {
     private fun st(recording: Boolean = true, vehicle: String = "prius-v", simulated: Boolean = false) =
         LoggerStatus(recording, vehicle, simulated, vehicle)
 
+    @Test fun theCarTheLoggerIsRecordingIsPickedByName() {
+        assertEquals("Miata", ScreenRules.autoCar(st(vehicle = "mazda-nc"), cars))
+        assertEquals("Prius v", ScreenRules.autoCar(st(), cars))
+    }
+
+    @Test fun noCarIsPickedWhenTheLoggerIsSilentIdleSimulatedOrOnAnUnlistedCar() {
+        assertNull(ScreenRules.autoCar(null, cars))
+        assertNull(ScreenRules.autoCar(st(recording = false), cars))
+        assertNull(ScreenRules.autoCar(st(simulated = true), cars))
+        assertNull(ScreenRules.autoCar(st(vehicle = "generic-obd2"), cars))
+        assertNull(ScreenRules.autoCar(st(vehicle = ""), cars))
+    }
+
     @Test fun noAnswerMeansTheLoggerMayNotBeInstalled() {
         assertTrue(ScreenRules.whyNoOdo(null, "Prius v", cars)!!.contains("is it installed"))
     }

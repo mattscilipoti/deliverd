@@ -90,6 +90,15 @@ object ScreenRules {
         return null
     }
 
+    /**
+     * The car the logger is recording right now, as the short name in [vehicles] (name to logger id), or null: the logger
+     * did not answer, is not recording, is on its simulated car, or is recording a car triplog has no chip for.
+     */
+    fun autoCar(st: LoggerStatus?, vehicles: List<Pair<String, String>>): String? {
+        if (st == null || !st.recording || st.simulated || st.vehicle.isEmpty()) return null
+        return vehicles.firstOrNull { it.second == st.vehicle }?.first
+    }
+
     /** The line under the odometer box when nothing arrived and there is no estimate. [why] is from [whyNoOdo]. */
     fun noOdoMessage(why: String?): String =
         (why ?: "No odometer from the logger") +
