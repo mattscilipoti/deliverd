@@ -125,6 +125,7 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private var focusedBox: View? = null
     private lateinit var panelError: TextView
+    private lateinit var setLoggerOdo: android.widget.CheckBox // explicit, off by default: also set the obdx logger's odometer to this entry's
     private lateinit var fieldsCol: LinearLayout // the panel's fields, left of the tall Save button
     private lateinit var fieldsBody: LinearLayout // fieldsCol and the Save button side by side
     private lateinit var btnRow: LinearLayout // Cancel and Skip, under them
@@ -248,7 +249,8 @@ class MainActivity : Activity() {
             addView(voiceStatus)
             fieldsCol = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL
                 addView(row(F.VENDOR, "Vendor", vendorBox))
-                addView(row(F.ODO, "Odometer", odoBox, odoStatus))
+                setLoggerOdo = android.widget.CheckBox(this@MainActivity).apply { text = "Also set the obdx logger's odometer to this"; textSize = 17f; setTextColor(Color.BLACK) }
+                addView(row(F.ODO, "Odometer", odoBox, odoStatus, setLoggerOdo))
                 addView(row(F.TIME, "Time", timeBox))
                 addView(row(F.PAY, "Pay (optional)", payBox))
                 addView(row(F.EXP_KIND, "Expense (optional)", kindGrid))
@@ -473,6 +475,7 @@ class MainActivity : Activity() {
         setting = true
         timeBox.setText(clock.format(Date(now))); odoBox.setText(""); vendorBox.setText(""); payBox.setText(""); expenseBox.setText(""); noteBox.setText("")
         setting = false
+        setLoggerOdo.isChecked = false // never carried over: setting the logger's odometer is chosen each time
         odoEdited = false; timeEdited = false; kindPick = null; reasonPick = null; paintChips()
         val r = OdoSource.read(this)
         val fresh = r?.takeIf { ScreenRules.isFresh(it.ageMs) }
@@ -732,11 +735,18 @@ class MainActivity : Activity() {
         if (F.PAY in fields) j.put("pay_cents", cents(payBox))
         if (F.EXP_AMOUNT in fields && cents(expenseBox) > 0) j.put("expense_cents", cents(expenseBox)).put("expense_kind", kindPick ?: "")
         if (F.REASON in fields && reasonPick != null) j.put("reason", reasonPick)
-        // A typed odometer is the logger's new anchor for its guess (only when it is recording this car).
-        if (odoEdited && !odo.isNaN()) {
+        // Only when the box is ticked: the number becomes the obdx logger's odometer (its new anchor). Checked before anything is saved,
+        // so a refusal leaves the panel open.
+        if (setLoggerOdo.isChecked && F.ODO in fields) {
             val st = OdoSource.status(this)
-            val want = ScreenRules.loggerIdFor(vehicle, st, vehicles)
-            if (st != null && st.recording && st.vehicle == want) OdoSource.setOdometer(this, odo)
+            val why = when {
+                odo.isNaN() -> "the odometer is empty"
+                st == null || !st.recording || st.simulated -> "the obdx logger is not recording a real car"
+                st.vehicle != ScreenRules.loggerIdFor(vehicle, st, vehicles) -> "the logger is recording another car than $vehicle"
+                !OdoSource.setOdometer(this, odo) -> "the logger refused it"
+                else -> null
+            }
+            if (why != null) { fail("Not saved: the box to set the logger's odometer is ticked, but $why. Untick it to save here only.", setLoggerOdo); return }
         }
         val id = app.logJSON(j.toString())
         if (d.lat.isNaN()) Gps.current(this) { app.setLocation(id, it.latitude, it.longitude); render() }
