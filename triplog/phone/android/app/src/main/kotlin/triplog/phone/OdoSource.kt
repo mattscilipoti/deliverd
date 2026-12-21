@@ -50,7 +50,7 @@ object OdoSource {
 
     /** What the logger is doing, to say why there is no reading. Null: the logger is not installed or did not answer. */
     fun status(ctx: Context): LoggerStatus? = try {
-        ctx.contentResolver.call(base, "status", null, null)?.let { LoggerStatus(it.getBoolean("recording"), it.getString("vehicle") ?: "", it.getBoolean("simulated"), it.getString("last_vehicle") ?: "") }
+        ctx.contentResolver.call(base, "status", null, null)?.let { LoggerStatus(it.getBoolean("recording"), it.getString("vehicle") ?: "", it.getBoolean("simulated"), it.getString("last_vehicle") ?: "", it.getString("car_name") ?: "") }
     } catch (e: Exception) {
         null
     }

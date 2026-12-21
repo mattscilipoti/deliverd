@@ -11,7 +11,7 @@ import java.util.TimeZone
 enum class Field { TIME, ODO, VENDOR, PAY, EXP_KIND, EXP_AMOUNT, REASON, NOTE }
 
 /** What the obdx logger says it is doing (its `status` call). */
-class LoggerStatus(val recording: Boolean, val vehicle: String, val simulated: Boolean, val lastVehicle: String)
+class LoggerStatus(val recording: Boolean, val vehicle: String, val simulated: Boolean, val lastVehicle: String, val carName: String = "")
 
 /** The logger's guess: the newest odometer read or typed (base) plus the distance driven since. kind: "read" or "typed". */
 class Estimate(val miles: Double, val kind: String, val baseMs: Long, val drivenMi: Double, val approx: Boolean, val vehicle: String)
@@ -83,21 +83,40 @@ object ScreenRules {
         if (st == null) return "The obdx logger did not answer (is it installed?): type the odometer"
         if (!st.recording) return "The obdx logger is not recording: start it for $vehicle, or type the odometer"
         if (st.simulated) return "The logger is on its simulated car: type the odometer"
-        val want = vehicles.firstOrNull { it.first == vehicle }?.second
-        val has = vehicles.firstOrNull { it.second == st.vehicle }?.first ?: st.vehicle
+        val want = vehicles.firstOrNull { it.first == vehicle }?.second?.takeIf { it.isNotEmpty() }
+        val has = vehicles.firstOrNull { it.second == st.vehicle && it.second.isNotEmpty() }?.first ?: st.vehicle
         if (want != null && st.vehicle != want) return "The logger is recording $has, not $vehicle: stop it and start it for $vehicle, or type the odometer"
+        if (vehicle == OTHER) return "No odometer source for this car yet: type it"
         if (vehicle == "Miata" || vehicle == "Elantra" || vehicle == "Buick") return "The $vehicle has no odometer source yet: type it"
         return null
     }
 
     /**
      * The car the logger is recording right now, as the short name in [vehicles] (name to logger id), or null: the logger
-     * did not answer, is not recording, is on its simulated car, or is recording a car triplog has no chip for.
+     * did not answer, is not recording or is on its simulated car. A car triplog has no chip for is [OTHER].
      */
     fun autoCar(st: LoggerStatus?, vehicles: List<Pair<String, String>>): String? {
         if (st == null || !st.recording || st.simulated || st.vehicle.isEmpty()) return null
-        return vehicles.firstOrNull { it.second == st.vehicle }?.first
+        return vehicles.firstOrNull { it.second == st.vehicle && it.second.isNotEmpty() }?.first ?: OTHER
     }
+
+    /** The chip for a car without one of its own; the shift is written with the logger's name for the car when there is one. */
+    const val OTHER = "Other"
+
+    /** What is written on the shift for the chip [chip]: for [OTHER], the car's own name when known. */
+    fun shiftCar(chip: String, otherName: String): String = if (chip == OTHER && otherName.isNotBlank()) otherName.trim() else chip
+
+    /**
+     * The logger's id for the car on chip [chip]: its own, or, for [OTHER], the car the logger is recording right now (null when it is
+     * not, or the chip has none). It is what an estimate's car must equal to belong to the chosen car.
+     */
+    fun loggerIdFor(chip: String, st: LoggerStatus?, vehicles: List<Pair<String, String>>): String? =
+        if (chip == OTHER) st?.takeIf { it.recording && !it.simulated }?.vehicle?.takeIf { it.isNotEmpty() }
+        else vehicles.firstOrNull { it.first == chip }?.second?.takeIf { it.isNotEmpty() }
+
+    /** The chip a shift's car belongs on: its own, or [OTHER] for a name no chip has. */
+    fun chipFor(shiftCar: String, vehicles: List<Pair<String, String>>): String? =
+        if (shiftCar.isEmpty()) null else if (vehicles.any { it.first == shiftCar }) shiftCar else OTHER
 
     /** The line under the odometer box when nothing arrived and there is no estimate. [why] is from [whyNoOdo]. */
     fun noOdoMessage(why: String?): String =

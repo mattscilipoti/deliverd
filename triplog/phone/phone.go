@@ -44,9 +44,10 @@ func Actions() string {
 // Reasons lists why a cancel can be canceled, as a JSON array, and ExpenseKinds the kinds of expense a delivery can carry
 // (gas is its own action, not an expense of a delivery), for the screen's lists.
 // Vehicles lists the cars as JSON [{"name","logger"}]: name is the short name written on the shift ("Prius v"), logger
-// is the obdx logger's vehicle id for that car (what its status call reports). The first is the default.
+// is the obdx logger's vehicle id for that car (what its status call reports). The first is the default. "Other" (no
+// logger id) is any car without a chip: the screen writes the logger's name for the car on the shift in its place, or "Other".
 func Vehicles() string {
-	return `[{"name":"Prius v","logger":"prius-v"},{"name":"Miata","logger":"mazda-nc"},{"name":"Elantra","logger":"hyundai-elantra"},{"name":"Buick","logger":"buick-encore"}]`
+	return `[{"name":"Prius v","logger":"prius-v"},{"name":"Miata","logger":"mazda-nc"},{"name":"Elantra","logger":"hyundai-elantra"},{"name":"Buick","logger":"buick-encore"},{"name":"Other","logger":""}]`
 }
 
 // SetVehicle changes the car of the open shift (a no-op with none open): the driver picked another car.

@@ -156,8 +156,36 @@ class ScreenRulesTest {
         assertNull(ScreenRules.autoCar(null, cars))
         assertNull(ScreenRules.autoCar(st(recording = false), cars))
         assertNull(ScreenRules.autoCar(st(simulated = true), cars))
-        assertNull(ScreenRules.autoCar(st(vehicle = "generic-obd2"), cars))
         assertNull(ScreenRules.autoCar(st(vehicle = ""), cars))
+    }
+
+    @Test fun aCarWithNoChipIsOtherAndTakesTheLoggersName() {
+        assertEquals("Other", ScreenRules.autoCar(st(vehicle = "generic-obd2"), cars))
+        assertEquals("Other", ScreenRules.autoCar(st(vehicle = "mazda-3"), cars))
+        assertEquals("2011 Mazda 3", ScreenRules.shiftCar("Other", " 2011 Mazda 3 "))
+        assertEquals("Other", ScreenRules.shiftCar("Other", ""))
+        assertEquals("Miata", ScreenRules.shiftCar("Miata", "2011 Mazda 3"))
+    }
+
+    @Test fun aShiftsCarFindsItsChip() {
+        assertEquals("Miata", ScreenRules.chipFor("Miata", cars))
+        assertEquals("Other", ScreenRules.chipFor("2011 Mazda 3", cars))
+        assertNull(ScreenRules.chipFor("", cars))
+    }
+
+    @Test fun otherUsesTheCarTheLoggerIsRecordingForItsEstimate() {
+        val withOther = cars + ("Other" to "")
+        assertEquals("subaru-x", ScreenRules.loggerIdFor("Other", st(vehicle = "subaru-x"), withOther))
+        assertNull(ScreenRules.loggerIdFor("Other", st(recording = false), withOther))
+        assertNull(ScreenRules.loggerIdFor("Other", st(simulated = true), withOther))
+        assertNull(ScreenRules.loggerIdFor("Other", null, withOther))
+        assertEquals("mazda-nc", ScreenRules.loggerIdFor("Miata", st(vehicle = "x"), withOther))
+    }
+
+    @Test fun otherHasNoOdometerSourceAndANamelessLoggerIdIsNotMatched() {
+        val withOther = cars + ("Other" to "")
+        assertTrue(ScreenRules.whyNoOdo(st(vehicle = "mazda-3"), "Other", withOther)!!.contains("No odometer source"))
+        assertEquals("Other", ScreenRules.autoCar(st(vehicle = "x"), withOther))
     }
 
     @Test fun noAnswerMeansTheLoggerMayNotBeInstalled() {

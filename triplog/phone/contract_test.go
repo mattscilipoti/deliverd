@@ -55,6 +55,12 @@ func TestVehiclesList(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, v := range vs {
+		if v.Name == "Other" { // the one car with no logger id: any car without a chip
+			if v.Logger != "" {
+				t.Errorf("Other has no logger id: %+v", v)
+			}
+			continue
+		}
 		if v.Name == "" || v.Logger == "" || seen[v.Name] || seen[v.Logger] {
 			t.Errorf("empty or repeated name or logger id: %+v", v)
 		}

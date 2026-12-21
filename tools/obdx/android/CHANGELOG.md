@@ -267,3 +267,5 @@ First log read from a real run: the Elantra's VIN read on try 4 (34 s) the eveni
 (an 8 s scan on the phone) runs inside the pass, so the old "next look in …" countdown stayed up until the try ended. The recorder now
 publishes "a try is under way" (searching, no next-try time) before it starts one, so the bar says "LOOKING FOR THE ADAPTER…". Test:
 `TestStatusSaysATryIsUnderWayWhileItRuns`. Not yet seen on the phone.
+
+2026-12-20: the odometer provider's `status` call also returns `car_name`, the garage's name for the car being recorded (the nickname when there is one), so triplog can write the car on a shift when it has no chip for it (its "Other" chip). Not yet seen on the phone.

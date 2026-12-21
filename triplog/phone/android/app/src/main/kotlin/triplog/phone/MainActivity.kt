@@ -119,6 +119,7 @@ class MainActivity : Activity() {
     private var loggerCarId = ""           // its logger id: a change of car lifts the driver's override
     private var overridden = false         // the driver chose a car other than the logger's: leave it until the logger's car changes
     private lateinit var autoNote: TextView
+    private var otherName = ""            // for the Other chip: the logger's own name for the car (written on the shift), "" when not known
     private var vehicle = "" // the car being driven; the open shift keeps it, and every new shift starts with it
     private lateinit var odoBox: EditText
     private lateinit var scroll: ScrollView
@@ -377,10 +378,11 @@ class MainActivity : Activity() {
             if (on && auto) { v.text = "✓ ${v.tag}\n(auto)"; v.contentDescription = "${v.tag}, selected automatically from the obdx logger" }
         }
         autoNote.visibility = if (loggerCar == null) View.GONE else View.VISIBLE
+        val logs = if (loggerCar == ScreenRules.OTHER && otherName.isNotBlank()) otherName else loggerCar // what to call the logger's car
         autoNote.text = when {
             loggerCar == null -> ""
-            auto -> "Auto: the obdx logger is recording the $loggerCar. Tap another car to choose it yourself."
-            else -> "You chose the $vehicle; the logger is recording the $loggerCar. Tap the $loggerCar to go back to auto."
+            auto -> "Auto: the obdx logger is recording the $logs. Tap another car to choose it yourself."
+            else -> "You chose the $vehicle; the logger is recording the $logs. Tap the $loggerCar to go back to auto."
         }
     }
 
@@ -391,19 +393,23 @@ class MainActivity : Activity() {
         val id = if (loggerCar != null) st!!.vehicle else ""
         if (id != loggerCarId) { loggerCarId = id; overridden = false } // another car (or none): start over
         val car = loggerCar
-        if (car != null && !overridden && vehicle != car) applyVehicle(car)
+        val named = if (car == ScreenRules.OTHER) st!!.carName else otherName
+        val renamed = car == ScreenRules.OTHER && named != otherName // another unlisted car, or its name arrived
+        if (car == ScreenRules.OTHER) otherName = named
+        if (car != null && !overridden && (vehicle != car || renamed)) applyVehicle(car)
         paintVehicles()
     }
 
     private fun applyVehicle(name: String) {
         vehicle = name
         getPreferences(MODE_PRIVATE).edit().putString("vehicle", name).apply()
-        app.setVehicle(name)
+        app.setVehicle(ScreenRules.shiftCar(name, otherName))
     }
 
     /** The driver chose a car: remembered, and applied to the open shift (a shift is one car). A car other than the logger's is an override. */
     private fun pickVehicle(name: String) {
         overridden = loggerCar != null && name != loggerCar
+        if (name == ScreenRules.OTHER && loggerCar != ScreenRules.OTHER) otherName = "" // no logger name for a car the logger is not recording
         applyVehicle(name)
         paintVehicles(); render()
     }
@@ -413,7 +419,7 @@ class MainActivity : Activity() {
 
     /** The logger's guess for the chosen car, or null: none yet, or it belongs to another car. */
     private fun estimateForCar(): Estimate? {
-        val want = vehicles.firstOrNull { it.first == vehicle }?.second ?: return null
+        val want = ScreenRules.loggerIdFor(vehicle, OdoSource.status(this), vehicles) ?: return null // Other: the car being recorded now
         return OdoSource.estimate(this)?.takeIf { it.vehicle == want }
     }
 
@@ -719,7 +725,7 @@ class MainActivity : Activity() {
         val odo = odoValue()
         lastOdo?.let { if (!odo.isNaN() && odo < it) Toast.makeText(this, "Odometer is lower than the last reading (${fmtOdo(it)}); saved as shown", Toast.LENGTH_LONG).show() }
         if (d.lat.isNaN()) Gps.lastFix(this)?.let { d.lat = it.latitude; d.lon = it.longitude }
-        val j = JSONObject().put("action", d.action).put("carrier", carrier).put("vehicle", vehicle).put("vendor", vendorBox.text.toString()).put("at_ms", at)
+        val j = JSONObject().put("action", d.action).put("carrier", carrier).put("vehicle", ScreenRules.shiftCar(vehicle, otherName)).put("vendor", vendorBox.text.toString()).put("at_ms", at)
             .put("note", noteBox.text.toString())
         if (!odo.isNaN()) j.put("odometer", odo)
         if (!d.lat.isNaN()) j.put("lat", d.lat).put("lon", d.lon)
@@ -729,7 +735,7 @@ class MainActivity : Activity() {
         // A typed odometer is the logger's new anchor for its guess (only when it is recording this car).
         if (odoEdited && !odo.isNaN()) {
             val st = OdoSource.status(this)
-            val want = vehicles.firstOrNull { it.first == vehicle }?.second
+            val want = ScreenRules.loggerIdFor(vehicle, st, vehicles)
             if (st != null && st.recording && st.vehicle == want) OdoSource.setOdometer(this, odo)
         }
         val id = app.logJSON(j.toString())
@@ -841,7 +847,11 @@ class MainActivity : Activity() {
         autoSelect()
         val s = JSONObject(app.state())
         if (carrier.isEmpty()) carrier = s.optString("carrier")
-        s.optString("vehicle").takeIf { it.isNotEmpty() && it != vehicle && vehicles.any { v -> v.first == it } }?.let { vehicle = it; paintVehicles() }
+        // The open shift's car decides the chip: its own, or Other (with the shift's name for the car) when no chip has that name.
+        ScreenRules.chipFor(s.optString("vehicle"), vehicles)?.let { chip ->
+            val name = if (chip == ScreenRules.OTHER && s.optString("vehicle") != ScreenRules.OTHER) s.optString("vehicle") else otherName
+            if (chip != vehicle || name != otherName) { vehicle = chip; otherName = name; paintVehicles() }
+        }
         paintCarriers()
         val shift = s.optJSONObject("shift")
         // One line, used twice (the top, and under the panel's buttons): time, miles, pay, pickups and deliveries.

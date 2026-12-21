@@ -58,6 +58,7 @@ class OdometerProvider : ContentProvider() {
             return Bundle().apply {
                 putBoolean("recording", AppState.engine != null)
                 putString("vehicle", AppState.vehicle)
+                putString("car_name", AppState.carName) // the garage's name for the car (nickname if any), for a triplog car with no chip of its own
                 putBoolean("simulated", AppState.simulated)
                 putString("last_vehicle", lastCar().second) // the car of the last real run, for the estimate
             }
