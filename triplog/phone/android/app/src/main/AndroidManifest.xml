@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Sync through a private GitHub repository (Sync.kt). Logging works with no network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Reads the odometer from the obdx logger's provider; the logger grants it to this app's signing key only (see its manifest). Install the logger first. -->
     <uses-permission android:name="obdx.logger.permission.ODOMETER" />
 
@@ -16,7 +19,9 @@
 
     <application
         android:label="triplog"
-        android:allowBackup="true">
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -26,6 +31,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".SyncActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
         <activity
             android:name=".HistoryActivity"
             android:exported="false"

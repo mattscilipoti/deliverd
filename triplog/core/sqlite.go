@@ -101,6 +101,8 @@ type SQLiteStore struct {
 	now   func() time.Time
 	// program is who is writing, recorded in the evidence log.
 	program string
+	// onChange is the local change notice, see SetOnChange.
+	onChange func()
 }
 
 // OpenSQLite opens (creating if needed) the database at path and its parent directory, as the TUI.
@@ -250,7 +252,35 @@ func (s *SQLiteStore) stamp(tx *sql.Tx) (string, error) {
 	return h, err
 }
 
+// write runs fn in one transaction with a new stamp, marks the data as edited since the last publish (SyncDirty,
+// inside the same transaction, so the mark and the edit stand or fall together), and afterwards tells the change
+// notice (SetOnChange) that this program edited shifts, entries or gigs. A merge from sync does not come through
+// here, and writes to tables that sync does not carry (evidence, documents) use writeQuiet, so none of them can
+// announce itself as a local edit (R8).
 func (s *SQLiteStore) write(fn func(tx *sql.Tx, hlc string) error) error {
+	if err := s.writeQuiet(func(tx *sql.Tx, hlc string) error {
+		if err := fn(tx, hlc); err != nil {
+			return err
+		}
+		return markDirty(tx, hlc)
+	}); err != nil {
+		return err
+	}
+	if s.onChange != nil {
+		s.onChange()
+	}
+	return nil
+}
+
+// markDirty records, in the database, that shifts, entries or gigs were edited at stamp.
+func markDirty(tx *sql.Tx, stamp string) error {
+	_, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('sync_dirty', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, stamp)
+	return err
+}
+
+// writeQuiet is write without the mark and the notice.
+func (s *SQLiteStore) writeQuiet(fn func(tx *sql.Tx, hlc string) error) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -265,6 +295,31 @@ func (s *SQLiteStore) write(fn func(tx *sql.Tx, hlc string) error) error {
 	}
 	return tx.Commit()
 }
+
+// SyncDirty is the stamp of the newest edit this database has had since it was last acknowledged as published, or
+// "" when there is none. It lives in the database, so an edit made offline is still published after a restart.
+// A merge never sets it; edits by any program writing the file do (scanin too), through write.
+func (s *SQLiteStore) SyncDirty() (string, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM meta WHERE key = 'sync_dirty'`).Scan(&v)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return v, err
+}
+
+// SyncPublished clears the mark if it is still stamp: the round that published the data read before this stamp
+// worked. An edit made since has a newer stamp, so it stays marked and goes out with the next round.
+func (s *SQLiteStore) SyncPublished(stamp string) error {
+	_, err := s.db.Exec(`DELETE FROM meta WHERE key = 'sync_dirty' AND value = ?`, stamp)
+	return err
+}
+
+// SetOnChange sets a function called after each edit this process makes to shifts, entries or gigs (the sync's
+// MarkChanged). It is called after the commit, on the caller's goroutine, and must not call back into the store.
+// A second program writing the same database file (scanin, the review app) is not noticed: this process cannot
+// know, and does not guess. Set it before the store is shared between goroutines.
+func (s *SQLiteStore) SetOnChange(f func()) { s.onChange = f }
 
 func fmtTime(t time.Time) string { return t.UTC().Format(timeLayout) }
 
@@ -606,16 +661,20 @@ func (s *SQLiteStore) PutGig(g Gig) error {
 	if !g.AcceptedAt.IsZero() {
 		accepted = fmtTime(g.AcceptedAt)
 	}
-	_, err := s.db.Exec(`INSERT INTO gigs (id, accepted_at, carrier, vendor, origin, destination, notes, pay_cents, miles,
+	// Through write: the gig's own hlc is the sender's and is kept, but the arrival is an edit of this device's data.
+	// (Its link to a shift, LinkGig, is not.)
+	return s.write(func(tx *sql.Tx, _ string) error {
+		_, err := tx.Exec(`INSERT INTO gigs (id, accepted_at, carrier, vendor, origin, destination, notes, pay_cents, miles,
 			deliveries, source, session_id, hlc, deleted)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET accepted_at = excluded.accepted_at, carrier = excluded.carrier, vendor = excluded.vendor,
 			origin = excluded.origin, destination = excluded.destination, notes = excluded.notes,
 			pay_cents = excluded.pay_cents, miles = excluded.miles, deliveries = excluded.deliveries,
 			source = excluded.source, session_id = excluded.session_id, hlc = excluded.hlc, deleted = excluded.deleted`,
-		g.ID, accepted, g.Carrier, g.Vendor, g.Origin, g.Destination, g.Notes, g.PayCents, g.Miles,
-		g.Deliveries, g.Source, g.SessionID, g.HLC, g.Deleted)
-	return err
+			g.ID, accepted, g.Carrier, g.Vendor, g.Origin, g.Destination, g.Notes, g.PayCents, g.Miles,
+			g.Deliveries, g.Source, g.SessionID, g.HLC, g.Deleted)
+		return err
+	})
 }
 
 const gigColumns = `id, accepted_at, carrier, vendor, origin, destination, notes, pay_cents, miles, deliveries, source, session_id, hlc, deleted`

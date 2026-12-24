@@ -69,7 +69,7 @@ func (s *SQLiteStore) appendEvidenceTx(tx *sql.Tx, kind, subject string, detail 
 
 // AppendEvidence adds one entry to the log.
 func (s *SQLiteStore) AppendEvidence(kind, subject string, detail map[string]any) error {
-	return s.write(func(tx *sql.Tx, _ string) error { return s.appendEvidenceTx(tx, kind, subject, detail) })
+	return s.writeQuiet(func(tx *sql.Tx, _ string) error { return s.appendEvidenceTx(tx, kind, subject, detail) })
 }
 
 // Evidence returns the whole log in order.
@@ -120,7 +120,7 @@ func (s *SQLiteStore) RegisterDocument(name, relPath string, data []byte) (Docum
 	sum := sha256.Sum256(data)
 	doc := Document{SHA256: hex.EncodeToString(sum[:]), Name: name, Bytes: len(data), RelPath: relPath}
 	added := false
-	err := s.write(func(tx *sql.Tx, _ string) error {
+	err := s.writeQuiet(func(tx *sql.Tx, _ string) error {
 		var at string
 		err := tx.QueryRow(`SELECT name, bytes, relpath, imported_at FROM documents WHERE sha256 = ?`, doc.SHA256).
 			Scan(&doc.Name, &doc.Bytes, &doc.RelPath, &at)

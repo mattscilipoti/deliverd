@@ -150,9 +150,9 @@ paid back no longer costs anything. `not_reimbursable` and `requested_at` only t
 ## Sync-ready storage
 
 Every row has a client-generated UUID `id`, an HLC timestamp (`triplog/core/hlc.go`) and a `deleted` tombstone
-flag; nothing is hard-deleted, and writes are upserts by id. Planned sync (not built): union by id,
-last-writer-wins by HLC on editable fields, swappable transport (LAN HTTP or QR/file first, WebRTC
-later), shared with `picr-web`. "One open session" cannot be enforced across offline devices, so
+flag; nothing is hard-deleted, and writes are upserts by id. Sync (the phone has it; the TUI's commands are not built
+yet): union by id, last-writer-wins by HLC per row, through a private GitHub repository (`../core/README.md`,
+"Sync"). "One open session" cannot be enforced across offline devices, so
 the TUI shows the newest open session and warns when more are open.
 
 ## Layout

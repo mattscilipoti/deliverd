@@ -7,7 +7,12 @@ Logs delivery sessions (pickups, deliveries, breaks, gas) and computes pay, expe
 - `phone/`: Kotlin app on the Pixel for one-tap logging, with the Go core (see `phone/README.md`).
 - `scanin/`: reviews scanned handwritten logs (see `scanin/README.md`).
 
-Sync between the phone and the TUI is on hold; it will be peer to peer, with no server.
+**Sync** (phone first, TUI next): each device publishes its whole state, encrypted, as one file in a private GitHub
+repository you own, and merges the other devices' files. There is no server, and devices need not be online together.
+The wire format and the GitHub calls are the module `reposync-go` (pinned at tag `v0.1.0`; see `core/README.md`). It is
+**experimental and not independently security-reviewed**, and trip data holds places and odometer readings: do not treat
+it as safe for sensitive data. How it works, which rows are shared and which are not: `core/README.md` ("Sync");
+the phone's screen, storage and triggers: `phone/README.md`. The TUI's commands are not built yet.
 
 **Removed 2026-12-11:** the Go + Postgres (Neon) API and the Expo phone app. Neither was in use, and the
 Expo app had drifted from the Kotlin app. They are in git at the tag `expo-app-last`

@@ -164,7 +164,14 @@ class MainActivity : Activity() {
             setOnClickListener { v ->
                 val pm = android.widget.PopupMenu(this@MainActivity, v)
                 pm.menu.add(0, 1, 0, "History (shifts and summaries)")
-                pm.setOnMenuItemClickListener { if (it.itemId == 1) { startActivity(Intent(this@MainActivity, HistoryActivity::class.java)); true } else false }
+                pm.menu.add(0, 2, 0, "Sync")
+                pm.setOnMenuItemClickListener {
+                    when (it.itemId) {
+                        1 -> { startActivity(Intent(this@MainActivity, HistoryActivity::class.java)); true }
+                        2 -> { startActivity(Intent(this@MainActivity, SyncActivity::class.java)); true }
+                        else -> false
+                    }
+                }
                 pm.show()
             }
         })
@@ -339,8 +346,12 @@ class MainActivity : Activity() {
         if (!Gps.allowed(this)) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 1)
     }
 
-    override fun onResume() { super.onResume(); refreshVendors(); ui.post(tick); if (draft != null && waitingOdo) ui.post(pollOdo) }
-    override fun onPause() { super.onPause(); ui.removeCallbacks(tick); if (draft != null) { stopWalk(); speech.close() } }
+    /** One sync round in the background (never waits for it); redraws if other devices changed rows. */
+    private fun syncSoon() = Sync.now(this) { if (it.optInt("merged") > 0) { refreshVendors(); render() } }
+    private val syncAfterSave = Runnable { syncSoon() }
+
+    override fun onResume() { super.onResume(); syncSoon(); refreshVendors(); ui.post(tick); if (draft != null && waitingOdo) ui.post(pollOdo) }
+    override fun onPause() { super.onPause(); ui.removeCallbacks(syncAfterSave); syncSoon(); ui.removeCallbacks(tick); if (draft != null) { stopWalk(); speech.close() } }
     override fun onDestroy() { super.onDestroy(); speech.close(); app.close() }
 
     private fun label(a: String) = when (a) {
@@ -755,6 +766,9 @@ class MainActivity : Activity() {
         closePanel()
         undoBar.visibility = View.VISIBLE
         ui.removeCallbacks(hideUndo); ui.postDelayed(hideUndo, 6000)
+        // Sync once the Undo bar has gone, so an entry that is taken back is not published first. (Undo still works after: it
+        // is a delete, and syncs like one.)
+        ui.removeCallbacks(syncAfterSave); ui.postDelayed(syncAfterSave, 6500)
         refreshVendors()
         render()
     }
