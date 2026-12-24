@@ -41,6 +41,26 @@ android {
         versionName = stamp
         ndk { abiFilters += "arm64-v8a" }
     }
+    buildFeatures { buildConfig = true }
+    // Two builds that install side by side (different application ids, so different data, Keystore and sync connection):
+    //   debug (triplog.phone)      the real app, with the real trip data. Built by ./build.sh.
+    //   dev   (triplog.phone.dev)  for trying things, with its own data (./install.sh --dev --seed pushes ../devdata). Shows "DEV" on screen.
+    // Both are signed with the fixed debug key, so the obdx logger's odometer provider (a signature permission) answers both.
+    buildTypes {
+        getByName("debug") {
+            manifestPlaceholders["appLabel"] = "triplog"
+            buildConfigField("boolean", "DEV", "false")
+        }
+        create("dev") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            manifestPlaceholders["appLabel"] = "triplog (dev)"
+            buildConfigField("boolean", "DEV", "true")
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

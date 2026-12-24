@@ -2,6 +2,7 @@
 # build.sh: builds the triplog phone app (the Pixel app) from triplog/phone: Go tests, the Go core (.aar), then the APK.
 #   ./build.sh              tests + core + debug APK
 #   ./build.sh --no-test    skip the Go tests
+#   ./build.sh --dev        also build the dev APK (triplog.phone.dev: installs next to the real app, with its own data; see install.sh --dev)
 #   ./build.sh --logger     also build the obdx logger APK (the odometer provider and VIN/garage live there)
 #   ./build.sh --install    after building, adb install -r the APK(s) (only works where adb sees the phone: the host,
 #                           not the devcontainer); the build itself works in the container
@@ -9,11 +10,12 @@
 # core is the usual reason a change "did nothing").
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-test=1; logger=0; install=0
+test=1; logger=0; install=0; dev=0
 for a in "$@"; do
   case "$a" in
     --no-test) test=0 ;;
     --logger) logger=1 ;;
+    --dev) dev=1 ;;
     --install) install=1 ;;
     -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) echo "build.sh: unknown option $a (see --help)"; exit 2 ;;
@@ -29,6 +31,11 @@ echo "== triplog APK"
 (cd "$here/android" && ./gradlew --offline :app:assembleDebug)
 apk="$here/android/app/build/outputs/apk/debug/app-debug.apk"
 apks=("$apk")
+if [ "$dev" = 1 ]; then
+  echo "== triplog DEV APK (triplog.phone.dev)"
+  (cd "$here/android" && ./gradlew --offline :app:assembleDev)
+  apks+=("$here/android/app/build/outputs/apk/dev/app-dev.apk")
+fi
 if [ "$logger" = 1 ]; then
   echo "== obdx logger APK"
   (cd "$here/../../tools/obdx/android" && ./gradlew --offline :logger:assembleDebug)

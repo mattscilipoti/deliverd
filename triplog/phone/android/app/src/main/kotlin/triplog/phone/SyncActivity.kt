@@ -49,6 +49,7 @@ class SyncActivity : Activity() {
             v.setPadding(24 + bars.left, 24 + bars.top, 24 + bars.right, 24 + bars.bottom)
             WindowInsets.CONSUMED
         }
+        devBanner(this)?.let { col.addView(it) }
         col.addView(TextView(this).apply { text = "Sync"; textSize = 28f; setTypeface(typeface, Typeface.BOLD) })
         col.addView(TextView(this).apply {
             textSize = 14f; setTextColor(ink)

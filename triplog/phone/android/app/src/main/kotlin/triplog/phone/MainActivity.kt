@@ -154,6 +154,7 @@ class MainActivity : Activity() {
             WindowInsets.CONSUMED
         }
 
+        devBanner(this)?.let { root.addView(it) }
         summary = TextView(this).apply { textSize = 20f }
         // The summary on the left, the menu (☰) on the right.
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }

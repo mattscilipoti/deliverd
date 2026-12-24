@@ -35,6 +35,8 @@ Dead-simple trip logging on the Pixel: pick an action, check, confirm. Tapping a
 triplog/phone/android/build-core.sh                    # Go side -> app/libs/triplog-core.aar (after any Go change)
 cd triplog/phone/android && ./gradlew :app:assembleDebug
 ```
+**Dev build (try things without touching real data):** `./build.sh --dev` also builds `triplog.phone.dev` (label "triplog (dev)", a red DEV line on its screens), which installs *next to* the real app with its own database, Keystore store and sync connection. On the host: `./install.sh --dev` installs only it, and `--dev --seed` first replaces its data with the fake `../devdata/triplog.db`. The real `triplog.phone` is never touched by `--dev`, and `--seed` is refused without it. Point its Sync screen at the DEV repository (host variables `REPO_NAME_REPOSYNC_DATA_DEV` / `REPO_TOKEN_REPOSYNC_DATA_DEV`; the app never reads them, you paste them in). There is no emulator here: the container has no KVM and the build is arm64 only, so dev means this second app on the Pixel.
+
 APK: `app/build/outputs/apk/debug/app-debug.apk`; install with the host's `adb install -r`. Data: `files/triplog.db` in the
 app's private folder (debug build: `adb exec-out run-as triplog.phone cat files/triplog.db`).
 
