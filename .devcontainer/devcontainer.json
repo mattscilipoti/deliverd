@@ -52,7 +52,14 @@
     "PATH": "${containerEnv:PATH}:/home/vscode/android-sdk/cmdline-tools/latest/bin:/home/vscode/android-sdk/platform-tools",
     // A read-only, fine-grained GitHub token for this repo, taken from the HOST's environment variable GH_TOKEN_DELIVERD (never written in
     // the repo). Unset on the host: gh is installed but not signed in. Setup steps: .devcontainer/github-token.md
-    "GH_TOKEN": "${localEnv:REPO_TOKEN_GH_DELIVERD}"
+    "GH_TOKEN": "${localEnv:REPO_TOKEN_GH_DELIVERD}",
+    "REPO_NAME_REPOSYNC_DATA_DELIVERD": "${localEnv:REPO_NAME_REPOSYNC_DATA_DELIVERD}",
+    "REPO_TOKEN_REPOSYNC_DATA_DELIVERD": "${localEnv:REPO_TOKEN_REPOSYNC_DATA_DELIVERD}",
+    "REPO_NAME_REPOSYNC_DATA_DEV": "${localEnv:REPO_NAME_REPOSYNC_DATA_DEV}",
+    "REPO_TOKEN_REPOSYNC_DATA_DEV": "${localEnv:REPO_TOKEN_REPOSYNC_DATA_DEV}",
+    "REPO_NAME_REPOSYNC_DATA_TEST": "${localEnv:REPO_NAME_REPOSYNC_DATA_TEST}",
+    "REPO_NAME_REPOSYNC_DATA_TEST_EMPTY": "${localEnv:REPO_NAME_REPOSYNC_DATA_TEST_EMPTY}",
+    "REPO_TOKEN_REPOSYNC_DATA_TEST": "${localEnv:REPO_TOKEN_REPOSYNC_DATA_TEST}",
   },
   "mounts": [
     // Persist module and build caches across container rebuilds.
