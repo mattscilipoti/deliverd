@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # install.sh: installs the built APKs on the Pixel with adb. Run it on the HOST (the phone on USB, USB debugging on),
 # from triplog/phone, after ./build.sh --logger in the container. It builds nothing.
-#   ./install.sh              the obdx logger, then triplog (that order: see the end of this file)
-#   ./install.sh --triplog    triplog only
-#   ./install.sh --logger     the obdx logger only
-#   ./install.sh --dev [--seed]   the DEV build only (triplog.phone.dev, next to the real app, with its own data; build it with ./build.sh --dev).
-#                           --seed first puts the fake data in ../devdata/triplog.db into it (its own data is replaced). Never touches the real triplog.
+#   ./install.sh              the DEV app only (triplog.phone.dev, next to the real app, with its own data). Never touches the real triplog.
+#   ./install.sh --seed       the same, after replacing the dev app's data with the fake data in ../devdata/triplog.db
+#   ./install.sh --prod       the REAL app: the obdx logger, then triplog (that order: see the end of this file)
+#   ./install.sh --prod --triplog    the real triplog only
+#   ./install.sh --prod --logger     the obdx logger only
 #   ./install.sh --force     install even when the code on the phone is the same (also combine: --force --triplog)
 #   ./install.sh --restore [tar]  put the newest backup in ~/triplog-backups (or the tar given) back into the installed triplog
 # An app is installed only when its code changed since the last install here: a fingerprint of the APK's code, libraries and
@@ -17,11 +17,14 @@ here="$(cd "$(dirname "$0")" && pwd)"
 triplog_apk="$here/android/app/build/outputs/apk/debug/app-debug.apk"
 dev_apk="$here/android/app/build/outputs/apk/dev/app-dev.apk"
 logger_apk="$here/../../tools/obdx/android/logger/build/outputs/apk/debug/logger-debug.apk"
-want_triplog=1; want_logger=1; force=0; dev=0; seed=0
-args=(); for a in "$@"; do case "$a" in --dev) dev=1 ;; --seed) seed=1 ;; *) args+=("$a") ;; esac; done
+want_triplog=1; want_logger=1; force=0; dev=1; seed=0
+args=(); for a in "$@"; do case "$a" in --prod) dev=0 ;; --dev) dev=1 ;; --seed) seed=1 ;; *) args+=("$a") ;; esac; done
 set -- "${args[@]+"${args[@]}"}"
-[ "$seed" = 1 ] && [ "$dev" = 0 ] && { echo "install.sh: --seed is only for --dev (it replaces the app's data; the real triplog is never seeded)"; exit 2; }
-[ "$dev" = 1 ] && { want_triplog=0; want_logger=0; }
+[ "$seed" = 1 ] && [ "$dev" = 0 ] && { echo "install.sh: --seed is only for the dev app (it replaces the app's data; the real triplog is never seeded)"; exit 2; }
+if [ "$dev" = 1 ]; then
+  want_triplog=0; want_logger=0
+  case "${1:-}" in --triplog|--logger|--restore) echo "install.sh: $1 is for the real app: add --prod"; exit 2 ;; esac
+fi
 [ "${1:-}" = --force ] && { force=1; shift; }
 case "${1:-}" in
   --triplog) want_logger=0 ;;
