@@ -10,6 +10,7 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 
 ## Keys
 
+- `tab` walks the pages: history, expenses, analysis, **sync**, back to the session. The **sync page** shows the state in words and its code, **when it last synced** (local date and time, and how long ago), what the last round cost (seconds and requests), the repository, this device, whether edits are waiting to go out, and the size of this database's copy; while a round runs it counts up how long it has run and which request it is waiting for. `y` there syncs now. Without sync set up it says how to start.
 - Any time (once sync is set up): `y` sync now. The title shows `sync ok`, `sync...`, `sync: edits waiting`, `sync offline` or the problem's code.
 
 - No session: `s` start, `q` quit. The start prompt asks for the session's **carrier** (`←/→`, `tab` to
@@ -171,7 +172,7 @@ Commands (global flags go before `sync`: `triplog -prod sync now`):
 | `sync setup [owner/name]` | Start syncing on the **first** device. Asks first (it makes a new secret key). Refuses a repository that already holds synced data: join instead. Prints the link for the other devices. |
 | `sync join [LINK\|-]` | Join a sync another device started. `-` (or no argument at a terminal) reads the link from stdin, which keeps the key out of shell history. |
 | `sync now` | One round now: publish this database's changes, then merge the others'. |
-| `sync status` | The state in words and its code, repository, unpublished edits, snapshot size. No network. |
+| `sync status` | The state in words and its code, repository, last synced, unpublished edits, snapshot size. No network (a new process says "not checked in this run" until `now`). |
 | `sync link` | Print the link for another device. **It carries the key** (anyone holding it who can read the repository can decrypt); it does not carry the token. |
 | `sync record save FILE` / `record restore FILE [-replace]` | Save or restore the recovery record (the key, not the token). The file is mode 0600 and is never overwritten. **Keep it outside this machine**, like a password. |
 | `sync stop` | Forget the repository, key and token on this machine. The data and the device id stay. |

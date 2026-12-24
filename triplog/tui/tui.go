@@ -30,6 +30,7 @@ const (
 	modeExpenses              // expenses to reimburse
 	modeReimburse             // the time (and amount) prompt for a reimbursement
 	modeAnalysis              // gaps, checks and the time and money split of one session
+	modeSync                  // the sync page: state, last sync, repository, what is waiting
 )
 
 // Entry form fields, in tab order.
@@ -242,6 +243,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reload()
 		}
 		return m, tea.Batch(syncTick(), m.sync.poll())
+	case syncRedrawMsg:
+		if m.mode == modeSync {
+			return m, syncRedraw()
+		}
+		return m, nil
 	case syncDoneMsg:
 		if m.sync != nil && m.sync.done(msg.st, m.mode) {
 			m.reload()
@@ -268,6 +274,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateReimburse(msg)
 		case modeAnalysis:
 			return m.updateAnalysis(msg)
+		case modeSync:
+			return m.updateSync(msg)
 		}
 	}
 	return m, nil
@@ -919,6 +927,8 @@ func (m model) View() string {
 		b.WriteString(m.expensesView())
 	case m.mode == modeAnalysis:
 		b.WriteString(m.analysisView())
+	case m.mode == modeSync:
+		b.WriteString(m.syncView())
 	case m.mode == modeStart:
 		b.WriteString("Start a session.\n" + m.startView())
 	case m.session == nil:
@@ -956,9 +966,14 @@ func (m model) help() string {
 	case modeExpenses:
 		return "↑↓ select · r requested · R received · n not reimbursable (again to undo) · u clear · a all/reimbursable · tab analysis · esc back · q quit"
 	case modeAnalysis:
-		return "←/→ session · ↑↓ gap · enter take the guess · 1-6 worked/waiting/relocating/delay/off/unknown · u undecided · tab/esc back · q quit"
+		return "←/→ session · ↑↓ gap · enter take the guess · 1-6 worked/waiting/relocating/delay/off/unknown · u undecided · tab sync · esc back · q quit"
 	case modeReimburse:
 		return "enter save · tab time/amount · esc cancel"
+	case modeSync:
+		if m.sync == nil {
+			return "tab/esc back to the session · q quit"
+		}
+		return "y sync now · tab/esc back to the session · q quit"
 	case modeDelete:
 		return "y delete · any other key keeps it"
 	}
@@ -970,9 +985,9 @@ func (m model) help() string {
 		undo += "y sync now · "
 	}
 	if m.session == nil {
-		return undo + "s start session · tab history, expenses, analysis · q quit"
+		return undo + "s start session · tab history, expenses, analysis, sync · q quit"
 	}
-	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · r return · o accepted · E expense · e edit · S end session · x delete · ↑↓ select · tab history, expenses, analysis · q quit"
+	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · r return · o accepted · E expense · e edit · S end session · x delete · ↑↓ select · tab history, expenses, analysis, sync · q quit"
 }
 
 func (m model) sessionView() string {

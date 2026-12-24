@@ -21,5 +21,24 @@ class SyncWordsTest {
 
     @Test fun anUnknownCodeStillSaysSomething() = assertEquals("Sync reports \"future-code\".", SyncWords.of("future-code"))
 
+    @Test fun lastSyncShowsLocalTimeAndHowLongAgo() {
+        val now = java.time.Instant.parse("2026-12-24T14:08:12Z")
+        val utc = java.time.ZoneOffset.UTC
+        assertEquals("2026-12-24 14:05:12 (3 min ago)", SyncWords.lastSyncText("2026-12-24T14:05:12Z", now, utc))
+        assertEquals("2026-12-24 09:05:12 (3 min ago)", SyncWords.lastSyncText("2026-12-24T14:05:12Z", now, java.time.ZoneOffset.ofHours(-5)))
+        assertEquals("2026-12-24 14:08:00 (just now)", SyncWords.lastSyncText("2026-12-24T14:08:00Z", now, utc))
+        assertEquals("2026-12-24 11:08:12 (3 h ago)", SyncWords.lastSyncText("2026-12-24T11:08:12Z", now, utc))
+        assertEquals("2026-12-20 14:08:12 (4 days ago)", SyncWords.lastSyncText("2026-12-20T14:08:12Z", now, utc))
+        assertTrue(SyncWords.lastSyncText("2026-12-24T15:00:00Z", now, utc).contains("clock is off"))
+        assertTrue(SyncWords.lastSyncText("", now, utc).startsWith("never"))
+        assertEquals("garbage", SyncWords.lastSyncText("garbage", now, utc))
+    }
+
+    @Test fun lastRoundText() {
+        assertEquals("6.2 s, 3 requests", SyncWords.lastRoundText(6200, 3))
+        assertEquals("0.4 s, 1 request", SyncWords.lastRoundText(400, 1))
+        assertEquals(null, SyncWords.lastRoundText(0, 0))
+    }
+
     @Test fun tokenCodes() { assertTrue(SyncWords.needsToken("token-rejected")); assertFalse(SyncWords.needsToken("ok")) }
 }

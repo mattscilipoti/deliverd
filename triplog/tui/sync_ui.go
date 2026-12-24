@@ -65,6 +65,13 @@ func (s *syncUI) round() tea.Cmd {
 	return func() tea.Msg { return syncDoneMsg{r.Round()} }
 }
 
+// syncRedrawMsg redraws the sync page once a second while it is open, so "running for N s" counts up.
+type syncRedrawMsg struct{}
+
+func syncRedraw() tea.Cmd {
+	return tea.Tick(time.Second, func(time.Time) tea.Msg { return syncRedrawMsg{} })
+}
+
 // done takes a finished round. It reports whether the list must be reloaded now.
 func (s *syncUI) done(st syncadapter.Status, mode mode) (reload bool) {
 	s.busy, s.last, s.lastRound, s.unsent = false, st, s.now(), st.Unpublished
@@ -139,4 +146,128 @@ func finalSync(s *syncUI, errOut io.Writer) {
 	if st := s.runner.Round(); st.Code != "ok" {
 		fmt.Fprintf(errOut, "sync: %s Your edits are kept here and go out next time.\n", syncadapter.Words(st.Code))
 	}
+}
+
+// ---- the sync page (the last page of the tab ring: tab from the analysis page)
+
+func (m model) updateSync(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	m.status = ""
+	switch msg.String() {
+	case "q":
+		return m, tea.Quit
+	case "tab", "esc":
+		m.mode = modeView
+	case "y":
+		if m.sync == nil {
+			m.say("sync is not set up on this database: run `triplog sync setup` or `triplog sync join`")
+		} else if m.sync.busy {
+			m.say("a sync is already running")
+		} else {
+			m.say("syncing...")
+			return m, m.sync.round()
+		}
+	}
+	return m, nil
+}
+
+// agoText is "3 min ago", "just now", "2 h ago" or "4 days ago" for how long before now at was.
+func agoText(at, now time.Time) string {
+	d := now.Sub(at)
+	switch {
+	case d < 0:
+		return "in the future: this clock is off"
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min ago", int(d/time.Minute))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d h ago", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%d days ago", int(d/(24*time.Hour)))
+}
+
+// lastSyncText is the local date and time of the last good round and how long ago, or "never".
+func lastSyncText(iso string, now time.Time) string {
+	if iso == "" {
+		return "never (since this database was set up)"
+	}
+	at, err := time.Parse(time.RFC3339, iso)
+	if err != nil {
+		return iso
+	}
+	return at.In(now.Location()).Format("2006-01-02 15:04:05") + " (" + agoText(at, now) + ")"
+}
+
+// roundText is what a round cost: "6.2 s, 3 requests".
+func roundText(millis int64, requests int) string {
+	if requests <= 0 {
+		return "none yet in this run"
+	}
+	s := "s"
+	if requests == 1 {
+		s = ""
+	}
+	return fmt.Sprintf("%.1f s, %d request%s", float64(millis)/1000, requests, s)
+}
+
+// sizeText is "812 bytes" or "12.3 KB".
+func sizeText(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d bytes", n)
+	}
+	return fmt.Sprintf("%.1f KB", float64(n)/1024)
+}
+
+// syncPage is the text of the sync page for a status, and for a round in progress (prog.Busy).
+func syncPage(st syncadapter.Status, prog syncadapter.Progress, now time.Time) string {
+	var b strings.Builder
+	row := func(k, v string) { fmt.Fprintf(&b, "  %-13s %s\n", k, v) }
+	if st.Repo == "" {
+		b.WriteString("Sync is not set up on this database.\n\n")
+		b.WriteString("  First device:           triplog sync setup\n")
+		b.WriteString("  Join another device:    triplog sync join LINK\n")
+		b.WriteString("  (add -prod for real data; `triplog sync help` lists the commands)\n")
+		return b.String()
+	}
+	b.WriteString("Sync through a private GitHub repository (experimental)\n\n")
+	if prog.Busy {
+		row("Status", "syncing now...")
+	} else {
+		row("Status", syncadapter.Words(st.Code)+"  ["+st.Code+"]")
+	}
+	row("Last synced", lastSyncText(st.LastSync, now))
+	row("Last round", roundText(st.LastRoundMillis, st.LastRoundRequests))
+	row("Repository", st.Repo+"  (project "+st.Project+")")
+	row("This device", short(st.DeviceID))
+	row("Unsent edits", yesNo(st.Unpublished))
+	if st.SnapshotBytes >= 0 {
+		row("Copy size", sizeText(st.SnapshotBytes)+" (the whole history is sent every time)")
+	}
+	if st.RetryAt != "" {
+		row("Waiting until", st.RetryAt)
+	}
+	if st.Detail != "" {
+		row("Detail", st.Detail)
+	}
+	if len(st.Names) > 0 {
+		row("Files", strings.Join(st.Names, ", "))
+	}
+	if st.StorageFailed {
+		row("Warning", "the sync settings could not be saved; a restart may forget them")
+	}
+	if prog.Busy {
+		fmt.Fprintf(&b, "\n  Running for %d s, %d request(s) so far.\n", int(prog.Elapsed.Seconds()), prog.Requests)
+		if prog.Waiting != "" {
+			fmt.Fprintf(&b, "  Waiting %d s for  %s\n", int(prog.WaitingSince.Seconds()), prog.Waiting)
+			fmt.Fprintf(&b, "  (a request is given up after %d s; most take 1-4 s)\n", int(syncadapter.RequestTimeout.Seconds()))
+		}
+	}
+	return b.String()
+}
+
+func (m model) syncView() string {
+	if m.sync == nil {
+		return syncPage(syncadapter.Status{}, syncadapter.Progress{}, m.now())
+	}
+	return syncPage(m.sync.last, m.sync.runner.Progress(), m.now())
 }

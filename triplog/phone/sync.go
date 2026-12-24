@@ -51,7 +51,7 @@ var (
 )
 
 // newHTTPClient has a timeout: a round on a bad mobile connection must end.
-func newHTTPClient() *http.Client { return &http.Client{Timeout: 30 * time.Second} }
+func newHTTPClient() *http.Client { return &http.Client{Timeout: syncadapter.RequestTimeout} }
 
 func startRunner(dbPath string, secrets SecretStore, baseURL string) (*syncadapter.Runner, *core.SQLiteStore, error) {
 	// Its own handle on the database, so a closed screen cannot close it from under a round.

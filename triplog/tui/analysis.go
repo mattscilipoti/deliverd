@@ -118,7 +118,10 @@ func (m model) updateAnalysis(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "q":
 		return m, tea.Quit
-	case "tab", "esc":
+	case "tab":
+		m.mode = modeSync // the last page of the tab ring; its tab goes back to the session
+		return m, syncRedraw()
+	case "esc":
 		m.mode = modeView
 	case "left", "h", "[":
 		if m.anaIdx > 0 {

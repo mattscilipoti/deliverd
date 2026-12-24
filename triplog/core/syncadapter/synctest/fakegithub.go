@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type FakeGitHub struct {
@@ -27,6 +28,8 @@ type FakeGitHub struct {
 	files   map[string][]byte // "dir/name" -> bytes
 	blobs   map[string][]byte // sha -> bytes
 	writes  int               // PUTs that were accepted
+	calls   []string          // every request, "METHOD path", in order
+	delay   time.Duration     // how long each request waits before it is answered (SetDelay)
 	srv     *httptest.Server
 }
 
@@ -41,6 +44,9 @@ func New(t *testing.T, token string) *FakeGitHub {
 
 // URL is the base URL to give a device (reposync Device.BaseURL).
 func (f *FakeGitHub) URL() string { return f.srv.URL }
+
+// SetDelay makes every later request wait this long before it is answered (a slow link).
+func (f *FakeGitHub) SetDelay(d time.Duration) { f.mu.Lock(); f.delay = d; f.mu.Unlock() }
 
 // SetPrivate says whether the repository reports itself private.
 func (f *FakeGitHub) SetPrivate(p bool) { f.mu.Lock(); f.private = p; f.mu.Unlock() }
@@ -58,12 +64,24 @@ func blobSHA(b []byte) string {
 // Writes counts the accepted writes.
 func (f *FakeGitHub) Writes() int { f.mu.Lock(); defer f.mu.Unlock(); return f.writes }
 
+// Calls is every request so far, "METHOD path", in order.
+func (f *FakeGitHub) Calls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
+}
+
 // FileCount is how many snapshot files the repository holds.
 func (f *FakeGitHub) FileCount() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.files) }
 
 func (f *FakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
+	d := f.delay
+	f.mu.Unlock()
+	time.Sleep(d) // outside the lock: a slow host, not a stuck double
+	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
 	if r.Header.Get("Authorization") != "Bearer "+f.token {
 		http.Error(w, `{"message":"Bad credentials"}`, 401)
 		return

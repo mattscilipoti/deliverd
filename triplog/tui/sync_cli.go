@@ -51,7 +51,7 @@ func openRunner(store *SQLiteStore, dbPath string) (*syncadapter.Runner, error) 
 	if err != nil {
 		return nil, fmt.Errorf("the sync settings in %s cannot be read (nothing was changed): %w", syncStatePath(dbPath), err)
 	}
-	return syncadapter.NewRunner(store, st, &http.Client{Timeout: 30 * time.Second}, syncBaseURL)
+	return syncadapter.NewRunner(store, st, &http.Client{Timeout: syncadapter.RequestTimeout}, syncBaseURL)
 }
 
 // syncIO is where the commands read answers and write messages.
@@ -338,6 +338,7 @@ func printSyncStatus(w io.Writer, r *syncadapter.Runner, st syncadapter.Status, 
 	fmt.Fprintf(w, "sync (%s): %s  [%s]\n", where, words, st.Code)
 	if st.Repo != "" {
 		fmt.Fprintf(w, "  repository %s, project %s, device %s\n", st.Repo, st.Project, short(st.DeviceID))
+		fmt.Fprintf(w, "  last synced: %s; last round in this run: %s\n", lastSyncText(st.LastSync, time.Now()), roundText(st.LastRoundMillis, st.LastRoundRequests))
 	}
 	if st.RetryAt != "" {
 		fmt.Fprintf(w, "  waiting until %s\n", st.RetryAt)
@@ -349,7 +350,7 @@ func printSyncStatus(w io.Writer, r *syncadapter.Runner, st syncadapter.Status, 
 		fmt.Fprintf(w, "  detail: %s\n", st.Detail)
 	}
 	if st.Repo != "" {
-		fmt.Fprintf(w, "  unpublished edits: %s; this machine's copy is %d KB\n", yesNo(st.Unpublished), max(r.SnapshotBytes(), 0)/1024)
+		fmt.Fprintf(w, "  unpublished edits: %s; this machine's copy is %s\n", yesNo(st.Unpublished), sizeText(max(st.SnapshotBytes, 0)))
 	}
 	if st.StorageFailed {
 		fmt.Fprintln(w, "  warning: the sync settings could not be saved; a restart may forget them")

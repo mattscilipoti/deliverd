@@ -84,12 +84,16 @@ class SyncActivity : Activity() {
         statusText.setTextColor(if (ok) good else if (code in listOf("not-set-up", "syncing", "network", "rate-limited")) Color.BLACK else bad)
         val bits = mutableListOf<String>()
         if (st.optString("repo").isNotEmpty()) bits += "Repository ${st.getString("repo")}, project ${st.getString("project")}"
+        if (st.optString("repo").isNotEmpty()) {
+            bits += "Last synced: " + SyncWords.lastSyncText(st.optString("lastSync"), java.time.Instant.now())
+            SyncWords.lastRoundText(st.optLong("lastRoundMillis"), st.optInt("lastRoundRequests"))?.let { bits += "Last round: $it" }
+        }
         if (st.optString("retryAt").isNotEmpty()) bits += "Waiting until ${st.getString("retryAt")}"
         val names = st.optJSONArray("names"); if (names != null && names.length() > 0) bits += "Files: " + (0 until names.length()).joinToString { names.getString(it) }
         if (st.optString("detail").isNotEmpty()) bits += st.getString("detail")
         if (st.optBoolean("storageFailed")) bits += "The phone could not save the sync settings; a restart may forget them."
         if (Sync.startError != null) bits += "Why: ${Sync.startError}"
-        val size = Tripphone.syncSnapshotBytes()
+        val size = st.optLong("snapshotBytes", -1)
         if (size >= 0 && st.optString("repo").isNotEmpty()) bits += "This phone's copy is ${size / 1024} KB and grows with every shift."
         detailText.text = bits.joinToString("\n")
 

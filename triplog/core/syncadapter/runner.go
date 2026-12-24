@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	reposync "github.com/mattscilipoti/local-first-repo-sync/reposync-go"
@@ -18,26 +19,108 @@ import (
 	"triplog/core"
 )
 
+// RequestTimeout is how long one request to GitHub may take before it is given up (the round then fails as "network" and is
+// tried again). A round makes one to three requests, which took 1 to 4 s each on a slow link when measured.
+const RequestTimeout = 20 * time.Second
+
+// lastSyncKey is where the time of the last good round is kept, in the same storage as the connection (namespaced by
+// appId like the module's own keys). It is only a time, never a secret.
+const lastSyncKey = AppID + ":last-sync"
+
 // Runner is one device's sync over one database.
 type Runner struct {
 	mu    sync.Mutex
 	store *core.SQLiteStore
 	app   *App
 	dev   *reposync.Device
+	keep  reposync.Storage
+	// Now is the clock for the last-sync time and round durations; tests change it.
+	Now func() time.Time
+
+	lastSync time.Time // the last round that ended "ok"; kept across restarts
+	last     roundInfo // the last round's duration and number of requests (this run only)
+	obs      *observer
+}
+
+// roundInfo is what the last round cost.
+type roundInfo struct {
+	Millis   int64
+	Requests int
+}
+
+// observer counts and times the requests a round makes, without a lock, so a screen can say what a slow round is
+// waiting for while the Runner's own lock is held for the whole round.
+type observer struct {
+	base      http.RoundTripper
+	busy      atomic.Bool
+	roundFrom atomic.Int64 // unix nanoseconds the running round started
+	requests  atomic.Int64 // requests made by the running (or last) round
+	inFlight  atomic.Value // string "METHOD path" of the request now waiting, or ""
+	flightAt  atomic.Int64 // unix nanoseconds that request started
+}
+
+func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
+	o.requests.Add(1)
+	o.inFlight.Store(req.Method + " " + req.URL.Path)
+	o.flightAt.Store(time.Now().UnixNano())
+	defer func() { o.inFlight.Store("") }()
+	return o.base.RoundTrip(req)
+}
+
+// Progress is what a round in progress is doing, readable while the round runs.
+type Progress struct {
+	Busy bool
+	// Elapsed is how long the running round has been going.
+	Elapsed time.Duration
+	// Requests is how many requests the running round has made (including the one in flight).
+	Requests int
+	// Waiting is the request in flight ("GET /repos/owner/name/contents/triplog/devices") and how long it has waited; "" when none.
+	Waiting      string
+	WaitingSince time.Duration
+}
+
+// Progress is safe to call at any time, including while a round holds the Runner's lock.
+func (r *Runner) Progress() Progress {
+	o := r.obs
+	p := Progress{Busy: o.busy.Load()}
+	if !p.Busy {
+		return p
+	}
+	p.Elapsed = time.Since(time.Unix(0, o.roundFrom.Load()))
+	p.Requests = int(o.requests.Load())
+	if w, _ := o.inFlight.Load().(string); w != "" {
+		p.Waiting, p.WaitingSince = w, time.Since(time.Unix(0, o.flightAt.Load()))
+	}
+	return p
 }
 
 // NewRunner opens the device over store, keeping its id, connection and counters in st (see reposync.OpenDevice). baseURL
 // is GitHub's API address; "" keeps the module's default (tests change it). The client needs a timeout.
 func NewRunner(store *core.SQLiteStore, st reposync.Storage, client *http.Client, baseURL string) (*Runner, error) {
 	app := &App{Store: store}
-	dev, err := reposync.OpenDevice(AppID, app, client, st)
+	// Wrap the client's transport so a round can say what it is waiting for (the caller's client is not changed).
+	base := client.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	obs := &observer{base: base}
+	obs.inFlight.Store("")
+	observed := *client
+	observed.Transport = obs
+	dev, err := reposync.OpenDevice(AppID, app, &observed, st)
 	if err != nil {
 		return nil, err
 	}
 	if baseURL != "" {
 		dev.BaseURL = baseURL
 	}
-	return &Runner{store: store, app: app, dev: dev}, nil
+	r := &Runner{store: store, app: app, dev: dev, keep: st, Now: time.Now, obs: obs}
+	if v, ok := st.Get(lastSyncKey); ok {
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			r.lastSync = t
+		}
+	}
+	return r, nil
 }
 
 // Device is the reposync device, for tests and for code that already holds the lock's duties itself. Do not use it
@@ -85,6 +168,15 @@ type Status struct {
 	Unpublished bool `json:"unpublished"`
 	// StorageFailed: the last save of the connection or the counters failed; syncing works, but a restart may forget.
 	StorageFailed bool `json:"storageFailed,omitempty"`
+	// LastSync is when the last round ended "ok" (RFC 3339, UTC), or "" if none has since this device was set up. It is kept
+	// across restarts.
+	LastSync string `json:"lastSync"`
+	// LastRoundMillis and LastRoundRequests say what the last round in this run cost: a slow sync shows here. 0 before any.
+	LastRoundMillis   int64 `json:"lastRoundMillis"`
+	LastRoundRequests int   `json:"lastRoundRequests"`
+	// SnapshotBytes is the size of the snapshot this device would publish now (-1 if it cannot be read). The whole
+	// history is rewritten every time, so watch it grow.
+	SnapshotBytes int64 `json:"snapshotBytes"`
 	// Started is false only where there is no Runner at all (the phone before SyncStart).
 	Started bool `json:"started"`
 }
@@ -104,6 +196,16 @@ func (r *Runner) status(merged int) Status {
 	}
 	d, err := r.store.SyncDirty()
 	out.Unpublished = err == nil && d != ""
+	if !r.lastSync.IsZero() {
+		out.LastSync = r.lastSync.UTC().Format(time.RFC3339)
+	}
+	out.LastRoundMillis, out.LastRoundRequests = r.last.Millis, r.last.Requests
+	out.SnapshotBytes = -1
+	if out.Repo != "" {
+		if b, err := r.store.EncodeSyncState(); err == nil {
+			out.SnapshotBytes = int64(len(b))
+		}
+	}
 	return out
 }
 
@@ -121,12 +223,27 @@ func mergedRows(m core.SyncMergeCounts) int {
 // round runs one round with the lock held: publish if there is anything unpublished, merge what others published, and
 // clear the mark when the round worked. It returns the rows other devices changed here.
 func (r *Runner) round() int {
+	started := r.Now()
+	r.obs.requests.Store(0)
+	r.obs.roundFrom.Store(time.Now().UnixNano())
+	r.obs.busy.Store(true)
+	defer func() {
+		r.obs.busy.Store(false)
+		r.last = roundInfo{Millis: r.Now().Sub(started).Milliseconds(), Requests: int(r.obs.requests.Load())}
+	}()
 	dirty, err := r.store.SyncDirty()
 	if err == nil && dirty != "" {
 		r.dev.MarkChanged() // an edit made offline, or before a restart, is still published
 	}
 	r.dev.Sync()
 	merged := r.app.TakeMerged()
+	if r.dev.Status().State == "ok" {
+		// The round worked (nothing wrong with our own file, the host or the key): that is the time shown as "last synced".
+		r.lastSync = r.Now()
+		if r.keep != nil {
+			r.keep.Set(lastSyncKey, r.lastSync.UTC().Format(time.RFC3339)) // best effort: a failed save only loses a display time
+		}
+	}
 	if err == nil && dirty != "" && r.app.EncodeError() == nil && r.dev.Status().State == "ok" {
 		// A round that ends "ok" published our file (R8: it writes when the device marked itself changed). Anything
 		// else (offline, another device's damaged file, a database that could not be read for the snapshot) leaves

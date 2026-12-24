@@ -45,6 +45,29 @@ object SyncWords {
 
     fun of(code: String): String = codes[code] ?: "Sync reports \"$code\"."
 
+    /**
+     * "never", or the local date and time of the last good round with how long ago it was: "2026-12-24 14:05 (3 min ago)".
+     * [iso] is the RFC 3339 time from the status ("" when none). Pure, so a unit test covers it.
+     */
+    fun lastSyncText(iso: String, now: java.time.Instant, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+        if (iso.isEmpty()) return "never (since this phone was set up)"
+        val at = try { java.time.Instant.parse(iso) } catch (e: Exception) { return iso }
+        val when_ = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(zone).format(at)
+        val secs = java.time.Duration.between(at, now).seconds
+        val ago = when {
+            secs < 0 -> "in the future: this phone's clock is off"
+            secs < 60 -> "just now"
+            secs < 3600 -> "${secs / 60} min ago"
+            secs < 86400 -> "${secs / 3600} h ago"
+            else -> "${secs / 86400} days ago"
+        }
+        return "$when_ ($ago)"
+    }
+
+    /** "6.2 s, 3 requests", or null before any round in this run. */
+    fun lastRoundText(millis: Long, requests: Int): String? =
+        if (requests <= 0) null else "%.1f s, %d request%s".format(java.util.Locale.US, millis / 1000.0, requests, if (requests == 1) "" else "s")
+
     /** Codes after which a new token is the next step. */
     fun needsToken(code: String) = code == "needs-token" || code == "token-rejected"
 }

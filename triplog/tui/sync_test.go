@@ -333,7 +333,7 @@ func TestScreenWithoutSyncIsUnchanged(t *testing.T) {
 		t.Fatal("a nil sync must do nothing")
 	}
 	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
-	if cmd != nil || strings.Contains(next.(model).View(), "sync") {
+	if cmd != nil || next.(model).sync.bar() != "" || strings.Contains(next.(model).View(), "sync ok") {
 		t.Fatal("y does something without sync")
 	}
 }
@@ -367,5 +367,116 @@ func TestFinalSyncPublishesWaitingEditsAndSaysNothingWhenThereAreNone(t *testing
 	}
 	if dirty, _ := d.store.SyncDirty(); dirty != "" {
 		t.Fatal("the edit is still marked after a good final round")
+	}
+}
+
+// ---- the sync page
+
+func TestAgoAndLastSyncText(t *testing.T) {
+	now := time.Date(2026, 12, 24, 14, 8, 12, 0, time.UTC)
+	for _, c := range []struct {
+		iso, want string
+	}{
+		{"", "never (since this database was set up)"},
+		{"2026-12-24T14:08:00Z", "2026-12-24 14:08:00 (just now)"},
+		{"2026-12-24T14:05:12Z", "2026-12-24 14:05:12 (3 min ago)"},
+		{"2026-12-24T11:08:12Z", "2026-12-24 11:08:12 (3 h ago)"},
+		{"2026-12-20T14:08:12Z", "2026-12-20 14:08:12 (4 days ago)"},
+		{"2026-12-24T16:00:00Z", "2026-12-24 16:00:00 (in the future: this clock is off)"},
+		{"garbage", "garbage"},
+	} {
+		if got := lastSyncText(c.iso, now); got != c.want {
+			t.Errorf("lastSyncText(%q) = %q, want %q", c.iso, got, c.want)
+		}
+	}
+	if sizeText(812) != "812 bytes" || sizeText(12595) != "12.3 KB" {
+		t.Error("sizeText")
+	}
+	if roundText(6200, 3) != "6.2 s, 3 requests" || roundText(400, 1) != "0.4 s, 1 request" || roundText(0, 0) != "none yet in this run" {
+		t.Error("roundText")
+	}
+}
+
+func TestSyncPageNotSetUpSaysHowToStart(t *testing.T) {
+	d := newSyncDev(t)
+	m := newModel(d.store, func() time.Time { return t0 })
+	m.mode = modeSync
+	v := m.View()
+	for _, want := range []string{"Sync is not set up", "triplog sync setup", "triplog sync join", "-prod"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("page lacks %q:\n%s", want, v)
+		}
+	}
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	if cmd != nil || !strings.Contains(next.(model).status, "not set up") {
+		t.Fatalf("y on an unset sync page: cmd=%v status=%q", cmd, next.(model).status)
+	}
+}
+
+func TestSyncPageShowsLastSyncRepositoryAndWhatIsWaiting(t *testing.T) {
+	useFake(t)
+	d := newSyncDev(t)
+	d.run(true, "setup")
+	m := syncModel(t, d)
+	clock := time.Now()
+	m.now = func() time.Time { return clock }
+	m = finish(t, m, m.sync.round()) // a round, so "last synced" is now
+	if m.sync.last.LastSync == "" {
+		t.Fatalf("a good round did not set the last sync time: %+v", m.sync.last)
+	}
+	m.mode = modeSync
+	clock = clock.Add(3*time.Minute + 5*time.Second)
+	v := m.View()
+	for _, want := range []string{"Sync through a private GitHub repository", "Synced.", "[ok]", "Last synced", "(3 min ago)", "Last round", "request", testRepo + "  (project triplog)", "Unsent edits  no", "bytes", "y sync now"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("page lacks %q:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, testToken) {
+		t.Fatal("the token is on the page")
+	}
+}
+
+func TestSyncPageSaysWhatASlowRoundIsWaitingFor(t *testing.T) {
+	gh := useFake(t)
+	d := newSyncDev(t)
+	d.run(true, "setup")
+	m := syncModel(t, d)
+	gh.SetDelay(600 * time.Millisecond)
+	m.mode = modeSync
+	cmd := m.sync.round()
+	done := make(chan tea.Msg)
+	go func() { done <- cmd() }()
+	time.Sleep(250 * time.Millisecond)
+	v := m.View() // drawn while the round runs and holds the runner's lock: it must not block
+	for _, want := range []string{"syncing now...", "Running for", "Waiting", "GET /repos/" + testRepo + "/contents/", "given up after 20 s"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("page lacks %q:\n%s", want, v)
+		}
+	}
+	next, _ := m.Update(<-done)
+	if strings.Contains(next.(model).View(), "syncing now...") {
+		t.Fatal("the page still says syncing after the round")
+	}
+}
+
+func TestSyncPageIsTheEndOfTheTabRingAndRedrawsEachSecond(t *testing.T) {
+	ss := newSession(t)
+	ss.m.mode = modeAnalysis
+	next, cmd := ss.m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m := next.(model)
+	if m.mode != modeSync || cmd == nil {
+		t.Fatalf("tab from the analysis page: mode %v, cmd nil %v; want the sync page and a redraw tick", m.mode, cmd == nil)
+	}
+	if _, c := m.Update(syncRedrawMsg{}); c == nil {
+		t.Fatal("the page stopped redrawing while open")
+	}
+	m.mode = modeView
+	if _, c := m.Update(syncRedrawMsg{}); c != nil {
+		t.Fatal("the redraw tick keeps running after the page is closed")
+	}
+	m.mode = modeSync
+	if n, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc}); n.(model).mode != modeView {
+		t.Fatal("esc does not leave the sync page")
 	}
 }

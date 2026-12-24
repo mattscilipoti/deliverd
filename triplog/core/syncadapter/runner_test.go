@@ -304,3 +304,61 @@ func TestWordsCoverEveryCodeOfTheSpec(t *testing.T) {
 		t.Error("an unknown code must still say something")
 	}
 }
+
+func TestLastSyncIsTheLastGoodRoundAndSurvivesARestart(t *testing.T) {
+	gh := synctest.New(t, testToken)
+	d := newDevice(t, "phone", gh.URL())
+	now := time.Date(2026, 12, 24, 14, 5, 12, 0, time.UTC)
+	d.r.Now = func() time.Time { return now }
+	if st := d.r.Status(); st.LastSync != "" {
+		t.Fatalf("last sync before any round: %q", st.LastSync)
+	}
+	if res := d.r.Setup(testRepo, testToken); !res.OK {
+		t.Fatal(res)
+	}
+	if st := d.r.Round(); st.Code != "ok" || st.LastSync != "2026-12-24T14:05:12Z" {
+		t.Fatalf("after a good round: %+v", st)
+	}
+
+	// an offline round does not move it
+	d.store.Close()
+	dead := synctest.New(t, testToken)
+	deadURL := dead.URL()
+	dead.Close()
+	d.open(t, "phone", deadURL)
+	later := now.Add(time.Hour)
+	d.r.Now = func() time.Time { return later }
+	if st := d.r.Round(); st.Code != "network" || st.LastSync != "2026-12-24T14:05:12Z" {
+		t.Fatalf("an offline round: %+v; the last good time must stay", st)
+	}
+	if st := d.r.Status(); st.LastSync != "2026-12-24T14:05:12Z" {
+		t.Fatalf("after a restart the last sync time was forgotten: %+v", st)
+	}
+}
+
+func TestProgressSaysWhatASlowRoundIsWaitingFor(t *testing.T) {
+	gh := synctest.New(t, testToken)
+	d := newDevice(t, "phone", gh.URL())
+	if res := d.r.Setup(testRepo, testToken); !res.OK {
+		t.Fatal(res)
+	}
+	if p := d.r.Progress(); p.Busy {
+		t.Fatalf("busy before a round: %+v", p)
+	}
+	gh.SetDelay(400 * time.Millisecond)
+	done := make(chan Status)
+	go func() { done <- d.r.Round() }()
+	time.Sleep(150 * time.Millisecond)
+	// the Runner's lock is held by the round: Progress must still answer
+	p := d.r.Progress()
+	if !p.Busy || p.Requests < 1 || !strings.HasPrefix(p.Waiting, "GET /repos/"+testRepo+"/contents/") || p.Elapsed <= 0 || p.WaitingSince <= 0 {
+		t.Fatalf("progress during a slow round: %+v", p)
+	}
+	st := <-done
+	if st.Code != "ok" || st.LastRoundRequests < 1 || st.LastRoundMillis < 300 {
+		t.Fatalf("after the round: %+v (it should say it took about 400 ms and made a request)", st)
+	}
+	if p := d.r.Progress(); p.Busy || p.Waiting != "" {
+		t.Fatalf("progress after the round: %+v", p)
+	}
+}
