@@ -1,0 +1,371 @@
+// Tests for the TUI's sync: the commands (setup, join, now, status, link, record, stop) and the screen's behaviour, with two
+// databases syncing through the test double of GitHub. Every repository, token and record is made up. The token must never
+// appear in anything the commands print.
+
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"triplog/core/syncadapter/synctest"
+)
+
+const (
+	testToken = "ghp_madeUpTokenForTestsOnly0000"
+	testRepo  = "owner/data"
+)
+
+type syncDev struct {
+	t      *testing.T
+	store  *SQLiteStore
+	dbPath string
+	out    *bytes.Buffer
+	errOut *bytes.Buffer
+}
+
+func newSyncDev(t *testing.T) *syncDev {
+	s, path := testStore(t)
+	return &syncDev{t: t, store: s, dbPath: path}
+}
+
+// run is `triplog sync ...` on this device, answering -yes to the confirmations.
+func (d *syncDev) run(dev bool, args ...string) (code int, out, errOut string) {
+	d.t.Helper()
+	d.out, d.errOut = &bytes.Buffer{}, &bytes.Buffer{}
+	io_ := syncIO{in: bufio.NewReader(strings.NewReader("")), out: d.out, errOut: d.errOut, yes: true}
+	code = runSync(args, d.store, d.dbPath, dev, io_)
+	return code, d.out.String(), d.errOut.String()
+}
+
+func useFake(t *testing.T) *synctest.FakeGitHub {
+	gh := synctest.New(t, testToken)
+	syncBaseURL = gh.URL()
+	t.Cleanup(func() { syncBaseURL = "" })
+	t.Setenv("REPO_TOKEN_REPOSYNC_DATA_DEV", testToken)
+	t.Setenv("REPO_NAME_REPOSYNC_DATA_DEV", testRepo)
+	return gh
+}
+
+func linkIn(t *testing.T, out string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "triplog://sync#") {
+			return l
+		}
+	}
+	t.Fatalf("no link in %q", out)
+	return ""
+}
+
+func TestSyncEnvNamesFollowTheDataMode(t *testing.T) {
+	if r, k := syncEnvNames(true); r != "REPO_NAME_REPOSYNC_DATA_DEV" || k != "REPO_TOKEN_REPOSYNC_DATA_DEV" {
+		t.Errorf("dev: %s %s", r, k)
+	}
+	if r, k := syncEnvNames(false); r != "REPO_NAME_REPOSYNC_DATA_DELIVERD" || k != "REPO_TOKEN_REPOSYNC_DATA_DELIVERD" {
+		t.Errorf("real: %s %s", r, k)
+	}
+}
+
+func TestSyncUsageAndStatusBeforeSetupNeedNoNetwork(t *testing.T) {
+	d := newSyncDev(t)
+	if code, out, _ := d.run(true); code != 0 || !strings.Contains(out, "usage: triplog") || !strings.Contains(out, "not independently security-reviewed") {
+		t.Fatalf("usage: %d %q", code, out)
+	}
+	if code, out, _ := d.run(true, "status"); code != 0 || !strings.Contains(out, "Sync is not set up") {
+		t.Fatalf("status: %d %q", code, out)
+	}
+	if code, _, _ := d.run(true, "bogus"); code != 2 {
+		t.Fatalf("an unknown command exits %d, want 2", code)
+	}
+	if code, _, e := d.run(true, "link"); code == 0 || !strings.Contains(e, "not set up") {
+		t.Fatalf("link before set up: %d %q", code, e)
+	}
+}
+
+func TestSetupNeedsATokenFromTheEnvironmentOrATerminalNeverAnArgument(t *testing.T) {
+	d := newSyncDev(t)
+	t.Setenv("REPO_TOKEN_REPOSYNC_DATA_DEV", "")
+	if code, _, e := d.run(true, "setup", testRepo); code == 0 || !strings.Contains(e, "REPO_TOKEN_REPOSYNC_DATA_DEV") {
+		t.Fatalf("setup with no token and no terminal: %d %q (it must name the variable)", code, e)
+	}
+	if code, _, e := d.run(true, "setup"); code == 0 || !strings.Contains(e, "REPO_NAME_REPOSYNC_DATA_DEV") {
+		t.Fatalf("setup with no repository: %d %q", code, e)
+	}
+	// a real mode reads the DELIVERD variables, not the DEV ones
+	t.Setenv("REPO_TOKEN_REPOSYNC_DATA_DEV", testToken)
+	if code, _, e := d.run(false, "setup", testRepo); code == 0 || !strings.Contains(e, "REPO_TOKEN_REPOSYNC_DATA_DELIVERD") {
+		t.Fatalf("real data must not use the DEV token: %d %q", code, e)
+	}
+}
+
+func TestSetupConfirmationIsAskedAndNoAnswersNothing(t *testing.T) {
+	gh := useFake(t)
+	d := newSyncDev(t)
+	d.out, d.errOut = &bytes.Buffer{}, &bytes.Buffer{}
+	io_ := syncIO{in: bufio.NewReader(strings.NewReader("n\n")), out: d.out, errOut: d.errOut, terminal: true, stdinFd: -1}
+	if code := runSync([]string{"setup"}, d.store, d.dbPath, true, io_); code == 0 {
+		t.Fatal("a no was taken as a yes")
+	}
+	if gh.FileCount() != 0 || !strings.Contains(d.errOut.String(), "NEW sync") {
+		t.Fatalf("files %d, asked %q", gh.FileCount(), d.errOut.String())
+	}
+}
+
+func TestTwoTUIDatabasesSeeEachOthersChangesAndTheTokenIsNeverPrinted(t *testing.T) {
+	gh := useFake(t)
+	a, b := newSyncDev(t), newSyncDev(t)
+
+	code, out, errOut := a.run(true, "setup")
+	if code != 0 {
+		t.Fatalf("setup: %d %q %q", code, out, errOut)
+	}
+	link := linkIn(t, out)
+	for _, s := range []string{out, errOut} {
+		if strings.Contains(s, testToken) {
+			t.Fatalf("the token was printed: %q", s)
+		}
+	}
+	if !strings.Contains(out, "KEY") || !strings.Contains(out, "record save") {
+		t.Errorf("setup must say the link carries the key and point to the recovery record: %q", out)
+	}
+	if st, err := os.Stat(syncStatePath(a.dbPath)); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("sync.json: %v, %v (the secret and token live there: mode 0600)", st, err)
+	}
+
+	if code, _, e := b.run(true, "join", link); code != 0 {
+		t.Fatalf("join: %d %q", code, e)
+	}
+	if gh.FileCount() != 2 {
+		t.Fatalf("files = %d, want one per device", gh.FileCount())
+	}
+
+	// A logs a shift; B sees it after `now`
+	sh := Session{ID: "7a7f0a0e-0b5c-4e53-9a53-111111111111", StartedAt: t0}
+	if err := a.store.PutSession(sh); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := a.run(true, "now"); code != 0 || !strings.Contains(out, "unpublished edits: no") {
+		t.Fatalf("a now: %d %q", code, out)
+	}
+	if code, out, _ := b.run(true, "now"); code != 0 || !strings.Contains(out, "merged 1 row(s)") {
+		t.Fatalf("b now: %d %q", code, out)
+	}
+	if open, _ := b.store.OpenSessions(); len(open) != 1 || open[0].ID != sh.ID {
+		t.Fatalf("B does not show A's shift: %+v", open)
+	}
+	if code, out, _ := b.run(true, "status"); code != 0 || !strings.Contains(out, "Not checked in this run") || !strings.Contains(out, "repository "+testRepo) {
+		t.Fatalf("status: %d %q (a fresh process has not run a round, and status makes no network call)", code, out)
+	}
+}
+
+func TestRecordSaveIsPrivateNeverOverwritesAndRestoreWorks(t *testing.T) {
+	useFake(t)
+	a, b := newSyncDev(t), newSyncDev(t)
+	if code, _, e := a.run(true, "setup"); code != 0 {
+		t.Fatal(e)
+	}
+	file := filepath.Join(t.TempDir(), "record.json")
+	if code, _, e := a.run(true, "record", "save", file); code != 0 {
+		t.Fatal(e)
+	}
+	if st, _ := os.Stat(file); st == nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("record mode = %v, want 0600", st)
+	}
+	raw, _ := os.ReadFile(file)
+	if strings.Contains(string(raw), testToken) || !strings.Contains(string(raw), "local-first-recovery/2") {
+		t.Fatal("the record must hold the key and never the token")
+	}
+	if code, _, e := a.run(true, "record", "save", file); code == 0 || !strings.Contains(e, "never overwritten") {
+		t.Fatalf("a second save over the file: %d %q", code, e)
+	}
+	if code, out, e := b.run(true, "record", "restore", file); code != 0 {
+		t.Fatalf("restore: %d %q %q", code, out, e)
+	}
+	if code, out, _ := b.run(true, "status"); code != 0 || !strings.Contains(out, "repository "+testRepo) {
+		t.Fatalf("status after restore: %q", out)
+	}
+	if code, _, _ := b.run(true, "record", "restore", filepath.Join(t.TempDir(), "missing.json")); code == 0 {
+		t.Fatal("a missing file restored")
+	}
+}
+
+func TestStopForgetsTheConnectionAndKeepsTheData(t *testing.T) {
+	useFake(t)
+	a := newSyncDev(t)
+	a.run(true, "setup")
+	if err := a.store.PutSession(Session{ID: "7a7f0a0e-0b5c-4e53-9a53-222222222222", StartedAt: t0}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, e := a.run(true, "stop"); code != 0 {
+		t.Fatal(e)
+	}
+	if code, out, _ := a.run(true, "status"); code != 0 || !strings.Contains(out, "Sync is not set up") {
+		t.Fatalf("status after stop: %q", out)
+	}
+	if open, _ := a.store.OpenSessions(); len(open) != 1 {
+		t.Fatal("stop touched the data")
+	}
+}
+
+func TestJoinNeedsAValidLink(t *testing.T) {
+	useFake(t)
+	b := newSyncDev(t)
+	if code, _, e := b.run(true, "join", "triplog://sync#repo=nope&secret=short"); code == 0 || !strings.Contains(e, "link cannot be used") {
+		t.Fatalf("a bad link: %d %q", code, e)
+	}
+}
+
+// ---- the screen
+
+func syncModel(t *testing.T, d *syncDev) model {
+	t.Helper()
+	r, err := openRunner(d.store, d.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(d.store, func() time.Time { return t0 })
+	m.sync = newSyncUI(r, d.store, func() time.Time { return t0 })
+	if m.sync == nil {
+		t.Fatal("sync is not set up on this device")
+	}
+	return m
+}
+
+// finish runs a round command the way Bubble Tea would, and feeds its message back.
+func finish(t *testing.T, m model, cmd tea.Cmd) model {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("no command")
+	}
+	next, _ := m.Update(cmd())
+	return next.(model)
+}
+
+func TestScreenShowsWhatAnotherDeviceDidAndPublishesLocalEdits(t *testing.T) {
+	useFake(t)
+	phone, tui := newSyncDev(t), newSyncDev(t)
+	_, out, _ := phone.run(true, "setup")
+	if code, _, e := tui.run(true, "join", linkIn(t, out)); code != 0 {
+		t.Fatal(e)
+	}
+	m := syncModel(t, tui)
+	if m.session != nil {
+		t.Fatal("the TUI starts with an open session")
+	}
+
+	// the phone starts a shift and publishes
+	if err := phone.store.PutSession(Session{ID: "7a7f0a0e-0b5c-4e53-9a53-333333333333", StartedAt: t0}); err != nil {
+		t.Fatal(err)
+	}
+	phone.run(true, "now")
+
+	// y syncs now: the list shows the phone's shift
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	m = next.(model)
+	if !m.sync.busy || cmd == nil {
+		t.Fatal("y did not start a round")
+	}
+	if n2, c2 := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")}); n2.(model).status != "a sync is already running" || c2 != nil {
+		t.Fatal("a second y while a round runs must not start another")
+	}
+	m = finish(t, m, cmd)
+	if m.session == nil || m.session.ID != "7a7f0a0e-0b5c-4e53-9a53-333333333333" {
+		t.Fatalf("the screen does not show the phone's shift: %+v", m.session)
+	}
+	if m.sync.busy || !strings.Contains(m.View(), "sync ok") {
+		t.Fatalf("after the round: busy=%v view=%q", m.sync.busy, m.View())
+	}
+
+	// an edit made here is picked up by the next poll and published; the phone then has it
+	if err := tui.store.PutEntry(Entry{ID: "8b8f0a0e-0b5c-4e53-9a53-444444444444", SessionID: m.session.ID, OccurredAt: at(5), Action: "pickup"}); err != nil {
+		t.Fatal(err)
+	}
+	cmd = m.sync.poll()
+	if cmd == nil || !m.sync.unsent || !m.sync.busy {
+		t.Fatalf("the poll did not notice the edit (unsent=%v, busy=%v, cmd nil=%v)", m.sync.unsent, m.sync.busy, cmd == nil)
+	}
+	if !strings.Contains(m.View(), "sync...") {
+		t.Fatalf("the bar does not say a round is running: %q", m.View())
+	}
+	m = finish(t, m, cmd)
+	phone.run(true, "now")
+	if got, _ := phone.store.Entries(m.session.ID); len(got) != 1 {
+		t.Fatalf("the phone did not get the TUI's entry: %+v", got)
+	}
+	if cmd := m.sync.poll(); cmd != nil {
+		t.Fatal("a poll with nothing waiting and a fresh pull started a round")
+	}
+}
+
+func TestScreenDoesNotReloadUnderAnOpenFormAndDoesWhenBack(t *testing.T) {
+	useFake(t)
+	phone, tui := newSyncDev(t), newSyncDev(t)
+	_, out, _ := phone.run(true, "setup")
+	tui.run(true, "join", linkIn(t, out))
+	m := syncModel(t, tui)
+	phone.store.PutSession(Session{ID: "7a7f0a0e-0b5c-4e53-9a53-555555555555", StartedAt: t0})
+	phone.run(true, "now")
+
+	m.mode = modeEntry // a form is open
+	m = finish(t, m, m.sync.round())
+	if m.session != nil || !m.sync.stale {
+		t.Fatalf("the list changed under an open form (session=%v stale=%v)", m.session, m.sync.stale)
+	}
+	m.mode = modeView
+	next, _ := m.Update(syncTickMsg{})
+	m = next.(model)
+	if m.session == nil {
+		t.Fatal("the list was not reloaded once the form was closed")
+	}
+}
+
+func TestScreenWithoutSyncIsUnchanged(t *testing.T) {
+	d := newSyncDev(t)
+	m := newModel(d.store, func() time.Time { return t0 })
+	if m.sync.bar() != "" || m.sync.round() != nil || m.sync.poll() != nil {
+		t.Fatal("a nil sync must do nothing")
+	}
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	if cmd != nil || strings.Contains(next.(model).View(), "sync") {
+		t.Fatal("y does something without sync")
+	}
+}
+
+func TestNewSyncUIIsNilUntilSetUp(t *testing.T) {
+	d := newSyncDev(t)
+	r, err := openRunner(d.store, d.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newSyncUI(r, d.store, func() time.Time { return t0 }) != nil {
+		t.Fatal("a database that is not set up shows a sync bar")
+	}
+}
+
+func TestFinalSyncPublishesWaitingEditsAndSaysNothingWhenThereAreNone(t *testing.T) {
+	gh := useFake(t)
+	d := newSyncDev(t)
+	d.run(true, "setup")
+	m := syncModel(t, d)
+	var out bytes.Buffer
+	finalSync(m.sync, &out)
+	if out.Len() != 0 {
+		t.Fatalf("nothing was waiting but it said %q", out.String())
+	}
+	d.store.PutSession(Session{ID: "7a7f0a0e-0b5c-4e53-9a53-666666666666", StartedAt: t0})
+	before := gh.Writes()
+	finalSync(m.sync, &out)
+	if gh.Writes() != before+1 || !strings.Contains(out.String(), "syncing before exit") {
+		t.Fatalf("writes %d -> %d, said %q", before, gh.Writes(), out.String())
+	}
+	if dirty, _ := d.store.SyncDirty(); dirty != "" {
+		t.Fatal("the edit is still marked after a good final round")
+	}
+}

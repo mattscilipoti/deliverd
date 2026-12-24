@@ -10,6 +10,8 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 
 ## Keys
 
+- Any time (once sync is set up): `y` sync now. The title shows `sync ok`, `sync...`, `sync: edits waiting`, `sync offline` or the problem's code.
+
 - No session: `s` start, `q` quit. The start prompt asks for the session's **carrier** (`←/→`, `tab` to
   the odometer; it defaults to the last carrier used) and the starting odometer. A session's carrier
   is the default for its entries; an entry can choose another.
@@ -150,10 +152,35 @@ paid back no longer costs anything. `not_reimbursable` and `requested_at` only t
 ## Sync-ready storage
 
 Every row has a client-generated UUID `id`, an HLC timestamp (`triplog/core/hlc.go`) and a `deleted` tombstone
-flag; nothing is hard-deleted, and writes are upserts by id. Sync (the phone has it; the TUI's commands are not built
-yet): union by id, last-writer-wins by HLC per row, through a private GitHub repository (`../core/README.md`,
-"Sync"). "One open session" cannot be enforced across offline devices, so
+flag; nothing is hard-deleted, and writes are upserts by id. Sync (see "Sync" below): union by id, last-writer-wins by
+HLC per row, through a private GitHub repository. "One open session" cannot be enforced across offline devices, so
 the TUI shows the newest open session and warns when more are open.
+
+## Sync
+
+Syncs this database with the phone and any other device through a private GitHub repository you own: each device publishes
+its whole state, encrypted, as one file, and merges the others' (no server). The format, the merge and which rows are
+shared and which are not: `../core/README.md` ("Sync"); the phone's side: `../phone/README.md`. **Experimental, not
+independently security-reviewed; trip data holds places and odometer readings, so do not treat it as safe for sensitive
+data.** Merge is per row: if two devices edit different fields of one entry, the later edit wins and the other is lost.
+
+Commands (global flags go before `sync`: `triplog -prod sync now`):
+
+| Command | What it does |
+| --- | --- |
+| `sync setup [owner/name]` | Start syncing on the **first** device. Asks first (it makes a new secret key). Refuses a repository that already holds synced data: join instead. Prints the link for the other devices. |
+| `sync join [LINK\|-]` | Join a sync another device started. `-` (or no argument at a terminal) reads the link from stdin, which keeps the key out of shell history. |
+| `sync now` | One round now: publish this database's changes, then merge the others'. |
+| `sync status` | The state in words and its code, repository, unpublished edits, snapshot size. No network. |
+| `sync link` | Print the link for another device. **It carries the key** (anyone holding it who can read the repository can decrypt); it does not carry the token. |
+| `sync record save FILE` / `record restore FILE [-replace]` | Save or restore the recovery record (the key, not the token). The file is mode 0600 and is never overwritten. **Keep it outside this machine**, like a password. |
+| `sync stop` | Forget the repository, key and token on this machine. The data and the device id stay. |
+| `sync replace` | Publish this machine's data over its own unreadable file, only when `status` says it can. |
+
+- **Which repository and token:** development data (`go run`, `-dev`) uses `$REPO_NAME_REPOSYNC_DATA_DEV` and `$REPO_TOKEN_REPOSYNC_DATA_DEV`; real data (a release build, `-prod`) uses `..._DELIVERD`. All six variables are required by the devcontainer (`.devcontainer/check-dependencies.sh`). The token is never an argument (it would show in process lists): it is read from the variable, else a hidden prompt. Make it fine-grained, limited to that one repository, with **Contents: Read and write**.
+- **Where it is kept:** `sync.json` beside the database (so development and real data never share a connection): the device id, the key, the token and the counters, mode 0600, outside the repository, never committed. That protects against other users and a stray copy of the repository; it does **not** protect against malware or anything else running as you, or a backup that includes it. Keep the file out of backups you do not trust.
+- **In the screen:** a round runs when the program starts, every 15 s when you have unsent edits, at least every 60 s (a poll that finds nothing costs one conditional request), on `y`, and once more at exit if edits are waiting. Rounds run in the background; the screen never waits for GitHub, and works offline (edits go out later; they are marked in the database, so a restart does not lose them). Rows other devices changed appear in the list at once, or when you close the form you are in. After a rate limit it sends nothing until the time GitHub gave.
+- **Not tested:** nothing has run against real GitHub from the TUI yet (the tests use a test double of its API, which is only as faithful as the calls the module makes), nor with the phone. Snapshot size on the real database is unmeasured: `sync status` shows it.
 
 ## Layout
 

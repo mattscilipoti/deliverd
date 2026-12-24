@@ -60,8 +60,12 @@ independently security-reviewed**; trip data holds places and odometer readings,
 - **Encode cannot fail** in the module's `App` interface (`Encode() []byte`). If the database cannot be read, the adapter
   returns the empty snapshot (merging it changes nothing anywhere) and keeps the error (`EncodeError`), and the phone does
   not clear the unpublished mark that round.
-- **Concurrency:** `reposync.Device` is for one goroutine; the app keeps one lock around a round, setup, status and the
-  recovery record (the phone does, in `phone/sync.go`). Several programs open one SQLite file (`OpenSQLiteAs`: a busy timeout and
+- **One Runner for both apps:** `syncadapter.Runner` owns the device, the one lock around it (`reposync.Device` is for one
+  goroutine), when a round publishes, the status and the words for each code; the phone wraps it in JSON for gomobile
+  (`phone/sync.go`) and the TUI calls it (`tui/sync_*.go`). `syncadapter/synctest` is a test double of the GitHub calls the
+  module makes (the module's own fake is a test file and cannot be imported); it is only as faithful as those calls.
+- **Concurrency:** the Runner's lock covers a round, setup, status and the recovery record, so a caller must not use the Runner from its screen
+  thread while a round may be running (the TUI asks the store directly instead). Several programs open one SQLite file (`OpenSQLiteAs`: a busy timeout and
   immediate transactions), so a snapshot or a merge waits for another program's write instead of failing.
 
 `Session.StartFrom` and `EndFrom` ("first entry", "last entry") say a scanned page had no start or end and the import took

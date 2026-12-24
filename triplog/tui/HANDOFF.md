@@ -16,7 +16,7 @@ The README still says the TUI is "a client of the same API". That is out of date
 
 - Neon was never set up. The plan is local-first, each device with its own local database, synced through a
   private GitHub repository (no server, no peer to peer; replaced 2026-12-24, see `../core/README.md` "Sync").
-- The phone syncs first (built, not yet run on a device). The TUI's `triplog sync setup | join | now | status | record` is next, after the phone works.
+- The phone and the TUI both sync (built and tested against a test double of GitHub; neither has run against real GitHub yet). The TUI's commands and screen: `README.md` "Sync".
 - Recommended for the TUI (not yet confirmed by the user, so ask): **SQLite via `modernc.org/sqlite`**
   (pure Go, no cgo, builds in the dev container), behind a small `Store` interface.
 - Make the schema sync-ready now so sync can be added without a migration:

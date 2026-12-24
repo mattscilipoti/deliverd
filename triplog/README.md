@@ -12,7 +12,7 @@ repository you own, and merges the other devices' files. There is no server, and
 The wire format and the GitHub calls are the module `reposync-go` (pinned at tag `v0.1.0`; see `core/README.md`). It is
 **experimental and not independently security-reviewed**, and trip data holds places and odometer readings: do not treat
 it as safe for sensitive data. How it works, which rows are shared and which are not: `core/README.md` ("Sync");
-the phone's screen, storage and triggers: `phone/README.md`. The TUI's commands are not built yet.
+the phone's screen, storage and triggers: `phone/README.md`; the TUI's commands and key: `tui/README.md` ("Sync").
 
 **Removed 2026-12-11:** the Go + Postgres (Neon) API and the Expo phone app. Neither was in use, and the
 Expo app had drifted from the Kotlin app. They are in git at the tag `expo-app-last`
