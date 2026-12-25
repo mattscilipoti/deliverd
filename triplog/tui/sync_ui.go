@@ -30,6 +30,7 @@ type syncUI struct {
 	busy      bool               // a round is running: do not touch the runner
 	last      syncadapter.Status // the status after the last round
 	lastRound time.Time          // when it ended
+	size      int64              // the copy's size, read when the sync page is opened (-1: unknown)
 	unsent    bool               // local edits no round has published yet (checked at each poll)
 	stale     bool               // other devices changed rows while a form was open: reload when back at the list
 	now       func() time.Time
@@ -52,7 +53,16 @@ func newSyncUI(r *syncadapter.Runner, store *SQLiteStore, now func() time.Time) 
 	if st.Repo == "" {
 		return nil
 	}
-	return &syncUI{runner: r, store: store, last: st, unsent: st.Unpublished, now: now}
+	return &syncUI{runner: r, store: store, size: -1, last: st, unsent: st.Unpublished, now: now}
+}
+
+// readSize reads the copy's size (it encodes the whole history, so only when the sync page is opened or a round ends
+// while it is open). It reads the store, not the runner, which a running round holds.
+func (s *syncUI) readSize() {
+	s.size = -1
+	if b, err := s.store.EncodeSyncState(); err == nil {
+		s.size = int64(len(b))
+	}
 }
 
 // round starts one round in the background, unless one is running.
@@ -219,7 +229,7 @@ func sizeText(n int64) string {
 }
 
 // syncPage is the text of the sync page for a status, and for a round in progress (prog.Busy).
-func syncPage(st syncadapter.Status, prog syncadapter.Progress, now time.Time) string {
+func syncPage(st syncadapter.Status, size int64, prog syncadapter.Progress, now time.Time) string {
 	var b strings.Builder
 	row := func(k, v string) { fmt.Fprintf(&b, "  %-13s %s\n", k, v) }
 	if st.Repo == "" {
@@ -240,8 +250,8 @@ func syncPage(st syncadapter.Status, prog syncadapter.Progress, now time.Time) s
 	row("Repository", st.Repo+"  (project "+st.Project+")")
 	row("This device", short(st.DeviceID))
 	row("Unsent edits", yesNo(st.Unpublished))
-	if st.SnapshotBytes >= 0 {
-		row("Copy size", sizeText(st.SnapshotBytes)+" (the whole history is sent every time)")
+	if size >= 0 {
+		row("Copy size", sizeText(size)+" (the whole history is sent every time)")
 	}
 	if st.RetryAt != "" {
 		row("Waiting until", st.RetryAt)
@@ -267,9 +277,9 @@ func syncPage(st syncadapter.Status, prog syncadapter.Progress, now time.Time) s
 
 func (m model) syncView() string {
 	if m.sync == nil {
-		return syncPage(syncadapter.Status{}, syncadapter.Progress{}, m.now())
+		return syncPage(syncadapter.Status{}, -1, syncadapter.Progress{}, m.now())
 	}
-	return syncPage(m.sync.last, m.sync.runner.Progress(), m.now())
+	return syncPage(m.sync.last, m.sync.size, m.sync.runner.Progress(), m.now())
 }
 
 // ---- who wrote a row last

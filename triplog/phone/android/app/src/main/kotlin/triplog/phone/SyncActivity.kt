@@ -93,7 +93,7 @@ class SyncActivity : Activity() {
         if (st.optString("detail").isNotEmpty()) bits += st.getString("detail")
         if (st.optBoolean("storageFailed")) bits += "The phone could not save the sync settings; a restart may forget them."
         if (Sync.startError != null) bits += "Why: ${Sync.startError}"
-        val size = st.optLong("snapshotBytes", -1)
+        val size = if (st.optString("repo").isNotEmpty()) Tripphone.syncSnapshotBytes() else -1L // read when this screen is shown, not with every status
         if (size >= 0 && st.optString("repo").isNotEmpty()) bits += "This phone's copy is ${size / 1024} KB and grows with every shift."
         detailText.text = bits.joinToString("\n")
 

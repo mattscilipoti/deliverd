@@ -174,9 +174,6 @@ type Status struct {
 	// LastRoundMillis and LastRoundRequests say what the last round in this run cost: a slow sync shows here. 0 before any.
 	LastRoundMillis   int64 `json:"lastRoundMillis"`
 	LastRoundRequests int   `json:"lastRoundRequests"`
-	// SnapshotBytes is the size of the snapshot this device would publish now (-1 if it cannot be read). The whole
-	// history is rewritten every time, so watch it grow.
-	SnapshotBytes int64 `json:"snapshotBytes"`
 	// Started is false only where there is no Runner at all (the phone before SyncStart).
 	Started bool `json:"started"`
 }
@@ -200,12 +197,6 @@ func (r *Runner) status(merged int) Status {
 		out.LastSync = r.lastSync.UTC().Format(time.RFC3339)
 	}
 	out.LastRoundMillis, out.LastRoundRequests = r.last.Millis, r.last.Requests
-	out.SnapshotBytes = -1
-	if out.Repo != "" {
-		if b, err := r.store.EncodeSyncState(); err == nil {
-			out.SnapshotBytes = int64(len(b))
-		}
-	}
 	return out
 }
 
@@ -357,7 +348,8 @@ func (r *Runner) Stop() {
 }
 
 // SnapshotBytes is the size of the snapshot this device would publish now (-1 if it cannot be read). The whole
-// history is rewritten every time, so watch it grow.
+// history is rewritten every time, so watch it grow. It encodes the whole history, so it is asked for only when a screen
+// shows the size (it is not part of Status).
 func (r *Runner) SnapshotBytes() int64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()

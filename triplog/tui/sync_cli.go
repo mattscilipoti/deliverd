@@ -358,7 +358,7 @@ func printSyncStatus(w io.Writer, r *syncadapter.Runner, st syncadapter.Status, 
 		fmt.Fprintf(w, "  detail: %s\n", st.Detail)
 	}
 	if st.Repo != "" {
-		fmt.Fprintf(w, "  unpublished edits: %s; this machine's copy is %s\n", yesNo(st.Unpublished), sizeText(max(st.SnapshotBytes, 0)))
+		fmt.Fprintf(w, "  unpublished edits: %s; this machine's copy is %s\n", yesNo(st.Unpublished), sizeText(max(r.SnapshotBytes(), 0)))
 	}
 	if st.StorageFailed {
 		fmt.Fprintln(w, "  warning: the sync settings could not be saved; a restart may forget them")

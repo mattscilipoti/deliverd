@@ -251,6 +251,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case syncDoneMsg:
+		if m.sync != nil && m.mode == modeSync {
+			m.sync.readSize()
+		}
 		if m.sync != nil && m.sync.done(msg.st, m.mode) {
 			m.reload()
 		}

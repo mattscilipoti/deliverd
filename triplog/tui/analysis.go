@@ -120,6 +120,9 @@ func (m model) updateAnalysis(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "tab":
 		m.mode = modeSync // the last page of the tab ring; its tab goes back to the session
+		if m.sync != nil {
+			m.sync.readSize()
+		}
 		return m, syncRedraw()
 	case "esc":
 		m.mode = modeView

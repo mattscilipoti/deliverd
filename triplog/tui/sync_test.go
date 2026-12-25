@@ -426,6 +426,7 @@ func TestSyncPageShowsLastSyncRepositoryAndWhatIsWaiting(t *testing.T) {
 		t.Fatalf("a good round did not set the last sync time: %+v", m.sync.last)
 	}
 	m.mode = modeSync
+	m.sync.readSize() // what opening the page does
 	clock = clock.Add(3*time.Minute + 5*time.Second)
 	v := m.View()
 	for _, want := range []string{"Sync through a private GitHub repository", "Synced.", "[ok]", "Last synced", "(3 min ago)", "Last round", "request", testRepo + "  (project triplog)", "Unsent edits  no", "bytes", "y sync now"} {
