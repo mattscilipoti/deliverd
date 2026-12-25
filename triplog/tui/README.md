@@ -151,6 +151,19 @@ Breaks still count against $/hour. Active time is the session less breaks and ga
 Net is gross less expenses plus reimbursed (`reimbursed_cents`, set with `reimbursed_at`): an expense that was
 paid back no longer costs anything. `not_reimbursable` and `requested_at` only track the process.
 
+## Check a database (before and after a change)
+
+`triplog [flags] check [DATABASE ...]` prints what a database holds: shifts (live, ended, open, deleted, first and last
+start), entries (live and deleted, by action), the money added up over live entries, gigs, live entries with no live shift,
+and a short code for the list of shift ids and one for entry ids (equal lists give equal codes). It opens the file
+**read-only**: it never creates, migrates or stamps anything, so it is safe on the real database and on a copy pulled from
+the phone, and it reads databases from before newer columns existed. With no argument it checks the database triplog
+would open (dev data under `go run`, real data from a release build or `-prod`). With two databases it also says how they
+overlap by id and how many live shifts and entries they would come to merged (a row live on one and deleted on the other
+is settled by the later write, which this does not know). Use it to write the numbers down before an upgrade or the first
+sync and compare after; the phone's database is read from a copy (`adb exec-out run-as triplog.phone cat files/triplog.db`).
+(Shifts left deleted with live entries show up as "no live shift": the development seed does that.)
+
 ## Sync-ready storage
 
 Every row has a client-generated UUID `id`, an HLC timestamp (`triplog/core/hlc.go`) and a `deleted` tombstone

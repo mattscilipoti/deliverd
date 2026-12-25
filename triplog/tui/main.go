@@ -38,9 +38,9 @@ func main() {
 	seed := flag.Bool("seed", false, "fill the development database with sample sessions (current and history), and exit; asks before replacing sessions already there (-yes answers for you)")
 	homeState := flag.String("home-state", envOr("TRIPLOG_HOME_STATE", "MD"), "your home state (two letters): left off places in History, so only places away from home show a state")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: triplog [flags] [sync <command>]")
+		fmt.Fprintln(os.Stderr, "usage: triplog [flags] [sync <command> | check [DATABASE ...]]")
 		flag.PrintDefaults()
-		fmt.Fprintln(os.Stderr, "\nsync: sync with the phone and other devices through a private GitHub repository (experimental). Put the flags before the word sync; `triplog sync help` lists the commands.")
+		fmt.Fprintln(os.Stderr, "\nsync: sync with the phone and other devices through a private GitHub repository (experimental). Put the flags before the word sync; `triplog sync help` lists the commands.\ncheck: print what a database holds (shifts, entries, money, ids) without changing it; with two databases, how they overlap. Run it before and after an upgrade or the first sync.")
 	}
 	flag.Parse()
 
@@ -57,6 +57,9 @@ func main() {
 	if *where {
 		printWhere(os.Stdout, dataDir, path, dev)
 		return
+	}
+	if flag.Arg(0) == "check" { // before the first-run prompt and the open: it must not create or change anything
+		os.Exit(runCheck(flag.Args()[1:], path, os.Stdout, os.Stderr))
 	}
 	program := "triplog"
 	if dev {
