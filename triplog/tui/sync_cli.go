@@ -122,9 +122,11 @@ Experimental, and not independently security-reviewed. Trip data holds places an
 `
 
 // runSync runs one sync command and returns the process exit code. dev says which environment variables apply.
+func isHelpWord(a string) bool { return a == "help" || a == "-h" || a == "--help" }
+
 func runSync(args []string, store *SQLiteStore, dbPath string, dev bool, io_ syncIO) int {
 	errf := func(format string, a ...any) int { fmt.Fprintf(io_.errOut, format+"\n", a...); return 1 }
-	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+	if len(args) == 0 || isHelpWord(args[0]) {
 		fmt.Fprint(io_.out, syncUsage)
 		return 0
 	}

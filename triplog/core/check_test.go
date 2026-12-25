@@ -149,3 +149,87 @@ func TestCheckCompareCountsSharedAndOneSidedIds(t *testing.T) {
 		t.Error("digest")
 	}
 }
+
+// A file that cannot be read as a database is an error, never a report of zeros that looks like an empty log.
+func TestCheckRefusesAFileThatIsNotAReadableTriplogDatabase(t *testing.T) {
+	dir := t.TempDir()
+	garbage := dir + "/garbage.db"
+	if err := os.WriteFile(garbage, []byte(strings.Repeat("this is not sqlite at all. ", 200)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CheckDatabase(garbage); err == nil || !strings.Contains(err.Error(), "not a readable SQLite database") {
+		t.Errorf("garbage file: %v", err)
+	}
+	// A valid SQLite file that holds something else.
+	other := dir + "/other.db"
+	db, err := sql.Open("sqlite", other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE notes (x TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, err := CheckDatabase(other); err == nil || !strings.Contains(err.Error(), "not a triplog database") {
+		t.Errorf("another database: %v", err)
+	}
+}
+
+// ?, # and % in a path are part of the path, not a query, a fragment or an escape.
+func TestCheckReadsAPathWithSpecialCharacters(t *testing.T) {
+	dir := t.TempDir() + "/backup #2 ?x 100%"
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	plain := t.TempDir() + "/t.db"
+	s, err := OpenSQLiteAs(plain, "tui") // (opening itself does not take such a path; check reads a copy kept there)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSession(Session{ID: NewID(), StartedAt: time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	b, err := os.ReadFile(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := dir + "/t.db"
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := CheckDatabase(path)
+	if err != nil || r.ShiftsLive != 1 {
+		t.Fatalf("%+v, %v", r, err)
+	}
+}
+
+// check says, without changing anything, whether opening the database with triplog would still upgrade it.
+func TestCheckSaysWhetherTheFirstOpenWillUpgradeTheNodeId(t *testing.T) {
+	path := t.TempDir() + "/t.db"
+	s, err := OpenSQLiteAs(path, "tui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE meta SET value = 'abcdef' WHERE key = 'node_id'`); err != nil { // as an older triplog left it
+		t.Fatal(err)
+	}
+	s.Close()
+	before := fileHash(t, path)
+	r, err := CheckDatabase(path)
+	if err != nil || !r.NodeIDOld || !strings.Contains(r.Text(), "rewrites its node id") {
+		t.Fatalf("an old node id: %+v, %v\n%s", r, err, r.Text())
+	}
+	if fileHash(t, path) != before {
+		t.Fatal("check changed the file")
+	}
+	s, err = OpenSQLiteAs(path, "tui") // the open does the upgrade
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	r, err = CheckDatabase(path)
+	if err != nil || r.NodeIDOld || !strings.Contains(r.Text(), "already upgraded") {
+		t.Fatalf("after the open: %+v, %v\n%s", r, err, r.Text())
+	}
+}

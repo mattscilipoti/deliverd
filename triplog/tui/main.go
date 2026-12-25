@@ -58,6 +58,10 @@ func main() {
 		printWhere(os.Stdout, dataDir, path, dev)
 		return
 	}
+	if flag.Arg(0) == "sync" && (flag.NArg() == 1 || isHelpWord(flag.Arg(1))) { // help must not open (and so upgrade) the database
+		fmt.Print(syncUsage)
+		return
+	}
 	if flag.Arg(0) == "check" { // before the first-run prompt and the open: it must not create or change anything
 		os.Exit(runCheck(flag.Args()[1:], path, os.Stdout, os.Stderr))
 	}

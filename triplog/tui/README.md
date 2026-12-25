@@ -164,6 +164,13 @@ is settled by the later write, which this does not know). Use it to write the nu
 sync and compare after; the phone's database is read from a copy (`adb exec-out run-as triplog.phone cat files/triplog.db`).
 (Shifts left deleted with live entries show up as "no live shift": the development seed does that.)
 
+A file that is not a readable SQLite database (damaged, cut short, a wrong file, a `-wal` copy without its `-shm`), or one
+without the shifts and entries tables, is an **error** (exit 1), never a report of zeros. A line says whether the first
+open by triplog will still upgrade the database (rewrite its node id, add tables) and whether sync edits are unpublished.
+**`check` is the only command that is certain to change nothing.** Every other command, including `sync status` and `sync
+link`, opens the database first, and that open upgrades an older database in place, so take the "before" numbers with `check`.
+`sync help` does not open it.
+
 ## Sync-ready storage
 
 Every row has a client-generated UUID `id`, an HLC timestamp (`triplog/core/hlc.go`) and a `deleted` tombstone

@@ -10,7 +10,9 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -18,6 +20,11 @@ import (
 // CheckReport is what CheckDatabase found. The id lists are kept so two reports can be compared; they are not printed.
 type CheckReport struct {
 	Path string
+
+	// What opening this database with triplog would do (read from the meta table; nothing is changed here).
+	HasMeta         bool // false on a database too old to have a meta table
+	NodeIDOld       bool // the stored node id has no program prefix: the first open of the new triplog rewrites it
+	SyncUnpublished bool // edits no successful sync round has published yet
 
 	ShiftsLive, ShiftsOpen, ShiftsEnded, ShiftsDeleted int
 	FirstShift, LastShift                              string // started_at of the earliest and latest live shift
@@ -38,21 +45,46 @@ func CheckDatabase(path string) (CheckReport, error) {
 	if _, err := os.Stat(path); err != nil {
 		return r, err
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return r, err
+	}
+	// A real file URI, so a path with ?, # or % is read as the path and mode=ro cannot be overridden by its text.
+	u := url.URL{Scheme: "file", Path: abs, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}
+	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return r, err
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 
+	// A file that is not a readable SQLite database (corrupt, truncated, encrypted, the wrong file, a -wal copy without its
+	// -shm) must fail here, not print a report of zeros that looks like an empty log.
+	var probe int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master`).Scan(&probe); err != nil {
+		return r, fmt.Errorf("%s is not a readable SQLite database (a damaged or incomplete copy?): %w", path, err)
+	}
+
+	// Every later probe's first failure is kept and returned: a failed probe must not read as "nothing there".
+	var probeErr error
 	has := func(table, col string) bool {
 		var n int
+		var err error
 		if col == "" {
-			db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&n)
+			err = db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&n)
 		} else {
-			db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, table, col).Scan(&n)
+			err = db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, table, col).Scan(&n)
+		}
+		if err != nil && probeErr == nil {
+			probeErr = fmt.Errorf("checking %s %s: %w", table, col, err)
 		}
 		return n > 0
+	}
+	if !has("sessions", "") && !has("entries", "") {
+		if probeErr != nil {
+			return r, probeErr
+		}
+		return r, fmt.Errorf("%s has no shifts or entries tables: it is not a triplog database", path)
 	}
 	// deleted is 0 on a database from before tombstones existed.
 	live := func(table string) string {
@@ -60,6 +92,18 @@ func CheckDatabase(path string) (CheckReport, error) {
 			return "deleted = 0"
 		}
 		return "1 = 1"
+	}
+
+	if has("meta", "") {
+		r.HasMeta = true
+		var node string
+		if err := db.QueryRow(`SELECT value FROM meta WHERE key = 'node_id'`).Scan(&node); err == nil {
+			r.NodeIDOld = !strings.Contains(node, nodeSep)
+		}
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM meta WHERE key = 'sync_dirty'`).Scan(&n); err == nil {
+			r.SyncUnpublished = n > 0
+		}
 	}
 
 	shiftLive := map[string]bool{}
@@ -141,10 +185,16 @@ func CheckDatabase(path string) (CheckReport, error) {
 		sort.Strings(r.EntryIDs)
 	}
 	if has("gigs", "") {
-		db.QueryRow(`SELECT COUNT(*) FROM gigs WHERE ` + live("gigs")).Scan(&r.GigsLive)
-		r.GigsDeleted = countAll(db, "gigs") - r.GigsLive
+		if err := db.QueryRow(`SELECT COUNT(*) FROM gigs WHERE ` + live("gigs")).Scan(&r.GigsLive); err != nil {
+			return r, fmt.Errorf("counting gigs: %w", err)
+		}
+		all, err := countAll(db, "gigs")
+		if err != nil {
+			return r, fmt.Errorf("counting gigs: %w", err)
+		}
+		r.GigsDeleted = all - r.GigsLive
 	}
-	return r, nil
+	return r, probeErr
 }
 
 func deletedExpr(has bool) string {
@@ -154,10 +204,10 @@ func deletedExpr(has bool) string {
 	return "0"
 }
 
-func countAll(db *sql.DB, table string) int {
+func countAll(db *sql.DB, table string) (int, error) {
 	var n int
-	db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n)
-	return n
+	err := db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n)
+	return n, err
 }
 
 // digest is a short fingerprint of a sorted id list: equal lists, equal digests.
@@ -189,6 +239,14 @@ func (r CheckReport) Text() string {
 	}
 	fmt.Fprintf(&b, "  money    pay %s, expenses %s (entries added up)\n", checkMoney(r.PayCents), checkMoney(r.ExpenseCents))
 	fmt.Fprintf(&b, "  gigs     %d live, %d deleted\n", r.GigsLive, r.GigsDeleted)
+	switch {
+	case !r.HasMeta:
+		fmt.Fprintf(&b, "  opening  an older database: the first open by triplog upgrades it in place (adds tables and columns; keep a copy first)\n")
+	case r.NodeIDOld:
+		fmt.Fprintf(&b, "  opening  the first open by this triplog rewrites its node id (adds the program prefix) and may add tables or columns; keep a copy first\n")
+	default:
+		fmt.Fprintf(&b, "  opening  already upgraded; unpublished sync edits: %s\n", map[bool]string{true: "yes", false: "no"}[r.SyncUnpublished])
+	}
 	fmt.Fprintf(&b, "  ids      shifts %s, entries %s (equal lists give equal codes)\n", digest(r.ShiftIDs), digest(r.EntryIDs))
 	return b.String()
 }

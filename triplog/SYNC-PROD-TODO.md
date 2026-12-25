@@ -44,7 +44,7 @@ TUI (real data), on the host, with the TUI closed:
 - [ ] Find it: `triplog -prod -where` (normally `~/.config/deliverd/triplog/triplog.db`).
 - [ ] Copy the database **and** its `-wal` and `-shm` files to `~/triplog-backups/tui-before/`
       (`cp ~/.config/deliverd/triplog/triplog.db* ~/triplog-backups/tui-before/`).
-- [ ] **A1:** `./sync-log.sh A1-tui-check triplog -prod check`.
+- [ ] **A1:** `./sync-log.sh A1-tui-check triplog -prod check`. **Run no other `triplog -prod ...` command before this one**: any command except `check` and `sync help` opens the database and upgrades it in place (the `opening` line of the report says whether it still would).
 - [ ] `./sync-log.sh A1b-tui-backup-check triplog check ~/triplog-backups/tui-before/triplog.db` and confirm it matches A1 (the backup is good); `note` the result.
 
 Phone (real app `triplog.phone`):
