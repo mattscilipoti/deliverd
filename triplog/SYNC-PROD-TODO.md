@@ -116,7 +116,8 @@ Pick the device that holds more (from C1); call it the first device.
 
 - [ ] On the first device, start sync:
   - TUI: `./sync-log.sh S1-setup triplog -prod sync setup` (the repository comes from `REPO_NAME_REPOSYNC_DATA_DELIVERD`;
-    it asks first, then asks for the token with hidden input).
+    it asks first, then asks for the token with hidden input. Because its output is logged, it does not print the link;
+    step 7 prints that on its own, in a terminal).
   - Phone: menu, Sync, "Set up": type the repository and token.
   It refuses a repository that already has data, so it cannot overwrite anything.
 - [ ] Status says Synced and "Last synced" shows a time (`./sync-log.sh S1-status triplog -prod sync status`; on the phone, `note` the Sync page).

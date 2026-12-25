@@ -10,7 +10,8 @@
 # line to index.log. The files are plain text so they can be read, diffed and pasted into a review.
 #
 # It never saves secrets. It refuses commands that print the sync key or take a token or link on the command line
-# (run those bare, by hand, and note the result with `note`), and it deletes a log whose output looks like a token.
+# (run those bare, by hand, and note the result with `note`), and it deletes a log whose output looks like a token or a sync link.
+# (`triplog sync setup` does not print the link when its output is not a terminal, so it is safe to log.)
 set -u
 
 dir="${SYNC_LOG_DIR:-$HOME/triplog-backups/sync-conversion}"
@@ -19,7 +20,8 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 next() { local n; n=$(find "$dir" -maxdepth 1 -name '[0-9][0-9][0-9]-*.log' | wc -l); printf '%03d' $((n + 1)); }
 slug() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-60; }
 # What must never be written down: GitHub token prefixes.
-token_re='(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]{8,}'
+# A sync link (it carries the key) counts too: triplog://sync#... .
+token_re='(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]{8,}|triplog://[A-Za-z]*#'
 
 case "${1:-}" in
   list) cat "$dir/index.log" 2>/dev/null || echo "no steps logged yet in $dir"; exit 0 ;;
@@ -31,7 +33,7 @@ case "${1:-}" in
     { echo "# note $(now)"; echo "$text"; } > "$f"
     printf '%s  %s  note  %s\n' "$(now)" "$(basename "$f")" "$text" | cut -c1-200 >> "$dir/index.log"
     echo "saved $f"; exit 0 ;;
-  ""|-h|--help) sed -n 2,14p "$0"; exit 2 ;;
+  ""|-h|--help) sed -n 2,15p "$0"; exit 2 ;;
 esac
 
 [ $# -ge 2 ] || { echo "usage: sync-log.sh LABEL COMMAND [ARGS...]"; exit 2; }

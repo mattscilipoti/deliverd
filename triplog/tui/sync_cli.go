@@ -59,6 +59,7 @@ type syncIO struct {
 	in          *bufio.Reader
 	out, errOut io.Writer
 	terminal    bool // stdin is a terminal: prompts work, and a token can be typed hidden
+	outTerminal bool // stdout is a terminal: only then does setup print the link (it carries the key); a pipe or a log file never gets it
 	stdinFd     int
 	yes         bool // -yes: do not ask for the confirmations
 }
@@ -189,7 +190,12 @@ func runSync(args []string, store *SQLiteStore, dbPath string, dev bool, io_ syn
 			fmt.Fprintln(io_.errOut, "WARNING: this repository is public. The contents are encrypted, but anyone can see the file names, sizes and times. A private repository is better.")
 		}
 		printSyncStatus(io_.out, r, r.Status(), where)
-		fmt.Fprintf(io_.out, "\nLink for the other devices (it carries the KEY: anyone with it who can read the repository can decrypt your trip data; it does not carry the token):\n  %s\n", r.Link("triplog://sync"))
+		if io_.outTerminal {
+			fmt.Fprintf(io_.out, "\nLink for the other devices (it carries the KEY: anyone with it who can read the repository can decrypt your trip data; it does not carry the token):\n  %s\n", r.Link("triplog://sync"))
+		} else {
+			// Output that is piped or logged (sync-log.sh, tee, a file) must not hold the key.
+			fmt.Fprintln(io_.out, "\nThe link for the other devices carries the KEY, so it is not printed here (this output is not a terminal). Print it on its own in a terminal:  triplog sync link")
+		}
 		fmt.Fprintln(io_.out, "Also save a recovery record somewhere outside this machine:  triplog sync record save FILE")
 		return 0
 
@@ -376,5 +382,5 @@ func yesNo(b bool) string {
 
 // newSyncIO is the real terminal.
 func newSyncIO(yes bool) syncIO {
-	return syncIO{in: bufio.NewReader(os.Stdin), out: os.Stdout, errOut: os.Stderr, terminal: core.IsTerminal(os.Stdin), stdinFd: int(os.Stdin.Fd()), yes: yes}
+	return syncIO{in: bufio.NewReader(os.Stdin), out: os.Stdout, errOut: os.Stderr, terminal: core.IsTerminal(os.Stdin), outTerminal: core.IsTerminal(os.Stdout), stdinFd: int(os.Stdin.Fd()), yes: yes}
 }

@@ -183,7 +183,7 @@ Commands (global flags go before `sync`: `triplog -prod sync now`):
 
 | Command | What it does |
 | --- | --- |
-| `sync setup [owner/name]` | Start syncing on the **first** device. Asks first (it makes a new secret key). Refuses a repository that already holds synced data: join instead. Prints the link for the other devices. |
+| `sync setup [owner/name]` | Start syncing on the **first** device. Asks first (it makes a new secret key). Refuses a repository that already holds synced data: join instead. Prints the link for the other devices only to a terminal; when the output is piped or logged it prints nothing secret and points to `sync link`. |
 | `sync join [LINK\|-]` | Join a sync another device started. `-` (or no argument at a terminal) reads the link from stdin, which keeps the key out of shell history. |
 | `sync now` | One round now: publish this database's changes, then merge the others'. |
 | `sync status` | The state in words and its code, repository, last synced, unpublished edits, snapshot size. No network (a new process says "not checked in this run" until `now`). |

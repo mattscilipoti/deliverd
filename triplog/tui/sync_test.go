@@ -41,7 +41,7 @@ func newSyncDev(t *testing.T) *syncDev {
 func (d *syncDev) run(dev bool, args ...string) (code int, out, errOut string) {
 	d.t.Helper()
 	d.out, d.errOut = &bytes.Buffer{}, &bytes.Buffer{}
-	io_ := syncIO{in: bufio.NewReader(strings.NewReader("")), out: d.out, errOut: d.errOut, yes: true}
+	io_ := syncIO{in: bufio.NewReader(strings.NewReader("")), out: d.out, errOut: d.errOut, outTerminal: true, yes: true}
 	code = runSync(args, d.store, d.dbPath, dev, io_)
 	return code, d.out.String(), d.errOut.String()
 }
@@ -553,5 +553,27 @@ func TestRowsShowNoIconWithoutSync(t *testing.T) {
 	}
 	if ss.m.writerIcon("x") != "" || ss.m.writerGap() != "" {
 		t.Fatal("the icon column is there without sync")
+	}
+}
+
+// Setup output that is not a terminal (piped, tee'd, saved by sync-log.sh) must not hold the key.
+func TestSetupDoesNotPrintTheLinkWhenOutputIsNotATerminal(t *testing.T) {
+	useFake(t)
+	d := newSyncDev(t)
+	d.out, d.errOut = &bytes.Buffer{}, &bytes.Buffer{}
+	io_ := syncIO{in: bufio.NewReader(strings.NewReader("")), out: d.out, errOut: d.errOut, yes: true} // outTerminal false
+	if code := runSync([]string{"setup"}, d.store, d.dbPath, true, io_); code != 0 {
+		t.Fatalf("setup: %d %q", code, d.errOut.String())
+	}
+	if strings.Contains(d.out.String(), "triplog://") || strings.Contains(d.errOut.String(), "triplog://") {
+		t.Fatalf("the link (it carries the key) was printed to output that is not a terminal: %q", d.out.String())
+	}
+	if !strings.Contains(d.out.String(), "triplog sync link") {
+		t.Errorf("setup must say how to print the link on its own: %q", d.out.String())
+	}
+	// And the link is still available on its own.
+	code, out, _ := d.run(true, "link")
+	if code != 0 || !strings.HasPrefix(strings.TrimSpace(out), "triplog://sync#") {
+		t.Fatalf("link: %d %q", code, out)
 	}
 }
