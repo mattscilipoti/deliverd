@@ -479,3 +479,30 @@ func TestAnOlderNodeIdIsPrefixedAtOpenAndItsOldRowsStillResolveHere(t *testing.T
 		t.Fatal("a short stamp has a kind")
 	}
 }
+
+// Two opens of one older database can both read the bare node id. The one that loses the race must use the id the
+// winner stored, not prefix it again ("tui:tui:old").
+func TestPrefixingANodeIdAnotherOpenAlreadyPrefixedDoesNotPrefixItTwice(t *testing.T) {
+	path := t.TempDir() + "/t.db"
+	s, err := OpenSQLiteAs(path, "tui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.db.Exec(`UPDATE meta SET value = 'tui:old' WHERE key = 'node_id'`); err != nil { // the winner's result
+		t.Fatal(err)
+	}
+	got, err := prefixNodeID(s.db, "node_id", "old", "tui") // the loser still holds the bare "old"
+	if err != nil || got != "tui:old" {
+		t.Fatalf("got %q, %v; want tui:old", got, err)
+	}
+	var stored string
+	s.db.QueryRow(`SELECT value FROM meta WHERE key = 'node_id'`).Scan(&stored)
+	if stored != "tui:old" {
+		t.Fatalf("stored %q", stored)
+	}
+	// Running it again (a start that died half way) is harmless.
+	if again, err := prefixNodeID(s.db, "node_id", "old", "tui"); err != nil || again != "tui:old" {
+		t.Fatalf("again: %q, %v", again, err)
+	}
+}

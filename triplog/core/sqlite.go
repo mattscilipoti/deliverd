@@ -139,16 +139,10 @@ func OpenSQLiteAs(path, program string) (*SQLiteStore, error) {
 	if !strings.Contains(node, nodeSep) {
 		// An id from before ids carried the program: remember what its old stamps mean, then stamp new writes with the
 		// program in front of the same id (still unique), so other devices can tell who wrote them too.
-		if _, err := metaValue(db, nodeKindPrefix+node, func() string { return program }); err != nil {
+		if node, err = prefixNodeID(db, nodeKey, node, program); err != nil {
 			db.Close()
 			return nil, err
 		}
-		prefixed := program + nodeSep + node
-		if _, err := db.Exec(`UPDATE meta SET value = ? WHERE key = ?`, prefixed, nodeKey); err != nil {
-			db.Close()
-			return nil, err
-		}
-		node = prefixed
 	}
 	last, err := metaValue(db, "last_hlc", func() string { return "" })
 	if err != nil {
@@ -156,6 +150,32 @@ func OpenSQLiteAs(path, program string) (*SQLiteStore, error) {
 		return nil, err
 	}
 	return &SQLiteStore{db: db, clock: NewClock(node, last), now: time.Now, program: program}, nil
+}
+
+// prefixNodeID rewrites a stored node id that has no program in front ("old" becomes "program:old"), and remembers what
+// the old id's stamps mean. It is one transaction, and the rewrite only applies to the id it read: if another open of the
+// same database got there first (or this one died half way and ran again), the stored id is used as it now stands, so a
+// prefix is never added twice.
+func prefixNodeID(db *sql.DB, nodeKey, old, program string) (string, error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)`, nodeKindPrefix+old, program); err != nil {
+		return "", err
+	}
+	res, err := tx.Exec(`UPDATE meta SET value = ? WHERE key = ? AND value = ?`, program+nodeSep+old, nodeKey, old)
+	if err != nil {
+		return "", err
+	}
+	node := program + nodeSep + old
+	if n, _ := res.RowsAffected(); n == 0 {
+		if err := tx.QueryRow(`SELECT value FROM meta WHERE key = ?`, nodeKey).Scan(&node); err != nil {
+			return "", err
+		}
+	}
+	return node, tx.Commit()
 }
 
 // migrate creates the tables, first renaming the old entries.vendor column (which held the
