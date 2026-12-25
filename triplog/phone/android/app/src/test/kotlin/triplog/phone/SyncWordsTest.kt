@@ -49,4 +49,11 @@ class SyncWordsTest {
         assertEquals("", SyncWords.writerIcon("scanin", true))
         assertEquals("", SyncWords.writerIcon("phone", false))
     }
+
+    @Test fun aFailedReadOfTheDatabaseIsAFailureNotASyncAndSaysTheEntriesAreSafe() {
+        val words = SyncWords.of("unexpected")
+        assertTrue(words, words.startsWith("Sync failed"))
+        assertTrue(words, words.contains("safe on this phone"))
+        assertFalse(words, words.contains("Synced"))
+    }
 }

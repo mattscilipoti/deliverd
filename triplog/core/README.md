@@ -37,7 +37,7 @@ still compared as text), so the longer node ids only change which device wins an
 
 Each device publishes its whole database as one snapshot, encrypted, into a private GitHub repository the owner controls,
 and merges the others'. The format, the encryption and the GitHub calls are the module
-`github.com/mattscilipoti/local-first-repo-sync/reposync-go`, imported at the tag `reposync-go/v0.1.0` (a Go update is a
+`github.com/mattscilipoti/local-first-repo-sync/reposync-go`, imported at the tag `reposync-go/v0.2.0` (a Go update is a
 deliberate step: its exported names may change before 1.0, and no `replace` is committed). It is **experimental and not
 independently security-reviewed**; trip data holds places and odometer readings, so it is not for sensitive data.
 
@@ -67,9 +67,10 @@ independently security-reviewed**; trip data holds places and odometer readings,
   made. A merge, evidence, documents and `LinkGig` never set it, so a round that only merged writes nothing. A second
   program writing the same file (scanin, the review app) goes through `write` too, so its edits mark the database, but
   this process's `SetOnChange` is not called for them: they are published on the next round that finds the mark.
-- **Encode cannot fail** in the module's `App` interface (`Encode() []byte`). If the database cannot be read, the adapter
-  returns the empty snapshot (merging it changes nothing anywhere) and keeps the error (`EncodeError`), and the phone does
-  not clear the unpublished mark that round.
+- **A failed `Encode` writes nothing** (`Encode() ([]byte, error)`, reposync-go v0.2.0). If the database cannot be read,
+  the adapter returns the error and no state; the round writes nothing, ends as status `unexpected` (the reason is in its
+  detail; the words say the entries are safe and it is not the owner's to fix), and the unpublished mark stays, so the
+  next round tries again. Nothing turns the error into an empty or partial snapshot.
 - **One Runner for both apps:** `syncadapter.Runner` owns the device, the one lock around it (`reposync.Device` is for one
   goroutine), when a round publishes, the status and the words for each code; the phone wraps it in JSON for gomobile
   (`phone/sync.go`) and the TUI calls it (`tui/sync_*.go`). `syncadapter/synctest` is a test double of the GitHub calls the

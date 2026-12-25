@@ -244,7 +244,7 @@ func (r *Runner) round() int {
 			r.keep.Set(lastSyncKey, r.lastSync.UTC().Format(time.RFC3339)) // best effort: a failed save only loses a display time
 		}
 	}
-	if err == nil && dirty != "" && r.app.EncodeError() == nil && r.dev.Status().State == "ok" {
+	if err == nil && dirty != "" && r.dev.Status().State == "ok" {
 		// A round that ends "ok" published our file (R8: it writes when the device marked itself changed). Anything
 		// else (offline, another device's damaged file, a database that could not be read for the snapshot) leaves
 		// the mark, so the edit goes out on a later round.

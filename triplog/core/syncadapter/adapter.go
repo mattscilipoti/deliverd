@@ -31,9 +31,11 @@ const AppID = "triplog"
 type App struct {
 	Store *core.SQLiteStore
 
-	mu        sync.Mutex
-	encodeErr error
-	merged    core.SyncMergeCounts
+	// encodeState reads the snapshot; nil means the store's own. A test sets it to make the read fail.
+	encodeState func() ([]byte, error)
+
+	mu     sync.Mutex
+	merged core.SyncMergeCounts
 }
 
 var _ reposync.App = (*App)(nil)
@@ -41,30 +43,20 @@ var _ reposync.App = (*App)(nil)
 // Wire makes every edit the store's own program makes call dev.MarkChanged. Merges never do.
 func Wire(store *core.SQLiteStore, dev *reposync.Device) { store.SetOnChange(dev.MarkChanged) }
 
-// emptyState is a snapshot that holds nothing. Merging it changes nothing anywhere.
-var emptyState = []byte(`{"schema":"` + core.SyncSchema + `","shifts":[],"entries":[],"gigs":[]}`)
-
-// Encode is the whole database as a snapshot. reposync's Encode cannot return an error, and a nil state would be
-// sealed and written over this device's good file, then fail the merge on every other device. So when the
-// database cannot be read, Encode returns the empty snapshot, which no device can be hurt by (a merge of it
-// changes nothing), and keeps the error for EncodeError. The next round, when the database can be read, publishes
-// the real state again. The empty file is published only if something marked the device changed.
-func (a *App) Encode() []byte {
-	b, err := a.Store.EncodeSyncState()
-	a.mu.Lock()
-	a.encodeErr = err
-	a.mu.Unlock()
-	if err != nil {
-		return emptyState
+// Encode is the whole database as a snapshot. When the database cannot be read (locked past the busy timeout, failing
+// disk, a row that will not marshal) it returns that error and nothing else: the round then writes nothing, reports
+// "unexpected" with the text in its detail, and leaves the change pending, so the next round tries again. It never
+// returns an empty or partial snapshot in place of an error: that would be sealed, published and merged by other devices.
+func (a *App) Encode() ([]byte, error) {
+	read := a.Store.EncodeSyncState
+	if a.encodeState != nil {
+		read = a.encodeState
 	}
-	return b
-}
-
-// EncodeError is the error of the last Encode, or nil.
-func (a *App) EncodeError() error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.encodeErr
+	b, err := read()
+	if err != nil {
+		return nil, fmt.Errorf("reading the database for a snapshot: %w", err)
+	}
+	return b, nil
 }
 
 // Merge folds a snapshot in, writing nothing on any error. A schema newer than this build reads comes back as

@@ -21,7 +21,7 @@ var words = map[string]string{
 	"host-error":                 "GitHub had a problem. Sync will try again.",
 	"read-only-token":            "The token can only read the repository. It needs Contents: Read and write.",
 	"conflict":                   "Another device wrote at the same moment. Sync will try again.",
-	"unexpected":                 "Sync failed in an unexpected way. See the details.",
+	"unexpected":                 "Sync failed. Your entries are safe on this device; this is not something you need to fix. See the details.",
 	"repo-has-data":              "That repository already holds synced data. Join from a link shown on the other device instead of starting new.",
 	"own-file-newer":             "This device's file was written by a newer version of the app. Update the app.",
 	"own-file-damaged":           "This device's file in the repository is damaged.",

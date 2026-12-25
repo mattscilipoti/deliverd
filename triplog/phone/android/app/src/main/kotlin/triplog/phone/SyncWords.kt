@@ -16,7 +16,7 @@ object SyncWords {
         "host-error" to "GitHub had a problem. Sync will try again.",
         "read-only-token" to "The token can only read the repository. It needs Contents: Read and write.",
         "conflict" to "Another device wrote at the same moment. Sync will try again.",
-        "unexpected" to "Sync failed in an unexpected way. See the details below.",
+        "unexpected" to "Sync failed. Your entries are safe on this phone; this is not something you need to fix. See the details below.",
         "repo-has-data" to "That repository already holds synced data. Join from a link shown on the other device instead of starting new.",
         "own-file-newer" to "This phone's file was written by a newer version of the app. Update the app.",
         "own-file-damaged" to "This phone's file in the repository is damaged.",
