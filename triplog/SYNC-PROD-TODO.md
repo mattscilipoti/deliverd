@@ -8,8 +8,26 @@ odometer readings.
 `triplog check` prints what a database holds (see `tui/README.md`, "Check a database"). It opens the file read-only
 and never creates or changes anything. It is how every "same as before" gate below is decided.
 
-Writing the numbers down: keep a file `~/triplog-backups/sync-numbers.txt` and paste each `check` output into it,
-labelled (A1, A2, ...). Gates compare these.
+## Logging: every step leaves a file a person or an AI can review
+
+Run each command through `./sync-log.sh` (from `triplog/`) so its output is saved, with the command, time, git commit
+and exit code, as one numbered plain-text file in `~/triplog-backups/sync-conversion/` (override with `SYNC_LOG_DIR`):
+
+    ./sync-log.sh LABEL COMMAND [ARGS...]   e.g.  ./sync-log.sh A1-tui-check triplog -prod check
+    ./sync-log.sh note LABEL "TEXT"         e.g.  ./sync-log.sh note gate-A2 "A2 equals A1: same counts and id codes"
+    ./sync-log.sh list                      the index, one line per step
+
+- Use the labels from this list (A1, B1, C1, A2, B2, ...), so the files sort and read as the story of the conversion.
+- Note every gate result and every decision with `note`, including "stopped here because ...".
+- Steps that print the key or take a token or link (`sync link`, `sync record save`, `sync join LINK`) are **refused** by
+  the wrapper on purpose. Run them by hand, then log the result with `note` (for example "link shown, joined phone OK").
+  A log whose output looks like a GitHub token is deleted; the token may still have shown on screen once, so keep tokens
+  out of anything you run through it. Never copy a link or a token into a note.
+- For things the wrapper cannot run (taps on the phone), write a `note` of what you saw: the Sync page's status line,
+  last synced time, last round time and requests.
+- When you ask for help, hand over `~/triplog-backups/sync-conversion/` (or the files you mean). The files contain
+  your counts, dates and the repository name, but no key or token. Check one before you share it.
+- Keep the directory with the backups. Do not commit it.
 
 ## 0. Before touching anything
 
@@ -26,29 +44,29 @@ TUI (real data), on the host, with the TUI closed:
 - [ ] Find it: `triplog -prod -where` (normally `~/.config/deliverd/triplog/triplog.db`).
 - [ ] Copy the database **and** its `-wal` and `-shm` files to `~/triplog-backups/tui-before/`
       (`cp ~/.config/deliverd/triplog/triplog.db* ~/triplog-backups/tui-before/`).
-- [ ] **A1:** `triplog -prod check` and paste the output into the numbers file.
-- [ ] Also run `triplog check ~/triplog-backups/tui-before/triplog.db` and confirm it matches A1 (the backup is good).
+- [ ] **A1:** `./sync-log.sh A1-tui-check triplog -prod check`.
+- [ ] `./sync-log.sh A1b-tui-backup-check triplog check ~/triplog-backups/tui-before/triplog.db` and confirm it matches A1 (the backup is good); `note` the result.
 
 Phone (real app `triplog.phone`):
 
 - [ ] Take a backup that includes the write-ahead files, not just `triplog.db` (a plain `cat files/triplog.db` can miss
       recent entries still in the `-wal` file):
       `adb exec-out "run-as triplog.phone sh -c 'cd files && tar cf - \$(ls | grep -E ^triplog.db)'" > ~/triplog-backups/phone-before.tar`
-- [ ] Check the tar holds `triplog.db` (and `-wal`/`-shm` if present): `tar tf ~/triplog-backups/phone-before.tar`.
+- [ ] Check the tar holds `triplog.db` (and `-wal`/`-shm` if present): `./sync-log.sh B0-phone-tar-list tar tf ~/triplog-backups/phone-before.tar`.
 - [ ] Unpack it into its own directory, never into the app: `mkdir ~/triplog-backups/phone-before && tar xf ~/triplog-backups/phone-before.tar -C ~/triplog-backups/phone-before`.
-- [ ] **B1:** `triplog check ~/triplog-backups/phone-before/triplog.db`; paste it into the numbers file.
+- [ ] **B1:** `./sync-log.sh B1-phone-check triplog check ~/triplog-backups/phone-before/triplog.db`.
 - [ ] Never run `check` on the live phone file; only on copies.
 
 Do the two databases overlap?
 
-- [ ] **C1:** `triplog check ~/triplog-backups/tui-before/triplog.db ~/triplog-backups/phone-before/triplog.db`. Read the
-      "overlap" lines.
+- [ ] **C1:** `./sync-log.sh C1-overlap triplog check ~/triplog-backups/tui-before/triplog.db ~/triplog-backups/phone-before/triplog.db`.
+      Read the "overlap" lines, and `note` which of the three cases you are in.
   - Both "in both" counts 0: the two hold different shifts; a merge just adds them. Continue.
   - Shifts or entries in both: they are copies of the same rows (same ids). The merge keeps one of each (the later
     write). That is fine; expect `merged: N live` to be what you see after syncing.
   - Same shifts under **different** ids (for example the same trip imported on one side and logged on the other):
     the merge cannot know they are the same and will show them twice. **Stop and tell me**, before syncing.
-- [ ] Write down the "merged: N live" numbers. They are what both devices should have after the first full sync
+- [ ] `note` the "merged: N live" numbers (`./sync-log.sh note C1-expected "..."`). They are what both devices should have after the first full sync
       (give or take rows one side had deleted).
 
 Also keep copies of anything that is not in the database: the scans folder under the data directory, and the
@@ -76,7 +94,7 @@ obdx data if you rely on it. Sync does not carry them.
 ## 4. Upgrade the TUI in place (no sync yet)
 
 - [ ] Run the new release binary once (it migrates the schema and puts the program in front of its node id).
-- [ ] **A2:** `triplog -prod check`. Compare to A1. **Gate: identical** shifts, entries, money, gigs and id codes.
+- [ ] **A2:** `./sync-log.sh A2-tui-check triplog -prod check`. Compare to A1 (`diff` the two log files below the header), then `note` the gate. **Gate: identical** shifts, entries, money, gigs and id codes.
       A difference means stop, restore `~/triplog-backups/tui-before/`, and tell me.
 - [ ] Use it for a day if you like; it behaves as before.
 
@@ -88,7 +106,7 @@ obdx data if you rely on it. Sync does not carry them.
       the one risky path. Say yes only if it prints "backed up: triplog.db ..." with a non-zero size first. After it, confirm
       the restore line says "data restored". Keep the tar.
 - [ ] Open the app: History shows the same shifts as before.
-- [ ] Take a second backup tar like step 1 (`phone-after-upgrade.tar`), unpack it, and run **B2:** `triplog check` on it.
+- [ ] Take a second backup tar like step 1 (`phone-after-upgrade.tar`), unpack it, and run **B2:** `./sync-log.sh B2-phone-check triplog check ~/triplog-backups/phone-after-upgrade/triplog.db`.
       **Gate: identical to B1** (shifts, entries, money, id codes). If it differs, stop and tell me; you still have
       `phone-before.tar`.
 
@@ -97,16 +115,16 @@ obdx data if you rely on it. Sync does not carry them.
 Pick the device that holds more (from C1); call it the first device.
 
 - [ ] On the first device, start sync:
-  - TUI: `triplog -prod sync setup` (the repository comes from `REPO_NAME_REPOSYNC_DATA_DELIVERD`; it asks first,
-    then asks for the token with hidden input).
+  - TUI: `./sync-log.sh S1-setup triplog -prod sync setup` (the repository comes from `REPO_NAME_REPOSYNC_DATA_DELIVERD`;
+    it asks first, then asks for the token with hidden input).
   - Phone: menu, Sync, "Set up": type the repository and token.
   It refuses a repository that already has data, so it cannot overwrite anything.
-- [ ] Status says Synced and "Last synced" shows a time.
+- [ ] Status says Synced and "Last synced" shows a time (`./sync-log.sh S1-status triplog -prod sync status`; on the phone, `note` the Sync page).
 - [ ] **Save the recovery record outside this machine at once** (it holds the key; without it the repository files cannot be
       read). TUI: `triplog -prod sync record save FILE` (mode 0600; move it to a password manager or an offline
       place). Phone: Sync screen, save the record somewhere not on the phone.
 - [ ] Check the repository on GitHub: one `.bin` file under the project's devices folder, unreadable text.
-- [ ] Run `check` on the first device: **gate: unchanged** from its A2/B2 (sync never changes local rows by publishing).
+- [ ] Run `check` on the first device (label `S1-check`): **gate: unchanged** from its A2/B2 (sync never changes local rows by publishing).
 
 ## 7. Join the second device
 
@@ -114,11 +132,13 @@ Pick the device that holds more (from C1); call it the first device.
       It carries the key: do not paste it anywhere shared, and keep it out of shell history (use `sync join -` on the
       second TUI and paste when prompted).
 - [ ] On the second device: join with the link and its own token (TUI: `triplog -prod sync join -`; phone: Sync, join).
-- [ ] The first round merges the other device's rows. Wait for Synced on both.
-- [ ] Run one more round on the first device (TUI: `triplog -prod sync now`; phone: Sync now) so it reads what the second
+- [ ] The first round merges the other device's rows. Wait for Synced on both (`./sync-log.sh S2-join-status triplog -prod sync status` on the TUI; `note` the phone page).
+- [ ] Run one more round on the first device (TUI: `./sync-log.sh S2-now triplog -prod sync now`; phone: Sync now) so it reads what the second
       published.
 - [ ] **Gate: converged.** Copy the phone's database again (tar, unpack) as `phone-after-sync`, then
-      `triplog -prod check` and `triplog check ~/triplog-backups/phone-after-sync/triplog.db`. Both should show the same
+      `./sync-log.sh S3-tui-check triplog -prod check`, `./sync-log.sh S3-phone-check triplog check ~/triplog-backups/phone-after-sync/triplog.db`
+      and `./sync-log.sh S3-overlap triplog check <the TUI database> ~/triplog-backups/phone-after-sync/triplog.db` (use the path
+      from `triplog -prod -where`). Both should show the same
       shift and entry counts and **the same id codes**, equal to the "merged" numbers from C1 (give or take rows one side
       had deleted). `triplog check A B` should show 0 "only in the first/second".
 - [ ] Spot check by eye: open the last week in History on both and compare a few shifts.
