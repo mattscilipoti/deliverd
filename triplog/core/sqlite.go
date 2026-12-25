@@ -139,10 +139,18 @@ func OpenSQLiteAs(path, program string) (*SQLiteStore, error) {
 		return nil, err
 	}
 	if !strings.Contains(node, nodeSep) {
+		// An id from before ids carried the program: remember what its old stamps mean, then stamp new writes with the
+		// program in front of the same id (still unique), so other devices can tell who wrote them too.
 		if _, err := metaValue(db, nodeKindPrefix+node, func() string { return program }); err != nil {
 			db.Close()
 			return nil, err
 		}
+		prefixed := program + nodeSep + node
+		if _, err := db.Exec(`UPDATE meta SET value = ? WHERE key = ?`, prefixed, nodeKey); err != nil {
+			db.Close()
+			return nil, err
+		}
+		node = prefixed
 	}
 	last, err := metaValue(db, "last_hlc", func() string { return "" })
 	if err != nil {

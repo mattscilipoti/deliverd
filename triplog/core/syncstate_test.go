@@ -471,34 +471,47 @@ func TestWriterKindsFollowTheLatestWriterAcrossAMerge(t *testing.T) {
 	}
 }
 
-func TestWriterKindOfAnOlderNodeIdIsItsProgramOnThisDatabaseOnly(t *testing.T) {
+func TestAnOlderNodeIdIsPrefixedAtOpenAndItsOldRowsStillResolveHere(t *testing.T) {
 	path := t.TempDir() + "/t.db"
 	old, err := OpenSQLiteAs(path, "tui")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Make the database look as one from before node ids carried the program.
+	// Make the database look as one from before node ids carried the program: a bare id, and a row it stamped.
+	oldRow := Session{ID: NewID(), StartedAt: t0}
+	if err := old.PutSession(oldRow); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := old.db.Exec(`UPDATE meta SET value = 'plain-old-node' WHERE key = 'node_id'`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := old.db.Exec(`UPDATE sessions SET hlc = '0000000000001-0000-plain-old-node' WHERE id = ?`, oldRow.ID); err != nil {
+		t.Fatal(err)
+	}
 	old.Close()
+
 	s, err := OpenSQLiteAs(path, "tui")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	sess := Session{ID: NewID(), StartedAt: t0}
-	if err := s.PutSession(sess); err != nil {
+	newRow := Session{ID: NewID(), StartedAt: t0}
+	if err := s.PutSession(newRow); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.WriterKinds(); got[sess.ID] != "tui" {
-		t.Fatalf("a row written under an older node id: %v", got)
+	var hlc string
+	if err := s.db.QueryRow(`SELECT hlc FROM sessions WHERE id = ?`, newRow.ID).Scan(&hlc); err != nil || !strings.HasSuffix(hlc, "-tui:plain-old-node") {
+		t.Fatalf("a new stamp on an older database: %q (%v); other devices could not tell who wrote it", hlc, err)
 	}
-	// A stamp from another device's older node id is unknown, and so is a stamp that does not parse.
-	if _, err := s.db.Exec(`UPDATE sessions SET hlc = '0000000000001-0000-someone-else' WHERE id = ?`, sess.ID); err != nil {
+	got, _ := s.WriterKinds()
+	if got[newRow.ID] != "tui" || got[oldRow.ID] != "tui" {
+		t.Fatalf("new and old rows on the same database: %v", got)
+	}
+	// Another device's old stamp is unknown, and so is a stamp that does not parse.
+	if _, err := s.db.Exec(`UPDATE sessions SET hlc = '0000000000001-0000-someone-else' WHERE id = ?`, oldRow.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.WriterKinds(); got[sess.ID] != "" {
+	if got, _ := s.WriterKinds(); got[oldRow.ID] != "" {
 		t.Fatalf("an unknown writer was given a kind: %v", got)
 	}
 	if stampKind("short", nil) != "" {

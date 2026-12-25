@@ -27,9 +27,10 @@ The phone app (Kotlin, in `../phone`) uses this module through gomobile, so it h
 
 Every row's stamp (hlc) ends with the node id of the program that wrote it, and a node id made now starts with that
 program: `phone:<uuid>`, `tui:<uuid>`, `scanin:<uuid>`. `WriterKinds()` reads the stamps of the live shifts and entries and
-returns the program by row id; nothing extra is stored or synced. A node id made before this has no program in it: on its
-own database it is remembered in `meta` (`node_kind:<id>`), so rows it wrote still resolve there; another device's rows
-under such an id have no known writer and are left out until the row is edited. The merge rule is unchanged (a stamp is
+returns the program by row id; nothing extra is stored or synced. A database that already has a node id keeps it, with the
+program put in front on the next open (`tui:<old id>`), so its new writes carry the program too. Its older stamps have no
+program in them: on its own database they are remembered in `meta` (`node_kind:<id>`), so those rows still resolve there;
+another device's rows under such an old id have no known writer and are left out until the row is edited. The merge rule is unchanged (a stamp is
 still compared as text), so the longer node ids only change which device wins an exact tie.
 
 ## Sync
