@@ -41,4 +41,12 @@ class SyncWordsTest {
     }
 
     @Test fun tokenCodes() { assertTrue(SyncWords.needsToken("token-rejected")); assertFalse(SyncWords.needsToken("ok")) }
+
+    @Test fun writerIconNamesThePhoneOrTheTuiAndOnlyWhileSyncing() {
+        assertEquals("\uD83D\uDCF1 ", SyncWords.writerIcon("phone", true))
+        assertEquals("\uD83D\uDCBB ", SyncWords.writerIcon("tui", true))
+        assertEquals("", SyncWords.writerIcon("", true))
+        assertEquals("", SyncWords.writerIcon("scanin", true))
+        assertEquals("", SyncWords.writerIcon("phone", false))
+    }
 }

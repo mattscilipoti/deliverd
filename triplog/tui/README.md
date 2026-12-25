@@ -10,6 +10,7 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 
 ## Keys
 
+- **Who wrote it last:** when sync is set up, each shift (history) and entry (session list, expenses) starts with an icon for the program that last wrote it: 📱 the phone, 💻 the TUI. Write it here and the icon becomes 💻; the phone edits it and it becomes 📱. A row with no icon was last written by a device before node ids carried the program, so its writer is unknown; the next edit of it gives it one. Without sync there are no icons (every row would be this program's).
 - `tab` walks the pages: history, expenses, analysis, **sync**, back to the session. The **sync page** shows the state in words and its code, **when it last synced** (local date and time, and how long ago), what the last round cost (seconds and requests), the repository, this device, whether edits are waiting to go out, and the size of this database's copy; while a round runs it counts up how long it has run and which request it is waiting for. `y` there syncs now. Without sync set up it says how to start.
 - Any time (once sync is set up): `y` sync now. The title shows `sync ok`, `sync...`, `sync: edits waiting`, `sync offline` or the problem's code.
 

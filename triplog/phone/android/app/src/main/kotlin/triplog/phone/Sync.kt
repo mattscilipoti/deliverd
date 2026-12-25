@@ -29,6 +29,7 @@ object Sync {
             val dir = ctx.applicationContext.filesDir
             Tripphone.syncStart(dir.absolutePath, KeystoreSecretStore(File(dir, "sync-store.bin")))
             started = true; startError = null
+            status() // sets [syncing]
         } catch (e: Exception) {
             startError = e.message ?: e.javaClass.simpleName
         }
@@ -40,8 +41,15 @@ object Sync {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
+    /** True once this phone is set up to sync (as of the last status read), so lists show who wrote each row. */
+    @Volatile var syncing = false
+        private set
+
     /** The current status without a round. */
-    fun status(): JSONObject = JSONObject(Tripphone.syncStatusJSON())
+    fun status(): JSONObject = JSONObject(Tripphone.syncStatusJSON()).also { syncing = it.optString("repo").isNotEmpty() }
+
+    /** The icon for a row's JSON ("writer"), or "" when not syncing or not known. */
+    fun icon(row: JSONObject): String = SyncWords.writerIcon(row.optString("writer"), syncing)
 
     /**
      * One round in the background, when set up and online; [done] runs on the main thread with the status ("merged" is how
@@ -54,6 +62,7 @@ object Sync {
         val app = ctx.applicationContext
         worker.execute {
             val st = if (online(app)) JSONObject(Tripphone.syncNow()) else status()
+            syncing = st.optString("repo").isNotEmpty()
             ui.post { done(st) }
         }
     }

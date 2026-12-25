@@ -131,10 +131,18 @@ func OpenSQLiteAs(path, program string) (*SQLiteStore, error) {
 	if program != "tui" {
 		nodeKey = "node_id:" + program
 	}
-	node, err := metaValue(db, nodeKey, NewID)
+	// A new node id starts with the program ("tui:", "phone:"), so any stamp says which kind of device wrote it (see
+	// WriterKinds). A node id made before that has no prefix: it keeps working, and its program is remembered beside it.
+	node, err := metaValue(db, nodeKey, func() string { return program + nodeSep + NewID() })
 	if err != nil {
 		db.Close()
 		return nil, err
+	}
+	if !strings.Contains(node, nodeSep) {
+		if _, err := metaValue(db, nodeKindPrefix+node, func() string { return program }); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	last, err := metaValue(db, "last_hlc", func() string { return "" })
 	if err != nil {
@@ -729,4 +737,70 @@ func (s *SQLiteStore) SessionGigs(sessionID string) ([]Gig, error) {
 func (s *SQLiteStore) LinkGig(id string, sessionID *string) error {
 	_, err := s.db.Exec(`UPDATE gigs SET session_id = ? WHERE id = ?`, sessionID, id)
 	return err
+}
+
+// nodeSep ends the program in a node id made by this version: "phone:<uuid>".
+const nodeSep = ":"
+
+// nodeKindPrefix is the meta key that remembers the program of a node id made before ids carried it.
+const nodeKindPrefix = "node_kind:"
+
+// stampLen is the length of an HLC up to its node id: 13 digits, "-", 4 hex digits, "-".
+const stampLen = 19
+
+// WriterKinds says, for every live shift and entry by id, which kind of program wrote its latest version: "phone", "tui",
+// "scanin"... A row whose writer is not known (written by another device before node ids carried the program, or a
+// stamp that does not parse) is left out. It reads the stamps already on the rows; nothing is stored for it.
+func (s *SQLiteStore) WriterKinds() (map[string]string, error) {
+	known := map[string]string{}
+	rows, err := s.db.Query(`SELECT key, value FROM meta WHERE key LIKE ?`, nodeKindPrefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		known[strings.TrimPrefix(k, nodeKindPrefix)] = v
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	out := map[string]string{}
+	for _, table := range []string{"sessions", "entries"} {
+		rows, err := s.db.Query(`SELECT id, hlc FROM ` + table + ` WHERE deleted = 0`)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, hlc string
+			if err := rows.Scan(&id, &hlc); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if k := stampKind(hlc, known); k != "" {
+				out[id] = k
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
+}
+
+// stampKind is the program in an HLC's node id: the part before the separator, or what known remembers for an older id.
+func stampKind(hlc string, known map[string]string) string {
+	if len(hlc) <= stampLen {
+		return ""
+	}
+	node := hlc[stampLen:]
+	if i := strings.Index(node, nodeSep); i > 0 {
+		return node[:i]
+	}
+	return known[node]
 }

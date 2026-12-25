@@ -78,10 +78,11 @@ func tick() tea.Cmd {
 }
 
 type model struct {
-	sync  *syncUI // nil unless this database syncs through GitHub (sync_ui.go)
-	dev   bool    // running on development data: the title carries a red bar saying so
-	store Store
-	now   func() time.Time
+	writers map[string]string // shift/entry id -> the kind of program ("phone", "tui") that wrote it last; read only when syncing
+	sync    *syncUI           // nil unless this database syncs through GitHub (sync_ui.go)
+	dev     bool              // running on development data: the title carries a red bar saying so
+	store   Store
+	now     func() time.Time
 
 	mode     mode
 	session  *Session // the open session shown, nil when none
@@ -187,6 +188,7 @@ func (m model) Init() tea.Cmd { return tea.Batch(tick(), gigTick(), syncTick(), 
 
 // reload reads the newest open session and its entries from the store.
 func (m *model) reload() {
+	m.refreshWriters()
 	open, err := m.store.OpenSessions()
 	if err != nil {
 		m.fail(err)
@@ -1051,7 +1053,7 @@ func (m model) entryList() string {
 		if i == m.cursor {
 			mark = activeStyle.Render("> ")
 		}
-		b.WriteString(mark + entryLine(e) + "\n")
+		b.WriteString(mark + m.writerIcon(e.ID) + entryLine(e) + "\n")
 	}
 	return b.String()
 }

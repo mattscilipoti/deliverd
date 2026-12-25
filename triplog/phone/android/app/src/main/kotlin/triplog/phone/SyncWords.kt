@@ -43,6 +43,16 @@ object SyncWords {
         "record-replaces-connection" to "This phone already syncs with another key. Restoring would replace it.",
     )
 
+    /**
+     * The icon and a space for the program that wrote a row last ("phone", "tui"), or "" when the row's writer is not
+     * known or when [syncing] is false (without sync every row is this phone's, so an icon would say nothing).
+     */
+    fun writerIcon(kind: String, syncing: Boolean): String = if (!syncing) "" else when (kind) {
+        "phone" -> "\uD83D\uDCF1 "
+        "tui" -> "\uD83D\uDCBB "
+        else -> ""
+    }
+
     fun of(code: String): String = codes[code] ?: "Sync reports \"$code\"."
 
     /**

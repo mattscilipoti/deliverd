@@ -900,7 +900,7 @@ class MainActivity : Activity() {
                 (if (e.getInt("expense_cents") > 0) "  ${e.optString("expense_kind", "exp")} $%.2f".format(e.getInt("expense_cents") / 100.0) else "")
             list.addView(TextView(this).apply {
                 // time, odometer, action, vendor, money, notes
-                text = "${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${label(e.getString("action"))}" +
+                text = Sync.icon(e) + "${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${label(e.getString("action"))}" +
                     (if (e.optString("reason").isNotEmpty()) " (${e.getString("reason")})" else "") +
                     (if (e.optString("vendor").isNotEmpty()) "  ·  ${e.getString("vendor")}" else "") + moneyTxt +
                     (if (e.getBoolean("has_location")) "  📍" else "") + (if (e.optString("note").isNotEmpty()) "  ✎ ${e.getString("note")}" else "")

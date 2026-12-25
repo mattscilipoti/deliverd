@@ -435,3 +435,73 @@ func TestSyncDirtyIsNotSetByAMergeOrByTablesSyncDoesNotCarry(t *testing.T) {
 		t.Fatalf("a merge, evidence or a document marked the data dirty: %q (that would publish after every merge, R8)", d)
 	}
 }
+
+// ---- who wrote a row last
+
+func TestWriterKindsFollowTheLatestWriterAcrossAMerge(t *testing.T) {
+	phone, tui := syncStoreAs(t, "phone"), syncStoreAs(t, "tui")
+	shift, e1, _ := seedPhone(t, phone)
+	mustMerge(t, tui, mustEncode(t, phone))
+	got, err := tui.WriterKinds()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[shift.ID] != "phone" || got[e1.ID] != "phone" {
+		t.Fatalf("rows the phone wrote, seen on the tui: %v", got)
+	}
+	time.Sleep(3 * time.Millisecond) // a later stamp, not the same millisecond
+	e1.Note = sp("edited on the tui")
+	if err := tui.PutEntry(e1); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = tui.WriterKinds()
+	if got[e1.ID] != "tui" || got[shift.ID] != "phone" {
+		t.Fatalf("after a tui edit of one entry: %v", got)
+	}
+	mustMerge(t, phone, mustEncode(t, tui)) // and the phone sees the same
+	if back, _ := phone.WriterKinds(); back[e1.ID] != "tui" || back[shift.ID] != "phone" {
+		t.Fatalf("seen on the phone: %v", back)
+	}
+	// A deleted row is not listed.
+	if err := tui.DeleteEntry(e1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = tui.WriterKinds(); got[e1.ID] != "" {
+		t.Fatalf("a deleted entry is listed: %v", got)
+	}
+}
+
+func TestWriterKindOfAnOlderNodeIdIsItsProgramOnThisDatabaseOnly(t *testing.T) {
+	path := t.TempDir() + "/t.db"
+	old, err := OpenSQLiteAs(path, "tui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Make the database look as one from before node ids carried the program.
+	if _, err := old.db.Exec(`UPDATE meta SET value = 'plain-old-node' WHERE key = 'node_id'`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	s, err := OpenSQLiteAs(path, "tui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sess := Session{ID: NewID(), StartedAt: t0}
+	if err := s.PutSession(sess); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.WriterKinds(); got[sess.ID] != "tui" {
+		t.Fatalf("a row written under an older node id: %v", got)
+	}
+	// A stamp from another device's older node id is unknown, and so is a stamp that does not parse.
+	if _, err := s.db.Exec(`UPDATE sessions SET hlc = '0000000000001-0000-someone-else' WHERE id = ?`, sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.WriterKinds(); got[sess.ID] != "" {
+		t.Fatalf("an unknown writer was given a kind: %v", got)
+	}
+	if stampKind("short", nil) != "" {
+		t.Fatal("a short stamp has a kind")
+	}
+}

@@ -15,6 +15,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"triplog/core"
 	"triplog/core/syncadapter/synctest"
 )
 
@@ -478,5 +479,79 @@ func TestSyncPageIsTheEndOfTheTabRingAndRedrawsEachSecond(t *testing.T) {
 	m.mode = modeSync
 	if n, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc}); n.(model).mode != modeView {
 		t.Fatal("esc does not leave the sync page")
+	}
+}
+
+// ---- the icon of who wrote a row last
+
+func TestRowsShowWhichDeviceWroteThemLast(t *testing.T) {
+	useFake(t)
+	d := newSyncDev(t)
+	d.run(true, "setup")
+	phone, err := core.OpenSQLiteAs(t.TempDir()+"/p.db", "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer phone.Close()
+	open := core.Session{ID: core.NewID(), StartedAt: t0.Add(-time.Hour)}
+	done := core.Session{ID: core.NewID(), StartedAt: t0.Add(-5 * time.Hour), EndedAt: &t0}
+	end2 := t0.Add(-2 * time.Hour)
+	done2 := core.Session{ID: core.NewID(), StartedAt: t0.Add(-3 * time.Hour), EndedAt: &end2}
+	for _, s := range []core.Session{open, done, done2} {
+		if err := phone.PutSession(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := core.Entry{ID: core.NewID(), SessionID: open.ID, OccurredAt: t0.Add(-30 * time.Minute), Action: "pickup"}
+	if err := phone.PutEntry(e); err != nil {
+		t.Fatal(err)
+	}
+	gas := core.Entry{ID: core.NewID(), SessionID: done.ID, OccurredAt: t0.Add(-4 * time.Hour), Action: "gas", ExpenseCents: 2500}
+	if err := phone.PutEntry(gas); err != nil {
+		t.Fatal(err)
+	}
+	b, err := phone.EncodeSyncState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.store.MergeSyncState(b); err != nil {
+		t.Fatal(err)
+	}
+	m := syncModel(t, d)
+	m.expAll = true
+	m.openExpenses()
+	if v := m.View(); !strings.Contains(v, "📱 ") {
+		t.Fatalf("an expense the phone wrote:\n%s", v)
+	}
+	m.mode = modeView
+	m.reload()
+	if v := m.View(); !strings.Contains(v, "📱 ") || strings.Contains(v, "💻") {
+		t.Fatalf("an entry the phone wrote:\n%s", v)
+	}
+	m.openHistory()
+	if v := m.View(); strings.Count(v, "📱 ") != 2 { // the selected row and the one below it
+		t.Fatalf("two shifts the phone wrote:\n%s", v)
+	}
+	// An edit here makes this program the latest writer, and the icon follows.
+	time.Sleep(3 * time.Millisecond)
+	done.Carrier = sp("Test Carrier")
+	if err := d.store.PutSession(done); err != nil {
+		t.Fatal(err)
+	}
+	m.openHistory()
+	if v := m.View(); strings.Count(v, "💻 ") != 1 || strings.Count(v, "📱 ") != 1 {
+		t.Fatalf("one shift edited here, one not:\n%s", v)
+	}
+}
+
+func TestRowsShowNoIconWithoutSync(t *testing.T) {
+	ss := newSession(t)
+	ss.press("n")
+	ss.press("enter")
+	if v := ss.m.View(); strings.Contains(v, "📱") || strings.Contains(v, "💻") {
+		t.Fatalf("an icon without sync:\n%s", v)
+	}
+	if ss.m.writerIcon("x") != "" || ss.m.writerGap() != "" {
+		t.Fatal("the icon column is there without sync")
 	}
 }

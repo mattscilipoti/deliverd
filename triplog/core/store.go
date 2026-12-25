@@ -41,6 +41,9 @@ type Store interface {
 	// LinkGig sets (or with nil clears) the session a gig belongs to. That link is local to this device:
 	// it does not change the gig's hlc.
 	LinkGig(id string, sessionID *string) error
+	// WriterKinds says which kind of program ("phone", "tui") last wrote each live shift and entry, by id; rows whose
+	// writer is not known are left out.
+	WriterKinds() (map[string]string, error)
 	// ObserveHLC tells the clock about a stamp written elsewhere, so later local stamps are above it.
 	ObserveHLC(hlc string)
 	Close() error

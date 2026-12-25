@@ -271,3 +271,44 @@ func (m model) syncView() string {
 	}
 	return syncPage(m.sync.last, m.sync.runner.Progress(), m.now())
 }
+
+// ---- who wrote a row last
+
+// writerIcons are shown ahead of a shift or entry when the database syncs: the kind of program that wrote its latest
+// version. Each is two columns wide, as is the blank for a row whose writer is not known.
+var writerIcons = map[string]string{"phone": "📱", "tui": "💻"}
+
+const writerBlank = "  "
+
+// refreshWriters reads who wrote each row last. Only a database that syncs shows it (alone, every row is this program's).
+func (m *model) refreshWriters() {
+	if m.sync == nil {
+		m.writers = nil
+		return
+	}
+	w, err := m.store.WriterKinds()
+	if err != nil {
+		m.fail(err)
+		return
+	}
+	m.writers = w
+}
+
+// writerIcon is the icon and a space for the row with this id, or the same width of blanks.
+func (m model) writerIcon(id string) string {
+	if m.sync == nil {
+		return ""
+	}
+	if icon, ok := writerIcons[m.writers[id]]; ok {
+		return icon + " "
+	}
+	return writerBlank + " "
+}
+
+// writerGap is the width of the icon column, for a list's header line.
+func (m model) writerGap() string {
+	if m.sync == nil {
+		return ""
+	}
+	return writerBlank + " "
+}
