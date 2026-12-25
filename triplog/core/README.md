@@ -62,11 +62,10 @@ independently security-reviewed**; trip data holds places and odometer readings,
   the log shows rows changed without a person acting. The `evidence` tables themselves are not merged.
 - **What counts as "this device changed" (R8):** every edit through `SQLiteStore.write` (`PutSession`, `PutEntry`,
   `DeleteSession`, `DeleteEntry`, and `PutGig`, which is a gig arriving from picr) records `meta.sync_dirty` in the same
-  transaction and calls the notice set by `SetOnChange` (the sync's `MarkChanged`). The mark lives in the database so an
-  edit made offline is still published after a restart; `SyncPublished(stamp)` clears it only when no newer edit has been
+  transaction, and the Runner calls the device's `MarkChanged` at the start of a round that finds it. The mark lives in
+  the database, so an edit made offline is still published after a restart; `SyncPublished(stamp)` clears it only when no newer edit has been
   made. A merge, evidence, documents and `LinkGig` never set it, so a round that only merged writes nothing. A second
-  program writing the same file (scanin, the review app) goes through `write` too, so its edits mark the database, but
-  this process's `SetOnChange` is not called for them: they are published on the next round that finds the mark.
+  program writing the same file (scanin, the review app) goes through `write` too, so its edits mark the database and are published on the next round that finds the mark.
 - **A failed `Encode` writes nothing** (`Encode() ([]byte, error)`, reposync-go v0.2.0). If the database cannot be read,
   the adapter returns the error and no state; the round writes nothing, ends as status `unexpected` (the reason is in its
   detail; the words say the entries are safe and it is not the owner's to fix), and the unpublished mark stays, so the

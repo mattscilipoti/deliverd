@@ -7,10 +7,10 @@
 //     and Status. The store itself is safe to share with other programs: SQLite is opened with a busy timeout and
 //     immediate write transactions (core.OpenSQLiteAs), so Encode and Merge wait for another program's write
 //     instead of failing, and each is one transaction.
-//   - The app calls Device.MarkChanged after its own edits, through core.SQLiteStore.SetOnChange (see Wire), and
-//     never after a merge: Merge here does not touch the notice, so a round that only merged writes nothing (R8).
-//   - A second program writing the same database file (scanin, the review app) is not noticed. Its change is
-//     published with the next edit this process makes, or the next time the app calls MarkChanged itself.
+//   - Every edit marks the database (meta.sync_dirty, see core.SQLiteStore.SyncDirty) and the Runner calls
+//     Device.MarkChanged at the start of a round that finds the mark. A merge never marks, so a round that only
+//     merged writes nothing (R8). The mark lives in the database, so an edit made by a second program writing the
+//     same file (scanin, the review app), or offline, or before a restart, is published by the next round.
 package syncadapter
 
 import (
@@ -39,9 +39,6 @@ type App struct {
 }
 
 var _ reposync.App = (*App)(nil)
-
-// Wire makes every edit the store's own program makes call dev.MarkChanged. Merges never do.
-func Wire(store *core.SQLiteStore, dev *reposync.Device) { store.SetOnChange(dev.MarkChanged) }
 
 // Encode is the whole database as a snapshot. When the database cannot be read (locked past the busy timeout, failing
 // disk, a row that will not marshal) it returns that error and nothing else: the round then writes nothing, reports

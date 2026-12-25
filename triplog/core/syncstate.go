@@ -326,7 +326,7 @@ func checkSyncSchema(schema string) error {
 // MergeSyncState merges another device's snapshot into this database, in one transaction: a failure writes
 // nothing. Per row, by id, the higher hlc wins and an equal one changes nothing; a tombstone with the higher hlc
 // deletes, and a live row with the higher hlc brings a row back. Every stamp read reaches the clock and the
-// stored newest stamp, so the next local stamp is above all of them. It never raises the local change notice.
+// stored newest stamp, so the next local stamp is above all of them. It never marks the data as edited (SyncDirty).
 // Merging the same snapshot twice, or snapshots in any order, ends in the same rows.
 func (s *SQLiteStore) MergeSyncState(data []byte) (SyncMergeCounts, error) {
 	var head struct {

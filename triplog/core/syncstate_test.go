@@ -1,6 +1,6 @@
 // Tests for the sync state: encode is deterministic and complete (tombstones too), merge is per row by hlc,
 // idempotent and independent of order, the schema is checked before anything is written, every stamp read reaches
-// the clock, a gig's local link survives, and neither a merge nor a table sync does not carry raises the change notice.
+// the clock, a gig's local link survives, and neither a merge nor a table sync does not carry marks the data as edited.
 // Every record here is made up.
 
 package core
@@ -338,45 +338,6 @@ func TestSyncTwoOpenShiftsAndOrphanEntriesAreKept(t *testing.T) {
 	}
 	if e, _ := a.Entry(orphan.ID); e == nil {
 		t.Fatal("an entry whose shift is missing must be kept, not dropped")
-	}
-}
-
-func TestSyncChangeNotice(t *testing.T) {
-	a, b := syncStoreAs(t, "tui"), syncStoreAs(t, "phone")
-	n := 0
-	b.SetOnChange(func() { n++ })
-	shift, e1, _ := seedPhone(t, a)
-
-	mustMerge(t, b, mustEncode(t, a))
-	if n != 0 {
-		t.Fatalf("a merge raised the change notice %d times", n)
-	}
-	if err := b.AppendEvidence("x", "y", map[string]any{}); err != nil || n != 0 {
-		t.Fatalf("evidence is not synced, so it must not raise the notice (n=%d, %v)", n, err)
-	}
-	if _, _, err := b.RegisterDocument("scan.png", "scanin/scan.png", []byte("made up")); err != nil || n != 0 {
-		t.Fatalf("a document is not synced, so it must not raise the notice (n=%d, %v)", n, err)
-	}
-	var gigID string
-	b.db.QueryRow(`SELECT id FROM gigs`).Scan(&gigID)
-	l := shift.ID
-	if err := b.LinkGig(gigID, &l); err != nil || n != 0 {
-		t.Fatalf("a gig's local link is not an edit (n=%d, %v)", n, err)
-	}
-	for i, edit := range []func() error{
-		func() error { return b.PutSession(shift) },
-		func() error { return b.PutEntry(e1) },
-		func() error { return b.DeleteEntry(e1.ID) },
-		func() error { return b.DeleteSession(shift.ID) },
-		func() error { return b.PutGig(Gig{ID: NewID(), HLC: "0000000000002-0000-picr"}) },
-	} {
-		before := n
-		if err := edit(); err != nil {
-			t.Fatal(err)
-		}
-		if n != before+1 {
-			t.Errorf("edit %d raised the change notice %d times, want once", i, n-before)
-		}
 	}
 }
 

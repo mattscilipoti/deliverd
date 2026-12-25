@@ -101,8 +101,6 @@ type SQLiteStore struct {
 	now   func() time.Time
 	// program is who is writing, recorded in the evidence log.
 	program string
-	// onChange is the local change notice, see SetOnChange.
-	onChange func()
 }
 
 // OpenSQLite opens (creating if needed) the database at path and its parent directory, as the TUI.
@@ -269,10 +267,9 @@ func (s *SQLiteStore) stamp(tx *sql.Tx) (string, error) {
 }
 
 // write runs fn in one transaction with a new stamp, marks the data as edited since the last publish (SyncDirty,
-// inside the same transaction, so the mark and the edit stand or fall together), and afterwards tells the change
-// notice (SetOnChange) that this program edited shifts, entries or gigs. A merge from sync does not come through
-// here, and writes to tables that sync does not carry (evidence, documents) use writeQuiet, so none of them can
-// announce itself as a local edit (R8).
+// inside the same transaction, so the mark and the edit stand or fall together). A merge from sync does not come
+// through here, and writes to tables that sync does not carry (evidence, documents) use writeQuiet, so none of them
+// can mark the data as edited (R8).
 func (s *SQLiteStore) write(fn func(tx *sql.Tx, hlc string) error) error {
 	if err := s.writeQuiet(func(tx *sql.Tx, hlc string) error {
 		if err := fn(tx, hlc); err != nil {
@@ -281,9 +278,6 @@ func (s *SQLiteStore) write(fn func(tx *sql.Tx, hlc string) error) error {
 		return markDirty(tx, hlc)
 	}); err != nil {
 		return err
-	}
-	if s.onChange != nil {
-		s.onChange()
 	}
 	return nil
 }
@@ -330,12 +324,6 @@ func (s *SQLiteStore) SyncPublished(stamp string) error {
 	_, err := s.db.Exec(`DELETE FROM meta WHERE key = 'sync_dirty' AND value = ?`, stamp)
 	return err
 }
-
-// SetOnChange sets a function called after each edit this process makes to shifts, entries or gigs (the sync's
-// MarkChanged). It is called after the commit, on the caller's goroutine, and must not call back into the store.
-// A second program writing the same database file (scanin, the review app) is not noticed: this process cannot
-// know, and does not guess. Set it before the store is shared between goroutines.
-func (s *SQLiteStore) SetOnChange(f func()) { s.onChange = f }
 
 func fmtTime(t time.Time) string { return t.UTC().Format(timeLayout) }
 
