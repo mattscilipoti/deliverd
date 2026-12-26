@@ -20,6 +20,7 @@ func (m *model) openHistory() {
 		m.fail(err)
 		return
 	}
+	m.refreshWriters()
 	m.hist, m.histCursor, m.histTop, m.mode = h, 0, 0, modeHistory
 }
 
@@ -98,7 +99,7 @@ func (m model) historyView() string {
 	top := m.historyWindow(room)
 	end := min(top+room, len(h.Rows))
 	w := len(fmt.Sprint(len(h.Rows)))
-	b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("  %*s  %-17s %-14s %-8s %-9s %5s %-5s %-10s %-9s %-9s %-9s %s",
+	b.WriteString("\n" + dimStyle.Render(m.writerGap()+fmt.Sprintf("  %*s  %-17s %-14s %-8s %-9s %5s %-5s %-10s %-9s %-9s %-9s %s",
 		w, "#", "Start", "End", "Hours", "Miles", "Deliv", "Canc", "Gross", "Expenses", "Gross/h", "Carrier", "Notes")) + "\n")
 	for i := top; i < end; i++ {
 		r := h.Rows[i]
@@ -106,9 +107,9 @@ func (m model) historyView() string {
 			endText(r), fmtDuration(r.Summary.DurationSec), fmtMiles(r.Summary.Miles), r.Deliveries, cancelMark(len(r.Cancels)), fmtMoney(r.Summary.GrossCents), fmtMoney(r.Summary.ExpenseCents),
 			fmtRate(r.Summary.GrossPerHour, "h"), r.Carrier, clip(r.Notes, 40))
 		if i == m.histCursor {
-			b.WriteString("> " + titleStyle.Render(line) + "\n")
+			b.WriteString("> " + m.writerIcon(r.Session.ID) + titleStyle.Render(line) + "\n")
 		} else {
-			b.WriteString("  " + line + "\n")
+			b.WriteString("  " + m.writerIcon(r.Session.ID) + line + "\n")
 		}
 	}
 	if top > 0 || end < len(h.Rows) { // the list is clipped: say which part, with arrows for more

@@ -290,6 +290,7 @@ type entryJSON struct {
 	Reason       string   `json:"reason,omitempty"`
 	ExpenseKind  string   `json:"expense_kind,omitempty"`
 	Note         string   `json:"note,omitempty"`
+	Writer       string   `json:"writer,omitempty"` // the kind of program that wrote its latest version ("phone", "tui"); absent when not known
 }
 
 // toJSON is one entry as the screen shows it.
@@ -343,6 +344,10 @@ func (a *App) State() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	writers, err := a.st.WriterKinds()
+	if err != nil {
+		return "", err
+	}
 	out.Open = len(open)
 	if len(open) > 0 {
 		s := open[0]
@@ -369,6 +374,7 @@ func (a *App) State() (string, error) {
 			out.Gross += e.PayCents
 			out.Expenses += e.ExpenseCents
 			j := toJSON(e)
+			j.Writer = writers[e.ID]
 			out.Entries = append(out.Entries, j)
 		}
 		if hi > lo {
@@ -482,9 +488,10 @@ type sessionJSON struct {
 	GrossPerMile  *float64 `json:"gross_per_mile"`
 	StartOdo      *float64 `json:"start_odometer"`
 	EndOdo        *float64 `json:"end_odometer"`
+	Writer        string   `json:"writer,omitempty"` // as for an entry
 }
 
-func (a *App) sessionRow(s core.Session, now time.Time) (sessionJSON, []core.Entry, error) {
+func (a *App) sessionRow(s core.Session, now time.Time, writers map[string]string) (sessionJSON, []core.Entry, error) {
 	es, err := a.st.Entries(s.ID)
 	if err != nil {
 		return sessionJSON{}, nil, err
@@ -492,7 +499,8 @@ func (a *App) sessionRow(s core.Session, now time.Time) (sessionJSON, []core.Ent
 	sm := core.Summarize(s, es, now)
 	j := sessionJSON{ID: s.ID, StartedMs: s.StartedAt.UnixMilli(), DurationSec: sm.DurationSec, BreakSec: sm.BreakSec, Miles: sm.Miles,
 		GrossCents: sm.GrossCents, ReportedCents: int64(s.PayCents), ExpenseCents: sm.ExpenseCents, NetCents: sm.NetCents, Entries: len(es),
-		GrossPerHour: sm.GrossPerHour, NetPerHour: sm.NetPerHour, GrossPerMile: sm.GrossPerMile, StartOdo: s.StartOdometer, EndOdo: s.EndOdometer}
+		GrossPerHour: sm.GrossPerHour, NetPerHour: sm.NetPerHour, GrossPerMile: sm.GrossPerMile, StartOdo: s.StartOdometer, EndOdo: s.EndOdometer,
+		Writer: writers[s.ID]}
 	if s.EndedAt != nil {
 		ms := s.EndedAt.UnixMilli()
 		j.EndedMs = &ms
@@ -540,8 +548,12 @@ func (a *App) History() (string, error) {
 			Deliveries   int     `json:"deliveries"`
 		} `json:"totals"`
 	}{Sessions: []sessionJSON{}}
+	writers, err := a.st.WriterKinds()
+	if err != nil {
+		return "", err
+	}
 	for _, s := range all {
-		j, _, err := a.sessionRow(s, now)
+		j, _, err := a.sessionRow(s, now, writers)
 		if err != nil {
 			return "", err
 		}
@@ -578,7 +590,11 @@ func (a *App) SessionDetail(id string) (string, error) {
 	if found == nil {
 		return "", errors.New("no such shift")
 	}
-	j, es, err := a.sessionRow(*found, now)
+	writers, err := a.st.WriterKinds()
+	if err != nil {
+		return "", err
+	}
+	j, es, err := a.sessionRow(*found, now, writers)
 	if err != nil {
 		return "", err
 	}
@@ -587,7 +603,9 @@ func (a *App) SessionDetail(id string) (string, error) {
 		Entries []entryJSON `json:"entries"`
 	}{Session: j, Entries: []entryJSON{}}
 	for _, e := range es {
-		out.Entries = append(out.Entries, toJSON(e))
+		x := toJSON(e)
+		x.Writer = writers[e.ID]
+		out.Entries = append(out.Entries, x)
 	}
 	b, err := json.Marshal(out)
 	return string(b), err

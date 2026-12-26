@@ -10,6 +10,10 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 
 ## Keys
 
+- **Who wrote it last:** when sync is set up, each shift (history) and entry (session list, expenses) starts with an icon for the program that last wrote it: 📱 the phone, 💻 the TUI. Write it here and the icon becomes 💻; the phone edits it and it becomes 📱. A row with no icon was last written by a device before node ids carried the program, so its writer is unknown; the next edit of it gives it one. Without sync there are no icons (every row would be this program's).
+- `tab` walks the pages: history, expenses, analysis, **sync**, back to the session. The **sync page** shows the state in words and its code, **when it last synced** (local date and time, and how long ago), what the last round cost (seconds and requests), the repository, this device, whether edits are waiting to go out, and the size of this database's copy; while a round runs it counts up how long it has run and which request it is waiting for. `y` there syncs now. Without sync set up it says how to start.
+- Any time (once sync is set up): `y` sync now. The title shows `sync ok`, `sync...`, `sync: edits waiting`, `sync offline` or the problem's code.
+
 - No session: `s` start, `q` quit. The start prompt asks for the session's **carrier** (`←/→`, `tab` to
   the odometer; it defaults to the last carrier used) and the starting odometer. A session's carrier
   is the default for its entries; an entry can choose another.
@@ -147,13 +151,58 @@ Breaks still count against $/hour. Active time is the session less breaks and ga
 Net is gross less expenses plus reimbursed (`reimbursed_cents`, set with `reimbursed_at`): an expense that was
 paid back no longer costs anything. `not_reimbursable` and `requested_at` only track the process.
 
+## Check a database (before and after a change)
+
+`triplog [flags] check [DATABASE ...]` prints what a database holds: shifts (live, ended, open, deleted, first and last
+start), entries (live and deleted, by action), the money added up over live entries, gigs, live entries with no live shift,
+and a short code for the list of shift ids and one for entry ids (equal lists give equal codes). It opens the file
+**read-only**: it never creates, migrates or stamps anything, so it is safe on the real database and on a copy pulled from
+the phone, and it reads databases from before newer columns existed. With no argument it checks the database triplog
+would open (dev data under `go run`, real data from a release build or `-prod`). With two databases it also says how they
+overlap by id and how many live shifts and entries they would come to merged (a row live on one and deleted on the other
+is settled by the later write, which this does not know). Use it to write the numbers down before an upgrade or the first
+sync and compare after; the phone's database is read from a copy (`adb exec-out run-as triplog.phone cat files/triplog.db`).
+(Shifts left deleted with live entries show up as "no live shift": the development seed does that.)
+
+A file that is not a readable SQLite database (damaged, cut short, a wrong file, a `-wal` copy without its `-shm`), or one
+without the shifts and entries tables, is an **error** (exit 1), never a report of zeros. A line says whether the first
+open by triplog will still upgrade the database (rewrite its node id, add tables) and whether sync edits are unpublished.
+**`check` is the only command that is certain to change nothing.** Every other command, including `sync status` and `sync
+link`, opens the database first, and that open upgrades an older database in place, so take the "before" numbers with `check`.
+`sync help` does not open it.
+
 ## Sync-ready storage
 
 Every row has a client-generated UUID `id`, an HLC timestamp (`triplog/core/hlc.go`) and a `deleted` tombstone
-flag; nothing is hard-deleted, and writes are upserts by id. Planned sync (not built): union by id,
-last-writer-wins by HLC on editable fields, swappable transport (LAN HTTP or QR/file first, WebRTC
-later), shared with `picr-web`. "One open session" cannot be enforced across offline devices, so
+flag; nothing is hard-deleted, and writes are upserts by id. Sync (see "Sync" below): union by id, last-writer-wins by
+HLC per row, through a private GitHub repository. "One open session" cannot be enforced across offline devices, so
 the TUI shows the newest open session and warns when more are open.
+
+## Sync
+
+Syncs this database with the phone and any other device through a private GitHub repository you own: each device publishes
+its whole state, encrypted, as one file, and merges the others' (no server). The format, the merge and which rows are
+shared and which are not: `../core/README.md` ("Sync"); the phone's side: `../phone/README.md`. **Experimental, not
+independently security-reviewed; trip data holds places and odometer readings, so do not treat it as safe for sensitive
+data.** Merge is per row: if two devices edit different fields of one entry, the later edit wins and the other is lost.
+
+Commands (global flags go before `sync`: `triplog -prod sync now`):
+
+| Command | What it does |
+| --- | --- |
+| `sync setup [owner/name]` | Start syncing on the **first** device. Asks first (it makes a new secret key). Refuses a repository that already holds synced data: join instead. Prints the link for the other devices only to a terminal; when the output is piped or logged it prints nothing secret and points to `sync link`. |
+| `sync join [LINK\|-]` | Join a sync another device started. `-` (or no argument at a terminal) reads the link from stdin, which keeps the key out of shell history. |
+| `sync now` | One round now: publish this database's changes, then merge the others'. |
+| `sync status` | The state in words and its code, repository, last synced, unpublished edits, snapshot size. No network (a new process says "not checked in this run" until `now`). |
+| `sync link` | Print the link for another device. **It carries the key** (anyone holding it who can read the repository can decrypt); it does not carry the token. |
+| `sync record save FILE` / `record restore FILE [-replace]` | Save or restore the recovery record (the key, not the token). The file is mode 0600 and is never overwritten. **Keep it outside this machine**, like a password. |
+| `sync stop` | Forget the repository, key and token on this machine. The data and the device id stay. |
+| `sync replace` | Publish this machine's data over its own unreadable file, only when `status` says it can. |
+
+- **Which repository and token:** development data (`go run`, `-dev`) uses `$REPO_NAME_REPOSYNC_DATA_DEV` and `$REPO_TOKEN_REPOSYNC_DATA_DEV`; real data (a release build, `-prod`) uses `..._DELIVERD`. All six variables are required by the devcontainer (`.devcontainer/check-dependencies.sh`). The token is never an argument (it would show in process lists): it is read from the variable, else a hidden prompt. Make it fine-grained, limited to that one repository, with **Contents: Read and write**.
+- **Where it is kept:** `sync.json` beside the database (so development and real data never share a connection): the device id, the key, the token and the counters, mode 0600, outside the repository, never committed. That protects against other users and a stray copy of the repository; it does **not** protect against malware or anything else running as you, or a backup that includes it. Keep the file out of backups you do not trust.
+- **In the screen:** a round runs when the program starts, every 15 s when you have unsent edits, at least every 60 s (a poll that finds nothing costs one conditional request), on `y`, and once more at exit if edits are waiting. Rounds run in the background; the screen never waits for GitHub, and works offline (edits go out later; they are marked in the database, so a restart does not lose them). Rows other devices changed appear in the list at once, or when you close the form you are in. After a rate limit it sends nothing until the time GitHub gave.
+- **Not tested:** nothing has run against real GitHub from the TUI yet (the tests use a test double of its API, which is only as faithful as the calls the module makes), nor with the phone. Snapshot size on the real database is unmeasured: `sync status` shows it.
 
 ## Layout
 

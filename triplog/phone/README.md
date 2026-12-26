@@ -35,11 +35,28 @@ Dead-simple trip logging on the Pixel: pick an action, check, confirm. Tapping a
 triplog/phone/android/build-core.sh                    # Go side -> app/libs/triplog-core.aar (after any Go change)
 cd triplog/phone/android && ./gradlew :app:assembleDebug
 ```
+**Production and dev builds:** `./build.sh` is for production: it builds the real app (`triplog.phone`) and, beside it, the dev app (`triplog.phone.dev`, label "triplog (dev)", a red DEV line on its screens; `--no-dev` skips it). They install side by side with separate databases, Keystore stores and sync connections. On the host, `./install.sh` installs **only the dev app** and never touches the real one; `./install.sh --seed` first replaces the dev app's data with the fake `../devdata/triplog.db`; `./install.sh --prod` installs the real app (the obdx logger, then triplog; `--prod --triplog` / `--prod --logger` for one; `--restore` also needs `--prod`). `--seed` is refused with `--prod`. Point the dev app's Sync screen at the DEV repository (host variables `REPO_NAME_REPOSYNC_DATA_DEV` / `REPO_TOKEN_REPOSYNC_DATA_DEV`; the app never reads them, you paste them in). There is no emulator here: the container has no KVM and the build is arm64 only, so dev means this second app on the Pixel.
+
 APK: `app/build/outputs/apk/debug/app-debug.apk`; install with the host's `adb install -r`. Data: `files/triplog.db` in the
 app's private folder (debug build: `adb exec-out run-as triplog.phone cat files/triplog.db`).
 
 ## History
 The ☰ menu (top right of the main screen) has **History**: every shift, newest first, with totals on top (shifts, time, miles, deliveries, pay, expenses, net), and one card per shift (date, time, car, carrier, duration, miles, pay, expenses, deliveries, cancels). Tap a card for the detail: start and end, breaks, odometer start and end, net, per hour and per mile, and every entry in order (vendor, odometer, pay, expense, reason, note). Read-only; the figures come from the core's `Summarize` (`App.History`, `App.SessionDetail`). Miles are the odometer range, so a shift with fewer than two readings shows "— mi".
+
+## Sync
+☰ > **Sync** syncs shifts, entries and gigs through a private GitHub repository you own (details of the format, the merge and
+which rows are shared: `../core/README.md`, "Sync"). **Experimental, not independently security-reviewed; trip data holds places
+and odometer readings, so do not treat it as safe for sensitive data.** The screen says so.
+- **Set up (first device):** repository `owner/name` (the project is `triplog`, so `deliverd-data` can hold other apps' projects too) and a fine-grained GitHub token limited to that repository with **Contents: Read and write**. A confirmation comes first: Start makes a new secret. A public repository is warned about (contents are encrypted; names, sizes and times are not). A repository that already holds synced data is refused (`repo-has-data`): join instead.
+- **Join (another device):** paste the link shown by the first device (☰ > Sync > Show the link) and give this phone's own token. The link carries the key and not the token. Treat it like a password.
+- **Who wrote it last:** when sync is set up, each shift and entry in History and on the main screen starts with 📱 (this phone, or another phone) or 💻 (the TUI), whichever wrote its latest version. A row with no icon was last written before node ids carried the program; its next edit gives it one. Without sync there are no icons.
+- **Last synced:** the Sync page shows the local date and time of the last good round, how long ago, and what the last round cost ("Last round: 6.2 s, 3 requests"). The time is kept across restarts.
+- **Status** is by code (the words are in `SyncWords.kt`, one place); **Replace this phone's file** appears only when the status allows it; **Stop syncing** forgets the connection on this phone and keeps the data and the device id.
+- **Recovery record:** Save writes a JSON file (the key, not the token) to a place you choose; keep it outside this phone. Restore reads one; on a phone that already syncs with another key it asks first.
+- **When it syncs:** when the app opens, when it goes to the background, and 6.5 s after a Save (after the Undo bar has gone), only while online. It never blocks logging: it runs on its own thread with its own database handle, and an entry saved offline is published on a later round (an edit is marked in the database, so a restart does not lose it). No periodic background job in this release (decided 2026-12-24; it can be added later without a format change). After a rate limit it sends nothing until the time GitHub gave.
+- **Where the key and token are kept:** `SecretStore.kt`: one small JSON map, AES-256-GCM encrypted with a key in the Android Keystore, in `files/sync-store.bin`, left out of Android backup and device transfer (`res/xml`). It protects against another app or a copy of the files or a backup (ciphertext, and the key does not leave the phone). It does **not** protect against malware inside this app, a rooted or compromised phone, or someone who unlocks the phone and uses the app. (Jetpack `security-crypto` is deprecated, so the platform classes are used directly.) If the store cannot be read, sync says unavailable and logging goes on; it never starts afresh over a damaged store.
+- **Not tested:** nothing here draws the screen or runs on a phone. The Go tests cover input refusals, links, the recovery record, storage across restarts and the status shape; the adapter tests cover the merge; the shared Runner's tests (`../core/syncadapter`) run two devices through a test double of GitHub (the module's own fake is a test file and cannot be imported; reported to the owner), but nothing has run against real GitHub or between the phone and the TUI yet. Unverified: modernc sqlite and the HTTP calls on arm64 Android, the Keystore store on the Pixel, sustained rate limiting, expiring tokens, and snapshot size on the real database (the screen shows this phone's snapshot size).
+- **Words:** the screen says "shift".
 
 ## Accessibility (reviewed 2026-12-07)
 - Secondary text is `#4A4A4A` (8.9:1 on white; the old grey was 3.5:1, under the 4.5:1 minimum) and at least 13 sp. The odometer label (22 sp bold) and value (48 sp bold, boxed) are the largest items in the panel.
@@ -49,5 +66,5 @@ The ☰ menu (top right of the main screen) has **History**: every shift, newest
 ## Not done yet
 - Never run on the Pixel: first checks are the database opens (modernc sqlite on arm64), GPS fixes, and the provider
   answering while the logger records.
-- Getting data off the phone: sync is on hold (see `../tui/HANDOFF.md`); until then, copy the database with adb.
+- Sync has not run on a phone yet (see "Sync" above for what is and is not tested). Until a real round has worked, copy the database with adb as the backup.
 - A notification or Quick Settings tile / widget for logging without opening the app; saving the address with each entry (it is only shown at the bottom now).

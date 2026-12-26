@@ -129,10 +129,20 @@ func OpenSQLiteAs(path, program string) (*SQLiteStore, error) {
 	if program != "tui" {
 		nodeKey = "node_id:" + program
 	}
-	node, err := metaValue(db, nodeKey, NewID)
+	// A new node id starts with the program ("tui:", "phone:"), so any stamp says which kind of device wrote it (see
+	// WriterKinds). A node id made before that has no prefix: it keeps working, and its program is remembered beside it.
+	node, err := metaValue(db, nodeKey, func() string { return program + nodeSep + NewID() })
 	if err != nil {
 		db.Close()
 		return nil, err
+	}
+	if !strings.Contains(node, nodeSep) {
+		// An id from before ids carried the program: remember what its old stamps mean, then stamp new writes with the
+		// program in front of the same id (still unique), so other devices can tell who wrote them too.
+		if node, err = prefixNodeID(db, nodeKey, node, program); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	last, err := metaValue(db, "last_hlc", func() string { return "" })
 	if err != nil {
@@ -140,6 +150,32 @@ func OpenSQLiteAs(path, program string) (*SQLiteStore, error) {
 		return nil, err
 	}
 	return &SQLiteStore{db: db, clock: NewClock(node, last), now: time.Now, program: program}, nil
+}
+
+// prefixNodeID rewrites a stored node id that has no program in front ("old" becomes "program:old"), and remembers what
+// the old id's stamps mean. It is one transaction, and the rewrite only applies to the id it read: if another open of the
+// same database got there first (or this one died half way and ran again), the stored id is used as it now stands, so a
+// prefix is never added twice.
+func prefixNodeID(db *sql.DB, nodeKey, old, program string) (string, error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)`, nodeKindPrefix+old, program); err != nil {
+		return "", err
+	}
+	res, err := tx.Exec(`UPDATE meta SET value = ? WHERE key = ? AND value = ?`, program+nodeSep+old, nodeKey, old)
+	if err != nil {
+		return "", err
+	}
+	node := program + nodeSep + old
+	if n, _ := res.RowsAffected(); n == 0 {
+		if err := tx.QueryRow(`SELECT value FROM meta WHERE key = ?`, nodeKey).Scan(&node); err != nil {
+			return "", err
+		}
+	}
+	return node, tx.Commit()
 }
 
 // migrate creates the tables, first renaming the old entries.vendor column (which held the
@@ -250,7 +286,31 @@ func (s *SQLiteStore) stamp(tx *sql.Tx) (string, error) {
 	return h, err
 }
 
+// write runs fn in one transaction with a new stamp, marks the data as edited since the last publish (SyncDirty,
+// inside the same transaction, so the mark and the edit stand or fall together). A merge from sync does not come
+// through here, and writes to tables that sync does not carry (evidence, documents) use writeQuiet, so none of them
+// can mark the data as edited (R8).
 func (s *SQLiteStore) write(fn func(tx *sql.Tx, hlc string) error) error {
+	if err := s.writeQuiet(func(tx *sql.Tx, hlc string) error {
+		if err := fn(tx, hlc); err != nil {
+			return err
+		}
+		return markDirty(tx, hlc)
+	}); err != nil {
+		return err
+	}
+	return nil
+}
+
+// markDirty records, in the database, that shifts, entries or gigs were edited at stamp.
+func markDirty(tx *sql.Tx, stamp string) error {
+	_, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('sync_dirty', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, stamp)
+	return err
+}
+
+// writeQuiet is write without the mark and the notice.
+func (s *SQLiteStore) writeQuiet(fn func(tx *sql.Tx, hlc string) error) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -264,6 +324,25 @@ func (s *SQLiteStore) write(fn func(tx *sql.Tx, hlc string) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// SyncDirty is the stamp of the newest edit this database has had since it was last acknowledged as published, or
+// "" when there is none. It lives in the database, so an edit made offline is still published after a restart.
+// A merge never sets it; edits by any program writing the file do (scanin too), through write.
+func (s *SQLiteStore) SyncDirty() (string, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM meta WHERE key = 'sync_dirty'`).Scan(&v)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return v, err
+}
+
+// SyncPublished clears the mark if it is still stamp: the round that published the data read before this stamp
+// worked. An edit made since has a newer stamp, so it stays marked and goes out with the next round.
+func (s *SQLiteStore) SyncPublished(stamp string) error {
+	_, err := s.db.Exec(`DELETE FROM meta WHERE key = 'sync_dirty' AND value = ?`, stamp)
+	return err
 }
 
 func fmtTime(t time.Time) string { return t.UTC().Format(timeLayout) }
@@ -606,16 +685,20 @@ func (s *SQLiteStore) PutGig(g Gig) error {
 	if !g.AcceptedAt.IsZero() {
 		accepted = fmtTime(g.AcceptedAt)
 	}
-	_, err := s.db.Exec(`INSERT INTO gigs (id, accepted_at, carrier, vendor, origin, destination, notes, pay_cents, miles,
+	// Through write: the gig's own hlc is the sender's and is kept, but the arrival is an edit of this device's data.
+	// (Its link to a shift, LinkGig, is not.)
+	return s.write(func(tx *sql.Tx, _ string) error {
+		_, err := tx.Exec(`INSERT INTO gigs (id, accepted_at, carrier, vendor, origin, destination, notes, pay_cents, miles,
 			deliveries, source, session_id, hlc, deleted)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET accepted_at = excluded.accepted_at, carrier = excluded.carrier, vendor = excluded.vendor,
 			origin = excluded.origin, destination = excluded.destination, notes = excluded.notes,
 			pay_cents = excluded.pay_cents, miles = excluded.miles, deliveries = excluded.deliveries,
 			source = excluded.source, session_id = excluded.session_id, hlc = excluded.hlc, deleted = excluded.deleted`,
-		g.ID, accepted, g.Carrier, g.Vendor, g.Origin, g.Destination, g.Notes, g.PayCents, g.Miles,
-		g.Deliveries, g.Source, g.SessionID, g.HLC, g.Deleted)
-	return err
+			g.ID, accepted, g.Carrier, g.Vendor, g.Origin, g.Destination, g.Notes, g.PayCents, g.Miles,
+			g.Deliveries, g.Source, g.SessionID, g.HLC, g.Deleted)
+		return err
+	})
 }
 
 const gigColumns = `id, accepted_at, carrier, vendor, origin, destination, notes, pay_cents, miles, deliveries, source, session_id, hlc, deleted`
@@ -670,4 +753,70 @@ func (s *SQLiteStore) SessionGigs(sessionID string) ([]Gig, error) {
 func (s *SQLiteStore) LinkGig(id string, sessionID *string) error {
 	_, err := s.db.Exec(`UPDATE gigs SET session_id = ? WHERE id = ?`, sessionID, id)
 	return err
+}
+
+// nodeSep ends the program in a node id made by this version: "phone:<uuid>".
+const nodeSep = ":"
+
+// nodeKindPrefix is the meta key that remembers the program of a node id made before ids carried it.
+const nodeKindPrefix = "node_kind:"
+
+// stampLen is the length of an HLC up to its node id: 13 digits, "-", 4 hex digits, "-".
+const stampLen = 19
+
+// WriterKinds says, for every live shift and entry by id, which kind of program wrote its latest version: "phone", "tui",
+// "scanin"... A row whose writer is not known (written by another device before node ids carried the program, or a
+// stamp that does not parse) is left out. It reads the stamps already on the rows; nothing is stored for it.
+func (s *SQLiteStore) WriterKinds() (map[string]string, error) {
+	known := map[string]string{}
+	rows, err := s.db.Query(`SELECT key, value FROM meta WHERE key LIKE ?`, nodeKindPrefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		known[strings.TrimPrefix(k, nodeKindPrefix)] = v
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	out := map[string]string{}
+	for _, table := range []string{"sessions", "entries"} {
+		rows, err := s.db.Query(`SELECT id, hlc FROM ` + table + ` WHERE deleted = 0`)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, hlc string
+			if err := rows.Scan(&id, &hlc); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if k := stampKind(hlc, known); k != "" {
+				out[id] = k
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
+}
+
+// stampKind is the program in an HLC's node id: the part before the separator, or what known remembers for an older id.
+func stampKind(hlc string, known map[string]string) string {
+	if len(hlc) <= stampLen {
+		return ""
+	}
+	node := hlc[stampLen:]
+	if i := strings.Index(node, nodeSep); i > 0 {
+		return node[:i]
+	}
+	return known[node]
 }

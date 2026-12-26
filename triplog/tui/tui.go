@@ -30,6 +30,7 @@ const (
 	modeExpenses              // expenses to reimburse
 	modeReimburse             // the time (and amount) prompt for a reimbursement
 	modeAnalysis              // gaps, checks and the time and money split of one session
+	modeSync                  // the sync page: state, last sync, repository, what is waiting
 )
 
 // Entry form fields, in tab order.
@@ -77,9 +78,11 @@ func tick() tea.Cmd {
 }
 
 type model struct {
-	dev   bool // running on development data: the title carries a red bar saying so
-	store Store
-	now   func() time.Time
+	writers map[string]string // shift/entry id -> the kind of program ("phone", "tui") that wrote it last; read only when syncing
+	sync    *syncUI           // nil unless this database syncs through GitHub (sync_ui.go)
+	dev     bool              // running on development data: the title carries a red bar saying so
+	store   Store
+	now     func() time.Time
 
 	mode     mode
 	session  *Session // the open session shown, nil when none
@@ -181,10 +184,11 @@ func newModel(store Store, now func() time.Time) model {
 	return m
 }
 
-func (m model) Init() tea.Cmd { return tea.Batch(tick(), gigTick()) }
+func (m model) Init() tea.Cmd { return tea.Batch(tick(), gigTick(), syncTick(), m.sync.round()) }
 
 // reload reads the newest open session and its entries from the store.
 func (m *model) reload() {
+	m.refreshWriters()
 	open, err := m.store.OpenSessions()
 	if err != nil {
 		m.fail(err)
@@ -235,6 +239,25 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case odoMsg:
 		m.gotReading(msg)
 		return m, nil
+	case syncTickMsg:
+		if m.sync != nil && m.mode == modeView && m.sync.stale && !m.sync.busy {
+			m.sync.stale = false
+			m.reload()
+		}
+		return m, tea.Batch(syncTick(), m.sync.poll())
+	case syncRedrawMsg:
+		if m.mode == modeSync {
+			return m, syncRedraw()
+		}
+		return m, nil
+	case syncDoneMsg:
+		if m.sync != nil && m.mode == modeSync {
+			m.sync.readSize()
+		}
+		if m.sync != nil && m.sync.done(msg.st, m.mode) {
+			m.reload()
+		}
+		return m, nil
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
@@ -256,6 +279,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateReimburse(msg)
 		case modeAnalysis:
 			return m.updateAnalysis(msg)
+		case modeSync:
+			return m.updateSync(msg)
 		}
 	}
 	return m, nil
@@ -278,6 +303,14 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if key == "tab" {
 		m.openHistory()
 		return m, nil
+	}
+	if key == "y" && m.sync != nil { // sync now
+		if m.sync.busy {
+			m.say("a sync is already running")
+			return m, nil
+		}
+		m.say("syncing...")
+		return m, m.sync.round()
 	}
 	if m.session == nil {
 		if key == "s" || key == "enter" {
@@ -891,7 +924,7 @@ func devBar(dev bool) string {
 
 func (m model) View() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("triplog") + devBar(m.dev) + "\n\n")
+	b.WriteString(titleStyle.Render("triplog") + devBar(m.dev) + m.sync.bar() + "\n\n")
 	switch {
 	case m.mode == modeHistory:
 		b.WriteString(m.historyView())
@@ -899,6 +932,8 @@ func (m model) View() string {
 		b.WriteString(m.expensesView())
 	case m.mode == modeAnalysis:
 		b.WriteString(m.analysisView())
+	case m.mode == modeSync:
+		b.WriteString(m.syncView())
 	case m.mode == modeStart:
 		b.WriteString("Start a session.\n" + m.startView())
 	case m.session == nil:
@@ -908,6 +943,9 @@ func (m model) View() string {
 	}
 	if m.notice != "" {
 		b.WriteString("\n" + noticeStyle.Render(m.notice) + "\n")
+	}
+	if m.status == "" && m.sync != nil && m.mode == modeView && m.sync.last.Code != "ok" && m.sync.last.Code != "syncing" {
+		b.WriteString("\n" + dimStyle.Render(m.sync.syncLine()) + "\n") // why the bar is not "ok"
 	}
 	if m.status != "" {
 		st := dimStyle
@@ -933,9 +971,14 @@ func (m model) help() string {
 	case modeExpenses:
 		return "↑↓ select · r requested · R received · n not reimbursable (again to undo) · u clear · a all/reimbursable · tab analysis · esc back · q quit"
 	case modeAnalysis:
-		return "←/→ session · ↑↓ gap · enter take the guess · 1-6 worked/waiting/relocating/delay/off/unknown · u undecided · tab/esc back · q quit"
+		return "←/→ session · ↑↓ gap · enter take the guess · 1-6 worked/waiting/relocating/delay/off/unknown · u undecided · tab sync · esc back · q quit"
 	case modeReimburse:
 		return "enter save · tab time/amount · esc cancel"
+	case modeSync:
+		if m.sync == nil {
+			return "tab/esc back to the session · q quit"
+		}
+		return "y sync now · tab/esc back to the session · q quit"
 	case modeDelete:
 		return "y delete · any other key keeps it"
 	}
@@ -943,10 +986,13 @@ func (m model) help() string {
 	if m.undo != nil {
 		undo = "u undo the gig's session · esc dismiss · "
 	}
-	if m.session == nil {
-		return undo + "s start session · tab history, expenses, analysis · q quit"
+	if m.sync != nil {
+		undo += "y sync now · "
 	}
-	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · r return · o accepted · E expense · e edit · S end session · x delete · ↑↓ select · tab history, expenses, analysis · q quit"
+	if m.session == nil {
+		return undo + "s start session · tab history, expenses, analysis, sync · q quit"
+	}
+	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · r return · o accepted · E expense · e edit · S end session · x delete · ↑↓ select · tab history, expenses, analysis, sync · q quit"
 }
 
 func (m model) sessionView() string {
@@ -1010,7 +1056,7 @@ func (m model) entryList() string {
 		if i == m.cursor {
 			mark = activeStyle.Render("> ")
 		}
-		b.WriteString(mark + entryLine(e) + "\n")
+		b.WriteString(mark + m.writerIcon(e.ID) + entryLine(e) + "\n")
 	}
 	return b.String()
 }

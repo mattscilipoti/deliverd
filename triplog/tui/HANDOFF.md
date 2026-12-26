@@ -14,17 +14,16 @@ they work, ends the session, and the app shows $/hour and $/mile. Three parts li
 ## Direction has changed: local-first, no server
 The README still says the TUI is "a client of the same API". That is out of date. Decided 2026-11-08:
 
-- Neon was never set up. The plan is local-first with peer-to-peer sync between the phone and the TUI,
-  each with its own local database.
-- The TUI comes first. Sync is on hold until the TUI works on its own.
+- Neon was never set up. The plan is local-first, each device with its own local database, synced through a
+  private GitHub repository (no server, no peer to peer; replaced 2026-12-24, see `../core/README.md` "Sync").
+- The phone and the TUI both sync (built and tested against a test double of GitHub; neither has run against real GitHub yet). The TUI's commands and screen: `README.md` "Sync".
 - Recommended for the TUI (not yet confirmed by the user, so ask): **SQLite via `modernc.org/sqlite`**
   (pure Go, no cgo, builds in the dev container), behind a small `Store` interface.
 - Make the schema sync-ready now so sync can be added without a migration:
   every row has a client-generated UUID `id`, an HLC timestamp, and a `deleted` tombstone flag.
   Never hard-delete.
-- Sync design (later, shared with `picr-web`, which plans the same record format): union by id,
-  last-writer-wins by HLC on the few editable fields, transport swappable (LAN HTTP or QR/file first,
-  WebRTC later; `react-native-webrtc` needs an Expo development build, not Expo Go).
+- Sync design: union by id, last-writer-wins by HLC per row, through the `reposync-go` module and a private GitHub
+  repository (`../core/README.md`, "Sync"). The earlier LAN / QR / WebRTC transports are dropped.
 - "Only one open session" can NOT be enforced across offline devices. The API enforced it with a unique
   index; a local-first design must tolerate two open sessions after a merge and surface them.
 

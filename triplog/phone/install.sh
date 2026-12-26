@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # install.sh: installs the built APKs on the Pixel with adb. Run it on the HOST (the phone on USB, USB debugging on),
 # from triplog/phone, after ./build.sh --logger in the container. It builds nothing.
-#   ./install.sh              the obdx logger, then triplog (that order: see the end of this file)
-#   ./install.sh --triplog    triplog only
-#   ./install.sh --logger     the obdx logger only
+#   ./install.sh              the DEV app only (triplog.phone.dev, next to the real app, with its own data). Never touches the real triplog.
+#   ./install.sh --seed       the same, after replacing the dev app's data with the fake data in ../devdata/triplog.db
+#   ./install.sh --prod       the REAL app: the obdx logger, then triplog (that order: see the end of this file)
+#   ./install.sh --prod --triplog    the real triplog only
+#   ./install.sh --prod --logger     the obdx logger only
 #   ./install.sh --force     install even when the code on the phone is the same (also combine: --force --triplog)
 #   ./install.sh --restore [tar]  put the newest backup in ~/triplog-backups (or the tar given) back into the installed triplog
 # An app is installed only when its code changed since the last install here: a fingerprint of the APK's code, libraries and
@@ -13,8 +15,16 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 triplog_apk="$here/android/app/build/outputs/apk/debug/app-debug.apk"
+dev_apk="$here/android/app/build/outputs/apk/dev/app-dev.apk"
 logger_apk="$here/../../tools/obdx/android/logger/build/outputs/apk/debug/logger-debug.apk"
-want_triplog=1; want_logger=1; force=0
+want_triplog=1; want_logger=1; force=0; dev=1; seed=0
+args=(); for a in "$@"; do case "$a" in --prod) dev=0 ;; --dev) dev=1 ;; --seed) seed=1 ;; *) args+=("$a") ;; esac; done
+set -- "${args[@]+"${args[@]}"}"
+[ "$seed" = 1 ] && [ "$dev" = 0 ] && { echo "install.sh: --seed is only for the dev app (it replaces the app's data; the real triplog is never seeded)"; exit 2; }
+if [ "$dev" = 1 ]; then
+  want_triplog=0; want_logger=0
+  case "${1:-}" in --triplog|--logger|--restore) echo "install.sh: $1 is for the real app: add --prod"; exit 2 ;; esac
+fi
 [ "${1:-}" = --force ] && { force=1; shift; }
 case "${1:-}" in
   --triplog) want_logger=0 ;;
@@ -71,7 +81,7 @@ phone_version() {  # package
 }
 install() {  # name apk
   if [ ! -f "$2" ]; then echo "$1: no APK at $2 (build it in the container: ./build.sh --logger)"; fail=1; return; fi
-  pkg=triplog.phone; [ "$1" != triplog ] && pkg=obdx.logger
+  case "$1" in triplog) pkg=triplog.phone ;; "triplog dev") pkg=triplog.phone.dev ;; *) pkg=obdx.logger ;; esac
   fp="$(fingerprint "$2")"; seen="$HOME/.cache/triplog-install/$pkg"
   if [ "$force" = 0 ] && [ -n "$fp" ] && [ -f "$seen" ] && [ "$(sed -n 1p "$seen")" = "$fp" ] \
      && [ "$(sed -n 2p "$seen")" = "$(phone_version "$pkg")" ] && [ -n "$(phone_version "$pkg")" ]; then
@@ -79,7 +89,12 @@ install() {  # name apk
   fi
   echo "== $1  ($(date -r "$2" '+built %Y-%m-%d %H:%M'))"
   out="$(adb install -r "$2" 2>&1)"; echo "$out"
-  if echo "$out" | grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' && [ "$1" = triplog ]; then
+  if echo "$out" | grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' && [ "$1" = "triplog dev" ]; then
+    # Only dev data is lost here: nothing to back up (the real triplog is a different app and is not touched).
+    echo "   the dev app was signed with another key: replacing it (dev data only)"
+    adb uninstall triplog.phone.dev >/dev/null && out="$(adb install "$2" 2>&1)"; echo "$out"
+    echo "$out" | grep -q '^Success' || fail=1
+  elif echo "$out" | grep -q 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' && [ "$1" = triplog ]; then
     reinstall_triplog "$2" || fail=1
   elif ! echo "$out" | grep -q '^Success'; then fail=1; fi
   # what the phone reports now (the triplog screen shows the same stamp at the bottom)
@@ -91,4 +106,16 @@ if [ -n "${RESTORE_ONLY:-}" ]; then restore_triplog "$RESTORE_ONLY"; exit $?; fi
 # odometer, and Android grants it when triplog is installed (or updated) with the logger already there.
 [ "$want_logger" = 1 ] && install "obdx logger" "$logger_apk"
 [ "$want_triplog" = 1 ] && install triplog "$triplog_apk"
+if [ "$dev" = 1 ]; then
+  install "triplog dev" "$dev_apk"
+  if [ "$seed" = 1 ] && [ "$fail" = 0 ]; then
+    db="$here/../devdata/triplog.db"
+    if [ ! -s "$db" ]; then echo "   --seed: no $db (run the TUI with go run once, or import fake data)"; fail=1
+    else
+      adb shell am force-stop triplog.phone.dev
+      adb shell "run-as triplog.phone.dev sh -c 'mkdir -p files && rm -f files/triplog.db-shm files/triplog.db-wal && cat > files/triplog.db'" < "$db" \
+        && echo "   seeded triplog.phone.dev with $(wc -c < "$db") bytes of dev data from devdata/triplog.db" || { echo "   seeding failed"; fail=1; }
+    fi
+  fi
+fi
 [ "$fail" = 0 ] && echo "done." || { echo "something failed (above)."; exit 1; }

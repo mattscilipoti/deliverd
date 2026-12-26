@@ -2,7 +2,10 @@ module triplog/phone
 
 go 1.27.5
 
-require triplog/core v0.0.0
+require (
+	github.com/mattscilipoti/local-first-repo-sync/reposync-go v0.2.0
+	triplog/core v0.0.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect

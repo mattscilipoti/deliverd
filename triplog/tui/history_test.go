@@ -51,8 +51,12 @@ func TestHistoryTab(t *testing.T) {
 		t.Errorf("tab from expenses should open the analysis")
 	}
 	ss.press("tab")
+	if ss.m.mode != modeSync {
+		t.Errorf("tab from analysis should open the sync page (the last page of the ring)")
+	}
+	ss.press("tab")
 	if ss.m.mode != modeView {
-		t.Errorf("tab from analysis should return to the session")
+		t.Errorf("tab from the sync page should return to the session")
 	}
 }
 

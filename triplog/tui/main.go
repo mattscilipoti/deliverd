@@ -37,6 +37,11 @@ func main() {
 	gigsImport := flag.Bool("import-gigs", false, "print what the exchange file's gigs would do and exit; add -apply to write it")
 	seed := flag.Bool("seed", false, "fill the development database with sample sessions (current and history), and exit; asks before replacing sessions already there (-yes answers for you)")
 	homeState := flag.String("home-state", envOr("TRIPLOG_HOME_STATE", "MD"), "your home state (two letters): left off places in History, so only places away from home show a state")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: triplog [flags] [sync <command> | check [DATABASE ...]]")
+		flag.PrintDefaults()
+		fmt.Fprintln(os.Stderr, "\nsync: sync with the phone and other devices through a private GitHub repository (experimental). Put the flags before the word sync; `triplog sync help` lists the commands.\ncheck: print what a database holds (shifts, entries, money, ids) without changing it; with two databases, how they overlap. Run it before and after an upgrade or the first sync.")
+	}
 	flag.Parse()
 
 	dev := core.DevMode(*devFlag, *prod)
@@ -52,6 +57,13 @@ func main() {
 	if *where {
 		printWhere(os.Stdout, dataDir, path, dev)
 		return
+	}
+	if flag.Arg(0) == "sync" && (flag.NArg() == 1 || isHelpWord(flag.Arg(1))) { // help must not open (and so upgrade) the database
+		fmt.Print(syncUsage)
+		return
+	}
+	if flag.Arg(0) == "check" { // before the first-run prompt and the open: it must not create or change anything
+		os.Exit(runCheck(flag.Args()[1:], path, os.Stdout, os.Stderr))
 	}
 	program := "triplog"
 	if dev {
@@ -86,6 +98,11 @@ func main() {
 	}
 	defer store.Close()
 
+	if flag.Arg(0) == "sync" {
+		code := runSync(flag.Args()[1:], store, path, dev, newSyncIO(*yes))
+		store.Close()
+		os.Exit(code)
+	}
 	if *seed {
 		if !dev {
 			fmt.Fprintln(os.Stderr, "-seed only works with development data")
@@ -136,6 +153,14 @@ func main() {
 	m.dev = dev
 	m.homeState = strings.ToUpper(strings.TrimSpace(*homeState))
 	m.importGigs() // gigs accepted while triplog was closed
+	// Sync through GitHub, only when this database was set up for it (`triplog sync setup`): nothing is created otherwise.
+	if _, err := os.Stat(syncStatePath(path)); err == nil {
+		if r, err := openRunner(store, path); err != nil {
+			fmt.Fprintln(os.Stderr, "sync is off:", err)
+		} else {
+			m.sync = newSyncUI(r, store, time.Now)
+		}
+	}
 	exe, _ := os.Executable()
 	var live OdoReader
 	if p := findObdx(*obdx, filepath.Dir(exe)); p != "" {
@@ -155,6 +180,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	finalSync(m.sync, os.Stderr) // edits made since the last round go out before the program ends
 }
 
 // printWhere says where the data lives and what is there, so it can be moved or backed up.

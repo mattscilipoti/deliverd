@@ -41,4 +41,24 @@ if [ -x "$sdkmanager" ]; then echo "$sdkmanager"; else echo "MISSING ($sdkmanage
 printf '==> %-28s' 'Android NDK'
 if [ -d "${ANDROID_NDK_HOME:-}" ]; then echo "$ANDROID_NDK_HOME"; else echo "MISSING (ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-unset})"; exit 1; fi
 
+# Sync repositories and tokens (remoteEnv in devcontainer.json, taken from the host's environment). All are required:
+# DEV for development (go run, hand tests), TEST for automated tests that need a real repository, DELIVERD for
+# production. Only the names are checked and printed, never the values. All missing names are listed before it fails.
+printf '\n'
+missing=()
+for env in DEV TEST DELIVERD; do
+  for kind in NAME TOKEN; do
+    var="REPO_${kind}_REPOSYNC_DATA_${env}"
+    printf '==> %-44s' "$var"
+    if [ -n "${!var:-}" ]; then echo "set"; else echo "MISSING (unset or empty on the host)"; missing+=("$var"); fi
+  done
+done
+# Optional: the repository tests that need an EMPTY repository. Only a warning, never a failure.
+printf '==> %-44s' 'REPO_NAME_REPOSYNC_DATA_TEST_EMPTY'
+if [ -n "${REPO_NAME_REPOSYNC_DATA_TEST_EMPTY:-}" ]; then echo "set"; else echo "WARNING: not set (optional: tests that need an empty repository will be skipped)"; fi
+if [ "${#missing[@]}" -gt 0 ]; then
+  printf '\nMissing: %s\nSet them in the host environment, then rebuild the container.\n' "${missing[*]}"
+  exit 1
+fi
+
 printf '\nAll dependency checks passed.\n'
