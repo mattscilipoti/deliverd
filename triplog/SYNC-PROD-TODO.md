@@ -11,7 +11,9 @@ and never creates or changes anything. It is how every "same as before" gate bel
 ## Logging: every step leaves a file a person or an AI can review
 
 Run each command through `./sync-log.sh` (from `triplog/`) so its output is saved, with the command, time, git commit
-and exit code, as one numbered plain-text file in `~/triplog-backups/sync-conversion/` (override with `SYNC_LOG_DIR`):
+and exit code, as one numbered plain-text file in `triplog/sync-logs/` (override with `SYNC_LOG_DIR`). That directory is git-ignored: the
+logs hold your real counts, money and dates, and the repository is public, so they are never committed or pushed. They stay
+in the workspace so an AI session in the container can read them; the database backups stay in the **host's** `~/triplog-backups/`:
 
     ./sync-log.sh LABEL COMMAND [ARGS...]   e.g.  ./sync-log.sh A1-tui-check triplog -prod check
     ./sync-log.sh note LABEL "TEXT"         e.g.  ./sync-log.sh note gate-A2 "A2 equals A1: same counts and id codes"
@@ -25,9 +27,30 @@ and exit code, as one numbered plain-text file in `~/triplog-backups/sync-conver
   out of anything you run through it. Never copy a link or a token into a note.
 - For things the wrapper cannot run (taps on the phone), write a `note` of what you saw: the Sync page's status line,
   last synced time, last round time and requests.
-- When you ask for help, hand over `~/triplog-backups/sync-conversion/` (or the files you mean). The files contain
+- When you ask for help, point to `triplog/sync-logs/` (or the files you mean). The files contain
   your counts, dates and the repository name, but no key or token. Check one before you share it.
-- Keep the directory with the backups. Do not commit it.
+- Keep the directory until the conversion is done and a week of normal use has passed. Do not commit it to this branch.
+
+### The evidence trail
+
+Two records, so a changed or missing log can be noticed later, with no counts or money on GitHub:
+
+1. **`triplog/sync-evidence/chain.log`** (tracked on this branch). `sync-log.sh` adds one line per step: time, file name,
+   exit code, the file's SHA-256, and a chain hash covering the previous chain hash and every other field. It holds no
+   counts, money or dates from your data. **Commit it at each gate** (after A1, after A2/B2, after S1, S3, and the end):
+   `git add triplog/sync-evidence/chain.log && git commit -m "triplog: sync conversion evidence through S1"`. Once committed,
+   a later edit to an old line shows in `git diff`.
+2. **The logs themselves** are committed after every step to a **local-only branch**, `evidence/triplog-sync-logs`,
+   checked out as a worktree in `triplog/sync-logs/`. The first run creates it and installs a `pre-push` hook that refuses
+   any push of that branch (`git push --all` and `--mirror` included). The branch holds real counts and money: never push
+   it, and never remove the hook. Look at it with `git log evidence/triplog-sync-logs`, or `git -C triplog/sync-logs log`.
+
+`./sync-log.sh verify` recomputes everything: it reports a log that **changed**, a log that is **missing**, a log **not
+chained**, and a **broken chain** (a chain line edited, removed or reordered). Run it before each gate and at the end, and
+`note` the result. A changed or missing log can be restored from the local branch: `git -C triplog/sync-logs checkout -- .`.
+Limits: this proves the logs were not altered after the fact on this machine; it does not prove a step was run honestly,
+and someone who rewrites the whole chain *and* the local branch together would not be caught once neither is committed or
+backed up. Committing `chain.log` at each gate is what makes that detectable.
 
 ## 0. Before touching anything
 
