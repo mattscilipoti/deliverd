@@ -8,6 +8,27 @@ odometer readings.
 `triplog check` prints what a database holds (see `tui/README.md`, "Check a database"). It opens the file read-only
 and never creates or changes anything. It is how every "same as before" gate below is decided.
 
+## Where each thing lives: the host and the dev container are different machines
+
+Run **every command in this checklist on the host**, in a host terminal, from the repository's `triplog/` directory. The
+real databases, the phone's USB cable, the release `triplog` build and `adb` are there. In the dev container `~` is
+`/home/vscode`, a different directory from your host home, so:
+
+| What | Where | Visible in the dev container? |
+|---|---|---|
+| Real TUI database `~/.config/deliverd/triplog/` | host home | **no** |
+| Backups `~/triplog-backups/` (databases, phone tars) | host home | **no** (the container's `~/triplog-backups/` is a different, empty place) |
+| Logs `triplog/sync-logs/` and `triplog/sync-evidence/chain.log` | the repository, shared by both | **yes**, so an AI session in the container can read them |
+| The code, this checklist | the repository | yes |
+
+- Paths like `~/triplog-backups/...` below always mean the **host** home. Never run these commands in the container: `go run`
+  there uses development data, and `~/triplog-backups/` would be a different directory.
+- An AI session in the container sees the logs, not the backups or the real databases. The logs hold the `check` numbers
+  and id codes, which is what decides every gate; ask for a file from the host only when a log is not enough.
+- The evidence branch's worktree (`triplog/sync-logs/`) is created on the host, so its git pointer holds the host's path.
+  Inside the container `git -C triplog/sync-logs ...` may fail with a path error until `git worktree repair` is run there;
+  the log files themselves stay readable. Run `./sync-log.sh verify` on the host.
+
 ## Logging: every step leaves a file a person or an AI can review
 
 Run each command through `./sync-log.sh` (from `triplog/`) so its output is saved, with the command, time, git commit
@@ -58,7 +79,7 @@ backed up. Committing `chain.log` at each gate is what makes that detectable.
       `https://github.com/mattscilipoti/deliverd/pull/new/triplog-sync`; the token is read-only, so you open it).
 - [ ] Decide whether you accept the experimental, not-security-reviewed format for real trip data. If not, stop here.
 - [ ] Nothing in the app is mid-shift: end any open shift on the phone and the TUI, or note it.
-- [ ] The phone is charged, USB debugging works (`adb devices` lists it), and the host has `~/triplog-backups/`.
+- [ ] The phone is charged, USB debugging works (`adb devices` lists it), and the host (not the container) has `~/triplog-backups/`.
 
 ## 1. Back up and record "before" numbers
 
