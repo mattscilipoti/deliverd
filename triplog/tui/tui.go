@@ -211,6 +211,25 @@ func (m *model) reload() {
 	m.cursor = len(m.entries) - 1
 }
 
+// reloadKeepingSelection is reload for changes the user did not make (a background sync): the selection stays on the
+// same entry, or at the same place when that entry is gone.
+func (m *model) reloadKeepingSelection() {
+	at, id := m.cursor, ""
+	if at >= 0 && at < len(m.entries) {
+		id = m.entries[at].ID
+	}
+	m.reload()
+	if id == "" || len(m.entries) == 0 {
+		return
+	}
+	m.cursor = min(at, len(m.entries)-1)
+	for i, e := range m.entries {
+		if e.ID == id {
+			m.cursor = i
+		}
+	}
+}
+
 func (m *model) fail(err error) { m.status, m.statusIn = err.Error(), true }
 func (m *model) say(s string)   { m.status, m.statusIn = s, false }
 
@@ -242,7 +261,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case syncTickMsg:
 		if m.sync != nil && m.mode == modeView && m.sync.stale && !m.sync.busy {
 			m.sync.stale = false
-			m.reload()
+			m.reloadKeepingSelection()
 		}
 		return m, tea.Batch(syncTick(), m.sync.poll())
 	case syncRedrawMsg:
@@ -255,7 +274,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sync.readSize()
 		}
 		if m.sync != nil && m.sync.done(msg.st, m.mode) {
-			m.reload()
+			m.reloadKeepingSelection()
 		}
 		return m, nil
 	case tea.KeyMsg:

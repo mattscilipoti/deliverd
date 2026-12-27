@@ -6,7 +6,7 @@
 #   ./install.sh --prod       the REAL app: the obdx logger, then triplog (that order: see the end of this file)
 #   ./install.sh --prod --triplog    the real triplog only
 #   ./install.sh --prod --logger     the obdx logger only
-#   ./install.sh --force     install even when the code on the phone is the same (also combine: --force --triplog)
+#   ./install.sh --force     install even when the code on the phone is the same (also combine: --prod --force --triplog)
 #   ./install.sh --restore [tar]  put the newest backup in ~/triplog-backups (or the tar given) back into the installed triplog
 # An app is installed only when its code changed since the last install here: a fingerprint of the APK's code, libraries and
 # resources (not its manifest or version stamp) is kept in ~/.cache/triplog-install, and must also match what the phone reports.
@@ -18,14 +18,15 @@ triplog_apk="$here/android/app/build/outputs/apk/debug/app-debug.apk"
 dev_apk="$here/android/app/build/outputs/apk/dev/app-dev.apk"
 logger_apk="$here/../../tools/obdx/android/logger/build/outputs/apk/debug/logger-debug.apk"
 want_triplog=1; want_logger=1; force=0; dev=1; seed=0
-args=(); for a in "$@"; do case "$a" in --prod) dev=0 ;; --dev) dev=1 ;; --seed) seed=1 ;; *) args+=("$a") ;; esac; done
+args=(); for a in "$@"; do case "$a" in --prod) dev=0 ;; --dev) dev=1 ;; --seed) seed=1 ;; --force) force=1 ;; *) args+=("$a") ;; esac; done
 set -- "${args[@]+"${args[@]}"}"
 [ "$seed" = 1 ] && [ "$dev" = 0 ] && { echo "install.sh: --seed is only for the dev app (it replaces the app's data; the real triplog is never seeded)"; exit 2; }
 if [ "$dev" = 1 ]; then
   want_triplog=0; want_logger=0
   case "${1:-}" in --triplog|--logger|--restore) echo "install.sh: $1 is for the real app: add --prod"; exit 2 ;; esac
 fi
-[ "${1:-}" = --force ] && { force=1; shift; }
+# One choice of what to do at a time (--restore may name its tar): anything more would be silently ignored.
+if [ $# -gt 1 ] && { [ "$1" != --restore ] || [ $# -gt 2 ]; }; then echo "install.sh: too many options: $*"; exit 2; fi
 case "${1:-}" in
   --triplog) want_logger=0 ;;
   --logger) want_triplog=0 ;;
@@ -57,7 +58,19 @@ reinstall_triplog() {  # apk
   local bdir="$HOME/triplog-backups" ts tar
   ts="$(date +%Y%m%d-%H%M%S)"; tar="$bdir/triplog-$ts.tar"; mkdir -p "$bdir"
   echo "   The installed triplog has a different signing key. It can only be replaced by uninstalling it first."
-  read -r -p "   Back up its data to $tar, uninstall, install this one and restore the data? [y/N] " ans
+  # Uninstalling also deletes the sync connection (files/sync-store.bin and the phone's key that opens it). That cannot be
+  # backed up, so the owner must be able to get it back from somewhere else.
+  local files
+  files="$(adb shell "run-as triplog.phone sh -c 'ls files 2>/dev/null; echo listed'" 2>/dev/null | tr -d '\r')"
+  if ! grep -qx listed <<<"$files"; then echo "   cannot look at the app's files: NOT uninstalling. Is the installed app a debug build?"; return 1; fi
+  if grep -qx sync-store.bin <<<"$files"; then
+    echo "   WARNING: this phone is set up to sync. Uninstalling deletes its sync KEY and token, and no backup here holds them."
+    echo "   Without a saved recovery record, or another synced device that can show the link, what is in the repository"
+    echo "   can never be read again. (Cancel, then in the app: menu, Sync, Save recovery record.)"
+    read -r -p "   Type 'saved' if you have a recovery record or another synced device: " ans
+    [ "$ans" = saved ] || { echo "   left alone."; return 1; }
+  fi
+  read -r -p "   Back up its trip data to $tar, uninstall, install this one and restore the data? [y/N] " ans
   [ "$ans" = y ] || [ "$ans" = Y ] || { echo "   left alone."; return 1; }
   adb exec-out "run-as triplog.phone sh -c 'cd files && tar cf - \$(ls | grep -E ^triplog.db)'" > "$tar" 2>/dev/null
   if ! tar tf "$tar" 2>/dev/null | grep -q '^triplog\.db$'; then

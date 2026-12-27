@@ -44,7 +44,7 @@ in the workspace so an AI session in the container can read them; the database b
 - Note every gate result and every decision with `note`, including "stopped here because ...".
 - Steps that print the key or take a token or link (`sync link`, `sync record save`, `sync join LINK`) are **refused** by
   the wrapper on purpose. Run them by hand, then log the result with `note` (for example "link shown, joined phone OK").
-  A log whose output looks like a GitHub token is deleted; the token may still have shown on screen once, so keep tokens
+  A log whose output looks like a GitHub token, a sync link or a recovery record is deleted; the token may still have shown on screen once, so keep tokens
   out of anything you run through it. Never copy a link or a token into a note.
 - For things the wrapper cannot run (taps on the phone), write a `note` of what you saw: the Sync page's status line,
   last synced time, last round time and requests.
@@ -147,7 +147,7 @@ obdx data if you rely on it. Sync does not carry them.
 - [ ] On the host, with the phone on USB: `triplog/phone/install.sh --prod --triplog`. Installing over the top keeps
       the data when the signing key is the same (the fixed debug key).
 - [ ] **If it says the installed app has a different signing key** and offers to back up, uninstall and restore: this is
-      the one risky path. Say yes only if it prints "backed up: triplog.db ..." with a non-zero size first. After it, confirm
+      the one risky path. If the phone already syncs it also deletes the sync key, so the script makes you confirm a recovery record or another synced device. Say yes only if it prints "backed up: triplog.db ..." with a non-zero size first. After it, confirm
       the restore line says "data restored". Keep the tar.
 - [ ] Open the app: History shows the same shifts as before.
 - [ ] Take a second backup tar like step 1 (`phone-after-upgrade.tar`), unpack it, and run **B2:** `./sync-log.sh B2-phone-check triplog check ~/triplog-backups/phone-after-upgrade/triplog.db`.
@@ -198,7 +198,7 @@ Pick the device that holds more (from C1); call it the first device.
 - [ ] Keep every backup in `~/triplog-backups/` for at least a week, and delete none until two full days of normal use have
       passed.
 - [ ] Put the token's expiry date in your calendar. When it expires the status says the token was rejected: update it on
-      each device (the TUI asks; the phone has an "update token" field).
+      each device (TUI: `triplog -prod sync token`; the phone's Sync screen shows a new-token field).
 
 ## 9. If something goes wrong
 

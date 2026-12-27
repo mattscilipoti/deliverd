@@ -67,6 +67,9 @@ object Sync {
         }
     }
 
+    /** Runs [done] on the main thread once the rounds and operations already queued have ended. */
+    fun afterQueued(done: () -> Unit) { worker.execute { ui.post(done) } }
+
     /** Runs [op] (a Go call that talks to GitHub) off the main thread and hands its JSON result back on it. */
     fun run(op: () -> String, done: (JSONObject) -> Unit) {
         worker.execute { val r = try { JSONObject(op()) } catch (e: Exception) { JSONObject().put("ok", false).put("code", "unexpected").put("detail", e.message ?: "") }; ui.post { done(r) } }

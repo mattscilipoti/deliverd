@@ -3,8 +3,9 @@
 // wraps it in JSON for gomobile (triplog/phone/sync.go); the TUI calls it directly (triplog/tui/sync_*.go).
 //
 // A round publishes when the database carries an unpublished-edit mark (core.SQLiteStore.SyncDirty, set inside every
-// local edit's transaction, so an edit made offline survives a restart) and clears the mark only when the round ended
-// "ok". A merge never sets it, so a round that only merged writes nothing (R8).
+// local edit's transaction, so an edit made offline survives a restart) and clears the mark only when the round wrote
+// this device's file, whatever it says about other devices' files. A merge never sets it, so a round that only merged
+// writes nothing (R8).
 package syncadapter
 
 import (
@@ -40,6 +41,19 @@ type Runner struct {
 	lastSync time.Time // the last round that ended "ok"; kept across restarts
 	last     roundInfo // the last round's duration and number of requests (this run only)
 	obs      *observer
+	// seen is what Status and Link answer while another operation holds the lock, so a screen never waits for GitHub.
+	seen atomic.Pointer[seenState]
+}
+
+type seenState struct {
+	status Status
+	link   string // the link without its base: "#..." ("" when not set up). It carries the key.
+}
+
+// unlock remembers what the operation left behind, then releases the lock. Every operation that holds the lock ends here.
+func (r *Runner) unlock() {
+	r.seen.Store(&seenState{status: r.status(0), link: r.dev.SyncLink("")})
+	r.mu.Unlock()
 }
 
 // roundInfo is what the last round cost.
@@ -56,6 +70,7 @@ type observer struct {
 	roundFrom atomic.Int64 // unix nanoseconds the running round started
 	requests  atomic.Int64 // requests made by the running (or last) round
 	inFlight  atomic.Value // string "METHOD path" of the request now waiting, or ""
+	wrote     atomic.Bool  // a write was accepted since the running (or last) round started: our file was published
 	flightAt  atomic.Int64 // unix nanoseconds that request started
 }
 
@@ -64,7 +79,11 @@ func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
 	o.inFlight.Store(req.Method + " " + req.URL.Path)
 	o.flightAt.Store(time.Now().UnixNano())
 	defer func() { o.inFlight.Store("") }()
-	return o.base.RoundTrip(req)
+	res, err := o.base.RoundTrip(req)
+	if err == nil && req.Method == http.MethodPut && res.StatusCode/100 == 2 {
+		o.wrote.Store(true) // the only file a device writes is its own
+	}
+	return res, err
 }
 
 // Progress is what a round in progress is doing, readable while the round runs.
@@ -120,6 +139,8 @@ func NewRunner(store *core.SQLiteStore, st reposync.Storage, client *http.Client
 			r.lastSync = t
 		}
 	}
+	r.mu.Lock()
+	r.unlock() // fills what Status answers during the first operation
 	return r, nil
 }
 
@@ -200,11 +221,18 @@ func (r *Runner) status(merged int) Status {
 	return out
 }
 
-// Status is the state of the sync without a round.
+// Status is the state of the sync without a round. It never waits: while another operation holds the lock it answers
+// what the last one left, so it is safe to call on a screen's goroutine.
 func (r *Runner) Status() Status {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.status(0)
+	if r.mu.TryLock() {
+		defer r.mu.Unlock()
+		return r.status(0)
+	}
+	out := r.seen.Load().status
+	out.Merged = 0
+	d, err := r.store.SyncDirty()
+	out.Unpublished = err == nil && d != ""
+	return out
 }
 
 func mergedRows(m core.SyncMergeCounts) int {
@@ -216,6 +244,7 @@ func mergedRows(m core.SyncMergeCounts) int {
 func (r *Runner) round() int {
 	started := r.Now()
 	r.obs.requests.Store(0)
+	r.obs.wrote.Store(false)
 	r.obs.roundFrom.Store(time.Now().UnixNano())
 	r.obs.busy.Store(true)
 	defer func() {
@@ -235,10 +264,10 @@ func (r *Runner) round() int {
 			r.keep.Set(lastSyncKey, r.lastSync.UTC().Format(time.RFC3339)) // best effort: a failed save only loses a display time
 		}
 	}
-	if err == nil && dirty != "" && r.dev.Status().State == "ok" {
-		// A round that ends "ok" published our file (R8: it writes when the device marked itself changed). Anything
-		// else (offline, another device's damaged file, a database that could not be read for the snapshot) leaves
-		// the mark, so the edit goes out on a later round.
+	if err == nil && dirty != "" && r.obs.wrote.Load() {
+		// Our file was written, so the edit is published, even if the state is not "ok" (another device's file may be
+		// newer or damaged). A round that wrote nothing (offline, our own file unreadable, a database that could not
+		// be read for the snapshot) leaves the mark, so the edit goes out on a later round.
 		r.store.SyncPublished(dirty)
 	}
 	return mergedRows(merged)
@@ -248,7 +277,7 @@ func (r *Runner) round() int {
 // sends nothing while a rate limit holds it off (RetryAt in the status), and does nothing when not set up.
 func (r *Runner) Round() Status {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 	return r.status(r.round())
 }
 
@@ -258,7 +287,7 @@ func (r *Runner) Round() Status {
 // snapshots this device cannot read (code repo-has-data: join instead).
 func (r *Runner) Setup(repo, token string) Result {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 	return r.setup(repo, token)
 }
 
@@ -282,7 +311,7 @@ func (r *Runner) setup(repo, token string) Result {
 // record restored with no token). The secret is kept.
 func (r *Runner) UpdateToken(token string) Result {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 	s := r.dev.Settings()
 	if s == nil {
 		return ResultOf(&reposync.Error{Code: "not-set-up", Kind: "input"})
@@ -294,19 +323,42 @@ func (r *Runner) UpdateToken(token string) Result {
 // token is never in it. Code invalid-link when the link cannot be used.
 func (r *Runner) Join(link, token string) Result {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 	if !r.dev.JoinFromLink(link) {
 		return ResultOf(&reposync.Error{Code: "invalid-link", Kind: "input", Detail: "the link could not be used"})
 	}
 	return r.setup(r.dev.Settings().Repo, token)
 }
 
+// LinkReplaces says whether joining from link would replace this device's connection with a different one, losing the
+// key it holds now: the caller asks the owner first. False when not set up or when the link cannot be used.
+func (r *Runner) LinkReplaces(link string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.dev.Settings()
+	if now == nil {
+		return false
+	}
+	// A device with no storage reads the link the way Join will, and saves nothing.
+	probe := reposync.NewDevice(AppID, r.dev.DeviceID, r.app, r.dev.Client)
+	if !probe.JoinFromLink(link) {
+		return false
+	}
+	next := probe.Settings()
+	return next.Repo != now.Repo || next.Secret != now.Secret || next.Project != now.Project
+}
+
 // Link is the link for another device: baseURL, then "#" and the repository and the key. It carries the key (anyone
 // holding it and read access to the repository can decrypt): show it for copying, never log it. "" when not set up.
 func (r *Runner) Link(baseURL string) string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.dev.SyncLink(baseURL)
+	if r.mu.TryLock() {
+		defer r.mu.Unlock()
+		return r.dev.SyncLink(baseURL)
+	}
+	if tail := r.seen.Load().link; tail != "" {
+		return baseURL + tail
+	}
+	return ""
 }
 
 // RecordJSON is the recovery record (it holds the secret, not the token) for the owner to keep outside this device
@@ -326,7 +378,7 @@ func (r *Runner) RecordJSON(appURL string, now time.Time) string {
 // in a record: afterwards the status says needs-token, and UpdateToken sets it.
 func (r *Runner) Restore(record []byte, replace bool) Result {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 	return ResultOf(r.dev.JoinFromRecord(record, replace))
 }
 
@@ -334,7 +386,7 @@ func (r *Runner) Restore(record []byte, replace bool) Result {
 // CanReplace, after telling the owner what is lost from the repository (never from this device).
 func (r *Runner) ReplaceOwnFile() Status {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 	r.dev.ReplaceOwnFile()
 	return r.status(mergedRows(r.app.TakeMerged()))
 }
@@ -343,16 +395,14 @@ func (r *Runner) ReplaceOwnFile() Status {
 // leaves no stray file. The trip data is untouched.
 func (r *Runner) Stop() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 	r.dev.Disconnect()
 }
 
 // SnapshotBytes is the size of the snapshot this device would publish now (-1 if it cannot be read). The whole
 // history is rewritten every time, so watch it grow. It encodes the whole history, so it is asked for only when a screen
-// shows the size (it is not part of Status).
+// shows the size (it is not part of Status). It reads only the database, so it does not wait for a running round.
 func (r *Runner) SnapshotBytes() int64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	b, err := r.store.EncodeSyncState()
 	if err != nil {
 		return -1

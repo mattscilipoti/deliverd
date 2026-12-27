@@ -23,6 +23,25 @@ const (
 	syncEvery = 60 * time.Second
 )
 
+// startSync turns sync on in the screen, when this database is set up for it. It holds the lock on the settings until
+// release is called (never nil), so no sync command can change them under the screen.
+func startSync(m *model, store *SQLiteStore, dbPath string, now func() time.Time) (release func(), err error) {
+	release, err = lockSync(dbPath)
+	if err != nil {
+		return func() {}, err
+	}
+	r, err := openRunner(store, dbPath)
+	if err == nil {
+		m.sync = newSyncUI(r, store, now)
+	}
+	if m.sync == nil {
+		release() // nothing here will write the settings
+		return func() {}, err
+	}
+	m.refreshWriters() // the list was loaded before sync was on
+	return release, nil
+}
+
 // syncUI is the screen's view of the sync. nil in the model means sync is not set up (or not wanted).
 type syncUI struct {
 	runner    *syncadapter.Runner

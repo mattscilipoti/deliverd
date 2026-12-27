@@ -14,7 +14,7 @@ var words = map[string]string{
 	"not-set-up":                 "Sync is not set up.",
 	"needs-token":                "Sync needs this device's GitHub token.",
 	"network":                    "Offline. Entries are saved here and go out when the network returns.",
-	"token-rejected":             "GitHub rejected the token. It may have expired: enter a new one.",
+	"token-rejected":             "GitHub rejected the token. It may have expired: enter a new one (`triplog sync token`).",
 	"rate-limited":               "GitHub asked this device to wait. Sync resumes by itself.",
 	"forbidden":                  "The token is not allowed to do that. It needs Contents: Read and write on the repository.",
 	"not-found":                  "The repository was not found, or the token cannot see it.",

@@ -233,3 +233,19 @@ func TestCheckSaysWhetherTheFirstOpenWillUpgradeTheNodeId(t *testing.T) {
 		t.Fatalf("after the open: %+v, %v\n%s", r, err, r.Text())
 	}
 }
+
+// The phone keeps its node id under its own key; check must see that one too.
+func TestCheckSeesAnOldNodeIdOfThePhone(t *testing.T) {
+	path := t.TempDir() + "/t.db"
+	s, err := OpenSQLiteAs(path, "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE meta SET value = 'abcdef' WHERE key = 'node_id:phone'`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if r, err := CheckDatabase(path); err != nil || !r.NodeIDOld {
+		t.Fatalf("%+v, %v", r, err)
+	}
+}

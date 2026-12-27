@@ -155,11 +155,11 @@ func main() {
 	m.importGigs() // gigs accepted while triplog was closed
 	// Sync through GitHub, only when this database was set up for it (`triplog sync setup`): nothing is created otherwise.
 	if _, err := os.Stat(syncStatePath(path)); err == nil {
-		if r, err := openRunner(store, path); err != nil {
-			fmt.Fprintln(os.Stderr, "sync is off:", err)
-		} else {
-			m.sync = newSyncUI(r, store, time.Now)
+		release, err := startSync(&m, store, path, time.Now)
+		if err != nil {
+			m.fail(fmt.Errorf("sync is off: %w", err)) // on the screen: a line on stderr would be covered by it
 		}
+		defer release()
 	}
 	exe, _ := os.Executable()
 	var live OdoReader

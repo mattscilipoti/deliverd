@@ -13,8 +13,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
@@ -38,7 +36,8 @@ class SyncActivity : Activity() {
     private val ink = Color.parseColor("#4A4A4A")
     private val bad = Color.parseColor("#B71C1C")
     private val good = Color.parseColor("#1B5E20")
-    private val ui = Handler(Looper.getMainLooper())
+    private var formFor: String? = null // the set-up state the form below the status was built for
+    private var note = ""               // a message to keep under the status until the next operation
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -66,7 +65,12 @@ class SyncActivity : Activity() {
         refresh()
     }
 
-    override fun onResume() { super.onResume(); refresh() }
+    // Coming back from another app (to copy a link or a token) must not empty the form; see [refresh].
+    override fun onResume() {
+        super.onResume()
+        refresh()
+        Sync.afterQueued { if (!isDestroyed) refresh() } // a round may be running: show how it ended
+    }
 
     private fun btn(text: String, onClick: () -> Unit) = Button(this).apply { this.text = text; isAllCaps = false; setOnClickListener { onClick() } }
     private fun label(t: String) = TextView(this).apply { text = t; textSize = 16f; setPadding(0, 16, 0, 0); setTextColor(ink) }
@@ -75,8 +79,11 @@ class SyncActivity : Activity() {
         inputType = InputType.TYPE_CLASS_TEXT or (if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_VARIATION_URI)
     }
 
-    /** Draws the screen from the current status. */
-    private fun refresh(merged: Boolean = false) {
+    /**
+     * Shows the current status. The form under it is rebuilt only when the set-up state changes, so typed text stays.
+     * Nothing here waits for a running round.
+     */
+    private fun refresh() {
         val st = Sync.status()
         val code = st.optString("code")
         val ok = code == "ok"
@@ -95,12 +102,20 @@ class SyncActivity : Activity() {
         if (Sync.startError != null) bits += "Why: ${Sync.startError}"
         val size = if (st.optString("repo").isNotEmpty()) Tripphone.syncSnapshotBytes() else -1L // read when this screen is shown, not with every status
         if (size >= 0 && st.optString("repo").isNotEmpty()) bits += "This phone's copy is ${size / 1024} KB and grows with every shift."
+        if (note.isNotEmpty()) bits += note
         detailText.text = bits.joinToString("\n")
 
+        val form = listOf(st.optBoolean("started"), st.optString("repo").isNotEmpty(), SyncWords.needsToken(code), st.optBoolean("canReplace")).joinToString()
+        if (form == formFor) return
+        formFor = form
         body.removeAllViews()
         if (!st.optBoolean("started")) return
         if (st.optString("repo").isEmpty()) { setupViews(); joinViews(); recordViews(false); return }
-        body.addView(btn("Sync now") { Sync.now(this) { refresh(); } ; statusText.text = SyncWords.of("syncing") })
+        body.addView(btn("Sync now") {
+            note = ""
+            Sync.now(this) { if (!isDestroyed) refresh() }
+            statusText.text = SyncWords.of("syncing")
+        })
         if (SyncWords.needsToken(code)) tokenViews()
         if (st.optBoolean("canReplace")) body.addView(btn("Replace this phone's file in the repository...") { confirmReplace() })
         body.addView(btn("Show the link for another device") { showLink() })
@@ -155,7 +170,9 @@ class SyncActivity : Activity() {
     /** Runs a Go operation in the background and shows its refusal (by code) or the new status. [after] clears typed secrets. */
     private fun go(op: () -> String, after: () -> Unit = {}) {
         statusText.text = SyncWords.of("syncing"); statusText.setTextColor(Color.BLACK)
+        note = ""
         Sync.run(op) { r ->
+            if (isDestroyed) return@run
             after()
             refresh()
             if (!r.optBoolean("ok")) {
@@ -185,7 +202,7 @@ class SyncActivity : Activity() {
 
     private fun confirmStop() = AlertDialog.Builder(this).setTitle("Stop syncing on this phone?")
         .setMessage("This forgets the repository, key and token on this phone. Your trip data stays. To sync again you need the link or the recovery record.")
-        .setPositiveButton("Stop") { _, _ -> Tripphone.syncStop(); refresh() }.setNegativeButton("Cancel", null).show()
+        .setPositiveButton("Stop") { _, _ -> go({ Tripphone.syncStop(); "{\"ok\":true}" }) }.setNegativeButton("Cancel", null).show()
 
     @Deprecated("startActivityForResult is simplest for two file pickers")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -193,11 +210,13 @@ class SyncActivity : Activity() {
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK) return
         when (requestCode) {
-            SAVE -> {
-                val rec = Tripphone.recoveryRecordJSON()
-                if (rec.isEmpty()) return
+            SAVE -> Sync.run({ JSONObject().put("record", Tripphone.recoveryRecordJSON()).toString() }) { r ->
+                // Off the main thread: reading the record waits for a running round.
+                val rec = r.optString("record")
+                if (rec.isEmpty()) return@run
                 contentResolver.openOutputStream(uri, "wt")?.use { it.write(rec.toByteArray(Charsets.UTF_8)) }
-                detailText.text = "Recovery record saved. Keep that file outside this phone, and treat it like a password."
+                note = "Recovery record saved. Keep that file outside this phone, and treat it like a password."
+                if (!isDestroyed) refresh()
             }
             RESTORE -> {
                 val text = contentResolver.openInputStream(uri)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: return

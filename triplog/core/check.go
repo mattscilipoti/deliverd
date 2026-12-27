@@ -96,14 +96,17 @@ func CheckDatabase(path string) (CheckReport, error) {
 
 	if has("meta", "") {
 		r.HasMeta = true
-		var node string
-		if err := db.QueryRow(`SELECT value FROM meta WHERE key = 'node_id'`).Scan(&node); err == nil {
-			r.NodeIDOld = !strings.Contains(node, nodeSep)
+		// Each program keeps its own node id: node_id (the TUI) or node_id:<program> (the phone).
+		var old int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM meta WHERE (key = 'node_id' OR key LIKE 'node\_id:%' ESCAPE '\') AND instr(value, ?) = 0`, nodeSep).Scan(&old); err != nil {
+			return r, fmt.Errorf("reading the node id: %w", err)
 		}
+		r.NodeIDOld = old > 0
 		var n int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM meta WHERE key = 'sync_dirty'`).Scan(&n); err == nil {
-			r.SyncUnpublished = n > 0
+		if err := db.QueryRow(`SELECT COUNT(*) FROM meta WHERE key = 'sync_dirty'`).Scan(&n); err != nil {
+			return r, fmt.Errorf("reading the unpublished mark: %w", err)
 		}
+		r.SyncUnpublished = n > 0
 	}
 
 	shiftLive := map[string]bool{}
@@ -243,7 +246,7 @@ func (r CheckReport) Text() string {
 	case !r.HasMeta:
 		fmt.Fprintf(&b, "  opening  an older database: the first open by triplog upgrades it in place (adds tables and columns; keep a copy first)\n")
 	case r.NodeIDOld:
-		fmt.Fprintf(&b, "  opening  the first open by this triplog rewrites its node id (adds the program prefix) and may add tables or columns; keep a copy first\n")
+		fmt.Fprintf(&b, "  opening  the first open by this version of triplog (TUI or phone app) rewrites its node id (adds the program prefix) and may add tables or columns; keep a copy first\n")
 	default:
 		fmt.Fprintf(&b, "  opening  already upgraded; unpublished sync edits: %s\n", map[bool]string{true: "yes", false: "no"}[r.SyncUnpublished])
 	}

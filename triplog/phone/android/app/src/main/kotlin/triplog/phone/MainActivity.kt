@@ -348,7 +348,8 @@ class MainActivity : Activity() {
     }
 
     /** One sync round in the background (never waits for it); redraws if other devices changed rows. */
-    private fun syncSoon() = Sync.now(this) { if (it.optInt("merged") > 0) { refreshVendors(); render() } }
+    // The round may end after the screen is gone, with the database closed: then there is nothing to redraw.
+    private fun syncSoon() = Sync.now(this) { if (!isDestroyed && it.optInt("merged") > 0) { refreshVendors(); render() } }
     private val syncAfterSave = Runnable { syncSoon() }
 
     override fun onResume() { super.onResume(); syncSoon(); refreshVendors(); ui.post(tick); if (draft != null && waitingOdo) ui.post(pollOdo) }

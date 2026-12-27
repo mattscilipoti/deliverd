@@ -1,4 +1,4 @@
-// Sync commands: `triplog sync setup | join | now | status | link | record | stop | replace`. They sync this database
+// Sync commands: `triplog sync setup | join | now | status | link | record | token | stop | replace`. They sync this database
 // through a private GitHub repository, with the phone and any other device, using the shared Runner in
 // triplog/core/syncadapter (the wire format and the GitHub calls are the module reposync-go). Experimental and not
 // independently security-reviewed: trip data holds places and odometer readings, so do not treat it as safe for
@@ -7,7 +7,7 @@
 // Which repository and token: development data (go run, -dev) uses REPO_NAME_REPOSYNC_DATA_DEV and
 // REPO_TOKEN_REPOSYNC_DATA_DEV; real data (-prod, a release build) uses ..._DELIVERD. A token is never taken from
 // an argument (it would show in process lists): from that variable, else a hidden prompt. The secret and the token
-// are kept in sync.json beside the database (mode 0600, outside the repository); see README.md for what that
+// are kept in <database file>.sync.json beside the database (mode 0600, outside the repository); see README.md for what that
 // protects against.
 package main
 
@@ -18,7 +18,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -41,9 +40,9 @@ func syncEnvNames(dev bool) (repoVar, tokenVar string) {
 	return "REPO_NAME_REPOSYNC_DATA_" + which, "REPO_TOKEN_REPOSYNC_DATA_" + which
 }
 
-// syncStatePath is the file that keeps the connection (secret and token), device id and counters: beside the database,
-// so each database has its own connection (development data and real data never share one).
-func syncStatePath(dbPath string) string { return filepath.Join(filepath.Dir(dbPath), "sync.json") }
+// syncStatePath is the file that keeps the connection (secret and token), device id and counters: beside the database
+// and named for it, so each database file has its own connection, also two in one folder.
+func syncStatePath(dbPath string) string { return dbPath + ".sync.json" }
 
 // openRunner opens the sync over the store. The client has a timeout: a round must end.
 func openRunner(store *SQLiteStore, dbPath string) (*syncadapter.Runner, error) {
@@ -110,6 +109,7 @@ const syncUsage = `usage: triplog [-dev|-prod] sync <command>
                          the argument, else $REPO_NAME_REPOSYNC_DATA_DEV (development data) or ..._DELIVERD (real data), else a prompt.
   join [LINK|-]          join a sync another device started: LINK is what its "link" command prints ("-" reads it from stdin; the
                          link carries the key, so keep it out of shell history where you can)
+  token                  give this machine a new token for the repository it syncs with (after one expires); the key stays
   now                    run one round now: publish this database's changes, then merge the other devices'
   status                 show the sync state (no network)
   link                   print the link for another device (it carries the key)
@@ -131,6 +131,13 @@ func runSync(args []string, store *SQLiteStore, dbPath string, dev bool, io_ syn
 		return 0
 	}
 	repoVar, tokenVar := syncEnvNames(dev)
+	if syncWrites(args) { // before the settings are read, so what is written back is not stale
+		release, err := lockSync(dbPath)
+		if err != nil {
+			return errf("%v", err)
+		}
+		defer release()
+	}
 	r, err := openRunner(store, dbPath)
 	if err != nil {
 		return errf("%v", err)
@@ -174,7 +181,7 @@ func runSync(args []string, store *SQLiteStore, dbPath string, dev bool, io_ syn
 			return errf("no repository: pass owner/name, or set $%s", repoVar)
 		}
 		if s := r.Status(); s.Repo != "" {
-			return errf("this database already syncs with %s: run `sync stop` first to start over, or `sync now`", s.Repo)
+			return errf("this database already syncs with %s: `sync now` runs a round, `sync token` gives it a new token. Only to start over, `sync stop` first (it forgets the key)", s.Repo)
 		}
 		token, err := io_.secretToken(tokenVar)
 		if err != nil {
@@ -213,6 +220,10 @@ func runSync(args []string, store *SQLiteStore, dbPath string, dev bool, io_ syn
 			if link, err = io_.line("Link from the other device: "); err != nil {
 				return errf("%v", err)
 			}
+		}
+		if r.LinkReplaces(link) && !io_.confirm(fmt.Sprintf("This machine already syncs with %s. Replace that connection with the link's? The key it holds now is forgotten: save a recovery record first (`sync record save FILE`) unless another device still has it.", r.Status().Repo)) {
+			fmt.Fprintln(io_.errOut, "nothing was done")
+			return 1
 		}
 		token, err := io_.secretToken(tokenVar)
 		if err != nil {
@@ -311,6 +322,20 @@ func runSync(args []string, store *SQLiteStore, dbPath string, dev bool, io_ syn
 			return 0
 		}
 		return errf("usage: sync record save FILE | sync record restore FILE [-replace]")
+
+	case "token":
+		if r.Status().Repo == "" {
+			return errf("%s", syncadapter.Words("not-set-up"))
+		}
+		token, err := io_.secretToken(tokenVar)
+		if err != nil {
+			return errf("%v", err)
+		}
+		if code := report(r.UpdateToken(token)); code != 0 {
+			return code
+		}
+		printSyncStatus(io_.out, r, r.Status(), where)
+		return 0
 
 	case "stop":
 		if r.Status().Repo == "" {

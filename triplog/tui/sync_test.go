@@ -137,7 +137,7 @@ func TestTwoTUIDatabasesSeeEachOthersChangesAndTheTokenIsNeverPrinted(t *testing
 		t.Errorf("setup must say the link carries the key and point to the recovery record: %q", out)
 	}
 	if st, err := os.Stat(syncStatePath(a.dbPath)); err != nil || st.Mode().Perm() != 0o600 {
-		t.Fatalf("sync.json: %v, %v (the secret and token live there: mode 0600)", st, err)
+		t.Fatalf("the sync settings: %v, %v (the secret and token live there: mode 0600)", st, err)
 	}
 
 	if code, _, e := b.run(true, "join", link); code != 0 {
