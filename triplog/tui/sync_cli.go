@@ -28,8 +28,8 @@ import (
 	"triplog/core/syncadapter"
 )
 
-// syncBaseURL is GitHub's API address; "" is the real one. Tests point it at a test double.
-var syncBaseURL string
+// syncTransport carries the requests to GitHub; nil is the network. Tests put a fake here.
+var syncTransport http.RoundTripper
 
 // syncEnvNames are the environment variables for this mode: development data uses DEV, real data DELIVERD.
 func syncEnvNames(dev bool) (repoVar, tokenVar string) {
@@ -50,7 +50,7 @@ func openRunner(store *SQLiteStore, dbPath string) (*syncadapter.Runner, error) 
 	if err != nil {
 		return nil, fmt.Errorf("the sync settings in %s cannot be read (nothing was changed): %w", syncStatePath(dbPath), err)
 	}
-	return syncadapter.NewRunner(store, st, &http.Client{Timeout: syncadapter.RequestTimeout}, syncBaseURL)
+	return syncadapter.NewRunner(store, st, &http.Client{Transport: syncTransport, Timeout: syncadapter.RequestTimeout}, "")
 }
 
 // syncIO is where the commands read answers and write messages.

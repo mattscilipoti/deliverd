@@ -4,19 +4,13 @@
 package syncadapter
 
 import (
-	"net/http"
 	"testing"
 	"time"
-
-	reposync "github.com/mattscilipoti/local-first-repo-sync/reposync-go"
 )
 
 func TestAnEditIsMarkedPublishedWhenAnotherDevicesFileIsUnusable(t *testing.T) {
 	gh, phone, tui := pair(t)
-	junk := &reposync.Transport{BaseURL: gh.URL(), Repo: testRepo, Token: testToken, Client: &http.Client{}, Clock: reposync.SystemClock{}}
-	if _, err := junk.Write("triplog/devices", "0123456789abcdef.bin", []byte("not a snapshot"), "", "junk"); err != nil {
-		t.Fatal(err)
-	}
+	gh.Put("triplog/devices", "0123456789abcdef.bin", []byte("not a snapshot"))
 	shiftAndEntry(t, tui.store)
 	if st := tui.r.Round(); st.State == "ok" || st.Unpublished {
 		t.Fatalf("round: %+v; want a problem reported and the edit marked published", st)

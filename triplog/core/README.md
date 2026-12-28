@@ -72,10 +72,11 @@ independently security-reviewed**; trip data holds places and odometer readings,
   next round tries again. Nothing turns the error into an empty or partial snapshot.
 - **One Runner for both apps:** `syncadapter.Runner` owns the device, the one lock around it (`reposync.Device` is for one
   goroutine), when a round publishes, the status and the words for each code; the phone wraps it in JSON for gomobile
-  (`phone/sync.go`) and the TUI calls it (`tui/sync_*.go`). `syncadapter/synctest` is a test double of the GitHub calls the
-  module makes (the module's own fake is a test file and cannot be imported); it is only as faithful as those calls.
-- **Concurrency:** the Runner's lock covers a round, setup, status and the recovery record, so a caller must not use the Runner from its screen
-  thread while a round may be running (the TUI asks the store directly instead). Several programs open one SQLite file (`OpenSQLiteAs`: a busy timeout and
+  (`phone/sync.go`) and the TUI calls it (`tui/sync_*.go`). The sync tests run against the module's fake of
+  GitHub (`reposynctest`, plus a small test-only wrapper in `host_test.go` for a slow link or a public repository); they are
+  only as faithful as that fake.
+- **Concurrency:** the Runner's lock covers a round, setup, join and the recovery record, so a screen must not call those
+  on its own thread while a round may be running. `Status`, `Link` and `SnapshotBytes` never wait for a round. Several programs open one SQLite file (`OpenSQLiteAs`: a busy timeout and
   immediate transactions), so a snapshot or a merge waits for another program's write instead of failing.
 
 `Session.StartFrom` and `EndFrom` ("first entry", "last entry") say a scanned page had no start or end and the import took

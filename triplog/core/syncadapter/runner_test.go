@@ -1,4 +1,4 @@
-// Tests for the Runner through the test double of GitHub: two devices converge, an idle round writes nothing, an edit made
+// Tests for the Runner through a fake of GitHub (host_test.go): two devices converge, an idle round writes nothing, an edit made
 // offline is published after a restart, setup and join refusals, the recovery record, and what stop keeps. Every record,
 // repository and token here is made up.
 package syncadapter
@@ -13,7 +13,6 @@ import (
 	reposync "github.com/mattscilipoti/local-first-repo-sync/reposync-go"
 
 	"triplog/core"
-	"triplog/core/syncadapter/synctest"
 )
 
 const (
@@ -30,22 +29,22 @@ type testDevice struct {
 	dbPath  string
 }
 
-func newDevice(t *testing.T, program, baseURL string) *testDevice {
+func newDevice(t *testing.T, program string, host *testHost) *testDevice {
 	t.Helper()
 	d := &testDevice{secrets: reposync.NewMemoryStorage(), dbPath: t.TempDir() + "/t.db"}
-	d.open(t, program, baseURL)
+	d.open(t, program, host)
 	return d
 }
 
 // open (re)opens the database and the runner on the same storage: what a restart does.
-func (d *testDevice) open(t *testing.T, program, baseURL string) {
+func (d *testDevice) open(t *testing.T, program string, host *testHost) {
 	t.Helper()
 	st, err := core.OpenSQLiteAs(d.dbPath, program)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	r, err := NewRunner(st, d.secrets, &http.Client{Timeout: 5 * time.Second}, baseURL)
+	r, err := NewRunner(st, d.secrets, &http.Client{Transport: host, Timeout: 5 * time.Second}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +78,10 @@ func snapshot(t *testing.T, s *core.SQLiteStore) []byte {
 }
 
 // pair sets up the first device (phone) with data and joins the second (tui) from the link.
-func pair(t *testing.T) (gh *synctest.FakeGitHub, phone, tui *testDevice) {
+func pair(t *testing.T) (gh *testHost, phone, tui *testDevice) {
 	t.Helper()
-	gh = synctest.New(t, testToken)
-	phone, tui = newDevice(t, "phone", gh.URL()), newDevice(t, "tui", gh.URL())
+	gh = newHost()
+	phone, tui = newDevice(t, "phone", gh), newDevice(t, "tui", gh)
 	if res := phone.r.Setup(testRepo, testToken); !res.OK {
 		t.Fatalf("setup: %+v", res)
 	}
@@ -161,17 +160,16 @@ func TestAnIdleRoundWritesNothingAndAMergeDoesNotCauseAWrite(t *testing.T) {
 
 func TestAnEditMadeOfflineIsPublishedAfterARestart(t *testing.T) {
 	gh, phone, tui := pair(t)
-	// the phone goes offline (a server that is not there), edits, and the app is closed
-	dead := synctest.New(t, testToken)
-	deadURL := dead.URL()
-	dead.Close()
-	phone.open(t, "phone", deadURL)
+	// the phone goes offline (its host does not answer), edits, and the app is closed
+	dead := newHost()
+	dead.Offline = true
+	phone.open(t, "phone", dead)
 	shiftAndEntry(t, phone.store)
 	if st := phone.r.Round(); st.Code != "network" || !st.Unpublished {
 		t.Fatalf("offline round: %+v; want network, and the edit still marked unpublished", st)
 	}
 	phone.store.Close()
-	phone.open(t, "phone", gh.URL()) // a restart, now online, with a fresh in-memory device
+	phone.open(t, "phone", gh) // a restart, now online, with a fresh in-memory device
 	if !phone.r.Status().Unpublished {
 		t.Fatal("the unpublished mark did not survive the restart")
 	}
@@ -184,7 +182,9 @@ func TestAnEditMadeOfflineIsPublishedAfterARestart(t *testing.T) {
 }
 
 func TestSetupRefusalsNeedNoNetwork(t *testing.T) {
-	d := newDevice(t, "phone", "http://127.0.0.1:1")
+	offline := newHost()
+	offline.Offline = true
+	d := newDevice(t, "phone", offline)
 	for _, c := range []struct{ repo, token, want string }{
 		{"not a repo", testToken, "invalid-repo"},
 		{"owner/name", "short", "invalid-token"},
@@ -208,7 +208,7 @@ func TestSetupOnARepositoryThatHoldsDataIsRefusedAndAPublicOneWarns(t *testing.T
 	gh, phone, _ := pair(t)
 	shiftAndEntry(t, phone.store)
 	phone.r.Round()
-	third := newDevice(t, "tui", gh.URL())
+	third := newDevice(t, "tui", gh)
 	if res := third.r.Setup(testRepo, testToken); res.OK || res.Code != "repo-has-data" {
 		t.Fatalf("starting a new sync over existing data: %+v, want repo-has-data (join instead, R5)", res)
 	}
@@ -216,16 +216,16 @@ func TestSetupOnARepositoryThatHoldsDataIsRefusedAndAPublicOneWarns(t *testing.T
 		t.Fatal("a refused setup left a connection behind")
 	}
 
-	pub := synctest.New(t, testToken)
-	pub.SetPrivate(false)
-	if res := newDevice(t, "phone", pub.URL()).r.Setup(testRepo, testToken); !res.OK || !res.WarnPublic {
+	pub := newHost()
+	pub.public = true
+	if res := newDevice(t, "phone", pub).r.Setup(testRepo, testToken); !res.OK || !res.WarnPublic {
 		t.Fatalf("public repository: %+v, want ok with a warning", res)
 	}
 }
 
 func TestATokenTheHostRejectsIsReportedByCode(t *testing.T) {
-	gh := synctest.New(t, testToken)
-	d := newDevice(t, "phone", gh.URL())
+	gh := newHost()
+	d := newDevice(t, "phone", gh)
 	if res := d.r.Setup(testRepo, "ghp_anotherMadeUpTokenNotAccepted00"); res.OK || res.Code != "token-rejected" {
 		t.Fatalf("setup with a wrong token: %+v", res)
 	}
@@ -240,7 +240,7 @@ func TestRecoveryRecordRestoresAnotherDeviceAndStopKeepsTheDeviceId(t *testing.T
 		t.Fatalf("record = %q (it must carry the key and never the token)", rec)
 	}
 
-	fresh := newDevice(t, "tui", gh.URL())
+	fresh := newDevice(t, "tui", gh)
 	if res := fresh.r.Restore([]byte(rec), false); !res.OK {
 		t.Fatalf("restore: %+v", res)
 	}
@@ -272,14 +272,14 @@ func TestRecoveryRecordRestoresAnotherDeviceAndStopKeepsTheDeviceId(t *testing.T
 }
 
 func TestRestartKeepsTheDeviceAndItsConnection(t *testing.T) {
-	gh := synctest.New(t, testToken)
-	d := newDevice(t, "phone", gh.URL())
+	gh := newHost()
+	d := newDevice(t, "phone", gh)
 	if res := d.r.Setup(testRepo, testToken); !res.OK {
 		t.Fatal(res)
 	}
 	id := d.r.Status().DeviceID
 	d.store.Close()
-	d.open(t, "phone", gh.URL())
+	d.open(t, "phone", gh)
 	if st := d.r.Status(); st.DeviceID != id || st.Repo != testRepo || st.Code == "not-set-up" {
 		t.Fatalf("after a restart: %+v", st)
 	}
@@ -306,8 +306,8 @@ func TestWordsCoverEveryCodeOfTheSpec(t *testing.T) {
 }
 
 func TestLastSyncIsTheLastGoodRoundAndSurvivesARestart(t *testing.T) {
-	gh := synctest.New(t, testToken)
-	d := newDevice(t, "phone", gh.URL())
+	gh := newHost()
+	d := newDevice(t, "phone", gh)
 	now := time.Date(2026, 12, 24, 14, 5, 12, 0, time.UTC)
 	d.r.Now = func() time.Time { return now }
 	if st := d.r.Status(); st.LastSync != "" {
@@ -322,10 +322,9 @@ func TestLastSyncIsTheLastGoodRoundAndSurvivesARestart(t *testing.T) {
 
 	// an offline round does not move it
 	d.store.Close()
-	dead := synctest.New(t, testToken)
-	deadURL := dead.URL()
-	dead.Close()
-	d.open(t, "phone", deadURL)
+	dead := newHost()
+	dead.Offline = true
+	d.open(t, "phone", dead)
 	later := now.Add(time.Hour)
 	d.r.Now = func() time.Time { return later }
 	if st := d.r.Round(); st.Code != "network" || st.LastSync != "2026-12-24T14:05:12Z" {
@@ -337,8 +336,8 @@ func TestLastSyncIsTheLastGoodRoundAndSurvivesARestart(t *testing.T) {
 }
 
 func TestProgressSaysWhatASlowRoundIsWaitingFor(t *testing.T) {
-	gh := synctest.New(t, testToken)
-	d := newDevice(t, "phone", gh.URL())
+	gh := newHost()
+	d := newDevice(t, "phone", gh)
 	if res := d.r.Setup(testRepo, testToken); !res.OK {
 		t.Fatal(res)
 	}

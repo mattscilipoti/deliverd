@@ -205,7 +205,7 @@ Commands (global flags go before `sync`: `triplog -prod sync now`):
 - **One at a time:** while the TUI is syncing, `sync setup`, `join`, `now`, `token`, `stop`, `replace` and `record restore` are refused (close the TUI first; `status`, `link` and `record save` work). A second TUI on the same database runs without sync and says so. The lock is `<database file>.sync.json.lock`.
 - **The selection stays put:** when a background round brings changes, the selected entry stays selected.
 - **In the screen:** a round runs when the program starts, every 15 s when you have unsent edits, at least every 60 s (a poll that finds nothing costs one conditional request), on `y`, and once more at exit if edits are waiting. Rounds run in the background; the screen never waits for GitHub, and works offline (edits go out later; they are marked in the database, so a restart does not lose them). Rows other devices changed appear in the list at once, or when you close the form you are in. After a rate limit it sends nothing until the time GitHub gave.
-- **Not tested:** nothing has run against real GitHub from the TUI yet (the tests use a test double of its API, which is only as faithful as the calls the module makes), nor with the phone. Snapshot size on the real database is unmeasured: `sync status` shows it.
+- **Not tested:** nothing has run against real GitHub from the TUI yet (the tests use the module's fake of its API, which is only as faithful as that fake), nor with the phone. Snapshot size on the real database is unmeasured: `sync status` shows it.
 
 ## Layout
 

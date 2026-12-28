@@ -1,5 +1,5 @@
 // Tests for the TUI's sync: the commands (setup, join, now, status, link, record, stop) and the screen's behaviour, with two
-// databases syncing through the test double of GitHub. Every repository, token and record is made up. The token must never
+// databases syncing through a fake of GitHub (host_test.go). Every repository, token and record is made up. The token must never
 // appear in anything the commands print.
 
 package main
@@ -16,7 +16,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"triplog/core"
-	"triplog/core/syncadapter/synctest"
 )
 
 const (
@@ -46,10 +45,10 @@ func (d *syncDev) run(dev bool, args ...string) (code int, out, errOut string) {
 	return code, d.out.String(), d.errOut.String()
 }
 
-func useFake(t *testing.T) *synctest.FakeGitHub {
-	gh := synctest.New(t, testToken)
-	syncBaseURL = gh.URL()
-	t.Cleanup(func() { syncBaseURL = "" })
+func useFake(t *testing.T) *testHost {
+	gh := newHost()
+	syncTransport = gh
+	t.Cleanup(func() { syncTransport = nil })
 	t.Setenv("REPO_TOKEN_REPOSYNC_DATA_DEV", testToken)
 	t.Setenv("REPO_NAME_REPOSYNC_DATA_DEV", testRepo)
 	return gh

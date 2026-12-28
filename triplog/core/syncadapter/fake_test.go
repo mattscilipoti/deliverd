@@ -1,4 +1,4 @@
-// Tests of the sync rounds through the module's own fake of GitHub (reposynctest), with the real adapter over real
+// Tests of the sync rounds looking at the requests each round makes, with the real adapter over real
 // temporary databases: two devices converge per row, a failed read of the database writes nothing and is reported as
 // "unexpected", and a round that only merged writes nothing (R8). The fake cannot show real rate limits, expiring
 // tokens or a mobile network: those stay for the hand test on a throwaway private repository. Everything here is made up.
@@ -11,47 +11,18 @@ import (
 	"testing"
 	"time"
 
-	reposync "github.com/mattscilipoti/local-first-repo-sync/reposync-go"
-	"github.com/mattscilipoti/local-first-repo-sync/reposync-go/reposynctest"
-
 	"triplog/core"
 )
 
-const fakeRepo = "owner/data"
-
-// fakeDevice is a Runner over a fresh database and the shared fake.
-func fakeDevice(t *testing.T, program string, host *reposynctest.FakeGitHub) *testDevice {
+// quietPair is pair with the request log cleared, so a test sees only what its own rounds did.
+func quietPair(t *testing.T) (host *testHost, phone, tui *testDevice) {
 	t.Helper()
-	d := &testDevice{secrets: reposync.NewMemoryStorage(), dbPath: t.TempDir() + "/t.db"}
-	st, err := core.OpenSQLiteAs(d.dbPath, program)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	r, err := NewRunner(st, d.secrets, &http.Client{Transport: host, Timeout: 5 * time.Second}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.r, d.store = r, st
-	return d
-}
-
-// fakePair sets the phone up and joins the TUI from its link, then clears the request log.
-func fakePair(t *testing.T) (host *reposynctest.FakeGitHub, phone, tui *testDevice) {
-	t.Helper()
-	host = reposynctest.New(fakeRepo)
-	phone, tui = fakeDevice(t, "phone", host), fakeDevice(t, "tui", host)
-	if res := phone.r.Setup(fakeRepo, reposynctest.Token); !res.OK {
-		t.Fatalf("setup: %+v", res)
-	}
-	if res := tui.r.Join(phone.r.Link("triplog://sync"), reposynctest.Token); !res.OK {
-		t.Fatalf("join: %+v", res)
-	}
+	host, phone, tui = pair(t)
 	host.ClearRequests()
 	return host, phone, tui
 }
 
-func puts(h *reposynctest.FakeGitHub) (n int) {
+func puts(h *testHost) (n int) {
 	for _, r := range h.Requests() {
 		if r.Method == http.MethodPut {
 			n++
@@ -69,7 +40,7 @@ func settle(phone, tui *testDevice) {
 }
 
 func TestFakeTwoDevicesEditingTheSameRowsEndTheSameAndTheLastWriterWinsPerRow(t *testing.T) {
-	_, phone, tui := fakePair(t)
+	_, phone, tui := quietPair(t)
 	sh, e := shiftAndEntry(t, phone.store)
 	gone := core.Entry{ID: core.NewID(), SessionID: sh.ID, OccurredAt: t0.Add(2 * time.Minute), Action: "delivery"}
 	if err := phone.store.PutEntry(gone); err != nil {
@@ -124,7 +95,7 @@ func TestFakeTwoDevicesEditingTheSameRowsEndTheSameAndTheLastWriterWinsPerRow(t 
 func ptrF(f float64) *float64 { return &f }
 
 func TestFakeAFailedEncodeWritesNothingIsReportedAsUnexpectedAndTheNextRoundPublishes(t *testing.T) {
-	host, phone, tui := fakePair(t)
+	host, phone, tui := quietPair(t)
 	shiftAndEntry(t, phone.store) // an edit: the device is marked changed
 	fail := true
 	phone.r.app.encodeState = func() ([]byte, error) {
@@ -157,7 +128,7 @@ func TestFakeAFailedEncodeWritesNothingIsReportedAsUnexpectedAndTheNextRoundPubl
 }
 
 func TestFakeARoundThatOnlyMergedWritesNothing(t *testing.T) { // R8
-	host, phone, tui := fakePair(t)
+	host, phone, tui := quietPair(t)
 	shiftAndEntry(t, phone.store)
 	phone.r.Round() // publishes
 	host.ClearRequests()
