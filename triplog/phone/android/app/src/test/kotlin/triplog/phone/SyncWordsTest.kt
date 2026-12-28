@@ -14,7 +14,7 @@ class SyncWordsTest {
             "key-mismatch", "own-file-old-key", "own-file-unchecked", "newer-file", "this-device-key", "other-device-key",
             "keys-differ", "damaged-file", "malformed-file", "rollback", "syncing", "ok", "invalid-repo", "invalid-project",
             "invalid-token", "record-unsupported", "record-invalid", "record-wrong-app", "record-replaces-connection",
-            "not-started", "invalid-link",
+            "link-replaces-connection", "not-started", "invalid-link",
         )
         spec.forEach { assertTrue("no words for $it", it in SyncWords.codes) }
     }

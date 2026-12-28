@@ -23,20 +23,17 @@ const (
 	syncEvery = 60 * time.Second
 )
 
-// startSync turns sync on in the screen, when this database is set up for it. It holds the lock on the settings until
-// release is called (never nil), so no sync command can change them under the screen.
+// startSync turns sync on in the screen, when this database is set up for it. It holds the settings open (and so
+// locked) until release is called (never nil), so no sync command can change them under the screen.
 func startSync(m *model, store *SQLiteStore, dbPath string, now func() time.Time) (release func(), err error) {
-	release, err = lockSync(dbPath)
+	r, release, err := openRunner(store, dbPath)
 	if err != nil {
 		return func() {}, err
 	}
-	r, err := openRunner(store, dbPath)
-	if err == nil {
-		m.sync = newSyncUI(r, store, now)
-	}
+	m.sync = newSyncUI(r, store, now)
 	if m.sync == nil {
 		release() // nothing here will write the settings
-		return func() {}, err
+		return func() {}, nil
 	}
 	m.refreshWriters() // the list was loaded before sync was on
 	return release, nil
@@ -168,7 +165,7 @@ func finalSync(s *syncUI, errOut io.Writer) {
 	if s == nil {
 		return
 	}
-	if d, err := s.store.SyncDirty(); err != nil || d == "" {
+	if !s.runner.Status().Unpublished {
 		return
 	}
 	fmt.Fprintln(errOut, "syncing before exit...")

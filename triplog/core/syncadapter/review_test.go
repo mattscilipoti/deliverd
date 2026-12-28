@@ -15,6 +15,12 @@ func TestAnEditIsMarkedPublishedWhenAnotherDevicesFileIsUnusable(t *testing.T) {
 	if st := tui.r.Round(); st.State == "ok" || st.Unpublished {
 		t.Fatalf("round: %+v; want a problem reported and the edit marked published", st)
 	}
+	if tui.r.Device().HasUnpublishedChanges() {
+		t.Fatal("the device still counts the written edit as unpublished")
+	}
+	if d, _ := tui.store.SyncDirty(); d != "" {
+		t.Fatal("the database's mark was not cleared")
+	}
 	writes := gh.Writes()
 	tui.r.Round()
 	if gh.Writes() != writes {
@@ -44,18 +50,24 @@ func TestStatusAndLinkDoNotWaitForARunningRound(t *testing.T) {
 	<-done
 }
 
-func TestLinkReplacesOnlyADifferentConnection(t *testing.T) {
+func TestALinkForAnotherKeyChangesNothingUntilConfirmed(t *testing.T) {
 	_, phone, tui := pair(t)
-	if tui.r.LinkReplaces(phone.r.Link("triplog://sync")) {
-		t.Error("the link it joined with replaces nothing")
+	if res := tui.r.Join(phone.r.Link("triplog://sync"), testToken, false); !res.OK {
+		t.Fatalf("the link it joined with replaces nothing: %+v", res)
 	}
-	if !tui.r.LinkReplaces("triplog://sync#repo=owner/other&secret=BBBBBBBBBBBBBBBBBBBBBB&project=triplog") {
-		t.Error("another repository and key would replace the connection")
+	if res := tui.r.Join("garbage", testToken, false); res.OK || res.Code != "invalid-link" {
+		t.Fatalf("an unusable link: %+v", res)
 	}
-	if tui.r.LinkReplaces("garbage") {
-		t.Error("an unusable link replaces nothing")
+	before := *tui.r.Device().Settings()
+	other := "triplog://sync#repo=owner/data&secret=BBBBBBBBBBBBBBBBBBBBBB&project=triplog"
+	if res := tui.r.Join(other, testToken, false); res.OK || res.Code != "link-replaces-connection" {
+		t.Fatalf("another key: %+v", res)
 	}
-	if tui.r.Link("x") != phone.r.Link("x") {
-		t.Error("asking changed the connection")
+	if *tui.r.Device().Settings() != before {
+		t.Fatal("asking changed the connection")
+	}
+	tui.r.Join(other, testToken, true)
+	if tui.r.Device().Settings().Secret != "BBBBBBBBBBBBBBBBBBBBBB" {
+		t.Fatal("a confirmed join did not replace the key")
 	}
 }

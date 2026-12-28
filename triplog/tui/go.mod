@@ -6,7 +6,7 @@ require (
 	github.com/charmbracelet/bubbles v1.0.1
 	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/lipgloss v1.1.1
-	github.com/mattscilipoti/local-first-repo-sync/reposync-go v0.2.0
+	github.com/mattscilipoti/local-first-repo-sync/reposync-go v0.3.0
 	golang.org/x/term v0.49.0
 	triplog/core v0.0.0
 )

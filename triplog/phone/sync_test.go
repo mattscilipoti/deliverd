@@ -6,6 +6,7 @@ package tripphone
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -31,7 +32,7 @@ func TestSyncBeforeStartSaysNotStartedInsteadOfPanicking(t *testing.T) {
 		t.Fatalf("status = %+v, %v", st, err)
 	}
 	for name, got := range map[string]string{
-		"setup": SyncSetup("owner/name", "x"), "join": SyncJoin("l", "t"), "token": SyncUpdateToken("t"), "restore": RestoreFromRecordJSON("{}", false),
+		"setup": SyncSetup("owner/name", "x"), "join": SyncJoin("l", "t", false), "token": SyncUpdateToken("t"), "restore": RestoreFromRecordJSON("{}", false),
 	} {
 		if got != notStarted {
 			t.Errorf("%s before start = %s", name, got)
@@ -50,7 +51,7 @@ func TestSyncStatusJSONShapeAndKeysAcrossARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Device().JoinFromLink("triplog://sync#repo=owner%2Fdata&project=triplog&secret=AAAAAAAAAAAAAAAAAAAAAA") {
+	if joined, err := r.Device().JoinFromLink("triplog://sync#repo=owner%2Fdata&project=triplog&secret=AAAAAAAAAAAAAAAAAAAAAA", false); !joined || err != nil {
 		t.Fatal("link refused")
 	}
 	id := r.Device().DeviceID
@@ -75,5 +76,38 @@ func TestSyncStatusJSONShapeAndKeysAcrossARestart(t *testing.T) {
 	}
 	if out["code"] != "needs-token" || out["repo"] != "owner/data" || out["started"] != true {
 		t.Fatalf("status = %v", out)
+	}
+}
+
+func TestSyncJoinRefusesAnotherKeyUntilReplaceIsChosen(t *testing.T) {
+	r, st, err := startRunner(t.TempDir()+"/triplog.db", memSecrets{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	link := func(secret string) string {
+		return "triplog://sync#repo=owner%2Fdata&project=triplog&secret=" + secret
+	}
+	if joined, err := r.Device().JoinFromLink(link("AAAAAAAAAAAAAAAAAAAAAA"), false); !joined || err != nil {
+		t.Fatal("link refused")
+	}
+	startMu.Lock()
+	saved := theRunner
+	theRunner = r
+	startMu.Unlock()
+	defer func() { startMu.Lock(); theRunner = saved; startMu.Unlock() }()
+
+	// an empty token is refused before any request, so nothing here reaches the network
+	if got := SyncJoin(link("BBBBBBBBBBBBBBBBBBBBBB"), "", false); !strings.Contains(got, `"code":"link-replaces-connection"`) {
+		t.Fatalf("join = %s", got)
+	}
+	if r.Device().Settings().Secret != "AAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatal("asking changed the key")
+	}
+	if got := SyncJoin(link("BBBBBBBBBBBBBBBBBBBBBB"), "", true); !strings.Contains(got, `"code":"invalid-token"`) {
+		t.Fatalf("join with replace = %s", got)
+	}
+	if r.Device().Settings().Secret != "BBBBBBBBBBBBBBBBBBBBBB" {
+		t.Fatal("replace did not take the link's key")
 	}
 }

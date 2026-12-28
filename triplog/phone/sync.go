@@ -137,10 +137,12 @@ func SyncUpdateToken(token string) string {
 }
 
 // SyncJoin joins from a link another device shows (SyncLink), with this device's own token. The link carries the
-// key; the token is never in it. Returns {ok, code, detail}; code invalid-link when the link cannot be used.
-func SyncJoin(link, token string) string {
+// key; the token is never in it. Returns {ok, code, detail}; code invalid-link when the link cannot be used. On a
+// phone that already syncs with another key it is refused (code link-replaces-connection) unless replace is true: the
+// screen asks the owner first.
+func SyncJoin(link, token string, replace bool) string {
 	if r := runner(); r != nil {
-		return js(r.Join(link, token))
+		return js(r.Join(link, token, replace))
 	}
 	return notStarted
 }

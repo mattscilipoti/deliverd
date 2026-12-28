@@ -89,7 +89,7 @@ func pair(t *testing.T) (gh *testHost, phone, tui *testDevice) {
 	if link == "" {
 		t.Fatal("no link after setup")
 	}
-	if res := tui.r.Join(link, testToken); !res.OK {
+	if res := tui.r.Join(link, testToken, false); !res.OK {
 		t.Fatalf("join: %+v", res)
 	}
 	return gh, phone, tui
@@ -168,9 +168,12 @@ func TestAnEditMadeOfflineIsPublishedAfterARestart(t *testing.T) {
 	if st := phone.r.Round(); st.Code != "network" || !st.Unpublished {
 		t.Fatalf("offline round: %+v; want network, and the edit still marked unpublished", st)
 	}
+	if d, _ := phone.store.SyncDirty(); d == "" {
+		t.Fatal("a round that wrote nothing cleared the database's mark")
+	}
 	phone.store.Close()
 	phone.open(t, "phone", gh) // a restart, now online, with a fresh in-memory device
-	if !phone.r.Status().Unpublished {
+	if !phone.r.Status().Unpublished || !phone.r.Device().HasUnpublishedChanges() {
 		t.Fatal("the unpublished mark did not survive the restart")
 	}
 	if st := phone.r.Round(); st.Code != "ok" || st.Unpublished {
@@ -193,7 +196,7 @@ func TestSetupRefusalsNeedNoNetwork(t *testing.T) {
 			t.Errorf("setup(%q, <token>) = %+v, want %q", c.repo, res, c.want)
 		}
 	}
-	if res := d.r.Join("triplog://sync#repo=nope&secret=short", testToken); res.OK || res.Code != "invalid-link" {
+	if res := d.r.Join("triplog://sync#repo=nope&secret=short", testToken, false); res.OK || res.Code != "invalid-link" {
 		t.Errorf("a bad link: %+v", res)
 	}
 	if res := d.r.UpdateToken(testToken); res.OK || res.Code != "not-set-up" {
@@ -361,3 +364,43 @@ func TestProgressSaysWhatASlowRoundIsWaitingFor(t *testing.T) {
 		t.Fatalf("progress after the round: %+v", p)
 	}
 }
+
+// An edit, then a restart with no round in between: the device itself knows there is something to publish. This also
+// covers the upgrade from reposync-go v0.2.0, which saved no mark of its own: the database's mark is enough.
+func TestAnEditThenARestartWithoutSyncingLeavesTheDeviceMarked(t *testing.T) {
+	gh, phone, _ := pair(t)
+	if phone.r.Device().HasUnpublishedChanges() {
+		t.Fatal("marked before the edit")
+	}
+	shiftAndEntry(t, phone.store)
+	phone.store.Close()
+	phone.open(t, "phone", gh)
+	if !phone.r.Device().HasUnpublishedChanges() || !phone.r.Status().Unpublished {
+		t.Fatal("the edit is not marked on the device after a restart")
+	}
+}
+
+// A read-only runner saves nothing, even with an edit waiting, and still says one is waiting.
+func TestAReadOnlyRunnerWritesNothingToTheStorage(t *testing.T) {
+	gh, phone, _ := pair(t)
+	shiftAndEntry(t, phone.store)
+	st := &countingStorage{Storage: phone.secrets}
+	r, err := NewReadOnlyRunner(phone.store, st, &http.Client{Transport: gh})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Status().Unpublished || r.Link("x") == "" || r.RecordJSON("x", t0) == "" {
+		t.Fatalf("status %+v", r.Status())
+	}
+	if st.writes != 0 {
+		t.Fatalf("%d writes to the storage", st.writes)
+	}
+}
+
+type countingStorage struct {
+	reposync.Storage
+	writes int
+}
+
+func (c *countingStorage) Set(k, v string) error { c.writes++; return c.Storage.Set(k, v) }
+func (c *countingStorage) Remove(k string) error { c.writes++; return c.Storage.Remove(k) }

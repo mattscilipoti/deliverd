@@ -1,6 +1,7 @@
 // SyncActivity.kt: the Sync screen (☰ > Sync). Set up on the first device (repository owner/name and a GitHub token limited to it
-// with Contents: Read and write), show the link for another device, join from a link, the status line (by code, in
-// SyncWords), save and restore a recovery record, replace this phone's file when the status allows it, and stop syncing.
+// with Contents: Read and write), show the link for another device, join from a link (asking before one replaces this
+// phone's key), the status line
+// (by code, in SyncWords), save and restore a recovery record, replace this phone's file when the status allows it, and stop syncing.
 // Plain views, like the main screen. The secret and the token are never shown after they are entered, except the link and the
 // recovery record, which the owner asks for (they carry the key).
 package triplog.phone
@@ -72,7 +73,7 @@ class SyncActivity : Activity() {
         Sync.afterQueued { if (!isDestroyed) refresh() } // a round may be running: show how it ended
     }
 
-    private fun btn(text: String, onClick: () -> Unit) = Button(this).apply { this.text = text; isAllCaps = false; setOnClickListener { onClick() } }
+    private fun btn(text: String, onClick: (View) -> Unit) = Button(this).apply { this.text = text; isAllCaps = false; setOnClickListener { onClick(it) } }
     private fun label(t: String) = TextView(this).apply { text = t; textSize = 16f; setPadding(0, 16, 0, 0); setTextColor(ink) }
     private fun field(hint: String, secret: Boolean = false) = EditText(this).apply {
         this.hint = hint; textSize = 18f; setSingleLine()
@@ -120,6 +121,7 @@ class SyncActivity : Activity() {
         if (st.optBoolean("canReplace")) body.addView(btn("Replace this phone's file in the repository...") { confirmReplace() })
         body.addView(btn("Show the link for another device") { showLink() })
         recordViews(true)
+        body.addView(btn("Join with a different link...") { b -> b.visibility = View.GONE; joinViews() })
         body.addView(btn("Stop syncing on this phone...") { confirmStop() })
     }
 
@@ -137,7 +139,7 @@ class SyncActivity : Activity() {
     }
 
     private fun joinViews() {
-        body.addView(label("Another device is already syncing: join"))
+        body.addView(label(if (Sync.status().optString("repo").isEmpty()) "Another device is already syncing: join" else "Join with a different link"))
         val link = field("Link from the other device")
         val token = field("GitHub token for this phone", secret = true)
         body.addView(link)
@@ -146,8 +148,33 @@ class SyncActivity : Activity() {
             if (clip != null && clip.itemCount > 0) link.setText(clip.getItemAt(0).coerceToText(this).toString().trim())
         })
         body.addView(token)
-        body.addView(btn("Join") { go({ Tripphone.syncJoin(link.text.toString().trim(), token.text.toString().trim()) }) { token.setText(""); link.setText("") } })
+        body.addView(btn("Join") { join(link, token, false) })
     }
+
+    /** Joins from the typed link. A link that would replace this phone's key asks first, keeping what was typed. */
+    private fun join(link: EditText, token: EditText, replace: Boolean) {
+        val l = link.text.toString().trim()
+        val t = token.text.toString().trim()
+        statusText.text = SyncWords.of("syncing"); statusText.setTextColor(Color.BLACK)
+        note = ""
+        Sync.run({ Tripphone.syncJoin(l, t, replace) }) { r ->
+            if (isDestroyed) return@run
+            if (r.optString("code") == "link-replaces-connection") {
+                refresh()
+                confirmJoinReplaces { join(link, token, true) }
+                return@run
+            }
+            token.setText(""); link.setText("")
+            if (r.optBoolean("ok")) formFor = null // rebuild the screen, so the join form closes
+            show(r)
+        }
+    }
+
+    private fun confirmJoinReplaces(replace: () -> Unit) = AlertDialog.Builder(this).setTitle("Replace this phone's sync connection?")
+        .setMessage("This phone already syncs, and that link has a different repository or key. The key this phone holds now may not be saved anywhere else; without it, files written with it cannot be read. Save a recovery record first unless you are sure. After saving, tap Join again.")
+        .setPositiveButton("Replace") { _, _ -> replace() }
+        .setNeutralButton("Save recovery record...") { _, _ -> saveRecord() }
+        .setNegativeButton("Cancel", null).show()
 
     private fun tokenViews() {
         body.addView(label("New GitHub token for this phone"))
@@ -158,14 +185,14 @@ class SyncActivity : Activity() {
 
     private fun recordViews(has: Boolean) {
         body.addView(label("Recovery record (keep it outside this phone: it holds the key)"))
-        if (has) body.addView(btn("Save recovery record...") {
-            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
-                .putExtra(Intent.EXTRA_TITLE, "triplog-recovery-record.json"), SAVE)
-        })
+        if (has) body.addView(btn("Save recovery record...") { saveRecord() })
         body.addView(btn("Restore from recovery record...") {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), RESTORE)
         })
     }
+
+    private fun saveRecord() = startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+        .putExtra(Intent.EXTRA_TITLE, "triplog-recovery-record.json"), SAVE)
 
     /** Runs a Go operation in the background and shows its refusal (by code) or the new status. [after] clears typed secrets. */
     private fun go(op: () -> String, after: () -> Unit = {}) {
@@ -174,14 +201,19 @@ class SyncActivity : Activity() {
         Sync.run(op) { r ->
             if (isDestroyed) return@run
             after()
-            refresh()
-            if (!r.optBoolean("ok")) {
-                statusText.text = SyncWords.of(r.optString("code")); statusText.setTextColor(bad)
-                if (r.optString("detail").isNotEmpty()) detailText.text = r.getString("detail")
-            } else if (r.optBoolean("warnPublic")) {
-                AlertDialog.Builder(this).setTitle("This repository is public")
-                    .setMessage("The contents are encrypted, but anyone can see the file names, sizes and when you sync. A private repository is better.").setPositiveButton("OK", null).show()
-            }
+            show(r)
+        }
+    }
+
+    /** Shows how an operation ended: the refusal by its code, or the new status. */
+    private fun show(r: JSONObject) {
+        refresh()
+        if (!r.optBoolean("ok")) {
+            statusText.text = SyncWords.of(r.optString("code")); statusText.setTextColor(bad)
+            if (r.optString("detail").isNotEmpty()) detailText.text = r.getString("detail")
+        } else if (r.optBoolean("warnPublic")) {
+            AlertDialog.Builder(this).setTitle("This repository is public")
+                .setMessage("The contents are encrypted, but anyone can see the file names, sizes and when you sync. A private repository is better.").setPositiveButton("OK", null).show()
         }
     }
 

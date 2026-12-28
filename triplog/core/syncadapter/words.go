@@ -42,6 +42,7 @@ var words = map[string]string{
 	"invalid-project":            "The project name is not valid.",
 	"invalid-token":              "That does not look like a GitHub token.",
 	"invalid-link":               "That link cannot be used.",
+	"link-replaces-connection":   "This device already syncs with another key. Joining from that link would replace it.",
 	"record-unsupported":         "That recovery record is from a version this app does not know.",
 	"record-invalid":             "That recovery record is damaged.",
 	"record-wrong-app":           "That recovery record belongs to another app.",

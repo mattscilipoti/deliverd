@@ -37,6 +37,7 @@ object SyncWords {
         "invalid-project" to "The project name is not valid.",
         "invalid-token" to "That does not look like a GitHub token.",
         "invalid-link" to "That link cannot be used.",
+        "link-replaces-connection" to "This phone already syncs with another key. Joining from that link would replace it.",
         "record-unsupported" to "That recovery record is from a version this app does not know.",
         "record-invalid" to "That recovery record is damaged.",
         "record-wrong-app" to "That recovery record belongs to another app.",

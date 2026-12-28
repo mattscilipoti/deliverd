@@ -226,10 +226,7 @@ func TestJoinNeedsAValidLink(t *testing.T) {
 
 func syncModel(t *testing.T, d *syncDev) model {
 	t.Helper()
-	r, err := openRunner(d.store, d.dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := mustRunner(t, d)
 	m := newModel(d.store, func() time.Time { return t0 })
 	m.sync = newSyncUI(r, d.store, func() time.Time { return t0 })
 	if m.sync == nil {
@@ -340,10 +337,7 @@ func TestScreenWithoutSyncIsUnchanged(t *testing.T) {
 
 func TestNewSyncUIIsNilUntilSetUp(t *testing.T) {
 	d := newSyncDev(t)
-	r, err := openRunner(d.store, d.dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := mustRunner(t, d)
 	if newSyncUI(r, d.store, func() time.Time { return t0 }) != nil {
 		t.Fatal("a database that is not set up shows a sync bar")
 	}

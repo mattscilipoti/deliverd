@@ -13,6 +13,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -21,7 +22,6 @@ import (
 	"strings"
 	"time"
 
-	reposync "github.com/mattscilipoti/local-first-repo-sync/reposync-go"
 	"golang.org/x/term"
 
 	"triplog/core"
@@ -43,15 +43,6 @@ func syncEnvNames(dev bool) (repoVar, tokenVar string) {
 // syncStatePath is the file that keeps the connection (secret and token), device id and counters: beside the database
 // and named for it, so each database file has its own connection, also two in one folder.
 func syncStatePath(dbPath string) string { return dbPath + ".sync.json" }
-
-// openRunner opens the sync over the store. The client has a timeout: a round must end.
-func openRunner(store *SQLiteStore, dbPath string) (*syncadapter.Runner, error) {
-	st, err := reposync.OpenFileStorage(syncStatePath(dbPath))
-	if err != nil {
-		return nil, fmt.Errorf("the sync settings in %s cannot be read (nothing was changed): %w", syncStatePath(dbPath), err)
-	}
-	return syncadapter.NewRunner(store, st, &http.Client{Transport: syncTransport, Timeout: syncadapter.RequestTimeout}, "")
-}
 
 // syncIO is where the commands read answers and write messages.
 type syncIO struct {
@@ -85,6 +76,47 @@ func (s syncIO) confirm(question string) bool {
 	return strings.EqualFold(a, "y") || strings.EqualFold(a, "yes")
 }
 
+// recordSaved is what is said after a recovery record was written to a file.
+const recordSaved = "saved %s (mode 0600). It holds the key to your trip data: keep it OUTSIDE this machine and the repository, like a password.\n"
+
+// saveRecord writes the recovery record to a new file, readable by its owner only.
+func saveRecord(r *syncadapter.Runner, path string) error {
+	rec := r.RecordJSON("triplog://sync", time.Now())
+	if rec == "" {
+		return errors.New(syncadapter.Words("not-set-up"))
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // never over an existing file
+	if err != nil {
+		return fmt.Errorf("%w (an existing file is never overwritten)", err)
+	}
+	_, werr := f.WriteString(rec + "\n")
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	return werr
+}
+
+// confirmReplaceKey asks before a link replaces this machine's connection: it warns that the key held now may be saved
+// nowhere else, offers to save a recovery record of it, then asks. With -yes nothing is offered. False means keep
+// the connection (also when the record could not be saved).
+func (s syncIO) confirmReplaceKey(r *syncadapter.Runner) bool {
+	fmt.Fprintf(s.errOut, "This machine already syncs with %s, and the link would replace its connection. The key it holds now may not be saved anywhere else; without it, files written with it cannot be read.\n", r.Status().Repo)
+	if s.terminal && !s.yes {
+		file, err := s.line("Save a recovery record of the current key first? File name (empty to skip): ")
+		if err != nil {
+			return false
+		}
+		if file != "" {
+			if err := saveRecord(r, file); err != nil {
+				fmt.Fprintln(s.errOut, err)
+				return false
+			}
+			fmt.Fprintf(s.errOut, recordSaved, file)
+		}
+	}
+	return s.confirm("Replace this machine's connection with the link's?")
+}
+
 // secretToken is the token for this mode: the environment variable, else a hidden prompt. Never an argument.
 func (s syncIO) secretToken(tokenVar string) (string, error) {
 	if v := strings.TrimSpace(os.Getenv(tokenVar)); v != "" {
@@ -108,7 +140,8 @@ const syncUsage = `usage: triplog [-dev|-prod] sync <command>
   setup [owner/name]     start syncing on the FIRST device: makes the secret key (asks first). The repository comes from
                          the argument, else $REPO_NAME_REPOSYNC_DATA_DEV (development data) or ..._DELIVERD (real data), else a prompt.
   join [LINK|-]          join a sync another device started: LINK is what its "link" command prints ("-" reads it from stdin; the
-                         link carries the key, so keep it out of shell history where you can)
+                         link carries the key, so keep it out of shell history where you can). A link for another key asks
+                         first and offers to save a recovery record of the current one (-yes: replaces it, saves none)
   token                  give this machine a new token for the repository it syncs with (after one expires); the key stays
   now                    run one round now: publish this database's changes, then merge the other devices'
   status                 show the sync state (no network)
@@ -131,17 +164,15 @@ func runSync(args []string, store *SQLiteStore, dbPath string, dev bool, io_ syn
 		return 0
 	}
 	repoVar, tokenVar := syncEnvNames(dev)
-	if syncWrites(args) { // before the settings are read, so what is written back is not stale
-		release, err := lockSync(dbPath)
-		if err != nil {
-			return errf("%v", err)
-		}
-		defer release()
+	open := openViewer
+	if syncWrites(args) {
+		open = openRunner
 	}
-	r, err := openRunner(store, dbPath)
+	r, release, err := open(store, dbPath)
 	if err != nil {
 		return errf("%v", err)
 	}
+	defer release()
 	where := "real data"
 	if dev {
 		where = "DEV data"
@@ -221,15 +252,19 @@ func runSync(args []string, store *SQLiteStore, dbPath string, dev bool, io_ syn
 				return errf("%v", err)
 			}
 		}
-		if r.LinkReplaces(link) && !io_.confirm(fmt.Sprintf("This machine already syncs with %s. Replace that connection with the link's? The key it holds now is forgotten: save a recovery record first (`sync record save FILE`) unless another device still has it.", r.Status().Repo)) {
-			fmt.Fprintln(io_.errOut, "nothing was done")
-			return 1
-		}
 		token, err := io_.secretToken(tokenVar)
 		if err != nil {
 			return errf("%v", err)
 		}
-		if code := report(r.Join(link, token)); code != 0 {
+		res := r.Join(link, token, false)
+		if res.Code == "link-replaces-connection" {
+			if !io_.confirmReplaceKey(r) {
+				fmt.Fprintln(io_.errOut, "nothing was done")
+				return 1
+			}
+			res = r.Join(link, token, true)
+		}
+		if code := report(res); code != 0 {
 			return code
 		}
 		printSyncStatus(io_.out, r, r.Status(), where)
@@ -264,22 +299,10 @@ func runSync(args []string, store *SQLiteStore, dbPath string, dev bool, io_ syn
 			if len(rest) != 2 {
 				return errf("usage: sync record save FILE")
 			}
-			rec := r.RecordJSON("triplog://sync", time.Now())
-			if rec == "" {
-				return errf("%s", syncadapter.Words("not-set-up"))
+			if err := saveRecord(r, rest[1]); err != nil {
+				return errf("%v", err)
 			}
-			f, err := os.OpenFile(rest[1], os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // never over an existing file
-			if err != nil {
-				return errf("%v (an existing file is never overwritten)", err)
-			}
-			_, werr := f.WriteString(rec + "\n")
-			if cerr := f.Close(); werr == nil {
-				werr = cerr
-			}
-			if werr != nil {
-				return errf("%v", werr)
-			}
-			fmt.Fprintf(io_.out, "saved %s (mode 0600). It holds the key to your trip data: keep it OUTSIDE this machine and the repository, like a password.\n", rest[1])
+			fmt.Fprintf(io_.out, recordSaved, rest[1])
 			return 0
 		case "restore":
 			fs := flag.NewFlagSet("record restore", flag.ContinueOnError)

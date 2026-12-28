@@ -2,10 +2,11 @@
 // (the Device is for one goroutine), the rule for when a round publishes, and the status the screens show. The phone
 // wraps it in JSON for gomobile (triplog/phone/sync.go); the TUI calls it directly (triplog/tui/sync_*.go).
 //
-// A round publishes when the database carries an unpublished-edit mark (core.SQLiteStore.SyncDirty, set inside every
-// local edit's transaction, so an edit made offline survives a restart) and clears the mark only when the round wrote
-// this device's file, whatever it says about other devices' files. A merge never sets it, so a round that only merged
-// writes nothing (R8).
+// A local edit marks the database (core.SQLiteStore.SyncDirty, set inside the edit's transaction), so it is noticed
+// whichever program made it. The Runner passes that on to the device (Device.MarkChanged) when it opens for writing and
+// at the start of a round, and clears the database's mark once the device says nothing is left to publish
+// (Device.HasUnpublishedChanges), whatever the round says about other devices' files. A merge never marks, so a round
+// that only merged writes nothing (R8).
 package syncadapter
 
 import (
@@ -70,7 +71,6 @@ type observer struct {
 	roundFrom atomic.Int64 // unix nanoseconds the running round started
 	requests  atomic.Int64 // requests made by the running (or last) round
 	inFlight  atomic.Value // string "METHOD path" of the request now waiting, or ""
-	wrote     atomic.Bool  // a write was accepted since the running (or last) round started: our file was published
 	flightAt  atomic.Int64 // unix nanoseconds that request started
 }
 
@@ -79,11 +79,7 @@ func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
 	o.inFlight.Store(req.Method + " " + req.URL.Path)
 	o.flightAt.Store(time.Now().UnixNano())
 	defer func() { o.inFlight.Store("") }()
-	res, err := o.base.RoundTrip(req)
-	if err == nil && req.Method == http.MethodPut && res.StatusCode/100 == 2 {
-		o.wrote.Store(true) // the only file a device writes is its own
-	}
-	return res, err
+	return o.base.RoundTrip(req)
 }
 
 // Progress is what a round in progress is doing, readable while the round runs.
@@ -114,8 +110,26 @@ func (r *Runner) Progress() Progress {
 }
 
 // NewRunner opens the device over store, keeping its id, connection and counters in st (see reposync.OpenDevice). baseURL
-// is GitHub's API address; "" keeps the module's default (tests change it). The client needs a timeout.
+// is GitHub's API address; "" keeps the module's default (tests change it). The client needs a timeout. st must be
+// writable and stay open as long as the Runner; a database with unpublished edits is marked changed on the device.
 func NewRunner(store *core.SQLiteStore, st reposync.Storage, client *http.Client, baseURL string) (*Runner, error) {
+	r, err := newRunner(store, st, client, baseURL)
+	if err != nil {
+		return nil, err
+	}
+	if d, err := store.SyncDirty(); err == nil && d != "" {
+		r.dev.MarkChanged()
+	}
+	return r, nil
+}
+
+// NewReadOnlyRunner is for a command that only looks (status, link, record save) while another program may have the
+// storage open: it writes nothing to st. Call only Status, Link, RecordJSON, SnapshotBytes and Progress on it.
+func NewReadOnlyRunner(store *core.SQLiteStore, st reposync.Storage, client *http.Client) (*Runner, error) {
+	return newRunner(store, st, client, "")
+}
+
+func newRunner(store *core.SQLiteStore, st reposync.Storage, client *http.Client, baseURL string) (*Runner, error) {
 	app := &App{Store: store}
 	// Wrap the client's transport so a round can say what it is waiting for (the caller's client is not changed).
 	base := client.Transport
@@ -213,7 +227,7 @@ func (r *Runner) status(merged int) Status {
 		out.Repo, out.Project = s.Repo, s.Project
 	}
 	d, err := r.store.SyncDirty()
-	out.Unpublished = err == nil && d != ""
+	out.Unpublished = r.dev.HasUnpublishedChanges() || (err == nil && d != "")
 	if !r.lastSync.IsZero() {
 		out.LastSync = r.lastSync.UTC().Format(time.RFC3339)
 	}
@@ -231,7 +245,7 @@ func (r *Runner) Status() Status {
 	out := r.seen.Load().status
 	out.Merged = 0
 	d, err := r.store.SyncDirty()
-	out.Unpublished = err == nil && d != ""
+	out.Unpublished = out.Unpublished || (err == nil && d != "")
 	return out
 }
 
@@ -239,12 +253,11 @@ func mergedRows(m core.SyncMergeCounts) int {
 	return m.ShiftsAdded + m.ShiftsReplaced + m.EntriesAdded + m.EntriesReplaced + m.GigsAdded + m.GigsReplaced
 }
 
-// round runs one round with the lock held: publish if there is anything unpublished, merge what others published, and
-// clear the mark when the round worked. It returns the rows other devices changed here.
+// round runs one round with the lock held: merge what others published, publish if there is anything unpublished, and
+// clear the database's mark once the edit is published. It returns the rows other devices changed here.
 func (r *Runner) round() int {
 	started := r.Now()
 	r.obs.requests.Store(0)
-	r.obs.wrote.Store(false)
 	r.obs.roundFrom.Store(time.Now().UnixNano())
 	r.obs.busy.Store(true)
 	defer func() {
@@ -264,10 +277,10 @@ func (r *Runner) round() int {
 			r.keep.Set(lastSyncKey, r.lastSync.UTC().Format(time.RFC3339)) // best effort: a failed save only loses a display time
 		}
 	}
-	if err == nil && dirty != "" && r.obs.wrote.Load() {
+	if err == nil && dirty != "" && !r.dev.HasUnpublishedChanges() {
 		// Our file was written, so the edit is published, even if the state is not "ok" (another device's file may be
 		// newer or damaged). A round that wrote nothing (offline, our own file unreadable, a database that could not
-		// be read for the snapshot) leaves the mark, so the edit goes out on a later round.
+		// be read for the snapshot) leaves the change pending, so the edit goes out on a later round.
 		r.store.SyncPublished(dirty)
 	}
 	return mergedRows(merged)
@@ -320,32 +333,20 @@ func (r *Runner) UpdateToken(token string) Result {
 }
 
 // Join joins from a link another device shows (Link), with this device's own token. The link carries the key; the
-// token is never in it. Code invalid-link when the link cannot be used.
-func (r *Runner) Join(link, token string) Result {
+// token is never in it. Code invalid-link when the link cannot be used. On a device that already syncs with another
+// repository, project or key it is refused (code link-replaces-connection) and nothing changes, unless replace is true:
+// the caller asks the owner first, because the key held now may be saved nowhere else.
+func (r *Runner) Join(link, token string, replace bool) Result {
 	r.mu.Lock()
 	defer r.unlock()
-	if !r.dev.JoinFromLink(link) {
+	joined, err := r.dev.JoinFromLink(link, replace)
+	if err != nil {
+		return ResultOf(err)
+	}
+	if !joined {
 		return ResultOf(&reposync.Error{Code: "invalid-link", Kind: "input", Detail: "the link could not be used"})
 	}
 	return r.setup(r.dev.Settings().Repo, token)
-}
-
-// LinkReplaces says whether joining from link would replace this device's connection with a different one, losing the
-// key it holds now: the caller asks the owner first. False when not set up or when the link cannot be used.
-func (r *Runner) LinkReplaces(link string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	now := r.dev.Settings()
-	if now == nil {
-		return false
-	}
-	// A device with no storage reads the link the way Join will, and saves nothing.
-	probe := reposync.NewDevice(AppID, r.dev.DeviceID, r.app, r.dev.Client)
-	if !probe.JoinFromLink(link) {
-		return false
-	}
-	next := probe.Settings()
-	return next.Repo != now.Repo || next.Secret != now.Secret || next.Project != now.Project
 }
 
 // Link is the link for another device: baseURL, then "#" and the repository and the key. It carries the key (anyone

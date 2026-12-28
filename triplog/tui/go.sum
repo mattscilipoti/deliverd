@@ -40,6 +40,8 @@ github.com/mattn/go-runewidth v0.0.32 h1:XhunA6X105p/c6gzXzsbU6gsD2JWNKu34HAxc+B
 github.com/mattn/go-runewidth v0.0.32/go.mod h1:3qAiGCV4Koz/yuveO58qUefmUTRm8r0IGEXZ9jeHp/8=
 github.com/mattscilipoti/local-first-repo-sync/reposync-go v0.2.0 h1:bJd/j4CEoAIhoe3RO+6i7xAqY/FZdfxpCQ6Bw+BlRo4=
 github.com/mattscilipoti/local-first-repo-sync/reposync-go v0.2.0/go.mod h1:jzOGRrbHWbJVoFrvxRf0iOAPU7TyMc3KUlmELqgdurU=
+github.com/mattscilipoti/local-first-repo-sync/reposync-go v0.3.0 h1:T7D0B8Zh+PF8X6MULnTk8A7S2jbX9mj2F4h9XZicG/Y=
+github.com/mattscilipoti/local-first-repo-sync/reposync-go v0.3.0/go.mod h1:jzOGRrbHWbJVoFrvxRf0iOAPU7TyMc3KUlmELqgdurU=
 github.com/muesli/ansi v0.0.0-20230316100256-276c6243b2f6 h1:ZK8zHtRHOkbHy6Mmr5D264iyp3TiX5OmNcI5cIARiQI=
 github.com/muesli/ansi v0.0.0-20230316100256-276c6243b2f6/go.mod h1:CJlz5H+gyd6CUWT45Oy4q24RdLyn7Md9Vj2/ldJBSIo=
 github.com/muesli/cancelreader v0.2.2 h1:3I4Kt4BQjOR54NavqnDogx/MIoWBFa0StPA8ELUXHmA=

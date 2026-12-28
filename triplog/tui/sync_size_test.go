@@ -32,9 +32,10 @@ func TestCopySizeIsReadOnlyWhenTheSyncPageIsOpened(t *testing.T) {
 }
 
 func mustRunner(t *testing.T, d *syncDev) *syncadapter.Runner {
-	r, err := openRunner(d.store, d.dbPath)
+	r, release, err := openRunner(d.store, d.dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(release)
 	return r
 }

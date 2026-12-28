@@ -37,7 +37,7 @@ still compared as text), so the longer node ids only change which device wins an
 
 Each device publishes its whole database as one snapshot, encrypted, into a private GitHub repository the owner controls,
 and merges the others'. The format, the encryption and the GitHub calls are the module
-`github.com/mattscilipoti/local-first-repo-sync/reposync-go`, imported at the tag `reposync-go/v0.2.0` (a Go update is a
+`github.com/mattscilipoti/local-first-repo-sync/reposync-go`, imported at the tag `reposync-go/v0.3.0` (a Go update is a
 deliberate step: its exported names may change before 1.0, and no `replace` is committed). It is **experimental and not
 independently security-reviewed**; trip data holds places and odometer readings, so it is not for sensitive data.
 
@@ -70,6 +70,12 @@ independently security-reviewed**; trip data holds places and odometer readings,
   the adapter returns the error and no state; the round writes nothing, ends as status `unexpected` (the reason is in its
   detail; the words say the entries are safe and it is not the owner's to fix), and the unpublished mark stays, so the
   next round tries again. Nothing turns the error into an empty or partial snapshot.
+- **Unpublished edits:** the database's mark is how an edit is noticed, whichever program made it. The Runner passes it to the
+  module (`MarkChanged`) when it opens for writing and before each round, and clears it once
+  `Device.HasUnpublishedChanges()` is false. The module saves its own copy of that with the connection, so it survives a
+  restart. An edit made before the move to v0.3.0 is still covered, because the database's mark was already saved.
+- **A link for another key** is refused (`link-replaces-connection`) until the owner agrees: both apps warn that the key
+  held now may be saved nowhere else and offer to save a recovery record first.
 - **One Runner for both apps:** `syncadapter.Runner` owns the device, the one lock around it (`reposync.Device` is for one
   goroutine), when a round publishes, the status and the words for each code; the phone wraps it in JSON for gomobile
   (`phone/sync.go`) and the TUI calls it (`tui/sync_*.go`). The sync tests run against the module's fake of

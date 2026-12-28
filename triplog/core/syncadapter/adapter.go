@@ -8,7 +8,7 @@
 //     immediate write transactions (core.OpenSQLiteAs), so Encode and Merge wait for another program's write
 //     instead of failing, and each is one transaction.
 //   - Every edit marks the database (meta.sync_dirty, see core.SQLiteStore.SyncDirty) and the Runner calls
-//     Device.MarkChanged at the start of a round that finds the mark. A merge never marks, so a round that only
+//     Device.MarkChanged when it opens for writing and at the start of a round that finds the mark. A merge never marks, so a round that only
 //     merged writes nothing (R8). The mark lives in the database, so an edit made by a second program writing the
 //     same file (scanin, the review app), or offline, or before a restart, is published by the next round.
 package syncadapter
