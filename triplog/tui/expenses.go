@@ -336,7 +336,7 @@ func (m model) expensesView() string {
 	} else {
 		head += fmt.Sprintf("%9s  %-*s %s", "Owed", statusWidth, "Status", "Note") // tight: just expense less reimbursed
 	}
-	b.WriteString(dimStyle.Render(m.writerGap()+"    "+head) + "\n")
+	b.WriteString(dimStyle.Render("    "+head) + "\n")
 	for i := top; i < end; i++ {
 		b.WriteString(m.expenseRow(list[i], i, w))
 	}
@@ -383,9 +383,9 @@ func (m model) expenseRow(e Entry, i, w int) string {
 		status = errStyle.Render(status)
 	}
 	if i == m.expCursor {
-		return "> " + m.writerIcon(e.ID) + titleStyle.Render(line) + status + pad + " " + note + "\n"
+		return "> " + titleStyle.Render(line) + status + pad + " " + note + m.writerIcon(e.ID) + "\n"
 	}
-	return "  " + m.writerIcon(e.ID) + line + status + pad + " " + note + "\n"
+	return "  " + line + status + pad + " " + note + m.writerIcon(e.ID) + "\n"
 }
 
 func (m model) reimburseForm() string {

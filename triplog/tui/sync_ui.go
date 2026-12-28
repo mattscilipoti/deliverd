@@ -212,6 +212,15 @@ func agoText(at, now time.Time) string {
 	return fmt.Sprintf("%d days ago", int(d/(24*time.Hour)))
 }
 
+// localTime is a stored or reported RFC 3339 time (UTC) as the local date and time.
+func localTime(iso string) string {
+	at, err := time.Parse(time.RFC3339, iso)
+	if err != nil {
+		return iso
+	}
+	return at.In(time.Local).Format("2006-01-02 15:04:05")
+}
+
 // lastSyncText is the local date and time of the last good round and how long ago, or "never".
 func lastSyncText(iso string, now time.Time) string {
 	if iso == "" {
@@ -270,7 +279,7 @@ func syncPage(st syncadapter.Status, size int64, prog syncadapter.Progress, now 
 		row("Copy size", sizeText(size)+" (the whole history is sent every time)")
 	}
 	if st.RetryAt != "" {
-		row("Waiting until", st.RetryAt)
+		row("Waiting until", localTime(st.RetryAt))
 	}
 	if st.Detail != "" {
 		row("Detail", st.Detail)
@@ -300,11 +309,8 @@ func (m model) syncView() string {
 
 // ---- who wrote a row last
 
-// writerIcons are shown ahead of a shift or entry when the database syncs: the kind of program that wrote its latest
-// version. Each is two columns wide, as is the blank for a row whose writer is not known.
+// writerIcons end a shift's or entry's line when the database syncs: the kind of program that wrote its latest version.
 var writerIcons = map[string]string{"phone": "📱", "tui": "💻"}
-
-const writerBlank = "  "
 
 // refreshWriters reads who wrote each row last. Only a database that syncs shows it (alone, every row is this program's).
 func (m *model) refreshWriters() {
@@ -320,21 +326,13 @@ func (m *model) refreshWriters() {
 	m.writers = w
 }
 
-// writerIcon is the icon and a space for the row with this id, or the same width of blanks.
+// writerIcon is what ends the line of the row with this id: a space and the icon, or nothing.
 func (m model) writerIcon(id string) string {
 	if m.sync == nil {
 		return ""
 	}
 	if icon, ok := writerIcons[m.writers[id]]; ok {
-		return icon + " "
+		return " " + icon
 	}
-	return writerBlank + " "
-}
-
-// writerGap is the width of the icon column, for a list's header line.
-func (m model) writerGap() string {
-	if m.sync == nil {
-		return ""
-	}
-	return writerBlank + " "
+	return ""
 }

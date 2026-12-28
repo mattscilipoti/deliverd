@@ -476,6 +476,19 @@ func TestSyncPageIsTheEndOfTheTabRingAndRedrawsEachSecond(t *testing.T) {
 	}
 }
 
+// The wait GitHub asked for is shown in local time, not as the UTC text the status carries.
+func TestTheWaitTimeIsShownInLocalTime(t *testing.T) {
+	saved := time.Local
+	time.Local = time.FixedZone("test", -5*3600)
+	defer func() { time.Local = saved }()
+	if got := localTime("2026-12-28T14:30:00Z"); got != "2026-12-28 09:30:00" {
+		t.Errorf("localTime = %q", got)
+	}
+}
+
+// endsLine says whether some line of the view ends with what.
+func endsLine(view, what string) bool { return strings.Contains(view+"\n", what+"\n") }
+
 // ---- the icon of who wrote a row last
 
 func TestRowsShowWhichDeviceWroteThemLast(t *testing.T) {
@@ -514,16 +527,16 @@ func TestRowsShowWhichDeviceWroteThemLast(t *testing.T) {
 	m := syncModel(t, d)
 	m.expAll = true
 	m.openExpenses()
-	if v := m.View(); !strings.Contains(v, "📱 ") {
+	if v := m.View(); !endsLine(v, "📱") {
 		t.Fatalf("an expense the phone wrote:\n%s", v)
 	}
 	m.mode = modeView
 	m.reload()
-	if v := m.View(); !strings.Contains(v, "📱 ") || strings.Contains(v, "💻") {
+	if v := m.View(); !endsLine(v, "📱") || strings.Contains(v, "💻") {
 		t.Fatalf("an entry the phone wrote:\n%s", v)
 	}
 	m.openHistory()
-	if v := m.View(); strings.Count(v, "📱 ") != 2 { // the selected row and the one below it
+	if v := m.View(); strings.Count(v, "📱\n") != 2 { // the selected row and the one below it
 		t.Fatalf("two shifts the phone wrote:\n%s", v)
 	}
 	// An edit here makes this program the latest writer, and the icon follows.
@@ -533,7 +546,7 @@ func TestRowsShowWhichDeviceWroteThemLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.openHistory()
-	if v := m.View(); strings.Count(v, "💻 ") != 1 || strings.Count(v, "📱 ") != 1 {
+	if v := m.View(); strings.Count(v, "💻\n") != 1 || strings.Count(v, "📱\n") != 1 {
 		t.Fatalf("one shift edited here, one not:\n%s", v)
 	}
 }
@@ -545,8 +558,8 @@ func TestRowsShowNoIconWithoutSync(t *testing.T) {
 	if v := ss.m.View(); strings.Contains(v, "📱") || strings.Contains(v, "💻") {
 		t.Fatalf("an icon without sync:\n%s", v)
 	}
-	if ss.m.writerIcon("x") != "" || ss.m.writerGap() != "" {
-		t.Fatal("the icon column is there without sync")
+	if ss.m.writerIcon("x") != "" {
+		t.Fatal("there is an icon without sync")
 	}
 }
 

@@ -281,6 +281,7 @@ type entryJSON struct {
 	ID           string   `json:"id"`
 	AtMs         int64    `json:"at_ms"`
 	Action       string   `json:"action"`
+	Abbrev       string   `json:"abbrev"` // the action as the lists show it (core.Entry.ActionAbbrev)
 	Carrier      string   `json:"carrier,omitempty"`
 	Odometer     *float64 `json:"odometer"`
 	HasLocation  bool     `json:"has_location"`
@@ -295,7 +296,7 @@ type entryJSON struct {
 
 // toJSON is one entry as the screen shows it.
 func toJSON(e core.Entry) entryJSON {
-	j := entryJSON{ID: e.ID, AtMs: e.OccurredAt.UnixMilli(), Action: e.Action, Odometer: e.Odometer,
+	j := entryJSON{ID: e.ID, AtMs: e.OccurredAt.UnixMilli(), Action: e.Action, Abbrev: e.ActionAbbrev(), Odometer: e.Odometer,
 		HasLocation: e.Latitude != nil, PayCents: e.PayCents, ExpenseCents: e.ExpenseCents}
 	if e.Carrier != nil {
 		j.Carrier = *e.Carrier

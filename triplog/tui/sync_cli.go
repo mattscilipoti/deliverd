@@ -397,7 +397,7 @@ func printSyncStatus(w io.Writer, r *syncadapter.Runner, st syncadapter.Status, 
 		fmt.Fprintf(w, "  last synced: %s; last round in this run: %s\n", lastSyncText(st.LastSync, time.Now()), roundText(st.LastRoundMillis, st.LastRoundRequests))
 	}
 	if st.RetryAt != "" {
-		fmt.Fprintf(w, "  waiting until %s\n", st.RetryAt)
+		fmt.Fprintf(w, "  waiting until %s\n", localTime(st.RetryAt))
 	}
 	if len(st.Names) > 0 {
 		fmt.Fprintf(w, "  files: %s\n", strings.Join(st.Names, ", "))

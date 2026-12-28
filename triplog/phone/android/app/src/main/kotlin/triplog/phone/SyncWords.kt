@@ -45,13 +45,19 @@ object SyncWords {
     )
 
     /**
-     * The icon and a space for the program that wrote a row last ("phone", "tui"), or "" when the row's writer is not
-     * known or when [syncing] is false (without sync every row is this phone's, so an icon would say nothing).
+     * The icon for the program that wrote a row last ("phone", "tui"), or "" when the row's writer is not known or when
+     * [syncing] is false (without sync every row is this phone's, so an icon would say nothing).
      */
     fun writerIcon(kind: String, syncing: Boolean): String = if (!syncing) "" else when (kind) {
-        "phone" -> "\uD83D\uDCF1 "
-        "tui" -> "\uD83D\uDCBB "
+        "phone" -> "\uD83D\uDCF1"
+        "tui" -> "\uD83D\uDCBB"
         else -> ""
+    }
+
+    /** What ends a row's line: the writer's icon, then the map pin when the row has a location. */
+    fun lineEnd(kind: String, syncing: Boolean, hasLocation: Boolean): String {
+        val marks = listOf(writerIcon(kind, syncing), if (hasLocation) "\uD83D\uDCCD" else "").filter { it.isNotEmpty() }
+        return if (marks.isEmpty()) "" else "  " + marks.joinToString(" ")
     }
 
     fun of(code: String): String = codes[code] ?: "Sync reports \"$code\"."

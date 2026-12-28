@@ -42,6 +42,10 @@ Earlier proposals PlaceType, Place and Type were dropped: the values mix events 
 | **gas** | G | At a gas station. |
 | **home** | H | At home. |
 
+**Abbreviations.** The phone's entry lists show an action by its paper letter, and **bus** (business), **ret** (return)
+and **exp** (expense: money on its own, hung under the entry it belongs to), which have none. The buttons and the TUI
+use whole words.
+
 A trip is named by the actions at its two ends, and analysis proposes its category (you confirm): home to
 pickup/delivery, commute and questionable; staging zone to pickup/delivery, business and questionable; pickup to deliver,
 business; deliver to break, personal; break to pickup/deliver, personal (the direct rule may apply). The pairs not listed

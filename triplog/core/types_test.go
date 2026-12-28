@@ -56,3 +56,22 @@ func TestValidateEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestActionAbbrevIsShortAndUnique(t *testing.T) {
+	for action, want := range map[string]string{
+		ActionStagingZone: "S", ActionOffice: "O", ActionAccepted: "A", ActionPickup: "P", ActionDelivery: "D",
+		ActionCancel: "X", ActionBreak: "B", ActionGas: "G", ActionHome: "H",
+		ActionBusiness: "bus", ActionReturn: "ret", ActionExpense: "exp", "": "?",
+	} {
+		if got := (Entry{Action: action}).ActionAbbrev(); got != want {
+			t.Errorf("%q = %q, want %q", action, got, want)
+		}
+	}
+	seen := map[string]string{}
+	for action, short := range actionAbbrevs {
+		if other, ok := seen[short]; ok {
+			t.Errorf("%q and %q are both %q", action, other, short)
+		}
+		seen[short] = action
+	}
+}

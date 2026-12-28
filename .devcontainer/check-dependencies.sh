@@ -56,6 +56,8 @@ done
 # Optional: the repository tests that need an EMPTY repository. Only a warning, never a failure.
 printf '==> %-44s' 'REPO_NAME_REPOSYNC_DATA_TEST_EMPTY'
 if [ -n "${REPO_NAME_REPOSYNC_DATA_TEST_EMPTY:-}" ]; then echo "set"; else echo "WARNING: not set (optional: tests that need an empty repository will be skipped)"; fi
+printf '==> %-44s' 'time zone (TZ)'
+if [ -n "${TZ:-}" ] && [ -f "/usr/share/zoneinfo/$TZ" ]; then echo "$TZ"; else echo "WARNING: TZ is unset or unknown (${TZ:-unset}): the programs show UTC"; fi
 if [ "${#missing[@]}" -gt 0 ]; then
   printf '\nMissing: %s\nSet them in the host environment, then rebuild the container.\n' "${missing[*]}"
   exit 1

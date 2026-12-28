@@ -1075,7 +1075,7 @@ func (m model) entryList() string {
 		if i == m.cursor {
 			mark = activeStyle.Render("> ")
 		}
-		b.WriteString(mark + m.writerIcon(e.ID) + entryLine(e) + "\n")
+		b.WriteString(mark + entryLine(e) + m.writerIcon(e.ID) + "\n")
 	}
 	return b.String()
 }

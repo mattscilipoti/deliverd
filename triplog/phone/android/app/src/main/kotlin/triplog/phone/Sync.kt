@@ -48,8 +48,8 @@ object Sync {
     /** The current status without a round. */
     fun status(): JSONObject = JSONObject(Tripphone.syncStatusJSON()).also { syncing = it.optString("repo").isNotEmpty() }
 
-    /** The icon for a row's JSON ("writer"), or "" when not syncing or not known. */
-    fun icon(row: JSONObject): String = SyncWords.writerIcon(row.optString("writer"), syncing)
+    /** What ends the line of a row's JSON: who wrote it (when syncing and known), then the map pin (when it has a location). */
+    fun lineEnd(row: JSONObject): String = SyncWords.lineEnd(row.optString("writer"), syncing, row.optBoolean("has_location"))
 
     /**
      * One round in the background, when set up and online; [done] runs on the main thread with the status ("merged" is how

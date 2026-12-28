@@ -227,7 +227,7 @@ func TestEditedTimeIsSaved(t *testing.T) {
 	for range ss.m.when.Value() {
 		ss.press("backspace")
 	}
-	ss.typ("9:45 AM") // t0 is 9:00 UTC; the test zone is UTC
+	ss.typ(at(45).In(time.Local).Format("3:04 PM")) // typed as the screen shows it: local time
 	ss.press("enter")
 	if len(ss.m.entries) != 1 || !ss.m.entries[0].OccurredAt.Equal(at(45)) {
 		t.Errorf("entries = %+v", ss.m.entries)

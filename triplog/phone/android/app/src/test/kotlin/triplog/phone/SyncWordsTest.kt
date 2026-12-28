@@ -42,9 +42,16 @@ class SyncWordsTest {
 
     @Test fun tokenCodes() { assertTrue(SyncWords.needsToken("token-rejected")); assertFalse(SyncWords.needsToken("ok")) }
 
+    @Test fun aLineEndsWithTheWritersIconThenTheMapPin() {
+        assertEquals("  \uD83D\uDCF1 \uD83D\uDCCD", SyncWords.lineEnd("phone", true, true))
+        assertEquals("  \uD83D\uDCBB", SyncWords.lineEnd("tui", true, false))
+        assertEquals("  \uD83D\uDCCD", SyncWords.lineEnd("phone", false, true))
+        assertEquals("", SyncWords.lineEnd("", true, false))
+    }
+
     @Test fun writerIconNamesThePhoneOrTheTuiAndOnlyWhileSyncing() {
-        assertEquals("\uD83D\uDCF1 ", SyncWords.writerIcon("phone", true))
-        assertEquals("\uD83D\uDCBB ", SyncWords.writerIcon("tui", true))
+        assertEquals("\uD83D\uDCF1", SyncWords.writerIcon("phone", true))
+        assertEquals("\uD83D\uDCBB", SyncWords.writerIcon("tui", true))
         assertEquals("", SyncWords.writerIcon("", true))
         assertEquals("", SyncWords.writerIcon("scanin", true))
         assertEquals("", SyncWords.writerIcon("phone", false))
