@@ -78,7 +78,7 @@ class HistoryActivity : Activity() {
             isClickable = true; setOnClickListener { detail(s.getString("id")) } }
         box.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 16 }
         val who = listOf(s.optString("vehicle"), s.optString("carrier")).filter { it.isNotEmpty() }.joinToString(" · ")
-        box.addView(text("${day.format(started)}  ${clock.format(started)}" + (if (open) "   ● open" else "") + (if (who.isNotEmpty()) "   $who" else ""), 18f, true))
+        box.addView(text("${day.format(started)}  ${clock.format(started)}" + (if (open) "   ● open" else "") + (if (who.isNotEmpty()) "   $who" else "") + Sync.lineEnd(s), 18f, true))
         box.addView(text("${dur(s.getLong("duration_sec"))}  ·  ${mi(s.getDouble("miles"))}  ·  ${money(s.getLong("gross_cents"))}" +
             (if (s.getLong("expense_cents") > 0) "  (−${money(s.getLong("expense_cents"))})" else ""), 17f))
         box.addView(text("${s.getInt("deliveries")} deliveries" + (if (s.getInt("cancels") > 0) ", ${s.getInt("cancels")} canceled" else "") + ", ${s.getInt("entries")} entries   ›", 14f, color = ink))
@@ -92,7 +92,7 @@ class HistoryActivity : Activity() {
         val s = d.getJSONObject("session")
         val started = Date(s.getLong("started_ms"))
         col.addView(Button(this).apply { text = "← History"; isAllCaps = false; setOnClickListener { list() } })
-        col.addView(text("${day.format(started)}  ${clock.format(started)}" + if (s.isNull("ended_ms")) "  (open)" else "  to  ${clock.format(Date(s.getLong("ended_ms")))}", 22f, true))
+        col.addView(text("${day.format(started)}  ${clock.format(started)}" + (if (s.isNull("ended_ms")) "  (open)" else "  to  ${clock.format(Date(s.getLong("ended_ms")))}") + Sync.lineEnd(s), 22f, true))
         val who = listOf(s.optString("vehicle"), s.optString("carrier")).filter { it.isNotEmpty() }.joinToString(" · ")
         if (who.isNotEmpty()) col.addView(text(who, 18f, color = ink))
         fun nul(k: String): Double? = if (s.isNull(k)) null else s.getDouble(k)
@@ -109,13 +109,12 @@ class HistoryActivity : Activity() {
         for (i in 0 until es.length()) {
             val e = es.getJSONObject(i)
             val odoTxt = if (e.isNull("odometer")) "—" else "%,.0f".format(e.getDouble("odometer"))
-            col.addView(text("${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${e.getString("action").replace('_', ' ').replaceFirstChar { it.uppercase() }}" +
+            col.addView(text("${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${e.getString("abbrev")}" +
                 (if (e.optString("reason").isNotEmpty()) " (${e.getString("reason")})" else "") +
                 (if (e.optString("vendor").isNotEmpty()) "  ·  ${e.getString("vendor")}" else "") +
                 (if (e.getInt("pay_cents") > 0) "  ${money(e.getLong("pay_cents"))}" else "") +
                 (if (e.getInt("expense_cents") > 0) "  ${e.optString("expense_kind", "exp")} ${money(e.getLong("expense_cents"))}" else "") +
-                (if (e.getBoolean("has_location")) "  📍" else "") +
-                (if (e.optString("note").isNotEmpty()) "  ✎ ${e.getString("note")}" else ""), 17f, pad = 10))
+                (if (e.optString("note").isNotEmpty()) "  ✎ ${e.getString("note")}" else "") + Sync.lineEnd(e), 17f, pad = 10))
         }
     }
 

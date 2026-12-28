@@ -27,6 +27,7 @@ func (m *model) openExpenses() {
 
 // reloadExpenses reads the report again and puts the cursor back on the entry with id (or keeps it in range).
 func (m *model) reloadExpenses(id string) {
+	m.refreshWriters()
 	r, err := core.BuildExpenses(m.store)
 	if err != nil {
 		m.fail(err)
@@ -382,9 +383,9 @@ func (m model) expenseRow(e Entry, i, w int) string {
 		status = errStyle.Render(status)
 	}
 	if i == m.expCursor {
-		return "> " + titleStyle.Render(line) + status + pad + " " + note + "\n"
+		return "> " + titleStyle.Render(line) + status + pad + " " + note + m.writerIcon(e.ID) + "\n"
 	}
-	return "  " + line + status + pad + " " + note + "\n"
+	return "  " + line + status + pad + " " + note + m.writerIcon(e.ID) + "\n"
 }
 
 func (m model) reimburseForm() string {

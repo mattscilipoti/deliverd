@@ -20,6 +20,7 @@ func (m *model) openHistory() {
 		m.fail(err)
 		return
 	}
+	m.refreshWriters()
 	m.hist, m.histCursor, m.histTop, m.mode = h, 0, 0, modeHistory
 }
 
@@ -27,6 +28,15 @@ func (m model) updateHistory(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q":
 		return m, tea.Quit
+	case "enter":
+		m.openPast()
+		return m, nil
+	case "x":
+		if len(m.hist.Rows) > 0 {
+			m.status = ""
+			m.askDeleteSession(m.hist.Rows[m.histCursor].Session)
+		}
+		return m, nil
 	case "tab":
 		m.openExpenses()
 	case "esc":
@@ -79,6 +89,9 @@ func (m model) historyRoom() int {
 	if m.status != "" {
 		used += 2
 	}
+	if m.mode == modeDeleteSession {
+		used += 2
+	}
 	return max(m.height-used, 3)
 }
 
@@ -106,9 +119,9 @@ func (m model) historyView() string {
 			endText(r), fmtDuration(r.Summary.DurationSec), fmtMiles(r.Summary.Miles), r.Deliveries, cancelMark(len(r.Cancels)), fmtMoney(r.Summary.GrossCents), fmtMoney(r.Summary.ExpenseCents),
 			fmtRate(r.Summary.GrossPerHour, "h"), r.Carrier, clip(r.Notes, 40))
 		if i == m.histCursor {
-			b.WriteString("> " + titleStyle.Render(line) + "\n")
+			b.WriteString("> " + titleStyle.Render(line) + m.writerIcon(r.Session.ID) + "\n")
 		} else {
-			b.WriteString("  " + line + "\n")
+			b.WriteString("  " + line + m.writerIcon(r.Session.ID) + "\n")
 		}
 	}
 	if top > 0 || end < len(h.Rows) { // the list is clipped: say which part, with arrows for more

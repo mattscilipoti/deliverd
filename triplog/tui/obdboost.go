@@ -67,11 +67,12 @@ func (m *model) syncBoost() tea.Cmd {
 		return nil
 	}
 	send := m.boost
+	open := m.session != nil && !m.reviewing() || m.reviewing() && m.openBehind // a finished session on screen is not one in progress
 	switch now := m.now(); {
-	case m.session != nil && (!m.boosted || now.Sub(m.boostAt) >= boostRenew):
+	case open && (!m.boosted || now.Sub(m.boostAt) >= boostRenew):
 		m.boosted, m.boostAt = true, now
 		return func() tea.Msg { send(true); return nil }
-	case m.session == nil && m.boosted:
+	case !open && m.boosted:
 		m.boosted = false
 		return func() tea.Msg { send(false); return nil }
 	}

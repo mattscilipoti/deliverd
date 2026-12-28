@@ -170,6 +170,21 @@ func (e Entry) ActionText() string {
 	return e.Action
 }
 
+// actionAbbrevs are the short forms of the actions (GLOSSARY.md, "Action"): the paper log's letter where it has one.
+var actionAbbrevs = map[string]string{
+	ActionStagingZone: "S", ActionOffice: "O", ActionAccepted: "A", ActionPickup: "P", ActionDelivery: "D",
+	ActionCancel: "X", ActionBreak: "B", ActionGas: "G", ActionHome: "H",
+	ActionBusiness: "bus", ActionReturn: "ret", ActionExpense: "exp",
+}
+
+// ActionAbbrev is the action where room is short (the phone's lists), "?" while it has none.
+func (e Entry) ActionAbbrev() string {
+	if a, ok := actionAbbrevs[e.Action]; ok {
+		return a
+	}
+	return e.ActionText()
+}
+
 // OrderEntries puts a session's entries in order. Entries with a time go by time (as given: the store sorts them);
 // an entry with no time goes after the nearest earlier entry of the scanned log (by Seq), at the start if none
 // comes before it, and at the end if it has no Seq.

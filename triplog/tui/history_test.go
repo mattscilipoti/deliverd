@@ -51,8 +51,16 @@ func TestHistoryTab(t *testing.T) {
 		t.Errorf("tab from expenses should open the analysis")
 	}
 	ss.press("tab")
+	if ss.m.mode != modeSync {
+		t.Errorf("tab from analysis should open the sync page")
+	}
+	ss.press("tab")
+	if ss.m.mode != modeAbout {
+		t.Fatalf("tab from the sync page: mode %v, want about", ss.m.mode)
+	}
+	ss.press("tab")
 	if ss.m.mode != modeView {
-		t.Errorf("tab from analysis should return to the session")
+		t.Errorf("tab from the about page should return to the session")
 	}
 }
 

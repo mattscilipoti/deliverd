@@ -118,7 +118,13 @@ func (m model) updateAnalysis(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "q":
 		return m, tea.Quit
-	case "tab", "esc":
+	case "tab":
+		m.mode = modeSync // its tab goes on to About, the last page of the ring
+		if m.sync != nil {
+			m.sync.readSize()
+		}
+		return m, syncRedraw()
+	case "esc":
 		m.mode = modeView
 	case "left", "h", "[":
 		if m.anaIdx > 0 {

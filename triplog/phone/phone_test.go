@@ -342,3 +342,68 @@ func TestEditSession(t *testing.T) {
 		t.Error("an unknown shift was accepted")
 	}
 }
+
+func TestHistoryStateAndDetailSayWhichProgramWroteEachRowLast(t *testing.T) {
+	a := open(t)
+	if _, err := a.LogJSON(`{"action":"pickup","odometer":1000,"at_ms":1700000000000}`); err != nil { // an open shift, written here
+		t.Fatal(err)
+	}
+	other, err := core.OpenSQLiteAs(t.TempDir()+"/o.db", "tui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	end := time.UnixMilli(1700010000000).UTC()
+	theirs := core.Session{ID: core.NewID(), StartedAt: time.UnixMilli(1699990000000).UTC(), EndedAt: &end}
+	if err := other.PutSession(theirs); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.PutEntry(core.Entry{ID: core.NewID(), SessionID: theirs.ID, OccurredAt: time.UnixMilli(1699990100000).UTC(), Action: "pickup"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := other.EncodeSyncState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.st.MergeSyncState(b); err != nil {
+		t.Fatal(err)
+	}
+	j, err := a.History()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h struct {
+		Sessions []struct{ ID, Writer string } `json:"sessions"`
+	}
+	if err := json.Unmarshal([]byte(j), &h); err != nil || len(h.Sessions) != 2 {
+		t.Fatalf("%v %s", err, j)
+	}
+	for _, s := range h.Sessions {
+		want := "phone"
+		if s.ID == theirs.ID {
+			want = "tui"
+		}
+		if s.Writer != want {
+			t.Errorf("shift %s: writer %q, want %q", s.ID, s.Writer, want)
+		}
+	}
+	d, err := a.SessionDetail(theirs.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var det struct {
+		Session struct{ Writer string }
+		Entries []struct{ Writer string }
+	}
+	if err := json.Unmarshal([]byte(d), &det); err != nil || det.Session.Writer != "tui" || len(det.Entries) != 1 || det.Entries[0].Writer != "tui" {
+		t.Fatalf("detail: %v %s", err, d)
+	}
+	s, err := a.State()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct{ Entries []struct{ Writer string } }
+	if err := json.Unmarshal([]byte(s), &st); err != nil || len(st.Entries) != 1 || st.Entries[0].Writer != "phone" {
+		t.Fatalf("state: %v %s", err, s)
+	}
+}
