@@ -151,6 +151,7 @@ func main() {
 	m := newModel(store, time.Now)
 	m.gigsPath = gigsPath
 	m.dev = dev
+	m.dbPath, m.dataDir = path, dataDir
 	m.homeState = strings.ToUpper(strings.TrimSpace(*homeState))
 	m.importGigs() // gigs accepted while triplog was closed
 	// Sync through GitHub, only when this database was set up for it (`triplog sync setup`): nothing is created otherwise.
@@ -172,6 +173,7 @@ func main() {
 			dir = defaultObdxDB()
 		}
 		if dir != "" {
+			m.obdxDir = dir
 			m.obd = RecorderReader(dir, *odoAge, live, time.Now) // the recorder's recent reading, else live
 			m.boost = SocketBoost(dir)
 		}

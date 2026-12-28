@@ -12,7 +12,18 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 
 - **Who wrote it last:** when sync is set up, each shift (history) and entry (session list, expenses) line ends with an icon for the program that last wrote it: 📱 the phone, 💻 the TUI. Write it here and the icon becomes 💻; the phone edits it and it becomes 📱. A row with no icon was last written by a device before node ids carried the program, so its writer is unknown; the next edit of it gives it one. Without sync there are no icons (every row would be this program's).
 - **Times** are shown and typed in the computer's local time zone (the `TZ` variable, else the system's) and stored in UTC.
-- `tab` walks the pages: history, expenses, analysis, **sync**, back to the session. The **sync page** shows the state in words and its code, **when it last synced** (local date and time, and how long ago), what the last round cost (seconds and requests), the repository, this device, whether edits are waiting to go out, and the size of this database's copy; while a round runs it counts up how long it has run and which request it is waiting for. `y` there syncs now. Without sync set up it says how to start.
+- **Reviewing and correcting a past session:** on the history page select it and press `enter`. It opens on the session
+  screen marked **from history**, with the same keys for its entries (`n p d b g h c r o E e x`); `esc` or `tab` goes
+  back to history. A new entry there starts at the session's end with no odometer reading (the car is not read), its
+  time must be inside the session, and logging home does not ask to end anything.
+- **`s` edits a session itself**, a past one or the open one: start, end, start and end odometer, carrier, vehicle and
+  what it paid (times as `2026-11-02 09:05`; the open session has no end, `S` ends it). A field you leave alone keeps
+  its value. Refused: an end before the start, a time in the future, a start or end that would leave an entry outside,
+  an end odometer below the start.
+- **`x` deletes an empty session** (one with no entries), after asking: on the history page for the selected one, or on
+  the session screen, open or from history. A session with entries is refused; delete its entries first. Gigs linked to
+  it are kept. With sync, it is deleted on the other devices too.
+- `tab` walks the pages: history, expenses, analysis, sync, **about**, back to the session. The **about page** shows where the data is (database and its size, data directory, scans, car readings, gigs file, how to back up), the sync repository, device and last sync, how many sessions, entries and gigs there are and their dates, totals of finished sessions, and which program is running. It never shows the sync key or token. The **sync page** shows the state in words and its code, **when it last synced** (local date and time, and how long ago), what the last round cost (seconds and requests), the repository, this device, whether edits are waiting to go out, and the size of this database's copy; while a round runs it counts up how long it has run and which request it is waiting for. `y` there syncs now. Without sync set up it says how to start.
 - Any time (once sync is set up): `y` sync now. The title shows `sync ok`, `sync...`, `sync: edits waiting`, `sync offline` or the problem's code.
 
 - No session: `s` start, `q` quit. The start prompt asks for the session's **carrier** (`←/→`, `tab` to

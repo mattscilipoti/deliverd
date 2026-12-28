@@ -28,6 +28,15 @@ func (m model) updateHistory(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q":
 		return m, tea.Quit
+	case "enter":
+		m.openPast()
+		return m, nil
+	case "x":
+		if len(m.hist.Rows) > 0 {
+			m.status = ""
+			m.askDeleteSession(m.hist.Rows[m.histCursor].Session)
+		}
+		return m, nil
 	case "tab":
 		m.openExpenses()
 	case "esc":
@@ -78,6 +87,9 @@ func (m model) historyRoom() int {
 	// header above the list, the "rows x-y of n" line below it, and the empty last line the final newline makes.
 	used := 2 + 2 + 2 + 2 + strings.Count(m.historyTop(), "\n")
 	if m.status != "" {
+		used += 2
+	}
+	if m.mode == modeDeleteSession {
 		used += 2
 	}
 	return max(m.height-used, 3)

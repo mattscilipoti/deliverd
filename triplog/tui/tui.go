@@ -21,16 +21,19 @@ import (
 type mode int
 
 const (
-	modeView      mode = iota // the session (or the start prompt when none is open)
-	modeStart                 // odometer prompt before starting
-	modeEntry                 // the new-entry form
-	modeEnd                   // odometer prompt before ending
-	modeDelete                // y/n before tombstoning the selected entry
-	modeHistory               // the review of finished sessions
-	modeExpenses              // expenses to reimburse
-	modeReimburse             // the time (and amount) prompt for a reimbursement
-	modeAnalysis              // gaps, checks and the time and money split of one session
-	modeSync                  // the sync page: state, last sync, repository, what is waiting
+	modeView          mode = iota // the session (or the start prompt when none is open)
+	modeStart                     // odometer prompt before starting
+	modeEntry                     // the new-entry form
+	modeEnd                       // odometer prompt before ending
+	modeDelete                    // y/n before tombstoning the selected entry
+	modeHistory                   // the review of finished sessions
+	modeExpenses                  // expenses to reimburse
+	modeReimburse                 // the time (and amount) prompt for a reimbursement
+	modeAnalysis                  // gaps, checks and the time and money split of one session
+	modeSync                      // the sync page: state, last sync, repository, what is waiting
+	modeAbout                     // where the data is, sync and totals
+	modeDeleteSession             // y/n before deleting an empty session
+	modeSession                   // the form for a session's own times, odometer, carrier, vehicle and pay
 )
 
 // Entry form fields, in tab order.
@@ -137,6 +140,17 @@ type model struct {
 	notice    string     // a banner that stays until dismissed: what a gig just did
 	undo      *core.GigResult
 
+	// A finished session opened from History (past_session.go): its id, "" when none, and whether a session is open meanwhile.
+	reviewID   string
+	openBehind bool
+	sform      sessionForm
+	doomed     Session // the empty session modeDeleteSession asks about
+	doomedFrom mode    // where it was asked: modeView or modeHistory
+
+	// Where things are kept, for the About page (about.go); "" when not known or off.
+	dbPath, dataDir, obdxDir string
+	about                    aboutData
+
 	// History tab.
 	hist       core.History
 	histCursor int
@@ -195,6 +209,14 @@ func (m *model) reload() {
 		return
 	}
 	m.session, m.entries, m.extra, m.gigs = nil, nil, 0, nil
+	if m.reviewing() {
+		m.openBehind = len(open) > 0
+		if m.loadPast() {
+			return
+		}
+		m.reviewID = ""
+		m.say("The session being reviewed was deleted on another device.")
+	}
 	if len(open) == 0 {
 		return
 	}
@@ -300,6 +322,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateAnalysis(msg)
 		case modeSync:
 			return m.updateSync(msg)
+		case modeAbout:
+			return m.updateAbout(msg)
+		case modeSession:
+			return m.updateSessionForm(msg)
+		case modeDeleteSession:
+			return m.updateDeleteSession(msg)
 		}
 	}
 	return m, nil
@@ -317,6 +345,10 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case key == "esc" && m.notice != "":
 		m.notice, m.undo = "", nil // dismissed: the session stays, and so does the gig
+		return m, nil
+	}
+	if m.reviewing() && (key == "esc" || key == "tab") {
+		m.leavePast()
 		return m, nil
 	}
 	if key == "tab" {
@@ -363,7 +395,13 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.openEntry(ActionAccepted)
 	case "E":
 		m.openExpenseFor()
+	case "s":
+		m.openSessionForm()
 	case "S":
+		if m.reviewing() { // already ended: S, like s, edits it
+			m.openSessionForm()
+			return m, nil
+		}
 		return m, m.openPrompt(modeEnd)
 	case "e":
 		if len(m.entries) > 0 {
@@ -372,6 +410,8 @@ func (m model) updateView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "x":
 		if len(m.entries) > 0 {
 			m.mode = modeDelete
+		} else {
+			m.askDeleteSession(*m.session)
 		}
 	}
 	return m, nil
@@ -422,7 +462,9 @@ func (m *model) openPrompt(md mode) tea.Cmd {
 func (m *model) setOdoDefault() {
 	last := m.lastOdometer()
 	v, src := last, "last entry"
-	if m.obdMiles != nil && (last == nil || *m.obdMiles >= *last) {
+	if m.reviewing() { // neither the car's reading now nor a later record belongs to a past entry
+		v, src = nil, ""
+	} else if m.obdMiles != nil && (last == nil || *m.obdMiles >= *last) {
 		v, src = m.obdMiles, "OBD"
 	}
 	m.odo.SetValue(fmtOdometer(v))
@@ -437,7 +479,7 @@ func (m *model) setOdoDefault() {
 // startRead starts a background OBD read unless one is running or OBD is off. Only one at a time:
 // the adapter takes a single connection.
 func (m *model) startRead() tea.Cmd {
-	if m.obd == nil || m.reading {
+	if m.obd == nil || m.reading || m.reviewing() {
 		return nil
 	}
 	m.reading = true
@@ -538,6 +580,9 @@ func (m *model) beginForm() {
 	m.editing = nil
 	m.entryID = NewID()
 	m.opened = m.now().In(time.Local)
+	if m.reviewing() { // the default time, and what a bare time is read against, is the session's end
+		m.opened = m.session.EndedAt.In(time.Local)
+	}
 	m.whenAt, m.whenText = m.opened, fmtWhen(m.opened, m.opened)
 	m.when.SetValue(m.whenText)
 	m.when.CursorEnd()
@@ -829,6 +874,9 @@ func (m model) entryTime() (time.Time, error) {
 	switch {
 	case err != nil:
 		return time.Time{}, err
+	case m.reviewing() && (t.Before(m.session.StartedAt) || t.After(*m.session.EndedAt)):
+		// one message for both: a bare time past the end reads as the day before
+		return time.Time{}, errors.New("that is outside the session (s changes the session's times)")
 	case t.Before(m.session.StartedAt):
 		return time.Time{}, errors.New("that is before the session started")
 	case t.After(m.now().Add(time.Minute)):
@@ -903,7 +951,7 @@ func (m model) saveEntry() (tea.Model, tea.Cmd) {
 	switch {
 	case editing:
 		m.say("Entry updated.")
-	case e.Action == ActionHome:
+	case e.Action == ActionHome && !m.reviewing():
 		cmd := m.openPrompt(modeEnd)
 		m.say("Home logged. Enter to end the session, esc to keep it open.")
 		return m, cmd
@@ -945,14 +993,19 @@ func (m model) View() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("triplog") + devBar(m.dev) + m.sync.bar() + "\n\n")
 	switch {
-	case m.mode == modeHistory:
+	case m.mode == modeHistory || m.mode == modeDeleteSession && m.doomedFrom == modeHistory:
 		b.WriteString(m.historyView())
+		if m.mode == modeDeleteSession {
+			b.WriteString("\n" + m.deletePrompt() + "\n")
+		}
 	case m.mode == modeExpenses || m.mode == modeReimburse:
 		b.WriteString(m.expensesView())
 	case m.mode == modeAnalysis:
 		b.WriteString(m.analysisView())
 	case m.mode == modeSync:
 		b.WriteString(m.syncView())
+	case m.mode == modeAbout:
+		b.WriteString(m.aboutView())
 	case m.mode == modeStart:
 		b.WriteString("Start a session.\n" + m.startView())
 	case m.session == nil:
@@ -985,19 +1038,25 @@ func (m model) help() string {
 		return "enter confirm · esc cancel (blank odometer is fine)"
 	case modeEntry:
 		return "tab/↑↓ field · ←/→ change choice · enter save · esc cancel"
+	case modeDeleteSession:
+		return "y delete · any other key keeps it"
+	case modeSession:
+		return "tab/↑↓ field · ←/→ carrier · enter save · esc cancel"
 	case modeHistory:
-		return "↑↓ select · pgup/pgdn/home/end jump · tab expenses · esc back to the session · q quit"
+		return "↑↓ select · enter open the session · x delete an empty one · pgup/pgdn/home/end jump · tab expenses · esc back to the session · q quit"
 	case modeExpenses:
 		return "↑↓ select · r requested · R received · n not reimbursable (again to undo) · u clear · a all/reimbursable · tab analysis · esc back · q quit"
 	case modeAnalysis:
 		return "←/→ session · ↑↓ gap · enter take the guess · 1-6 worked/waiting/relocating/delay/off/unknown · u undecided · tab sync · esc back · q quit"
 	case modeReimburse:
 		return "enter save · tab time/amount · esc cancel"
+	case modeAbout:
+		return "tab/esc back to the session · q quit"
 	case modeSync:
 		if m.sync == nil {
-			return "tab/esc back to the session · q quit"
+			return "tab about · esc back to the session · q quit"
 		}
-		return "y sync now · tab/esc back to the session · q quit"
+		return "y sync now · tab about · esc back to the session · q quit"
 	case modeDelete:
 		return "y delete · any other key keeps it"
 	}
@@ -1008,22 +1067,20 @@ func (m model) help() string {
 	if m.sync != nil {
 		undo += "y sync now · "
 	}
-	if m.session == nil {
-		return undo + "s start session · tab history, expenses, analysis, sync · q quit"
+	if m.reviewing() {
+		return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · r return · o accepted · E expense · e edit · x delete · s edit session · ↑↓ select · esc back to history · q quit"
 	}
-	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · r return · o accepted · E expense · e edit · S end session · x delete · ↑↓ select · tab history, expenses, analysis, sync · q quit"
+	if m.session == nil {
+		return undo + "s start session · tab history, expenses, analysis, sync, about · q quit"
+	}
+	return undo + "n next · p pickup · d deliver · b break · g gas · h home · c cancel · r return · o accepted · E expense · e edit · s edit session · S end session · x delete · ↑↓ select · tab history, expenses, analysis, sync, about · q quit"
 }
 
 func (m model) sessionView() string {
 	now := m.now()
 	s := summarize(*m.session, m.entries, now)
 	var b strings.Builder
-	local := m.session.StartedAt.In(time.Local)
-	carrier := ""
-	if m.session.Carrier != nil {
-		carrier = " · " + *m.session.Carrier
-	}
-	fmt.Fprintf(&b, "Session since %s (%s)%s\n", local.Format("Mon 15:04"), fmtDuration(s.DurationSec), carrier)
+	b.WriteString(m.sessionTitle(s))
 	b.WriteString(m.gigsView())
 	if m.extra > 0 {
 		b.WriteString(errStyle.Render(fmt.Sprintf("%d more open session(s) on this device; end this one to see the next.", m.extra)) + "\n")
@@ -1044,6 +1101,10 @@ func (m model) sessionView() string {
 	switch m.mode {
 	case modeEntry:
 		b.WriteString(m.entryForm())
+	case modeSession:
+		b.WriteString(m.sessionFormView())
+	case modeDeleteSession:
+		b.WriteString(m.deletePrompt() + "\n")
 	case modeEnd:
 		b.WriteString("End the session.\nEnding odometer: " + m.odoView() + "\n")
 	default:

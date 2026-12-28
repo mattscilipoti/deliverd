@@ -174,14 +174,16 @@ func finalSync(s *syncUI, errOut io.Writer) {
 	}
 }
 
-// ---- the sync page (the last page of the tab ring: tab from the analysis page)
+// ---- the sync page (tab from the analysis page; tab goes on to About)
 
 func (m model) updateSync(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.status = ""
 	switch msg.String() {
 	case "q":
 		return m, tea.Quit
-	case "tab", "esc":
+	case "tab":
+		m.openAbout()
+	case "esc":
 		m.mode = modeView
 	case "y":
 		if m.sync == nil {
