@@ -1,8 +1,9 @@
 # Converting production triplog to GitHub sync: checklist
 
 Goal: the real phone app (`triplog.phone`) and the real TUI (real data) sync through one private repository, with
-**no trip data lost or duplicated**. Nothing here has been run against real data. Tick a box only when you have seen
-the result. The sync format is **experimental and not independently security-reviewed**: your logs hold places and
+**no trip data lost or duplicated**. As of 2026-12-28 (`reposync-go` v0.3.0) nothing here has been run against real
+data, and sync has never run against real GitHub or between a real phone and the TUI: section 0.5 does that first, on
+development data. Tick a box only when you have seen the result. The sync format is **experimental and not independently security-reviewed**: your logs hold places and
 odometer readings.
 
 `triplog check` prints what a database holds (see `tui/README.md`, "Check a database"). It opens the file read-only
@@ -80,6 +81,29 @@ backed up. Committing `chain.log` at each gate is what makes that detectable.
 - [ ] Decide whether you accept the experimental, not-security-reviewed format for real trip data. If not, stop here.
 - [ ] Nothing in the app is mid-shift: end any open shift on the phone and the TUI, or note it.
 - [ ] The phone is charged, USB debugging works (`adb devices` lists it), and the host (not the container) has `~/triplog-backups/`.
+- [ ] On the host, `triplog` is the release binary this repository builds: `command -v triplog`. If it finds nothing,
+      link it once, from `triplog/`: `ln -s "$PWD/../dist/triplog-linux-amd64" ~/.local/bin/triplog` (a shell alias
+      is not seen by `sync-log.sh`).
+
+## 0.5 Rehearse on development data (DEV repository)
+
+Nothing here touches real data: `triplog -dev` uses its own database and the `..._DEV` variables, and the phone's dev
+app (**triplog (dev)**, red DEV line) is a separate app. `triplog/build.sh` and `triplog/phone/build.sh` (in the
+container, on the branch being tried) build both; `phone/install.sh` (on the host) installs only the dev app.
+
+- [ ] The DEV repository is empty. (Setup refuses one that already holds synced data.)
+- [ ] `triplog -dev -seed` (fills the dev database with made-up shifts), then `triplog -dev sync setup`, then
+      `triplog -dev sync record save FILE`.
+- [ ] Phone dev app: menu, Sync, join with the link from `triplog -dev sync link` and the DEV token. Both say Synced
+      and show the same shifts.
+- [ ] Log on the phone, see it in the TUI; edit in the TUI, see it on the phone. Turn the phone's network off, log,
+      close the app, turn it on, open it: the entry arrives.
+- [ ] With the TUI open: `triplog -dev sync status` works, and `triplog -dev sync now` is refused ("another triplog").
+- [ ] **A link for another key asks first.** In **Join with a different link...** (phone) and `triplog -dev sync join -`
+      (TUI), give the real link with a few characters of its `secret=` changed: each warns and offers a recovery record.
+      **Cancel**, and check both still sync.
+- [ ] Look: shift and entry lines end with 📱 or 💻 (phone: before 📍), the phone's lists say P, D, ... bus, ret, exp,
+      and times are your local time.
 
 ## 1. Back up and record "before" numbers
 
@@ -123,15 +147,17 @@ obdx data if you rely on it. Sync does not carry them.
       expiry you will remember.
 - [ ] Set the host variables (in the file you use for `remoteEnv`): `REPO_NAME_REPOSYNC_DATA_DELIVERD`
       (owner/name) and `REPO_TOKEN_REPOSYNC_DATA_DELIVERD` (the token). Also add the `…_TEST` pair that
-      `check-dependencies.sh` expects, with a throwaway private repository and token.
+      `check-dependencies.sh` expects, with a throwaway private repository and token
+      (`REPO_NAME_REPOSYNC_DATA_TEST_EMPTY` is optional).
 - [ ] Rebuild the container (Dev Containers: Rebuild Container), then run `.devcontainer/check-dependencies.sh` and
-      confirm all six variables report as set (it prints names, never values).
+      confirm the `REPO_...` variables report as set (it prints names, never values) and the time zone is yours.
 - [ ] The token is never pasted into a file, a command line or this chat. The TUI and the phone ask for it themselves.
 
 ## 3. Build from `main`
 
 - [ ] `git checkout main && git pull`, then from the repository root `./build.sh` (builds the TUI release binary, scanin,
-      and both phone apps). The production phone app is the default build.
+      and both phone apps). The production phone app is the default build. The tree is clean first (`git status`), so
+      the version stamp carries no `-dirty`.
 - [ ] Check the phone `.aar` is new: `./build.sh` rebuilds the Go core every time; do not call Gradle by hand.
 - [ ] Run the tests once on `main`: Go (core, phone, tui, scanin) and the Kotlin unit tests.
 
@@ -144,12 +170,13 @@ obdx data if you rely on it. Sync does not carry them.
 
 ## 5. Upgrade the phone in place (no sync yet)
 
-- [ ] On the host, with the phone on USB: `triplog/phone/install.sh --prod --triplog`. Installing over the top keeps
+- [ ] On the host, with the phone on USB: `phone/install.sh --prod --triplog`. Installing over the top keeps
       the data when the signing key is the same (the fixed debug key).
 - [ ] **If it says the installed app has a different signing key** and offers to back up, uninstall and restore: this is
       the one risky path. If the phone already syncs it also deletes the sync key, so the script makes you confirm a recovery record or another synced device. Say yes only if it prints "backed up: triplog.db ..." with a non-zero size first. After it, confirm
       the restore line says "data restored". Keep the tar.
-- [ ] Open the app: History shows the same shifts as before.
+- [ ] Open the app: History shows the same shifts as before, and the version at the bottom of the screen has the date
+      and commit you just built.
 - [ ] Take a second backup tar like step 1 (`phone-after-upgrade.tar`), unpack it, and run **B2:** `./sync-log.sh B2-phone-check triplog check ~/triplog-backups/phone-after-upgrade/triplog.db`.
       **Gate: identical to B1** (shifts, entries, money, id codes). If it differs, stop and tell me; you still have
       `phone-before.tar`.
@@ -173,6 +200,10 @@ Pick the device that holds more (from C1); call it the first device.
 
 ## 7. Join the second device
 
+On the TUI, close the screen before `sync join`, `now`, `setup`, `token` or `stop`: one program at a time may change
+the sync settings. `status`, `link` and `record save` work while it is open. A device that already syncs with another
+key warns and asks before a link replaces it: here that means something is wrong, so cancel and find out why.
+
 - [ ] On the first device print the link (TUI: `triplog -prod sync link`; phone: "Show the link for another device").
       It carries the key: do not paste it anywhere shared, and keep it out of shell history (use `sync join -` on the
       second TUI and paste when prompted).
@@ -187,7 +218,7 @@ Pick the device that holds more (from C1); call it the first device.
       shift and entry counts and **the same id codes**, equal to the "merged" numbers from C1 (give or take rows one side
       had deleted). `triplog check A B` should show 0 "only in the first/second".
 - [ ] Spot check by eye: open the last week in History on both and compare a few shifts.
-- [ ] The 📱 and 💻 icons show on rows edited after the upgrade (older rows are blank until edited: expected).
+- [ ] The 📱 and 💻 icons end the lines of rows edited after the upgrade (older rows have none until edited: expected).
 
 ## 8. Watch it for a week
 
@@ -204,7 +235,7 @@ Pick the device that holds more (from C1); call it the first device.
 
 - [ ] Stop syncing on the device that looks wrong: TUI `triplog -prod sync stop`, phone Sync, "Stop syncing". This
       keeps the local data and the device id.
-- [ ] Restore that device from its before backup: phone `./install.sh --prod --restore` (puts the newest backup tar in
+- [ ] Restore that device from its before backup: phone `phone/install.sh --prod --restore` (puts the newest backup tar in
       `~/triplog-backups` back); TUI copy `tui-before/triplog.db*` back with the TUI closed.
 - [ ] Re-run `check` and compare to A1 / B1.
 - [ ] Delete the repository's files yourself on GitHub if you want a clean start; I will not do that for you.
@@ -212,4 +243,5 @@ Pick the device that holds more (from C1); call it the first device.
 
 ## Not covered by tests (worth watching in step 8)
 
-Real GitHub rate limits, expiring tokens, mobile networks, and a second phone. The tests use a fake of GitHub.
+Real GitHub rate limits, expiring tokens, mobile networks, a second phone, the phone's join screens, and two real
+programs contending for the settings lock. The tests use a fake of GitHub.
