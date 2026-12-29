@@ -217,7 +217,7 @@ func TestCheckSaysWhetherTheFirstOpenWillUpgradeTheNodeId(t *testing.T) {
 	s.Close()
 	before := fileHash(t, path)
 	r, err := CheckDatabase(path)
-	if err != nil || !r.NodeIDOld || !strings.Contains(r.Text(), "rewrites its node id") {
+	if err != nil || len(r.OldNodeIDs) == 0 || !strings.Contains(r.Text(), "rewrites its node id") {
 		t.Fatalf("an old node id: %+v, %v\n%s", r, err, r.Text())
 	}
 	if fileHash(t, path) != before {
@@ -229,7 +229,7 @@ func TestCheckSaysWhetherTheFirstOpenWillUpgradeTheNodeId(t *testing.T) {
 	}
 	s.Close()
 	r, err = CheckDatabase(path)
-	if err != nil || r.NodeIDOld || !strings.Contains(r.Text(), "already upgraded") {
+	if err != nil || len(r.OldNodeIDs) > 0 || !strings.Contains(r.Text(), "already upgraded") {
 		t.Fatalf("after the open: %+v, %v\n%s", r, err, r.Text())
 	}
 }
@@ -245,7 +245,29 @@ func TestCheckSeesAnOldNodeIdOfThePhone(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	if r, err := CheckDatabase(path); err != nil || !r.NodeIDOld {
+	if r, err := CheckDatabase(path); err != nil || len(r.OldNodeIDs) == 0 {
 		t.Fatalf("%+v, %v", r, err)
+	}
+}
+
+// scanin keeps its own node id in the TUI's database, and opening the TUI leaves it alone: check names it.
+func TestCheckNamesScaninsOldNodeIdAfterTheTuiOpens(t *testing.T) {
+	path := t.TempDir() + "/t.db"
+	s, err := OpenSQLiteAs(path, "scanin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE meta SET value = 'abcdef' WHERE key = 'node_id:scanin'`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s, err = OpenSQLiteAs(path, "tui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	r, err := CheckDatabase(path)
+	if err != nil || len(r.OldNodeIDs) != 1 || r.OldNodeIDs[0] != "scanin" || !strings.Contains(r.Text(), "prefix for: scanin.") {
+		t.Fatalf("%+v, %v\n%s", r, err, r.Text())
 	}
 }

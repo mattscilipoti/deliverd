@@ -22,9 +22,9 @@ type CheckReport struct {
 	Path string
 
 	// What opening this database with triplog would do (read from the meta table; nothing is changed here).
-	HasMeta         bool // false on a database too old to have a meta table
-	NodeIDOld       bool // the stored node id has no program prefix: the first open of the new triplog rewrites it
-	SyncUnpublished bool // edits no successful sync round has published yet
+	HasMeta         bool     // false on a database too old to have a meta table
+	OldNodeIDs      []string // programs ("tui", "phone", "scanin") whose node id has no prefix yet: each rewrites only its own
+	SyncUnpublished bool     // edits no successful sync round has published yet
 
 	ShiftsLive, ShiftsOpen, ShiftsEnded, ShiftsDeleted int
 	FirstShift, LastShift                              string // started_at of the earliest and latest live shift
@@ -97,11 +97,28 @@ func CheckDatabase(path string) (CheckReport, error) {
 	if has("meta", "") {
 		r.HasMeta = true
 		// Each program keeps its own node id: node_id (the TUI) or node_id:<program> (the phone).
-		var old int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM meta WHERE (key = 'node_id' OR key LIKE 'node\_id:%' ESCAPE '\') AND instr(value, ?) = 0`, nodeSep).Scan(&old); err != nil {
+		rows, err := db.Query(`SELECT key FROM meta WHERE (key = 'node_id' OR key LIKE 'node\_id:%' ESCAPE '\') AND instr(value, ?) = 0 ORDER BY key`, nodeSep)
+		if err != nil {
 			return r, fmt.Errorf("reading the node id: %w", err)
 		}
-		r.NodeIDOld = old > 0
+		defer rows.Close()
+		for rows.Next() {
+			var key string
+			if err := rows.Scan(&key); err != nil {
+				return r, fmt.Errorf("reading the node id: %w", err)
+			}
+			program, ok := strings.CutPrefix(key, "node_id:")
+			if !ok {
+				program = "tui"
+			}
+			r.OldNodeIDs = append(r.OldNodeIDs, program)
+		}
+		if err := rows.Err(); err != nil {
+			return r, fmt.Errorf("reading the node id: %w", err)
+		}
+		if err := rows.Close(); err != nil { // one connection: free it for the next query
+			return r, err
+		}
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM meta WHERE key = 'sync_dirty'`).Scan(&n); err != nil {
 			return r, fmt.Errorf("reading the unpublished mark: %w", err)
@@ -245,8 +262,8 @@ func (r CheckReport) Text() string {
 	switch {
 	case !r.HasMeta:
 		fmt.Fprintf(&b, "  opening  an older database: the first open by triplog upgrades it in place (adds tables and columns; keep a copy first)\n")
-	case r.NodeIDOld:
-		fmt.Fprintf(&b, "  opening  the first open by this version of triplog (TUI or phone app) rewrites its node id (adds the program prefix) and may add tables or columns; keep a copy first\n")
+	case len(r.OldNodeIDs) > 0:
+		fmt.Fprintf(&b, "  opening  node id without a program prefix for: %s. Each program rewrites its node id the next time it opens this database, and may add tables or columns; keep a copy first\n", strings.Join(r.OldNodeIDs, ", "))
 	default:
 		fmt.Fprintf(&b, "  opening  already upgraded; unpublished sync edits: %s\n", map[bool]string{true: "yes", false: "no"}[r.SyncUnpublished])
 	}

@@ -177,8 +177,10 @@ sync and compare after; the phone's database is read from a copy (`adb exec-out 
 (Shifts left deleted with live entries show up as "no live shift": the development seed does that.)
 
 A file that is not a readable SQLite database (damaged, cut short, a wrong file, a `-wal` copy without its `-shm`), or one
-without the shifts and entries tables, is an **error** (exit 1), never a report of zeros. A line says whether the first
-open by triplog will still upgrade the database (rewrite its node id, add tables) and whether sync edits are unpublished.
+without the shifts and entries tables, is an **error** (exit 1), never a report of zeros. A line names the programs (`tui`,
+`phone`, `scanin`) whose node id in the database has no prefix yet, or says the database is already upgraded and whether
+sync edits are unpublished. Each program rewrites only its own id when it opens the database, so `scanin` can stay listed
+after the TUI has opened it.
 **`check` is the only command that is certain to change nothing.** Every other command, including `sync status` and `sync
 link`, opens the database first, and that open upgrades an older database in place, so take the "before" numbers with `check`.
 `sync help` does not open it.
