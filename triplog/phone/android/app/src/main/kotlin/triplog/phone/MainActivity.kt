@@ -181,7 +181,7 @@ class MainActivity : Activity() {
         carrierRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         carriers.forEach { c ->
             carrierRow.addView(Button(this).apply {
-                text = label(c); tag = c; isAllCaps = false
+                text = label(c); tag = c; isAllCaps = false; textSize = 12f
                 setOnClickListener { carrier = c; paintCarriers() }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
