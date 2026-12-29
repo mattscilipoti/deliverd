@@ -41,7 +41,7 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
     `address` or `other` (then say why in Note). Optional but encouraged, so `c` opens with the
     cursor on it. A cancel can carry pay (a cancellation fee). To cancel a delivery you already
     logged, `e` it and press `c` on Action.
-  - Carrier: the delivery company (`roadie`, `doordash`, `other`, or none), `←/→`. Prefilled from the last entry.
+  - Carrier: the delivery company (`roadie`, `doordash`, `spark` (Walmart Spark), `other`, or none), `←/→`. Prefilled from the last entry.
   - Vendor: the store or place, free text. Grayed suggestions come from vendors you used before, most
     used first; `tab` takes one, and with none showing it moves on.
   - Odometer: defaults to the car's OBD reading (see below), else the last recorded one. A reading
@@ -104,7 +104,7 @@ session, and see $/hour and $/mile. Local-first: it keeps its own SQLite databas
 
 Matches `triplog/api/types.go` (the contract shared with `mobile/`). Session: id, started_at,
 ended_at, start/end odometer. Entry: id, session_id, occurred_at, odometer, action (`pickup`,
-`deliver`, `break`, `gas`, `home`, `cancel`), reason (cancel only), carrier (`roadie`, `doordash`, `other` or none), vendor (free text), lat/lon, address,
+`deliver`, `break`, `gas`, `home`, `cancel`), reason (cancel only), carrier (`roadie`, `doordash`, `spark`, `other` or none), vendor (free text), lat/lon, address,
 pay_cents, expense_cents, note. Times are stored in UTC and shown in local 24-hour time. `carrier` is
 called `vendor` in `api/` and `mobile/`, and they have no store field, `cancel` action or reason yet; reconcile when sync is built.
 
@@ -268,4 +268,4 @@ The record is one JSON object per line, appended by picr: `id` (uuid), `hlc` (`%
 as in `core/hlc.go`), `deleted`, `accepted_at` (UTC), `carrier` (required), `vendor`, `pay_cents`,
 `miles`, `deliveries`, `origin`, `destination`, `notes`, `source`. A blank line, a line that does not
 parse, unknown fields and a last line without a newline (still being written) are ignored. Carrier
-names map to `roadie`, `doordash` or `other`. Nothing writes to the file but picr.
+names map to `roadie`, `doordash`, `spark` (also "Walmart Spark" or "Spark Driver") or `other`. Nothing writes to the file but picr.

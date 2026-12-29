@@ -173,7 +173,7 @@ func seedDev(st Store, now time.Time, rng *rand.Rand, out io.Writer, replace fun
 			lo, hi := seedSlots[sl][0], seedSlots[sl][1]
 			start := time.Date(d.Year(), d.Month(), d.Day(), lo+rng.Intn(hi-lo+1), rng.Intn(4)*15, 0, 0, time.Local).UTC()
 			hours := 1.5 + float64(rng.Intn(6))/2                                            // 1.5 to 4 hours, so it ends before the next slot
-			if err := session(start, hours, core.Carriers[rng.Intn(2)], false); err != nil { // roadie or doordash
+			if err := session(start, hours, core.Carriers[rng.Intn(3)], false); err != nil { // roadie, doordash or spark
 				return err
 			}
 			finished++

@@ -111,7 +111,7 @@ class MainActivity : Activity() {
     private var addressAt = 0L // when the address was last looked up; 0 while a lookup is running or none was made
     private var addressBusy = false
     private val ui = Handler(Looper.getMainLooper())
-    private val carriers = listOf("roadie", "doordash", "other")
+    private val carriers = listOf("roadie", "doordash", "spark", "other")
     private var carrier = ""
     private lateinit var vehicleRow: LinearLayout
     private var vehicles = listOf<Pair<String, String>>() // short name to the logger's vehicle id

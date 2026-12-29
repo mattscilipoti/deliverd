@@ -347,7 +347,7 @@ invented, and counts how many wrong values the reader had flagged as doubts: tha
 before the `/` is the vendor, the part after is the note. Without a slash, a name in the vendor book (`vendors.json`
 in the scanin data directory, with abbreviations such as HD) is split from what follows it; a name the book does not
 know stays whole as the vendor and is a doubt, for the reviewer to correct. A known vendor in the carrier's column is
-swapped into the vendor; a carrier code (R, DD) at the end of the vendor's words becomes the carrier when the carrier
+swapped into the vendor; a carrier code (R, DD, WS) at the end of the vendor's words becomes the carrier when the carrier
 column is blank; both are doubts.
 
 ### Reader lab: results

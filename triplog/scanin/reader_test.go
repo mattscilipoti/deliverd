@@ -60,7 +60,7 @@ func TestWhatIsWrittenBecomesValuesAndNothingIsGuessed(t *testing.T) {
 	if actionOf("P") != "pickup" || actionOf("D") != "delivery" || actionOf("Start") != "home" || actionOf("???") != "" {
 		t.Error("actions")
 	}
-	if carrierOf("R") != "roadie" || carrierOf("DD") != "doordash" || carrierOf("") != "" {
+	if carrierOf("R") != "roadie" || carrierOf("DD") != "doordash" || carrierOf("WS") != "spark" || carrierOf("") != "" {
 		t.Error("carriers")
 	}
 	if c, ok := payCents("8.66"); !ok || c != 866 {

@@ -64,7 +64,7 @@ func row(time string, odo int, typ, carrier, vendor, pay string) fakeRow {
 		r.odo = fmt.Sprintf("%03d", odo%1000)
 	}
 	r.action = map[string]string{"P": "pickup", "D": "delivery", "B": "break", "G": "gas", "H": "home", "R": "return"}[typ]
-	r.carrierName = map[string]string{"R": "roadie", "DD": "doordash"}[carrier]
+	r.carrierName = map[string]string{"R": "roadie", "DD": "doordash", "WS": "spark"}[carrier]
 	r.vendorName = vendor
 	if pay != "" {
 		f, _ := strconv.ParseFloat(pay, 64)

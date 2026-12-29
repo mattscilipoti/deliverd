@@ -34,7 +34,7 @@ const (
 var (
 	// pickup and delivery first, then the rest alphabetically
 	Actions  = []string{ActionPickup, ActionDelivery, ActionAccepted, ActionBreak, ActionBusiness, ActionCancel, ActionGas, ActionHome, ActionOffice, ActionReturn, ActionStagingZone}
-	Carriers = []string{"roadie", "doordash", "other"} // the delivery company
+	Carriers = []string{"roadie", "doordash", "spark", "other"} // the delivery company
 	// reasons a delivery is canceled. "other" means say why in the note.
 	Reasons = []string{"customer", "no-show", "unavailable", "closed", "address", "other"}
 	// gapKinds say what the stretch before an entry was. Only gapOff is left out of the rates.
@@ -226,7 +226,7 @@ type Entry struct {
 	OccurredAt   time.Time // zero when the scan was blank there (Blank says so): the entry has no time yet
 	Odometer     *float64
 	Action       string  // "" when the scan was blank there (Blank says so)
-	Carrier      *string // the delivery company: roadie, doordash or other
+	Carrier      *string // the delivery company: roadie, doordash, spark or other
 	Vendor       *string // the store or place, free text (api and mobile have no such field yet)
 	Latitude     *float64
 	Longitude    *float64
@@ -301,7 +301,7 @@ func ValidateEntry(e Entry) error {
 	case e.Action != "" && !contains(Actions, e.Action) && e.Action != ActionExpense:
 		return errors.New("action must be one of pickup, deliver, break, gas, home, cancel")
 	case e.Carrier != nil && !contains(Carriers, *e.Carrier):
-		return errors.New("carrier must be one of roadie, doordash, other")
+		return errors.New("carrier must be one of roadie, doordash, spark, other")
 	case e.Reason != nil && e.Action != ActionCancel:
 		return errors.New("reason is only for a cancel")
 	case e.Reason != nil && !contains(Reasons, *e.Reason):

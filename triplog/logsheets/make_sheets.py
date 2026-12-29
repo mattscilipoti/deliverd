@@ -80,7 +80,7 @@ def grid(s, x0, y0, cols, rows, rh, head=True, g=LIGHT, hg=GREY, zebra=True):
     s.line(x0, hy, xs[-1], hy, .6, hg)
     return xs, y0
 
-KEY = "Action:  S start   P pickup   D deliver   X cancel (say why)   B break   G gas   H home        Carrier:  R roadie   DD doordash   O other"
+KEY = "Action:  S start   P pickup   D deliver   X cancel (say why)   B break   G gas   H home        Carrier:  R roadie   DD doordash   WS spark   O other"
 
 # 1. Ledger: one entry per line, the way the pages are written now, with the columns printed.
 def sheet1():
@@ -127,8 +127,8 @@ def sheet3():
 def sheet4():
     s = Sheet(612, 792); x0, x1 = .6 * IN, 612 - .45 * IN
     y = header(s, "Circle log", "Write the time and the odometer. Circle the action and the carrier. Write only what is unusual.", x0, x1)
-    acts = ["S", "P", "D", "X", "B", "G", "H"]; cars = ["R", "DD", "O"]; bw = 22
-    cols = [("Time", 46), ("Odo", 40), ("Action", bw * 7), ("Carrier", bw * 3 + 6), ("Place / note", 0), ("Pay $", 42), ("Exp $", 40)]
+    acts = ["S", "P", "D", "X", "B", "G", "H"]; cars = ["R", "DD", "WS", "O"]; bw = 22
+    cols = [("Time", 46), ("Odo", 40), ("Action", bw * 7), ("Carrier", bw * len(cars) + 6), ("Place / note", 0), ("Pay $", 42), ("Exp $", 40)]
     cols[4] = (cols[4][0], (x1 - x0) - sum(w for _, w in cols))
     xs, y0 = grid(s, x0, y + 4, cols, 25, 25.5, zebra=False)
     for r in range(25):
@@ -137,7 +137,7 @@ def sheet4():
             cx = xs[2] + 11 + i * bw; s.circle(cx, cy, 8.5, .5, LIGHT); s.text(cx, cy + 2.6, a, 7.5, True, .35, center=True)
         for i, a in enumerate(cars):
             cx = xs[3] + 12 + i * bw; s.circle(cx, cy, 8.5, .5, LIGHT); s.text(cx, cy + 2.6, a, 6.5 if len(a) > 1 else 7.5, True, .35, center=True)
-    s.text(x0, 772, "S start   P pickup   D deliver   X cancel   B break   G gas   H home        R roadie   DD doordash   O other", 6.2, g=.4)
+    s.text(x0, 772, "S start   P pickup   D deliver   X cancel   B break   G gas   H home        R roadie   DD doordash   WS spark   O other", 6.2, g=.4)
     s.save("4-circle.pdf")
 
 # 5. Boxed digits: one digit per box in a drop-out blue, with corner marks, so a scan reads cleanly.
@@ -169,7 +169,7 @@ def sheet5(boxcol=BLUE, name="5-boxed.pdf", sub="One digit per box. Blue boxes v
             for i in range(4):
                 s.rect(x, ry + 6, bx - 2, rh - 12, .6, boxcol); x += bx
                 if i == 1: s.text(x + 3, ry + rh - 8, ".", 14, True, .5, center=True); x += 8
-    s.text(x0, 772, "S start  P pickup  D deliver  X cancel  B break  G gas  H home      R roadie  DD doordash  O other    First line of the day: odometer in full above.", 6, g=.4)
+    s.text(x0, 772, "S start  P pickup  D deliver  X cancel  B break  G gas  H home      R roadie  DD doordash  WS spark  O other    First line of the day: odometer in full above.", 6, g=.4)
     s.save(name)
 
 # 6. Comb: for a black-only printer. No boxes and no baseline: only thin light-grey ticks between the digit spaces,
@@ -196,7 +196,7 @@ def sheet6():
             comb(xs[1] + 5, ry, 3)
             for k in (5, 6):
                 x = comb(xs[k] + 5, ry, 2); s.text(x + 1, ry + rh - 9, ".", 14, True, .6, center=True); comb(x + 8, ry, 2)
-        s.text(x0, 772, "S start  P pickup  D deliver  X cancel  B break  G gas  H home      R roadie  DD doordash  O other", 6, g=.4)
+        s.text(x0, 772, "S start  P pickup  D deliver  X cancel  B break  G gas  H home      R roadie  DD doordash  WS spark  O other", 6, g=.4)
         return s
     page(False).save("6-comb.pdf", page(True))
 

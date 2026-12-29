@@ -81,7 +81,7 @@ func TestReadGigFileMissingIsEmpty(t *testing.T) {
 }
 
 func TestNormalizeCarrier(t *testing.T) {
-	for in, want := range map[string]string{"Roadie": "roadie", " roadie ": "roadie", "DoorDash": "doordash", "Door Dash": "doordash", "Uber": "other", "": "other"} {
+	for in, want := range map[string]string{"Roadie": "roadie", " roadie ": "roadie", "DoorDash": "doordash", "Door Dash": "doordash", "Spark": "spark", "Walmart Spark": "spark", "Spark Driver": "spark", "Walmart": "other", "Uber": "other", "": "other"} {
 		if got := NormalizeCarrier(in); got != want {
 			t.Errorf("NormalizeCarrier(%q) = %q, want %q", in, got, want)
 		}
