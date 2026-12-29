@@ -172,12 +172,13 @@ The new version upgrades a database in place when it opens it. Do that to copies
 - [ ] Open each copy with the new build and quit (`q`):
       `triplog -prod -gigs off -db ~/triplog-backups/rehearsal/tui/triplog.db`, then the same with `rehearsal/phone/`.
       The phone's database has the same layout, so this shows the new tables and columns leave its data alone. It does not
-      rewrite the phone's own node id (only the phone app does), so R2 keeps its `opening` line.
+      rewrite the phone's own node id (only the phone app does), so R2 keeps its `opening` line, now naming `phone`.
 - [ ] `./sync-log.sh R1-tui-rehearsal triplog check ~/triplog-backups/rehearsal/tui/triplog.db` and
       `./sync-log.sh R2-phone-rehearsal triplog check ~/triplog-backups/rehearsal/phone/triplog.db`.
       **Gate: identical to A1 and B1** (shifts, entries, money, gigs, id codes). If not, stop and tell me.
-- [ ] Show that the copies were really opened (an opened copy no longer hashes like its backup):
-      `./sync-log.sh R3-rehearsal-hashes sha256sum ~/triplog-backups/tui-before/triplog.db ~/triplog-backups/rehearsal/tui/triplog.db ~/triplog-backups/phone-before/triplog.db ~/triplog-backups/rehearsal/phone/triplog.db`
+      An unchanged TUI copy is fine if the real database was already opened by a newer build (`~/.local/bin/triplog` linked
+      to `dist/` runs whatever was built last): R1 then names no `tui`, at most `scanin`. A file hash cannot show that
+      a copy was opened.
 - [ ] In each copy, look through History (`tab`) and open a few old sessions (`enter`): the times and entries look right.
 
 ## 4. Upgrade the TUI in place (no sync yet)
