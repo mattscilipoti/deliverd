@@ -65,14 +65,16 @@ type GigLog struct {
 	Skipped int            // lines that were blank-free but unusable (not JSON, no id or hlc, ...)
 }
 
-// NormalizeCarrier maps picr's free-text carrier to one of Carriers: Roadie and DoorDash by name, anything
-// else is "other".
+// NormalizeCarrier maps picr's free-text carrier to one of Carriers: Roadie, DoorDash and Walmart Spark
+// by name, anything else is "other". A bare "Walmart" is a vendor, not a carrier.
 func NormalizeCarrier(s string) string {
 	switch strings.ToLower(strings.Join(strings.Fields(s), "")) {
 	case "roadie":
 		return "roadie"
 	case "doordash":
 		return "doordash"
+	case "spark", "walmartspark", "sparkdriver":
+		return "spark"
 	}
 	return "other"
 }

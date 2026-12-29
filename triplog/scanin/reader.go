@@ -266,6 +266,8 @@ func carrierOf(c string) string {
 		return "roadie"
 	case "dd", "d d", "doordash":
 		return "doordash"
+	case "ws", "spark":
+		return "spark"
 	}
 	return ""
 }
