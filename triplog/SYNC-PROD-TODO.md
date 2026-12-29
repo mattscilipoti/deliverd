@@ -1,7 +1,8 @@
 # Converting production triplog to GitHub sync: checklist
 
 Goal: the real phone app (`triplog.phone`) and the real TUI (real data) sync through one private repository, with
-**no trip data lost or duplicated**. As of 2026-12-28 (`reposync-go` v0.3.0) nothing here has been run against real
+**no trip data lost or duplicated**. This is an **upgrade** of devices on a version from before sync: they hold local data
+and none of them syncs yet. Upgrade in place (nothing here needs an uninstall), then start the first sync. As of 2026-12-28 (`reposync-go` v0.3.0) nothing here has been run against real
 data, and sync has never run against real GitHub or between a real phone and the TUI: section 0.5 does that first, on
 development data. Tick a box only when you have seen the result. The sync format is **experimental and not independently security-reviewed**: your logs hold places and
 odometer readings.
@@ -91,9 +92,9 @@ Nothing here touches real data: `triplog -dev` uses its own database and the `..
 app (**triplog (dev)**, red DEV line) is a separate app. `triplog/build.sh` and `triplog/phone/build.sh` (in the
 container, on the branch being tried) build both; `phone/install.sh` (on the host) installs only the dev app.
 
-- [ ] The DEV repository is empty. (Setup refuses one that already holds synced data.)
-- [ ] `triplog -dev -seed` (fills the dev database with made-up shifts), then `triplog -dev sync setup`, then
-      `triplog -dev sync record save FILE`.
+- [ ] `triplog -dev -seed` (made-up shifts; it asks before replacing sessions already there), then
+      `triplog -dev sync setup`, then `triplog -dev sync record save FILE`. Setup refuses a repository whose
+      `triplog/devices/` already holds synced files: join that sync instead.
 - [ ] Phone dev app: menu, Sync, join with the link from `triplog -dev sync link` and the DEV token. Both say Synced
       and show the same shifts.
 - [ ] Log on the phone, see it in the TUI; edit in the TUI, see it on the phone. Turn the phone's network off, log,
@@ -160,6 +161,24 @@ obdx data if you rely on it. Sync does not carry them.
       the version stamp carries no `-dirty`.
 - [ ] Check the phone `.aar` is new: `./build.sh` rebuilds the Go core every time; do not call Gradle by hand.
 - [ ] Run the tests once on `main`: Go (core, phone, tui, scanin) and the Kotlin unit tests.
+
+## 3.5 Rehearse the upgrade on copies of your data
+
+The new version upgrades a database in place when it opens it. Do that to copies first, made from the step 1 backups:
+
+- [ ] `mkdir -p ~/triplog-backups/rehearsal/tui ~/triplog-backups/rehearsal/phone`, then
+      `cp ~/triplog-backups/tui-before/triplog.db* ~/triplog-backups/rehearsal/tui/` and
+      `cp ~/triplog-backups/phone-before/triplog.db* ~/triplog-backups/rehearsal/phone/`.
+- [ ] Open each copy with the new build and quit (`q`):
+      `triplog -prod -gigs off -db ~/triplog-backups/rehearsal/tui/triplog.db`, then the same with `rehearsal/phone/`.
+      The phone's database has the same layout, so this shows the new tables and columns leave its data alone. It does not
+      rewrite the phone's own node id (only the phone app does), so R2 keeps its `opening` line.
+- [ ] `./sync-log.sh R1-tui-rehearsal triplog check ~/triplog-backups/rehearsal/tui/triplog.db` and
+      `./sync-log.sh R2-phone-rehearsal triplog check ~/triplog-backups/rehearsal/phone/triplog.db`.
+      **Gate: identical to A1 and B1** (shifts, entries, money, gigs, id codes). If not, stop and tell me.
+- [ ] Show that the copies were really opened (an opened copy no longer hashes like its backup):
+      `./sync-log.sh R3-rehearsal-hashes sha256sum ~/triplog-backups/tui-before/triplog.db ~/triplog-backups/rehearsal/tui/triplog.db ~/triplog-backups/phone-before/triplog.db ~/triplog-backups/rehearsal/phone/triplog.db`
+- [ ] In each copy, look through History (`tab`) and open a few old sessions (`enter`): the times and entries look right.
 
 ## 4. Upgrade the TUI in place (no sync yet)
 
