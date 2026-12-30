@@ -427,3 +427,25 @@ func TestSetCarrierAndItsAbbrev(t *testing.T) {
 		t.Error("an unknown carrier or entry must be an error")
 	}
 }
+
+func TestSetTimeKeepsAnEndedShiftsEntryInsideIt(t *testing.T) {
+	a := open(t)
+	at := time.Date(2026, 12, 29, 17, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return at }
+	id, err := a.Log("pickup", "roadie", "CVS", math.NaN(), math.NaN(), math.NaN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.now = func() time.Time { return at.Add(time.Hour) }
+	if err := a.EndShift(math.NaN(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetTime(id, at.Add(30*time.Minute).UnixMilli()); err != nil {
+		t.Errorf("a time inside the shift: %v", err)
+	}
+	for _, out := range []time.Duration{-time.Hour, 2 * time.Hour} {
+		if a.SetTime(id, at.Add(out).UnixMilli()) == nil {
+			t.Errorf("a time %v from the start must be refused", out)
+		}
+	}
+}

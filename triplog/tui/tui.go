@@ -57,6 +57,7 @@ var (
 	dimStyle    = lipgloss.NewStyle().Faint(true)
 	activeStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
 	errStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	cursorStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6")) // the > of the selected row or field
 	noticeStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("3"))
 	devStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("1"))
 )
@@ -1143,7 +1144,7 @@ func (m model) entryList() string {
 		e := m.entries[i]
 		mark := "  "
 		if i == m.cursor {
-			mark = activeStyle.Render("> ")
+			mark = cursorStyle.Render("> ")
 		}
 		b.WriteString(mark + entryLine(e) + m.writerIcon(e.ID) + "\n")
 	}
@@ -1224,7 +1225,7 @@ func choiceRow(options []string, value string, blank bool) string {
 func (m model) startView() string {
 	mark := func(on bool) string {
 		if on {
-			return activeStyle.Render("> ")
+			return cursorStyle.Render("> ")
 		}
 		return "  "
 	}
@@ -1273,7 +1274,7 @@ func (m model) entryForm() string {
 	row := func(f field, label, value string) {
 		mark, l := "  ", label
 		if f == m.focus {
-			mark, l = activeStyle.Render("> "), activeStyle.Render(label)
+			mark, l = cursorStyle.Render("> "), activeStyle.Render(label)
 		}
 		fmt.Fprintf(&b, "%s%-10s %s\n", mark, l, value)
 	}

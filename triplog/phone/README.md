@@ -43,7 +43,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`; install with the host's `adb i
 app's private folder (debug build: `adb exec-out run-as triplog.phone cat files/triplog.db`).
 
 ## History
-The ☰ menu (top right of the main screen) has **History**: every shift, newest first, with totals on top (shifts, time, miles, deliveries, pay, expenses, net), and one card per shift (date, time, car, carrier, duration, miles, pay, expenses, deliveries, cancels). Tap a card for the detail: start and end, breaks, odometer start and end, net, per hour and per mile, and every entry in order (vendor, odometer, pay, expense, reason, note). Read-only; the figures come from the core's `Summarize` (`App.History`, `App.SessionDetail`). Miles are the odometer range, so a shift with fewer than two readings shows "— mi".
+The ☰ menu (top right of the main screen) has **History**: every shift, newest first, with totals on top (shifts, time, miles, deliveries, pay, expenses, net), and one card per shift (date, time, car, carrier, duration, miles, pay, expenses, deliveries, cancels). Tap a card for the detail: start and end, breaks, odometer start and end, net, per hour and per mile, and every entry in order (vendor, odometer, pay, expense, reason, note). The figures come from the core's `Summarize` (`App.History`, `App.SessionDetail`). Miles are the odometer range, so a shift with fewer than two readings shows "— mi". Tap an entry in a shift's detail to edit it (the same dialog as on the main screen, Delete included). In an ended shift an entry's time must stay inside the shift.
 
 ## Sync
 ☰ > **Sync** syncs shifts, entries and gigs through a private GitHub repository you own (details of the format, the merge and

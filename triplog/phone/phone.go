@@ -181,6 +181,16 @@ func (a *App) SetTime(id string, atMs int64) error {
 		return err
 	}
 	e.OccurredAt = time.UnixMilli(atMs).UTC().Truncate(time.Second)
+	// An ended shift's entries stay inside it, as in the TUI. (An open shift moves its start back instead: see log.)
+	ended, err := a.st.EndedSessions()
+	if err != nil {
+		return err
+	}
+	for _, s := range ended {
+		if s.ID == e.SessionID && (e.OccurredAt.Before(s.StartedAt.Truncate(time.Minute)) || e.OccurredAt.After(*s.EndedAt)) {
+			return errors.New("the time is outside this shift")
+		}
+	}
 	return a.st.PutEntry(*e)
 }
 

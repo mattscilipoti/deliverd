@@ -193,7 +193,7 @@ func (m model) analysisView() string {
 		for i, sg := range a.Suggestions {
 			line := fmt.Sprintf("row %d  %s → %s  (%d%% sure: %s)", sg.Row, sg.Field, sg.Value, sg.Conf, sg.Why)
 			if i == m.anaBlank {
-				b.WriteString("> " + titleStyle.Render(line) + "\n")
+				b.WriteString(cursorStyle.Render("> ") + titleStyle.Render(line) + "\n")
 			} else {
 				b.WriteString("  " + line + "\n")
 			}
@@ -216,7 +216,7 @@ func (m model) analysisView() string {
 			g.Prev.ClockText(), g.Entry.ClockText(), decision)
 		switch {
 		case i == m.anaCursor:
-			b.WriteString("> " + titleStyle.Render(line) + "\n")
+			b.WriteString(cursorStyle.Render("> ") + titleStyle.Render(line) + "\n")
 		case g.Entry.GapKind != nil && *g.Entry.GapKind != core.GapUnknown:
 			b.WriteString("  " + dimStyle.Render(line) + "\n")
 		default:

@@ -119,7 +119,7 @@ func (m model) historyView() string {
 			endText(r), fmtDuration(r.Summary.DurationSec), fmtMiles(r.Summary.Miles), r.Deliveries, cancelMark(len(r.Cancels)), fmtMoney(r.Summary.GrossCents), fmtMoney(r.Summary.ExpenseCents),
 			fmtRate(r.Summary.GrossPerHour, "h"), r.Carrier, clip(r.Notes, 40))
 		if i == m.histCursor {
-			b.WriteString("> " + titleStyle.Render(line) + m.writerIcon(r.Session.ID) + "\n")
+			b.WriteString(cursorStyle.Render("> ") + titleStyle.Render(line) + m.writerIcon(r.Session.ID) + "\n")
 		} else {
 			b.WriteString("  " + line + m.writerIcon(r.Session.ID) + "\n")
 		}
