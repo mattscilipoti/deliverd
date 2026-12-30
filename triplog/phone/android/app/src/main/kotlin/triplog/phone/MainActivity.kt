@@ -111,7 +111,6 @@ class MainActivity : Activity() {
     private var addressAt = 0L // when the address was last looked up; 0 while a lookup is running or none was made
     private var addressBusy = false
     private val ui = Handler(Looper.getMainLooper())
-    private val carriers = listOf("roadie", "doordash", "spark", "other")
     private var carrier = ""
     private lateinit var vehicleRow: LinearLayout
     private var vehicles = listOf<Pair<String, String>>() // short name to the logger's vehicle id
@@ -356,24 +355,9 @@ class MainActivity : Activity() {
     override fun onPause() { super.onPause(); ui.removeCallbacks(syncAfterSave); syncSoon(); ui.removeCallbacks(tick); if (draft != null) { stopWalk(); speech.close() } }
     override fun onDestroy() { super.onDestroy(); speech.close(); app.close() }
 
-    private fun label(a: String) = when (a) {
-        "staging_zone" -> "Staging"
-        "doordash" -> "DoorDash"
-        else -> a.replaceFirstChar { it.uppercase() }
-    }
-
     private fun actionButton(a: String, height: Int) = Button(this).apply {
         text = label(a); textSize = 22f; isAllCaps = false
         setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.CONFIRM); startDraft(a) }
-    }
-
-    /** A chosen chip: filled colour AND a check mark and bold type, so the choice does not depend on seeing colour. */
-    private fun mark(b: Button, on: Boolean, name: String, colour: String) {
-        b.text = if (on) "✓ $name" else name
-        b.setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
-        b.setBackgroundColor(if (on) Color.parseColor(colour) else Color.LTGRAY)
-        b.setTextColor(if (on) Color.WHITE else Color.BLACK)
-        b.contentDescription = if (on) "$name, selected" else name
     }
 
     private fun paintCarriers() {
@@ -821,39 +805,6 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun edit(e: JSONObject) {
-        val pay = EditText(this).apply { hint = "Pay $"; inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            if (e.getInt("pay_cents") > 0) setText(ScreenRules.centsText(e.getInt("pay_cents").toLong())) }
-        val exp = EditText(this).apply { hint = "Expense $"; inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            if (e.getInt("expense_cents") > 0) setText(ScreenRules.centsText(e.getInt("expense_cents").toLong())) }
-        val note = EditText(this).apply { hint = "Note"; setText(e.optString("note")) }
-        val vend = AutoCompleteTextView(this).apply { hint = "Vendor"; threshold = 1; setSingleLine(); setText(e.optString("vendor"))
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-            val a = org.json.JSONArray(app.vendors()); setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, List(a.length()) { a.getString(it) })) }
-        val odo = EditText(this).apply { hint = "Odometer"; textSize = 28f; inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            if (!e.isNull("odometer")) setText(fmtOdo(e.getDouble("odometer"))) }
-        val time = EditText(this).apply { hint = "HH:mm"; textSize = 28f; inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
-            setText(clock.format(Date(e.getLong("at_ms")))) }
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0)
-            addView(odo); addView(time); addView(vend); addView(pay); addView(exp); addView(note) }
-        AlertDialog.Builder(this).setTitle(label(e.getString("action")) + " " + clock.format(Date(e.getLong("at_ms")))).setView(col)
-            .setPositiveButton("Save") { _, _ ->
-                fun cents(t: EditText) = ScreenRules.cents(t.text.toString())
-                val id = e.getString("id")
-                app.updateEntry(id, vend.text.toString(), cents(pay), cents(exp), note.text.toString().trim())
-                val v = odo.text.toString().replace(",", "").trim().toDoubleOrNull() ?: Double.NaN
-                val old = if (e.isNull("odometer")) Double.NaN else e.getDouble("odometer")
-                if (!(v.isNaN() && old.isNaN()) && v != old) app.setOdometer(id, v)
-                if (time.text.toString().trim() != clock.format(Date(e.getLong("at_ms")))) {
-                    val t = parseTime(time.text.toString(), e.getLong("at_ms"))
-                    if (t == null) Toast.makeText(this, "Not saved: the time is not understood. Type it like 14:05.", Toast.LENGTH_LONG).show() else app.setTime(id, t)
-                }
-                render()
-            }
-            .setNeutralButton("Delete") { _, _ -> app.undo(e.getString("id")); render() }
-            .setNegativeButton("Cancel", null).show()
-    }
-
     /** Looks up where the phone is now, at most every 30 s and never two at once; shown small at the bottom. */
     private fun refreshAddress() {
         if (!Gps.allowed(this)) { addressLine.text = "Location off: no address"; return }
@@ -890,7 +841,8 @@ class MainActivity : Activity() {
             "${mins / 60}h${"%02d".format(mins % 60)}$miles$pay · P${count("pickup")} D${count("delivery")}"
         }
         panelSummary.text = line ?: "No shift yet"
-        summary.text = line ?: "No shift open: pick an action to start"
+        val warn = ScreenRules.openShiftsWarning(s.optInt("open_shifts"))
+        summary.text = (line ?: "No shift open: pick an action to start") + (if (warn.isEmpty()) "" else "\n$warn")
         lastOdo = if (s.isNull("last_odo")) null else s.getDouble("last_odo")
         list.removeAllViews()
         val es = s.getJSONArray("entries")
@@ -900,13 +852,13 @@ class MainActivity : Activity() {
             val moneyTxt = (if (e.getInt("pay_cents") > 0) "  $%.2f".format(e.getInt("pay_cents") / 100.0) else "") +
                 (if (e.getInt("expense_cents") > 0) "  ${e.optString("expense_kind", "exp")} $%.2f".format(e.getInt("expense_cents") / 100.0) else "")
             list.addView(TextView(this).apply {
-                // time, odometer, action, vendor, money, notes
-                text = "${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${e.getString("abbrev")}" +
+                // time, odometer, carrier, action, vendor, money, notes
+                text = "${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${ScreenRules.withCarrier(e.optString("carrier_abbrev"), e.getString("abbrev"))}" +
                     (if (e.optString("reason").isNotEmpty()) " (${e.getString("reason")})" else "") +
                     (if (e.optString("vendor").isNotEmpty()) "  ·  ${e.getString("vendor")}" else "") + moneyTxt +
                     (if (e.optString("note").isNotEmpty()) "  ✎ ${e.getString("note")}" else "") + Sync.lineEnd(e)
                 textSize = 17f; setPadding(8, 16, 8, 16)
-                setOnClickListener { edit(e) }
+                setOnClickListener { editEntry(app, e) { render() } }
             })
         }
     }

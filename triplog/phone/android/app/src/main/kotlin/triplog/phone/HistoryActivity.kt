@@ -1,6 +1,6 @@
 // HistoryActivity.kt: the shifts so far. A list (newest first) with the totals on top, one card per shift: when, how long, miles,
 // pay, expenses, the car and carrier. Tap a card for the shift's detail: the same figures in full (net, per hour, per mile, breaks,
-// odometer start and end) and every entry in order. Read-only: changes are made on the main screen (tap an entry there to edit).
+// odometer start and end) and every entry in order. Tap an entry to edit it; an ended shift also has its end and pay to edit.
 package triplog.phone
 
 import android.app.Activity
@@ -104,17 +104,20 @@ class HistoryActivity : Activity() {
             "\nPer hour  ${rate(nul("gross_per_hour"), "")} pay, ${rate(nul("net_per_hour"), "")} net   Per mile  ${rate(nul("gross_per_mile"), "")}" +
             "\n${s.getInt("deliveries")} deliveries" + (if (s.getInt("cancels") > 0) ", ${s.getInt("cancels")} canceled" else ""), 18f))
         if (!s.isNull("ended_ms")) col.addView(Button(this).apply { text = "Edit end time and pay"; isAllCaps = false; setOnClickListener { editEnd(s) } })
-        col.addView(text("Entries", 20f, true, pad = 14))
+        col.addView(text("Entries (tap one to edit)", 20f, true, pad = 14))
         val es = d.getJSONArray("entries")
         for (i in 0 until es.length()) {
             val e = es.getJSONObject(i)
             val odoTxt = if (e.isNull("odometer")) "—" else "%,.0f".format(e.getDouble("odometer"))
-            col.addView(text("${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${e.getString("abbrev")}" +
+            col.addView(text("${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${ScreenRules.withCarrier(e.optString("carrier_abbrev"), e.getString("abbrev"))}" +
                 (if (e.optString("reason").isNotEmpty()) " (${e.getString("reason")})" else "") +
                 (if (e.optString("vendor").isNotEmpty()) "  ·  ${e.getString("vendor")}" else "") +
                 (if (e.getInt("pay_cents") > 0) "  ${money(e.getLong("pay_cents"))}" else "") +
                 (if (e.getInt("expense_cents") > 0) "  ${e.optString("expense_kind", "exp")} ${money(e.getLong("expense_cents"))}" else "") +
-                (if (e.optString("note").isNotEmpty()) "  ✎ ${e.getString("note")}" else "") + Sync.lineEnd(e), 17f, pad = 10))
+                (if (e.optString("note").isNotEmpty()) "  ✎ ${e.getString("note")}" else "") + Sync.lineEnd(e), 17f, pad = 10).apply {
+                // Deleting a shift's last entry removes the shift: then there is only the list to go back to.
+                setOnClickListener { editEntry(app, e) { try { detail(id) } catch (x: Exception) { list() } } }
+            })
         }
     }
 

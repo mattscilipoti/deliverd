@@ -177,6 +177,14 @@ var actionAbbrevs = map[string]string{
 	ActionBusiness: "bus", ActionReturn: "ret", ActionExpense: "exp",
 }
 
+// CarrierAbbrev is the entry's carrier as the lists show it: its paper code (R, DD, WS, O), "" when none.
+func (e Entry) CarrierAbbrev() string {
+	if e.Carrier == nil {
+		return ""
+	}
+	return map[string]string{"roadie": "R", "doordash": "DD", "spark": "WS", "other": "O"}[*e.Carrier]
+}
+
 // ActionAbbrev is the action where room is short (the phone's lists), "?" while it has none.
 func (e Entry) ActionAbbrev() string {
 	if a, ok := actionAbbrevs[e.Action]; ok {

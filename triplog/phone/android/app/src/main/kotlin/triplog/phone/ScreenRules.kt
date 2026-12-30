@@ -17,6 +17,12 @@ class LoggerStatus(val recording: Boolean, val vehicle: String, val simulated: B
 class Estimate(val miles: Double, val kind: String, val baseMs: Long, val drivenMi: Double, val approx: Boolean, val vehicle: String)
 
 object ScreenRules {
+    /** The warning when more than one shift is open; "" otherwise. */
+    fun openShiftsWarning(open: Int) = if (open > 1) "⚠ $open shifts are open. Showing the one with your latest entry; see History." else ""
+
+    /** A list line's action with the carrier's initial before it ("WS P"); the action alone when there is no carrier. */
+    fun withCarrier(carrier: String, action: String) = if (carrier.isEmpty()) action else "$carrier $action"
+
     /** A reading older than this is not used for an entry: the logger reads about every ten minutes. Blank is honest; stale is not. */
     const val MAX_AGE_MS = 12 * 60_000L
 

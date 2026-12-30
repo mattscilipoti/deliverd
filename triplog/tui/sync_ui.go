@@ -50,6 +50,9 @@ type syncUI struct {
 	unsent    bool               // local edits no round has published yet (checked at each poll)
 	stale     bool               // other devices changed rows while a form was open: reload when back at the list
 	now       func() time.Time
+
+	gigsWaiting bool // picr's file changed: a round is wanted before it is imported
+	gigsSynced  bool // that round has ended
 }
 
 type syncDoneMsg struct{ st syncadapter.Status }

@@ -351,7 +351,7 @@ func (m model) sessionFormView() string {
 		}
 		mark, value := "  ", m.sform.in[i].View()
 		if i == m.sform.focus {
-			mark = activeStyle.Render("> ")
+			mark = cursorStyle.Render("> ")
 		}
 		if i == sfCarrier {
 			value = "‹ " + orDash(m.sform.carrier) + " ›"

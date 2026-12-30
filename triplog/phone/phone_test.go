@@ -407,3 +407,45 @@ func TestHistoryStateAndDetailSayWhichProgramWroteEachRowLast(t *testing.T) {
 		t.Fatalf("state: %v %s", err, s)
 	}
 }
+
+func TestSetCarrierAndItsAbbrev(t *testing.T) {
+	a := open(t)
+	id, err := a.Log("pickup", "roadie", "CVS", math.NaN(), math.NaN(), math.NaN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ set, abbrev string }{{"spark", "WS"}, {"doordash", "DD"}, {"other", "O"}, {"", ""}} {
+		if err := a.SetCarrier(id, c.set); err != nil {
+			t.Fatal(err)
+		}
+		e, _ := a.st.Entry(id)
+		if got := toJSON(*e); got.Carrier != c.set || got.CarrierAbbrev != c.abbrev {
+			t.Errorf("set %q: carrier %q abbrev %q", c.set, got.Carrier, got.CarrierAbbrev)
+		}
+	}
+	if a.SetCarrier(id, "uber") == nil || a.SetCarrier("no-such-id", "roadie") == nil {
+		t.Error("an unknown carrier or entry must be an error")
+	}
+}
+
+func TestSetTimeKeepsAnEndedShiftsEntryInsideIt(t *testing.T) {
+	a := open(t)
+	at := time.Date(2026, 12, 29, 17, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return at }
+	id, err := a.Log("pickup", "roadie", "CVS", math.NaN(), math.NaN(), math.NaN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.now = func() time.Time { return at.Add(time.Hour) }
+	if err := a.EndShift(math.NaN(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetTime(id, at.Add(30*time.Minute).UnixMilli()); err != nil {
+		t.Errorf("a time inside the shift: %v", err)
+	}
+	for _, out := range []time.Duration{-time.Hour, 2 * time.Hour} {
+		if a.SetTime(id, at.Add(out).UnixMilli()) == nil {
+			t.Errorf("a time %v from the start must be refused", out)
+		}
+	}
+}

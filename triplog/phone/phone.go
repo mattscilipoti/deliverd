@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -56,7 +57,10 @@ func (a *App) SetVehicle(name string) error {
 	if err != nil || len(open) == 0 {
 		return err
 	}
-	s := open[0]
+	s, err := core.CurrentSession(a.st, open)
+	if err != nil {
+		return err
+	}
 	s.Vehicle = str(name)
 	return a.st.PutSession(s)
 }
@@ -140,7 +144,9 @@ func (a *App) log(r logReq) (string, error) {
 	}
 	var s core.Session
 	if len(open) > 0 {
-		s = open[0]
+		if s, err = core.CurrentSession(a.st, open); err != nil {
+			return "", err
+		}
 		if t.Before(s.StartedAt) {
 			s.StartedAt = t
 			if err := a.st.PutSession(s); err != nil {
@@ -175,6 +181,16 @@ func (a *App) SetTime(id string, atMs int64) error {
 		return err
 	}
 	e.OccurredAt = time.UnixMilli(atMs).UTC().Truncate(time.Second)
+	// An ended shift's entries stay inside it, as in the TUI. (An open shift moves its start back instead: see log.)
+	ended, err := a.st.EndedSessions()
+	if err != nil {
+		return err
+	}
+	for _, s := range ended {
+		if s.ID == e.SessionID && (e.OccurredAt.Before(s.StartedAt.Truncate(time.Minute)) || e.OccurredAt.After(*s.EndedAt)) {
+			return errors.New("the time is outside this shift")
+		}
+	}
 	return a.st.PutEntry(*e)
 }
 
@@ -221,6 +237,22 @@ func (a *App) SetOdometer(id string, odo float64) error {
 	return a.st.PutEntry(*e)
 }
 
+// SetCarrier sets an entry's carrier, one of core.Carriers ("" clears it). The shift's own carrier is not changed.
+func (a *App) SetCarrier(id, carrier string) error {
+	if carrier != "" && !slices.Contains(core.Carriers, carrier) {
+		return fmt.Errorf("unknown carrier %q", carrier)
+	}
+	e, err := a.st.Entry(id)
+	if err != nil {
+		return err
+	}
+	if e == nil {
+		return fmt.Errorf("no entry %s", id)
+	}
+	e.Carrier = str(carrier)
+	return a.st.PutEntry(*e)
+}
+
 // UpdateEntry sets the optional details of an entry: vendor and note ("" clears either), pay and expense in cents.
 func (a *App) UpdateEntry(id, vendor string, payCents, expenseCents int64, note string) error {
 	e, err := a.st.Entry(id)
@@ -242,7 +274,10 @@ func (a *App) EndShift(odo float64, payCents int64) error {
 	if err != nil || len(open) == 0 {
 		return err
 	}
-	s := open[0]
+	s, err := core.CurrentSession(a.st, open)
+	if err != nil {
+		return err
+	}
 	t := a.now().UTC().Truncate(time.Second)
 	s.EndedAt = &t
 	s.EndOdometer = num(odo)
@@ -278,25 +313,26 @@ func (a *App) EditSession(id string, endedMs int64, endOdo float64, payCents int
 }
 
 type entryJSON struct {
-	ID           string   `json:"id"`
-	AtMs         int64    `json:"at_ms"`
-	Action       string   `json:"action"`
-	Abbrev       string   `json:"abbrev"` // the action as the lists show it (core.Entry.ActionAbbrev)
-	Carrier      string   `json:"carrier,omitempty"`
-	Odometer     *float64 `json:"odometer"`
-	HasLocation  bool     `json:"has_location"`
-	PayCents     int      `json:"pay_cents"`
-	ExpenseCents int      `json:"expense_cents"`
-	Vendor       string   `json:"vendor,omitempty"`
-	Reason       string   `json:"reason,omitempty"`
-	ExpenseKind  string   `json:"expense_kind,omitempty"`
-	Note         string   `json:"note,omitempty"`
-	Writer       string   `json:"writer,omitempty"` // the kind of program that wrote its latest version ("phone", "tui"); absent when not known
+	ID            string   `json:"id"`
+	AtMs          int64    `json:"at_ms"`
+	Action        string   `json:"action"`
+	Abbrev        string   `json:"abbrev"` // the action as the lists show it (core.Entry.ActionAbbrev)
+	Carrier       string   `json:"carrier,omitempty"`
+	CarrierAbbrev string   `json:"carrier_abbrev,omitempty"` // core.Entry.CarrierAbbrev
+	Odometer      *float64 `json:"odometer"`
+	HasLocation   bool     `json:"has_location"`
+	PayCents      int      `json:"pay_cents"`
+	ExpenseCents  int      `json:"expense_cents"`
+	Vendor        string   `json:"vendor,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
+	ExpenseKind   string   `json:"expense_kind,omitempty"`
+	Note          string   `json:"note,omitempty"`
+	Writer        string   `json:"writer,omitempty"` // the kind of program that wrote its latest version ("phone", "tui"); absent when not known
 }
 
 // toJSON is one entry as the screen shows it.
 func toJSON(e core.Entry) entryJSON {
-	j := entryJSON{ID: e.ID, AtMs: e.OccurredAt.UnixMilli(), Action: e.Action, Abbrev: e.ActionAbbrev(), Odometer: e.Odometer,
+	j := entryJSON{ID: e.ID, AtMs: e.OccurredAt.UnixMilli(), Action: e.Action, Abbrev: e.ActionAbbrev(), CarrierAbbrev: e.CarrierAbbrev(), Odometer: e.Odometer,
 		HasLocation: e.Latitude != nil, PayCents: e.PayCents, ExpenseCents: e.ExpenseCents}
 	if e.Carrier != nil {
 		j.Carrier = *e.Carrier
@@ -351,7 +387,10 @@ func (a *App) State() (string, error) {
 	}
 	out.Open = len(open)
 	if len(open) > 0 {
-		s := open[0]
+		s, err := core.CurrentSession(a.st, open)
+		if err != nil {
+			return "", err
+		}
 		if s.Vehicle != nil {
 			out.Vehicle = *s.Vehicle
 		}

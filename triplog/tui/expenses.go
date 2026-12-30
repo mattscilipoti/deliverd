@@ -383,7 +383,7 @@ func (m model) expenseRow(e Entry, i, w int) string {
 		status = errStyle.Render(status)
 	}
 	if i == m.expCursor {
-		return "> " + titleStyle.Render(line) + status + pad + " " + note + m.writerIcon(e.ID) + "\n"
+		return cursorStyle.Render("> ") + titleStyle.Render(line) + status + pad + " " + note + m.writerIcon(e.ID) + "\n"
 	}
 	return "  " + line + status + pad + " " + note + m.writerIcon(e.ID) + "\n"
 }
