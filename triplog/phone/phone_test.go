@@ -407,3 +407,23 @@ func TestHistoryStateAndDetailSayWhichProgramWroteEachRowLast(t *testing.T) {
 		t.Fatalf("state: %v %s", err, s)
 	}
 }
+
+func TestSetCarrierAndItsAbbrev(t *testing.T) {
+	a := open(t)
+	id, err := a.Log("pickup", "roadie", "CVS", math.NaN(), math.NaN(), math.NaN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ set, abbrev string }{{"spark", "WS"}, {"doordash", "DD"}, {"other", "O"}, {"", ""}} {
+		if err := a.SetCarrier(id, c.set); err != nil {
+			t.Fatal(err)
+		}
+		e, _ := a.st.Entry(id)
+		if got := toJSON(*e); got.Carrier != c.set || got.CarrierAbbrev != c.abbrev {
+			t.Errorf("set %q: carrier %q abbrev %q", c.set, got.Carrier, got.CarrierAbbrev)
+		}
+	}
+	if a.SetCarrier(id, "uber") == nil || a.SetCarrier("no-such-id", "roadie") == nil {
+		t.Error("an unknown carrier or entry must be an error")
+	}
+}

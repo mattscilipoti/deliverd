@@ -276,6 +276,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mode == modeView { // not while a form is open: a new session would change the screen under it
 			m.importGigs()
 		}
+		if m.sync != nil && m.sync.gigsWaiting {
+			return m, tea.Batch(gigTick(), m.sync.round())
+		}
 		return m, gigTick()
 	case odoMsg:
 		m.gotReading(msg)
@@ -297,6 +300,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.sync != nil && m.sync.done(msg.st, m.mode) {
 			m.reloadKeepingSelection()
+		}
+		if m.sync != nil && m.sync.gigsWaiting {
+			m.sync.gigsWaiting, m.sync.gigsSynced = false, true
+			if m.mode == modeView {
+				m.importGigs()
+			}
 		}
 		return m, nil
 	case tea.KeyMsg:

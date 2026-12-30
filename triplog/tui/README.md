@@ -253,7 +253,8 @@ triplog reads it at start and every few seconds (only when the file changed), th
 
 - **A recent gig** (accepted within 12 hours) **starts a session for its carrier**, unless the open
   session already has that carrier, in which case it joins it. An open session with no carrier takes
-  the gig's. A gig for another carrier than the open session starts its own session. The banner says
+  the gig's. With sync set up, a sync round runs before the import, so the gig can join a shift opened on the phone
+  (offline, it imports anyway). A gig for another carrier than the open session starts its own session. The banner says
   which happened ("A gig accepted in picr STARTED a new roadie session at 09:50"), and **`u` undoes it**
   (removes the session it started, or takes the carrier back); `esc` keeps it. Undo ends once you log an
   entry, and is refused if the session has entries. The gig stays recorded, so it is not redone.
@@ -269,3 +270,10 @@ as in `core/hlc.go`), `deleted`, `accepted_at` (UTC), `carrier` (required), `ven
 `miles`, `deliveries`, `origin`, `destination`, `notes`, `source`. A blank line, a line that does not
 parse, unknown fields and a last line without a newline (still being written) are ignored. Carrier
 names map to `roadie`, `doordash`, `spark` (also "Walmart Spark" or "Spark Driver") or `other`. Nothing writes to the file but picr.
+
+## Merging two shifts
+
+`triplog merge FROM INTO` moves every entry (and gig) of shift FROM into shift INTO and deletes FROM. The ids are those
+`triplog check` prints, or their first characters. INTO keeps its own details and takes FROM's where it has none; its
+start becomes its first entry's time. Without `-apply` it only says what it would do; `-apply` goes before the word
+`merge`. With sync set up, applying syncs before and after. With `go run`, add `-prod` for your real data.

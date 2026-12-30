@@ -7,6 +7,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -65,4 +66,24 @@ func syncWrites(args []string) bool {
 		return len(args) > 1 && args[1] == "restore"
 	}
 	return false
+}
+
+// syncNow runs one round, for a command that is about to change shifts or has just done so. It does nothing when sync is
+// not set up, and only says so when a round fails: the edits stay marked for the next one.
+func syncNow(store *SQLiteStore, dbPath string, errOut io.Writer) {
+	if _, err := os.Stat(syncStatePath(dbPath)); err != nil {
+		return
+	}
+	r, release, err := openRunner(store, dbPath)
+	if err != nil {
+		fmt.Fprintln(errOut, "sync:", err)
+		return
+	}
+	defer release()
+	if r == nil || r.Status().Repo == "" {
+		return
+	}
+	if st := r.Round(); st.Code != "ok" {
+		fmt.Fprintf(errOut, "sync: %s\n", syncadapter.Words(st.Code))
+	}
 }

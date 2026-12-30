@@ -109,7 +109,7 @@ class HistoryActivity : Activity() {
         for (i in 0 until es.length()) {
             val e = es.getJSONObject(i)
             val odoTxt = if (e.isNull("odometer")) "—" else "%,.0f".format(e.getDouble("odometer"))
-            col.addView(text("${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${e.getString("abbrev")}" +
+            col.addView(text("${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${ScreenRules.withCarrier(e.optString("carrier_abbrev"), e.getString("abbrev"))}" +
                 (if (e.optString("reason").isNotEmpty()) " (${e.getString("reason")})" else "") +
                 (if (e.optString("vendor").isNotEmpty()) "  ·  ${e.getString("vendor")}" else "") +
                 (if (e.getInt("pay_cents") > 0) "  ${money(e.getLong("pay_cents"))}" else "") +

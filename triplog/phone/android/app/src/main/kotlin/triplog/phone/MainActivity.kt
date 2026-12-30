@@ -834,13 +834,25 @@ class MainActivity : Activity() {
             if (!e.isNull("odometer")) setText(fmtOdo(e.getDouble("odometer"))) }
         val time = EditText(this).apply { hint = "HH:mm"; textSize = 28f; inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
             setText(clock.format(Date(e.getLong("at_ms")))) }
+        // The entry's carrier, apart from the one chosen for the next entry. Tapping the chosen one again clears it.
+        var who = e.optString("carrier")
+        val whoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun paintWho() { for (i in 0 until whoRow.childCount) { val b = whoRow.getChildAt(i) as Button; mark(b, b.tag == who, label(b.tag as String), "#2E7D32") } }
+        carriers.forEach { c ->
+            whoRow.addView(Button(this).apply {
+                tag = c; isAllCaps = false; textSize = 12f
+                setOnClickListener { who = if (who == c) "" else c; paintWho() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        paintWho()
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0)
-            addView(odo); addView(time); addView(vend); addView(pay); addView(exp); addView(note) }
+            addView(whoRow); addView(odo); addView(time); addView(vend); addView(pay); addView(exp); addView(note) }
         AlertDialog.Builder(this).setTitle(label(e.getString("action")) + " " + clock.format(Date(e.getLong("at_ms")))).setView(col)
             .setPositiveButton("Save") { _, _ ->
                 fun cents(t: EditText) = ScreenRules.cents(t.text.toString())
                 val id = e.getString("id")
                 app.updateEntry(id, vend.text.toString(), cents(pay), cents(exp), note.text.toString().trim())
+                if (who != e.optString("carrier")) app.setCarrier(id, who)
                 val v = odo.text.toString().replace(",", "").trim().toDoubleOrNull() ?: Double.NaN
                 val old = if (e.isNull("odometer")) Double.NaN else e.getDouble("odometer")
                 if (!(v.isNaN() && old.isNaN()) && v != old) app.setOdometer(id, v)
@@ -890,7 +902,8 @@ class MainActivity : Activity() {
             "${mins / 60}h${"%02d".format(mins % 60)}$miles$pay · P${count("pickup")} D${count("delivery")}"
         }
         panelSummary.text = line ?: "No shift yet"
-        summary.text = line ?: "No shift open: pick an action to start"
+        val warn = ScreenRules.openShiftsWarning(s.optInt("open_shifts"))
+        summary.text = (line ?: "No shift open: pick an action to start") + (if (warn.isEmpty()) "" else "\n$warn")
         lastOdo = if (s.isNull("last_odo")) null else s.getDouble("last_odo")
         list.removeAllViews()
         val es = s.getJSONArray("entries")
@@ -900,8 +913,8 @@ class MainActivity : Activity() {
             val moneyTxt = (if (e.getInt("pay_cents") > 0) "  $%.2f".format(e.getInt("pay_cents") / 100.0) else "") +
                 (if (e.getInt("expense_cents") > 0) "  ${e.optString("expense_kind", "exp")} $%.2f".format(e.getInt("expense_cents") / 100.0) else "")
             list.addView(TextView(this).apply {
-                // time, odometer, action, vendor, money, notes
-                text = "${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${e.getString("abbrev")}" +
+                // time, odometer, carrier, action, vendor, money, notes
+                text = "${clock.format(Date(e.getLong("at_ms")))}  $odoTxt  ${ScreenRules.withCarrier(e.optString("carrier_abbrev"), e.getString("abbrev"))}" +
                     (if (e.optString("reason").isNotEmpty()) " (${e.getString("reason")})" else "") +
                     (if (e.optString("vendor").isNotEmpty()) "  ·  ${e.getString("vendor")}" else "") + moneyTxt +
                     (if (e.optString("note").isNotEmpty()) "  ✎ ${e.getString("note")}" else "") + Sync.lineEnd(e)

@@ -41,6 +41,15 @@ func (m *model) importGigs() {
 	if stamp == m.gigsStamp {
 		return
 	}
+	// Sync first, so the gig can join a shift opened on another device instead of starting a second one. A round that
+	// fails (offline) still lets the import go on.
+	if m.sync != nil && !m.sync.gigsSynced {
+		m.sync.gigsWaiting = true
+		return
+	}
+	if m.sync != nil {
+		m.sync.gigsSynced = false // the next change to the file waits for a fresh round
+	}
 	m.gigsStamp = stamp
 	log, err := core.ReadGigFile(m.gigsPath)
 	if err != nil {

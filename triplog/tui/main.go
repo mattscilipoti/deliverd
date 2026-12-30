@@ -32,15 +32,15 @@ func main() {
 	obdx := flag.String("obdx", "", "obdx executable that reads the car's odometer (default: obdx on PATH or beside triplog; \"off\" disables)")
 	suggestions := flag.Bool("suggestions", false, "print the hit rate of each blank-filling suggestion rule (from what you accepted or changed) and exit")
 	importPath := flag.String("import", "", "import a file of reviewed sessions (from scanin) and print what it would do; add -apply to write it")
-	apply := flag.Bool("apply", false, "with -import or -import-gigs: write the import (without it, only a dry run is shown)")
+	apply := flag.Bool("apply", false, "with -import, -import-gigs or merge: write it (without it, only a dry run is shown)")
 	gigs := flag.String("gigs", "", "the exchange file picr writes accepted gigs to (default: <user config dir>/deliverd/exchange/gigs.jsonl, but off with development data; \"off\" disables)")
 	gigsImport := flag.Bool("import-gigs", false, "print what the exchange file's gigs would do and exit; add -apply to write it")
 	seed := flag.Bool("seed", false, "fill the development database with sample sessions (current and history), and exit; asks before replacing sessions already there (-yes answers for you)")
 	homeState := flag.String("home-state", envOr("TRIPLOG_HOME_STATE", "MD"), "your home state (two letters): left off places in History, so only places away from home show a state")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: triplog [flags] [sync <command> | check [DATABASE ...]]")
+		fmt.Fprintln(os.Stderr, "usage: triplog [flags] [sync <command> | merge FROM INTO | check [DATABASE ...]]")
 		flag.PrintDefaults()
-		fmt.Fprintln(os.Stderr, "\nsync: sync with the phone and other devices through a private GitHub repository (experimental). Put the flags before the word sync; `triplog sync help` lists the commands.\ncheck: print what a database holds (shifts, entries, money, ids) without changing it; with two databases, how they overlap. Run it before and after an upgrade or the first sync.")
+		fmt.Fprintln(os.Stderr, "\nsync: sync with the phone and other devices through a private GitHub repository (experimental). Put the flags before the word sync; `triplog sync help` lists the commands.\nmerge: move every entry of shift FROM into shift INTO (ids, or their first characters) and delete FROM; add -apply before the word merge to write it.\ncheck: print what a database holds (shifts, entries, money, ids) without changing it; with two databases, how they overlap. Run it before and after an upgrade or the first sync.")
 	}
 	flag.Parse()
 
@@ -103,6 +103,25 @@ func main() {
 		store.Close()
 		os.Exit(code)
 	}
+	if flag.Arg(0) == "merge" {
+		if flag.NArg() != 3 {
+			fmt.Fprintln(os.Stderr, "usage: triplog [-apply] merge FROM INTO")
+			os.Exit(2)
+		}
+		if *apply {
+			syncNow(store, path, os.Stderr)
+		}
+		err := runMerge(store, flag.Arg(1), flag.Arg(2), *apply, os.Stdout)
+		if err == nil && *apply {
+			syncNow(store, path, os.Stderr)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			store.Close()
+			os.Exit(1)
+		}
+		return
+	}
 	if *seed {
 		if !dev {
 			fmt.Fprintln(os.Stderr, "-seed only works with development data")
@@ -142,6 +161,9 @@ func main() {
 			fmt.Fprintln(os.Stderr, "no gigs file: pass -gigs PATH")
 			os.Exit(1)
 		}
+		if *apply {
+			syncNow(store, path, os.Stderr) // so a gig can join a shift opened on another device
+		}
 		if err := runGigs(store, gigsPath, *apply, os.Stdout, time.Now); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -153,7 +175,6 @@ func main() {
 	m.dev = dev
 	m.dbPath, m.dataDir = path, dataDir
 	m.homeState = strings.ToUpper(strings.TrimSpace(*homeState))
-	m.importGigs() // gigs accepted while triplog was closed
 	// Sync through GitHub, only when this database was set up for it (`triplog sync setup`): nothing is created otherwise.
 	if _, err := os.Stat(syncStatePath(path)); err == nil {
 		release, err := startSync(&m, store, path, time.Now)
@@ -162,6 +183,7 @@ func main() {
 		}
 		defer release()
 	}
+	m.importGigs() // gigs accepted while triplog was closed (with sync on, this waits for the first round)
 	exe, _ := os.Executable()
 	var live OdoReader
 	if p := findObdx(*obdx, filepath.Dir(exe)); p != "" {

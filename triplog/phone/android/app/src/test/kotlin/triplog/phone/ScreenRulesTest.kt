@@ -242,4 +242,14 @@ class ScreenRulesTest {
         val typed = ScreenRules.estimateText(Estimate(50_100.0, "typed", 1L, 0.0, true, "mazda-nc"), clock)
         assertTrue(typed, typed.startsWith("ESTIMATED 50100: typed 50100 at 14:05, plus 0.0 mi"))
     }
+
+    @Test fun carrierInitialComesBeforeTheAction() {
+        assertEquals("WS P", ScreenRules.withCarrier("WS", "P"))
+        assertEquals("G", ScreenRules.withCarrier("", "G"))
+    }
+
+    @Test fun warnsOnlyWhenMoreThanOneShiftIsOpen() {
+        assertEquals("", ScreenRules.openShiftsWarning(1))
+        assertEquals(true, ScreenRules.openShiftsWarning(2).contains("2 shifts are open"))
+    }
 }
